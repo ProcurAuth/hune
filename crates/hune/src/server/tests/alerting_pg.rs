@@ -623,7 +623,13 @@ async fn al_p19_a_disable_an_enable_and_a_delete_follow_25_14() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(number(&env, &db, open), 1);
     // A disable closes it, removes the series rows and the run row, and cancels the row that never went out.
-    let etag = save_alert(&h, &off.replace("\"title\": \"CPU cpu-d\"", "\"title\": \"CPU of D\""), &etag, VersionKind::Disable).await;
+    let etag = save_alert(
+        &h,
+        &off.replace("\"title\": \"CPU cpu-d\"", "\"title\": \"CPU of D\""),
+        &etag,
+        VersionKind::Disable,
+    )
+    .await;
     eventually("the close", Duration::from_secs(10), || async { number(&env, &db, open) == 0 }).await;
     assert_eq!(env.query(&db, "SELECT leave_reason FROM hune_alert_members"), "disabled");
     assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_runs"), 0);
@@ -685,4 +691,225 @@ async fn al_p23_a_new_leader_applies_delete_to_a_run_row_whose_file_left() {
     );
     assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_runs WHERE uid = 'cpu-gone'"), 0);
     drop(h2);
+}
+
+/// An alert with eight queries `A` to `H` on the source `prod`: the Math adds them and the Threshold reads the sum.
+fn eight_queries(uid: &str) -> String {
+    let refs = ["A", "B", "C", "D", "E", "F", "G", "H"];
+    let queries: Vec<String> = refs
+        .iter()
+        .map(|r| {
+            format!(
+                r#"{{"ref": "{r}", "source": "prod", "format": "table", "sql": ["SELECT host, value FROM cpu WHERE q = '{r}'"],
+   "time_from": "now-5m", "min_interval": null, "max_data_points": 1}}"#
+            )
+        })
+        .collect();
+    let sum: Vec<String> = refs.iter().map(|r| format!("${r}")).collect();
+    format!(
+        r#"{{"format_version": 1, "uid": "{uid}", "title": "Eight", "enabled": true, "unit": "none", "every": "1s",
+ "queries": [{}],
+ "expressions": [{{"ref": "M", "kind": "math", "expression": "{}"}},
+   {{"ref": "T", "kind": "threshold", "input": "M", "steps": [{{"severity": "warning", "is": "above", "values": [1000]}}]}}],
+ "condition": "T", "fire_after": null, "keep_firing_for": null, "if_no_data": "error", "if_error": "error",
+ "notify": [{{"after": "0m", "channels": ["ops"]}}]}}"#,
+        queries.join(", "),
+        sum.join(" + ")
+    )
+}
+
+/// The ref of a query of `eight_queries`, from its SQL text.
+fn query_ref(rec: &Rec) -> String {
+    rec.sql().split("q = '").nth(1).map(|r| r[..1].to_owned()).unwrap_or_default()
+}
+
+fn uid_of(rec: &Rec) -> String {
+    let comment: Value = serde_json::from_str(&rec.param("log_comment").unwrap_or_default()).unwrap_or(Value::Null);
+    comment["uid"].as_str().unwrap_or_default().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p14_a_run_has_at_most_4_queries_in_flight_and_the_first_fault_in_ref_order_wins() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p14");
+    let arrivals: Arc<std::sync::Mutex<Vec<(String, std::time::Instant)>>> = Arc::default();
+    let seen = arrivals.clone();
+    let fake = Fake::start(healthy(move |rec: &Rec| -> Vec<Step> {
+        let (uid, r) = (uid_of(rec), query_ref(rec));
+        seen.lock().unwrap().push((format!("{uid}/{r}"), std::time::Instant::now()));
+        let answer = ok(rec, "[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",1]\n");
+        match (uid.as_str(), r.as_str()) {
+            // B fails after D in time, and comes first in ref order (24.5 rule 3).
+            ("eight-fail", "B") => {
+                let mut steps = vec![Step::Sleep(Duration::from_millis(600))];
+                steps.extend(super::fake_ch::error(rec, 404, 60, "Code: 60. DB::Exception: Unknown table"));
+                steps
+            }
+            ("eight-fail", "D") => super::fake_ch::error(rec, 404, 60, "Code: 60. DB::Exception: Unknown table"),
+            ("eight-fail", _) => {
+                let mut steps = vec![Step::Sleep(Duration::from_millis(300))];
+                steps.extend(answer);
+                steps
+            }
+            _ => {
+                let mut steps = vec![Step::Sleep(Duration::from_millis(700))];
+                steps.extend(answer);
+                steps
+            }
+        }
+    }))
+    .await;
+    let h = primary_pod(&env, &db, &fake).await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    create_alert(&h, &eight_queries("eight")).await;
+    eventually("a decided run of eight queries", Duration::from_secs(15), || async {
+        env.query(&db, "SELECT class FROM hune_alert_runs WHERE uid = 'eight'") == "decided"
+    })
+    .await;
+    // The first run: A to D start together, E to H after the first answers (24.3 rule 2).
+    let first: Vec<(String, std::time::Instant)> =
+        arrivals.lock().unwrap().iter().filter(|(k, _)| k.starts_with("eight/")).take(8).cloned().collect();
+    // The four start together, so they can reach the server in any order.
+    let mut four: Vec<&str> = first.iter().take(4).map(|(k, _)| k.as_str()).collect();
+    four.sort_unstable();
+    assert_eq!(four, ["eight/A", "eight/B", "eight/C", "eight/D"]);
+    let t0 = first.iter().map(|(_, t)| *t).min().unwrap();
+    for (k, t) in &first[..4] {
+        assert!(t.duration_since(t0) < Duration::from_millis(400), "{k} starts late");
+    }
+    for (k, t) in &first[4..] {
+        assert!(t.duration_since(t0) >= Duration::from_millis(600), "{k} starts before a place is free");
+    }
+    create_alert(&h, &eight_queries("eight-fail")).await;
+    eventually("the run of the faults", Duration::from_secs(15), || async {
+        env.query(&db, "SELECT class FROM hune_alert_runs WHERE uid = 'eight-fail'") == "error"
+    })
+    .await;
+    assert_eq!(
+        env.query(
+            &db,
+            "SELECT code || ' ' || ref FROM hune_alert_run_log WHERE uid = 'eight-fail' ORDER BY run_at LIMIT 1"
+        ),
+        "query_error B"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p13_the_run_deadline_gives_evaluation_timeout_and_the_query_deadline_gives_timeout() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p13");
+    let fake = Fake::start(healthy(move |rec: &Rec| -> Vec<Step> {
+        let mut steps = vec![Step::Sleep(Duration::from_secs(if uid_of(rec) == "slow-run" { 3 } else { 10 }))];
+        steps.extend(ok(rec, "[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",1]\n"));
+        steps
+    }))
+    .await;
+    let pg = store_config(&env, &db);
+    let h = start_with_fake(
+        &fake,
+        |_| {},
+        |c| {
+            primary_config(c, pg);
+            // The deadline of 8.9 of the source: 1 s plus 5 s.
+            c.clickhouse[0].max_execution_time = Duration::from_secs(1);
+            if let AlertingConfig::Enabled(a) = &mut c.alerting {
+                a.max_evaluation_time = Duration::from_secs(1);
+            }
+        },
+    )
+    .await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    create_alert(&h, &alert_json("slow-run", true, "ops")).await;
+    eventually("the run deadline", Duration::from_secs(10), || async {
+        env.query(&db, "SELECT code FROM hune_alert_runs WHERE uid = 'slow-run'") == "evaluation_timeout"
+    })
+    .await;
+    assert_eq!(env.query(&db, "SELECT coalesce(ref, 'null') FROM hune_alert_runs WHERE uid = 'slow-run'"), "null");
+    eventually("the line of the dropped query", Duration::from_secs(5), || async {
+        named(&h, "query.run").iter().any(|e| e["kind"] == "alert" && e["outcome"] == "cancelled" && e["status"] == 499)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p13_the_deadline_of_the_source_comes_first_and_gives_timeout_with_the_ref() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p13b");
+    let fake = Fake::start(healthy(move |rec: &Rec| -> Vec<Step> {
+        let mut steps = vec![Step::Sleep(Duration::from_secs(20))];
+        steps.extend(ok(rec, "[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",1]\n"));
+        steps
+    }))
+    .await;
+    let pg = store_config(&env, &db);
+    let h = start_with_fake(
+        &fake,
+        |_| {},
+        |c| {
+            primary_config(c, pg);
+            c.clickhouse[0].max_execution_time = Duration::from_secs(1);
+            if let AlertingConfig::Enabled(a) = &mut c.alerting {
+                a.max_evaluation_time = Duration::from_secs(30);
+            }
+        },
+    )
+    .await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    create_alert(&h, &alert_json("slow-source", true, "ops")).await;
+    eventually("the deadline of the source", Duration::from_secs(15), || async {
+        env.query(&db, "SELECT code || ' ' || coalesce(ref, 'null') FROM hune_alert_runs WHERE uid = 'slow-source'")
+            == "timeout A"
+    })
+    .await;
+    assert_eq!(env.query(&db, "SELECT reason FROM hune_alert_runs"), "Query A failed: timeout");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p07_a_foreign_session_that_holds_the_lock_leaves_no_leader_until_it_ends() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p07");
+    let fake = fake_cpu(cell(1.0)).await;
+    // The schema exists before the foreign session takes the lock. The first pod stops: it frees the lock.
+    let mut h = primary_pod(&env, &db, &fake).await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    assert_eq!(h.stop().await, 0);
+    let holder = env.hold_leader_lock(&db);
+    let a = primary_pod(&env, &db, &fake).await;
+    let b = primary_pod(&env, &db, &fake).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!((role(&a).await, role(&b).await), ("follower".to_owned(), "follower".to_owned()));
+    for pod in [&a, &b] {
+        assert!(get(pod.ops, "/metrics").await.text().contains("hune_alert_leader 0\n"));
+    }
+    holder.release();
+    eventually("one leader after the release", Duration::from_secs(5), || async {
+        [role(&a).await, role(&b).await].iter().filter(|r| *r == "leader").count() == 1
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p10_the_watchdog_closes_the_session_of_a_stuck_scheduler() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p10");
+    let fake = fake_cpu(cell(1.0)).await;
+    let h = primary_pod(&env, &db, &fake).await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    crate::alerting::leader::tests_hook::STALL_SCHEDULER.lock().unwrap().push(db.clone());
+    // `LEADER_STUCK` of the tests is 3 s.
+    eventually("the end of the leadership", Duration::from_secs(10), || async {
+        named(&h, "alerting.leader.lost").iter().any(|e| e["reason"] == "stuck")
+    })
+    .await;
+    crate::alerting::leader::tests_hook::STALL_SCHEDULER.lock().unwrap().retain(|d| d != &db);
+    // The session ended on the server, so the lock was free; the pod leads again.
+    eventually("a leader again", Duration::from_secs(10), || async {
+        named(&h, "alerting.leader.acquired").len() >= 2 && role(&h).await == "leader"
+    })
+    .await;
 }

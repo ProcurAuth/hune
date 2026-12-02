@@ -207,12 +207,17 @@ async fn al_t14_the_write_of_one_run_is_one_transaction_and_reads_back() {
     assert_eq!((state.series[0].key.as_str(), state.series[0].state), ("host=a", SeriesState::Firing));
     assert_eq!(state.incidents.len(), 1);
     let oi = &state.incidents[0];
-    assert_eq!((oi.incident.kind, oi.incident.level, oi.incident.opened_at), (IncidentKind::Firing, Severity::Critical, ms(t)));
+    assert_eq!(
+        (oi.incident.kind, oi.incident.level, oi.incident.opened_at),
+        (IncidentKind::Firing, Severity::Critical, ms(t))
+    );
     for w in &writes {
         match w {
             Write::InsertIncident(i) => assert_eq!(i, &oi.incident),
             Write::PutMember(m) => assert!(oi.members.contains(m), "{m:?}"),
-            Write::InsertPair(p) => assert!(oi.pairs.iter().any(|x| x.pair.incident == p.incident && x.pair.channel == p.channel)),
+            Write::InsertPair(p) => {
+                assert!(oi.pairs.iter().any(|x| x.pair.incident == p.incident && x.pair.channel == p.channel))
+            }
             Write::InsertRow(r) => {
                 let got = oi.pairs.iter().flat_map(|p| p.rows.iter()).find(|x| x.id == r.id).expect("row");
                 assert_eq!(got, r);
@@ -255,7 +260,13 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
     let uid = "a1";
     let e = Etag::of(b"x");
     let (inc, row) = (id(1), id(2));
-    let incident = Incident { id: inc, kind: IncidentKind::Error, level: Severity::Warning, opened_at: ms(1_000), closed_at: None };
+    let incident = Incident {
+        id: inc,
+        kind: IncidentKind::Error,
+        level: Severity::Warning,
+        opened_at: ms(1_000),
+        closed_at: None,
+    };
     let failure = hune_core::alert::state::RunFailure {
         code: "timeout".to_owned(),
         fault_ref: Some("A".to_owned()),
@@ -280,7 +291,14 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
         joined_at: ms(1_000),
         left: None,
     };
-    let pair = Pair { incident: inc, channel: "ops".to_owned(), step: 2, created_at: ms(1_000), repeat_from: None, next_seq: 1 };
+    let pair = Pair {
+        incident: inc,
+        channel: "ops".to_owned(),
+        step: 2,
+        created_at: ms(1_000),
+        repeat_from: None,
+        next_seq: 1,
+    };
     let outbox = OutboxRow {
         id: row,
         incident: inc,
@@ -402,14 +420,23 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
     let e = tx
         .apply(
             uid,
-            &[Write::EndRow { row, status: RowStatus::Sent, detail: None, finished_at: ms(4_000), final_failure: false }],
+            &[Write::EndRow {
+                row,
+                status: RowStatus::Sent,
+                detail: None,
+                finished_at: ms(4_000),
+                final_failure: false,
+            }],
         )
         .await
         .unwrap_err();
     assert!(matches!(e, StateError::Corrupt(_)), "{e:?}");
     drop(tx);
     assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_members WHERE left_at IS NOT NULL").await, 1);
-    assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_incidents WHERE closed_at IS NOT NULL AND open_key IS NULL").await, 1);
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM hune_alert_incidents WHERE closed_at IS NOT NULL AND open_key IS NULL").await,
+        1
+    );
     // A second open incident of one kind breaks the unique key: an error of the class 23 (26.12 rule 4).
     let mut tx = s.begin().await.unwrap();
     let twice = [
@@ -506,16 +533,24 @@ async fn al_t11_the_retention_deletes_old_rows_in_batches_and_keeps_the_rows_of_
     assert_eq!(batch(&mut s, cutoff, RetentionRule::Incidents, 100).await, 1);
     assert_eq!(count(&db, "SELECT count(*) FROM hune_alert_incidents").await, 2);
     assert_eq!(
-        count(&db, "SELECT count(*) FROM hune_alert_members WHERE incident_id = '00000000-0000-7000-8000-000000000001'").await,
+        count(
+            &db,
+            "SELECT count(*) FROM hune_alert_members WHERE incident_id = '00000000-0000-7000-8000-000000000001'"
+        )
+        .await,
         0
     );
     assert_eq!(
-        count(&db, "SELECT count(*) FROM hune_alert_transitions WHERE incident_id = '00000000-0000-7000-8000-000000000001'")
+        count(
+            &db,
+            "SELECT count(*) FROM hune_alert_transitions WHERE incident_id = '00000000-0000-7000-8000-000000000001'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(&db, "SELECT count(*) FROM hune_alert_outbox WHERE incident_id = '00000000-0000-7000-8000-000000000001'")
             .await,
-        0
-    );
-    assert_eq!(
-        count(&db, "SELECT count(*) FROM hune_alert_outbox WHERE incident_id = '00000000-0000-7000-8000-000000000001'").await,
         0
     );
     // The pair of the open incident keeps the opened row, the newest ended raised row (seq 31), the newest sent row

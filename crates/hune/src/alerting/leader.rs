@@ -449,6 +449,10 @@ async fn scheduler_loop(
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         every.tick().await;
+        #[cfg(test)]
+        if tests_hook::stalled(&shared.db.options.database) {
+            std::future::pending::<()>().await;
+        }
         if let Err(l) = scheduler.tick().await {
             report(&lost, l);
             return;
@@ -534,5 +538,20 @@ async fn check_loop(shared: Arc<Shared>, queue: Arc<SessionQueue>, lost: Arc<wat
                 return;
             }
         }
+    }
+}
+
+/// The stop of the ticks of the scheduler, for the test of the watchdog (32.1 rule 3, AL-P10).
+#[cfg(test)]
+pub(crate) mod tests_hook {
+    use std::sync::{Mutex, PoisonError};
+
+    /// The state databases whose leader stops its scheduler at its next tick. The name keeps the hook of one test
+    /// apart from the leaders of the other tests of the binary.
+    pub static STALL_SCHEDULER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// Tells if the scheduler of a leader of this database stops.
+    pub fn stalled(database: &str) -> bool {
+        STALL_SCHEDULER.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|d| d == database)
     }
 }
