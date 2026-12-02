@@ -51,6 +51,68 @@ Each source has keys for the time, the rows, the bytes, the size of a query and 
 
 SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds. The leader of the alerts starts no run and no message after the signal, and it releases its lock.
 
+## A ClickHouse source with a client certificate
+
+A block `clickhouse "<id>"` with `auth = "client_certificate"` uses a client certificate and no password for its login. The account and the server need four items. Sections 8.6 and 8.12 of the specification have the full rules.
+
+1. The HTTPS interface of ClickHouse asks for the client certificate and checks it. In `openSSL.server`, `caConfig` names the CA file of the client certificates. `verificationMode` is `relaxed` or `strict`.
+2. The ClickHouse user has the CN of the client certificate in `ssl_certificates`, and no password.
+3. The settings profile of the user has `readonly = 2` and the constraints of 8.12. The user has `SELECT` grants only. Hune sends its limits as settings in each request, and `readonly = 1` refuses them.
+4. The server certificate holds the name of `tls.server_name` in subjectAltName. A certificate that has the name in the CN only fails the check of Hune, also when other clients accept it.
+
+A file of `config.d` of the server, for item 1:
+
+```xml
+<clickhouse>
+    <openSSL>
+        <server>
+            <caConfig>/etc/clickhouse-server/tls/client-ca.pem</caConfig>
+            <verificationMode>relaxed</verificationMode>
+        </server>
+    </openSSL>
+</clickhouse>
+```
+
+A file of `users.d`, for items 2 and 3. The profile `hune_readonly` is the profile of 8.12:
+
+```xml
+<clickhouse>
+    <users>
+        <hune>
+            <ssl_certificates>
+                <common_name>hune</common_name>
+            </ssl_certificates>
+            <profile>hune_readonly</profile>
+            <grants>
+                <query>GRANT SELECT ON analytics.*</query>
+            </grants>
+        </hune>
+    </users>
+</clickhouse>
+```
+
+The key `user` of the block names the ClickHouse user (`hune` here). Hune sends it in `X-ClickHouse-User` with `X-ClickHouse-SSL-Certificate-Auth: on`, and it sends no password. ClickHouse then checks the CN of the certificate against the names of this user.
+
+The file of `client_cert_file` holds the certificate in PEM, then the certificates of its chain. The secret `client_key` holds the private key in one PEM block `PRIVATE KEY` (PKCS #8). Convert a key in another form with this command:
+
+```sh
+openssl pkcs8 -topk8 -nocrypt -in client.key -out client.pk8.key
+```
+
+A new server certificate for item 4 needs the extension subjectAltName. For example, add `-addext "subjectAltName=DNS:clickhouse"` to the command `openssl req` that makes it.
+
+`hune check-config` checks the two files at start: the PEM blocks, the type of the key, and that the key matches the certificate (C48). The probe then gives the state of the source. The usual faults:
+
+| Message of the probe | Cause |
+| --- | --- |
+| `certificate is not valid for any names` | The server certificate has no subjectAltName (item 4). |
+| `certificate not valid for name` | The subjectAltName of the server certificate does not hold `tls.server_name`. |
+| The TLS alert `unknown_ca` or `bad_certificate` | ClickHouse does not trust the CA of the client certificate (item 1). |
+| The code 516 | The CN of the certificate is not a name of the user, or the server asks for no client certificate (items 1 and 2). |
+| `readonly` is not 2 | The profile of the user (item 3). |
+
+To change the certificate, follow the runbook of 14.21 of the specification.
+
 ## A Kafka or Redpanda source
 
 A block `kafka "<id>"` reads from Apache Kafka or from Redpanda. The account of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8c.13 and 8c.14 of the specification have the full rules.

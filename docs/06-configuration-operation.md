@@ -113,6 +113,7 @@ These keys accept the indirection:
 | `telemetry.otlp_endpoint` | V, E, F | no |
 | `clickhouse "<id>".user` | V, E, F | no |
 | `clickhouse "<id>".password` | E, F | yes |
+| `clickhouse "<id>".client_key` | E, F | yes |
 | `postgres "<id>".user` | V, E, F | no |
 | `postgres "<id>".password` | E, F | yes |
 | `mongodb "<id>".user` | V, E, F | no |
@@ -138,11 +139,13 @@ Each other key accepts only the form V.
 
 ### 13.6 Paths
 
-- Each path is absolute: the value of a `_file` attribute, each key whose name ends in `ca_file`, and
-  `path` of a block `storage.volume`. A relative path stops the start.
-- A key whose name ends in `ca_file` is a path key, not an indirection. Hune reads the file as a PEM file (13.13).
+- Each path is absolute: the value of a `_file` attribute, each key whose name ends in `ca_file`,
+  `clickhouse "<id>".client_cert_file`, and `path` of a block `storage.volume`. A relative path stops the start.
+- A key whose name ends in `ca_file` is a path key, not an indirection. So is the key `client_cert_file`. Hune reads
+  each such file as a PEM file (13.13).
 - A path has 1 to 4096 bytes and no NUL byte.
-- `_file` values and CA files are regular files. Hune opens their last part with `O_NOFOLLOW`.
+- `_file` values, CA files and the files of `client_cert_file` are regular files. Hune opens their last part with
+  `O_NOFOLLOW`.
 - Section 5 gives the rules of `path` of a volume (absolute, canonical, no symbolic link).
 
 ### 13.7 Blocks
@@ -306,8 +309,11 @@ node `source:<id>` (11.15). In this table, `<id>` stands for the label.
 |---|---|---|---|---|---|---|
 | `clickhouse "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Production"` |
 | `clickhouse "<id>".url` | URL with the scheme `http` or `https`, a host and an optional port. No path, query, fragment or user info. The HTTP interface of ClickHouse. | no | V | always | never | `"https://clickhouse:8443"` |
-| `clickhouse "<id>".user` | Text of 1 to 256 bytes, no control character. | no | V, E, F | always | never | `"hune"` |
-| `clickhouse "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/clickhouse/password"` |
+| `clickhouse "<id>".auth` | `"password"` or `"client_certificate"`. The login method of the account (8.2). `password`: the user and the password in the headers of each request. `client_certificate`: the client certificate in the TLS handshake, and the user in the headers (8.3, 8.6). | no | V | always | never | `"password"` |
+| `clickhouse "<id>".user` | Text of 1 to 256 bytes, no control character. The ClickHouse user, with each value of `auth` (8.12). | no | V, E, F | always | never | `"hune"` |
+| `clickhouse "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | `auth = "password"` | `auth = "client_certificate"` | `password_file = "/run/secrets/clickhouse/password"` |
+| `clickhouse "<id>".client_cert_file` | Absolute path of a PEM file: the client certificate first, then the certificates of its chain (13.13). | no | V | `auth = "client_certificate"` | `auth = "password"` | `"/run/secrets/clickhouse-client/tls.crt"` |
+| `clickhouse "<id>".client_key` | The private key of the client certificate: one PEM block `PRIVATE KEY` (PKCS #8), 65536 bytes at most (13.13). | yes | E, F | `auth = "client_certificate"` | `auth = "password"` | `client_key_file = "/run/secrets/clickhouse-client/tls.key"` |
 | `clickhouse "<id>".database` | A ClickHouse identifier: `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. The default database of the queries. | no | V | always | never | `"analytics"` |
 | `clickhouse "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | an `https` URL | an `http` URL | `"/run/secrets/clickhouse/ca.pem"` |
 | `clickhouse "<id>".tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | an `https` URL | an `http` URL | `"clickhouse"` |
@@ -320,6 +326,49 @@ node `source:<id>` (11.15). In this table, `<id>` stands for the label.
 | `clickhouse "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `clickhouse "<id>".max_concurrent_per_subject` | Integer, 1 to 1024, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 | `clickhouse "<id>".adhoc_columns` | List of 1 to 256 texts. Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, and no item is repeated. The columns that an ad hoc filter of this source can name (4.10c, 7.7a, 7.10a). The key is optional and has no default: absent, no ad hoc filter applies on this source. Read the exposure note of 12.9 before you list a column. | no | V | never (the key is optional) | never | `["service", "host", "env"]` |
+
+The key `auth` has no default. A wrong default would hide the credential that the account needs. The key `auth` is
+the local mode key of the block, as `type` of a `channel` block (C98). Thus a key of the other value stops the start
+with the mode error of the engine (C46). The value `client_certificate` needs an `https` URL (C47), and the key of
+`client_key` must match the first certificate of `client_cert_file` (C48).
+
+A block with a client certificate, in the order of the table:
+
+```hcl
+clickhouse "prod" {
+  label              = "Production"
+  url                = "https://clickhouse:8443"
+  auth               = "client_certificate"
+  user               = "hune"
+  client_cert_file   = "/run/secrets/clickhouse-client/tls.crt"
+  client_key_file    = "/run/secrets/clickhouse-client/tls.key"
+  database           = "analytics"
+  connect_timeout    = "5s"
+  max_execution_time = "1m"
+  max_result_rows    = 100000
+  max_result_bytes   = 33554432
+  max_query_size     = 1048576
+  max_concurrent     = 16
+  queue_wait         = "5s"
+
+  tls {
+    ca_file     = "/run/secrets/clickhouse/ca.pem"
+    server_name = "clickhouse"
+  }
+}
+```
+
+The lines of `print-config` for the keys of the account of this block (13.20):
+
+```text
+clickhouse "prod".auth = "client_certificate"  # file
+clickhouse "prod".user = "hune"  # file
+clickhouse "prod".client_cert_file = "/run/secrets/clickhouse-client/tls.crt"  # file
+clickhouse "prod".client_key = <hidden>  # file:/run/secrets/clickhouse-client/tls.key
+```
+
+8.12 gives the account in ClickHouse. The server certificate MUST hold the name of `tls.server_name` in
+subjectAltName (8.6).
 
 ### 13.12a Key table: postgres
 
@@ -741,6 +790,8 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 |---|---|
 | A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `prometheus "<id>".tls.ca_file`, `mysql "<id>".tls.ca_file`, `redis "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
+| `clickhouse "<id>".client_cert_file` | The check of a CA file of this table: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE` and no other text. The first block is the certificate of Hune. The error is `the certificate file <path> is not valid: <detail>`. |
+| The effective `clickhouse "<id>".client_key` | Exactly one PEM block `PRIVATE KEY` (PKCS #8), and no other text outside it. The key is an ECDSA key on P-256 or P-384, an Ed25519 key or an RSA key of 2048 to 4096 bits. Another block gives `expected one PEM block "PRIVATE KEY" (PKCS #8), found the block "<label>" (value hidden)`, for example the label `RSA PRIVATE KEY`, `EC PRIVATE KEY` or `ENCRYPTED PRIVATE KEY`. Convert a key in the form PKCS #1 or SEC1 with `openssl pkcs8 -topk8 -nocrypt`. Hune reads no passphrase, so the key is not encrypted. Another type gives `expected an ECDSA P-256 or P-384 key, an Ed25519 key or an RSA key of 2048 to 4096 bits, found another key (value hidden)`. No message shows a byte of the key. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
 | The label of a `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
 | `postgres "<id>".search_path` | 1 to 8 names, each one matches `^[a-z_][a-z0-9_]{0,62}$`, none starts with `pg_temp`, and no name is repeated. The names are separated by `,` with no blank. |
@@ -868,6 +919,9 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C43 | `kafka "<id>".sasl_mechanism`, `user`, `password` | The keys `user` and `password` exist only when `sasl_mechanism` is not `none`, and then both are necessary. | ``kafka "x".user: not permitted when `kafka "x".sasl_mechanism` is "none"; the key is only for `kafka "x".sasl_mechanism` = "plain", "scram-sha-256" or "scram-sha-512"``, and the texts of the engine for a necessary key: ``missing attribute; give `user`, `user_env` or `user_file` (<type and range>)`` and ``missing secret; give `password_env` or `password_file` ``. |
 | C44 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
 | C45 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
+| C46 | `clickhouse "<id>".auth`, `password`, `client_cert_file`, `client_key` | The key `password` exists only with `auth = "password"`. The keys `client_cert_file` and `client_key` exist only with `auth = "client_certificate"`. Each key of the value of `auth` is necessary. | The mode errors of the engine, with the mode key `clickhouse "<id>".auth`: ``clickhouse "prod".password: not permitted when `clickhouse "prod".auth` is "client_certificate"; the key is only for `clickhouse "prod".auth` = "password"`` and ``clickhouse "prod".client_key: missing secret; give `client_key_env` or `client_key_file` ``. |
+| C47 | `clickhouse "<id>".auth`, `clickhouse "<id>".url` | The value `client_certificate` needs an `https` URL: the certificate goes in the TLS handshake. | ``clickhouse "prod".auth, clickhouse "prod".url: `clickhouse "prod".auth` ("client_certificate") sends the certificate in the TLS handshake, and `clickhouse "prod".url` has the scheme "http"; give an https URL`` |
+| C48 | `clickhouse "<id>".client_key`, `clickhouse "<id>".client_cert_file` | The key of `client_key` is the private key of the first certificate of `client_cert_file`. Hune compares the public key of the two. | ``clickhouse "prod".client_key, clickhouse "prod".client_cert_file: the key of `clickhouse "prod".client_key` (value hidden) is not the key of the first certificate of `clickhouse "prod".client_cert_file` ("/run/secrets/clickhouse-client/tls.crt")`` |
 | C60 | `prometheus "<id>".url`, `prometheus "<id>".tls` | An `https` URL needs the block `tls`, and an `http` URL forbids it. | ``prometheus "metrics".url, prometheus "metrics".tls: `prometheus "metrics".url` ("https://prometheus:9090") needs the block tls``, and for an `http` URL: ``... `prometheus "metrics".url` ("http://prometheus:9090") has the scheme http and forbids the block tls`` |
 | C61 | `prometheus "<id>".auth`, `user`, `password`, `token` | The keys `user` and `password` exist only with `auth = "basic"`, and then both are necessary. The key `token` exists only with `auth = "bearer"`, and then it is necessary. | ``prometheus "x".token: not permitted when `prometheus "x".auth` is "basic"; the key is only for `prometheus "x".auth` = "bearer"``, and the texts of the engine for a necessary key. |
 | C62 | `prometheus "<id>".auth`, `prometheus "<id>".header_name`, `prometheus "<id>".header_value`, `prometheus "<id>".url` | The values `basic` and `bearer` need an `https` URL: they send a secret in each request. The custom header needs an `https` URL too, because its value is a secret. | ``prometheus "metrics".auth, prometheus "metrics".url: `prometheus "metrics".auth` ("basic") sends a secret in each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or auth = "none"``, and for the header: ``prometheus "metrics".header_value, prometheus "metrics".url: `prometheus "metrics".header_value` is a secret of each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or remove the header`` |
@@ -901,11 +955,11 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 | C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C47 and C48 are in stage 3 too, and C46 is a mode error of stage 1. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
 
-The checks C17, C20, C23 and C37 need the values of `user`, `password` and the memory budget. C20 and C37 skip a read mode that does not read the values of `user` (13.18). The check C38 uses the values of the file only, and no read mode skips it.
+The checks C17, C20, C23 and C37 need the values of `user`, `password` and the memory budget. C20 and C37 skip a read mode that does not read the values of `user` (13.18). C48 needs the value of `client_key` and the file of `client_cert_file`, so it skips a read mode that does not read them. The check C38 uses the values of the file only, and no read mode skips it.
 
 In C15, `<n>` is the line of the first block, and `<m>` is the line of the later block that has the error. In C20, two hosts are the same when they are equal without regard to case, or when both are IP addresses with the same value. The check never resolves a name.
 
@@ -999,6 +1053,7 @@ access {
 clickhouse "prod" {
   label              = "Production"
   url                = "https://clickhouse:8443"
+  auth               = "password"
   user               = "hune"
   password_file      = "/run/secrets/clickhouse/password"
   database           = "analytics"
@@ -1110,6 +1165,7 @@ access {
 clickhouse "prod" {
   label                      = "Production"
   url                        = "https://clickhouse:8443"
+  auth                       = "password"
   user                       = "hune"
   password_file              = "/run/secrets/clickhouse/password"
   database                   = "analytics"
@@ -1325,6 +1381,7 @@ storage.volume "main".history_keep = 100  # file
 access.mode = "open"  # file
 clickhouse "prod".label = "Production"  # file
 clickhouse "prod".url = "https://clickhouse:8443"  # file
+clickhouse "prod".auth = "password"  # file
 clickhouse "prod".user = "hune"  # file
 clickhouse "prod".password = <hidden>  # file:/run/secrets/clickhouse/password
 clickhouse "prod".database = "analytics"  # file
@@ -2349,6 +2406,16 @@ A ClickHouse password:
 3. Restart each instance at once.
 
 Between step 2 and step 3, the queries of an instance fail with the authentication error of section 8.
+
+A ClickHouse client certificate (`auth = "client_certificate"`):
+
+1. When the CN of the new certificate is a new name, add this name to the user in ClickHouse. Keep the old name.
+2. Write the new certificate and its key in one step. Restart each instance.
+3. Remove the old name from the user, if step 1 added a name.
+
+An instance that starts between the write of the certificate and the write of its key stops with C48. A new CA of the
+client certificates follows the steps of a CA certificate below, on the side of ClickHouse. Add it to `caConfig` of the
+server first.
 
 A Kafka password:
 

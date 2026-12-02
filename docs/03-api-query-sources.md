@@ -4602,11 +4602,17 @@ is a block of its kind: `postgres "<id>"` (8a.2), `mongodb "<id>"` (8b.2), `kafk
 source, now and later. The id is the value of the member `source` in a
 document (4.3, 4.15) and the ProcurAuth node `source:<id>` (11).
 
-This section uses these keys of the block: `url`, `user` (or `user_env`, `user_file`), `password_env` or
-`password_file`, `database`, `label`,
+This section uses these keys of the block: `url`, `auth`, `user` (or `user_env`, `user_file`), `password_env` or
+`password_file`, `client_cert_file`, `client_key_env` or `client_key_file`, `database`, `label`,
 `tls { ca_file, server_name }`, `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`,
 `max_query_size`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`. Section 13 gives their types, ranges
 and contradictions.
+
+The key `auth` chooses the login method of the account. It has no default:
+
+- `auth = "password"`: Hune sends the user and the password in the headers of each request (8.3).
+- `auth = "client_certificate"`: Hune sends the certificate of `client_cert_file` in the TLS handshake (8.6). Each
+  request has the user and no password (8.3).
 
 ### 8.3 ClickHouse client: the request
 
@@ -4638,14 +4644,35 @@ Each parameter value is percent-encoded: each byte outside `A-Z`, `a-z`, `0-9`, 
 | Header | Value |
 |---|---|
 | `Host` | The host and the port of `url`. |
-| `X-ClickHouse-User` | The value of `user`, `user_env` or `user_file` (13). |
-| `X-ClickHouse-Key` | The password from `password_env` or `password_file`. It never goes in a URL, a log line or a span. |
+| `X-ClickHouse-User` | The value of `user`, `user_env` or `user_file` (13). Hune sends it with each value of `auth`. |
+| `X-ClickHouse-Key` | Only with `auth = "password"`: the password from `password_env` or `password_file`. It never goes in a URL, a log line or a span. |
+| `X-ClickHouse-SSL-Certificate-Auth` | Only with `auth = "client_certificate"`: the value `on`. |
 | `Content-Type` | `text/plain; charset=utf-8`. |
 | `Content-Length` | The size of the SQL in bytes. |
 | `User-Agent` | `hune/<version>`. |
 | `traceparent` | Only when `telemetry.enabled = true` and the request has a span (14). |
 
 Hune sends no `Authorization`, no `Accept-Encoding` and no cookie.
+
+With `auth = "client_certificate"`, the header `X-ClickHouse-SSL-Certificate-Auth: on` tells ClickHouse to check the
+client certificate of the TLS session. ClickHouse then reads no password. It accepts the request when the certificate
+holds a name of the user (8.12). These rules of ClickHouse 26.8 apply, and the test C16 of 16.9 proves them:
+
+- A request with this header and `X-ClickHouse-Key` fails with the code 516. Thus Hune never sends a key in this mode.
+- ClickHouse uses the user `default` for a request with no `X-ClickHouse-User`. Thus Hune always sends the user.
+- A request with the certificate and no header `X-ClickHouse-SSL-Certificate-Auth` is a login with a password. It
+  fails with the code 516 for a user that has only a certificate.
+
+The headers of a request with `auth = "client_certificate"`:
+
+```text
+Host: clickhouse:8443
+X-ClickHouse-User: hune
+X-ClickHouse-SSL-Certificate-Auth: on
+Content-Type: text/plain; charset=utf-8
+Content-Length: 412
+User-Agent: hune/0.6.2
+```
 
 | Parameter | Value | Reason |
 |---|---|---|
@@ -4728,7 +4755,8 @@ Hune maps an error by the ClickHouse code, never by the message.
 | 497 `ACCESS_DENIED` | `502 source_access_denied` | `source`, `query_id` |
 | 192 `UNKNOWN_USER`, 193 `WRONG_PASSWORD`, 194 `REQUIRED_PASSWORD`, 516 `AUTHENTICATION_FAILED` | `502 source_misconfigured` | `source` |
 | A failed certificate check (8.6) | `502 source_misconfigured` | `source` |
-| 202, 203, 209, 210, 279; a refused, reset or timed-out connection; a TLS fault other than the certificate check | `503 source_unavailable` | `source` |
+| The server refuses the client certificate, or needs one: the TLS alert `bad_certificate`, `unsupported_certificate`, `certificate_revoked`, `certificate_expired`, `certificate_unknown`, `unknown_ca`, `access_denied` or `certificate_required`, in the handshake or on the read of the answer (8.6) | `502 source_misconfigured` | `source` |
+| 202, 203, 209, 210, 279; a refused, reset or timed-out connection; a TLS fault other than the certificate checks | `503 source_unavailable` | `source` |
 | 394 `QUERY_WAS_CANCELLED`, 735 `QUERY_WAS_CANCELLED_BY_CLIENT` | no answer: the client left (8.9) | none |
 | An answer that breaks 8.4 | `502 source_bad_response` | `source`, `query_id` |
 | 456 `UNKNOWN_QUERY_PARAMETER`, 457 `BAD_QUERY_PARAMETER` (7.6a) | `422 query_error` | `source`, `clickhouse_code`, `query_id` |
@@ -4754,10 +4782,28 @@ Hune maps an error by the ClickHouse code, never by the message.
   `SSL_CERT_FILE` (13.2, rule 5).
 - Hune checks the certificate against `tls.server_name`, a necessary key of an `https` source (13.12). It sends the
   same name in SNI.
-- v1 has no client certificate. No key turns the certificate check off: the `tlsSkipVerify` of Grafana has no
-  equivalent (12).
+- Hune finds the name only in the extension subjectAltName of the server certificate, as RFC 9525 says. It never
+  reads the common name (CN). A certificate that has the name in the CN only fails the check: the source gets
+  `502 source_misconfigured`, and the message holds `certificate is not valid for any names`. Make a new server
+  certificate with the name in subjectAltName. A DNS name and an IP address are both valid there.
+- No key turns the certificate check off or the name check off: the `tlsSkipVerify` of Grafana has no equivalent (12).
+- With `auth = "client_certificate"`, Hune sends a client certificate in the handshake. With `auth = "password"`, Hune
+  sends no client certificate. A source of another kind never sends one.
 - A `url` with the scheme `http` uses no TLS. Section 13 gives the contradictions and the warning for a host that is
-  not a loopback address.
+  not a loopback address. The value `client_certificate` needs an `https` URL (C47).
+
+The client certificate:
+
+- The file of `client_cert_file` holds the certificate of Hune first. The certificates of its chain can follow, in the
+  order of the chain. Hune sends them all in the handshake.
+- The secret `client_key` holds the private key of the first certificate, in one PEM block `PRIVATE KEY` (PKCS #8).
+  The key is an ECDSA key on P-256 or P-384, an Ed25519 key or an RSA key of 2048 to 4096 bits.
+- Hune checks both at start (13.13, C48). It does not check the dates of the certificate: ClickHouse checks them at
+  each handshake.
+- With TLS 1.3, the server checks the client certificate after the end of the handshake of the client. Thus its
+  refusal can come on the first read of the answer. Hune maps it there as in the handshake (8.5).
+- A refused client certificate gives `502 source_misconfigured`, and the source gets the state `misconfigured` (8.11).
+  The message gives the TLS alert or the ClickHouse code. It never holds the key.
 
 A Grafana data source can skip the certificate check. Hune cannot: it uses the HTTP interface with the CA file of the
 server certificate (19.6).
@@ -4879,7 +4925,7 @@ breaks the contract of 8.12. Example: the line `GRANT SELECT ON analytics.* TO h
 |---|---|
 | `unknown` | Before the first result of the probe. |
 | `up` | The probe succeeded, `readonly` is `2`, and each line of `SHOW GRANTS` passes. |
-| `misconfigured` | `readonly` is not `2`; a line of `SHOW GRANTS` fails; the login failed; the certificate check failed; or the probe got code 452, because a key is above a constraint of the profile. |
+| `misconfigured` | `readonly` is not `2`; a line of `SHOW GRANTS` fails; the login failed; the certificate check failed; the server refused the client certificate (8.6); or the probe got code 452, because a key is above a constraint of the profile. |
 | `down` | The probe failed on the link or on the server (a transport fault, a timeout, the class 08, 57P01 to 57P03 or 53300), or a query got `source_unavailable` after a good probe. |
 
 - A query on an `unknown` source waits for the first probe, within `queue_wait`. One probe runs at a time.
@@ -4932,11 +4978,13 @@ CREATE USER IF NOT EXISTS hune
 GRANT SELECT ON analytics.* TO hune;
 ```
 
-The block of the configuration names this account (13). The user name comes from exactly one of `user`, `user_env`
-and `user_file`. The password comes from exactly one of `password_env` and `password_file`, never from the file:
+The block of the configuration names this account (13). The key `auth` gives the login method (8.2). The user
+name comes from exactly one of `user`, `user_env` and `user_file`. With `auth = "password"`, the password comes from
+exactly one of `password_env` and `password_file`, never from the file:
 
 ```hcl
 clickhouse "prod" {
+  auth          = "password"
   user          = "hune"                               # or user_env = "CLICKHOUSE_USER"
                                                         # or user_file = "/run/secrets/clickhouse/user"
   password_file = "/run/secrets/clickhouse/password"    # or password_env = "CLICKHOUSE_PASSWORD"
@@ -4952,6 +5000,60 @@ The example shows only the keys of the account. Section 13 gives the complete bl
 - When the dashboards use dictionaries, add `GRANT dictGet ON analytics.<dictionary> TO hune` for each one. M0 tells
   if this is necessary (18).
 - The operator MAY add `HOST IP '<network of Hune>'` to the user.
+
+An account with a client certificate (`auth = "client_certificate"`) has the same profile and the same grants. Only its
+login changes. The user has the method `ssl_certificate` with a list of names, and no password. ClickHouse accepts the
+login when the CN of the client certificate is one of these names. The SQL below is an example:
+
+```sql
+CREATE USER IF NOT EXISTS hune
+    IDENTIFIED WITH ssl_certificate CN 'hune'
+    DEFAULT DATABASE analytics
+    SETTINGS PROFILE 'hune_readonly';
+
+GRANT SELECT ON analytics.* TO hune;
+```
+
+The same user in a file of `users.d`, for an operator that keeps the users in XML:
+
+```xml
+<clickhouse>
+    <users>
+        <hune>
+            <ssl_certificates>
+                <common_name>hune</common_name>
+            </ssl_certificates>
+            <profile>hune_readonly</profile>
+            <grants>
+                <query>GRANT SELECT ON analytics.*</query>
+            </grants>
+        </hune>
+    </users>
+</clickhouse>
+```
+
+The block of the configuration for this account:
+
+```hcl
+clickhouse "prod" {
+  auth             = "client_certificate"
+  user             = "hune"                                      # the name of the user, not of the certificate
+  client_cert_file = "/run/secrets/clickhouse-client/tls.crt"
+  client_key_file  = "/run/secrets/clickhouse-client/tls.key"    # or client_key_env = "CLICKHOUSE_CLIENT_KEY"
+  database         = "analytics"
+}
+```
+
+- The key `user` is necessary in this mode too. ClickHouse reads the user from the header `X-ClickHouse-User`, never
+  from the certificate. It then checks the names of the certificate against the names of this user (8.3).
+- The keys `password_env` and `password_file` are not permitted in this mode (C46).
+- The HTTPS interface of the server MUST ask for the client certificate and check it. In `openSSL.server` of the
+  server configuration, `caConfig` names the CA file of the client certificates. `verificationMode` is `relaxed` or
+  `strict`. The value `none` makes each login of this mode fail with the code 516.
+- The settings profile has `readonly = 2`, as for a password. Hune sends its settings in each request (8.3), and
+  `readonly = 1` refuses them.
+- The server certificate holds the name of `tls.server_name` in subjectAltName (8.6). Other clients of the same server
+  can accept a name in the CN only, but Hune does not.
 
 The test of 16 logs in as the user `hune` and runs these statements:
 
