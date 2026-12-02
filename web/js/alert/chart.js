@@ -8,7 +8,7 @@ import { computeFieldConfig } from "../fields.js";
 import { baseDisplayNames, displayNames } from "../names.js";
 import { fallbackColor } from "../panels/series.js";
 import { render } from "../panels/timeseries.js";
-import { clear, el } from "../ui.js";
+import { clear, el, emptyState } from "../ui.js";
 import { durationText, keyText, laneBars, stripSegments, utcText } from "./model.js";
 
 /** The colour of each severity: the dashed line of a level and the dot of the level word (30a.8). */
@@ -371,7 +371,9 @@ export function createChart(set, { testid, cls = "", load, lane = false, onOpen 
         chart.draw();
       } catch (error) {
         if (mine === token && !(error && (error.name === "AbortError" || error.code === "aborted"))) {
-          spec = { error };
+          // A read that fails, also after the one retry of a `503 server_busy`: the chart shows the error, as a panel does (30a.21).
+          spec = { error, errorNode: el("div", { class: "panel__overlay", dataset: { kind: "error" } },
+            emptyState({ icon: "error", title: `The request failed: ${(error && error.code) || "network_error"}.`, inline: true })) };
           chart.draw();
         }
       } finally {
