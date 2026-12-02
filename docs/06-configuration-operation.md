@@ -195,7 +195,6 @@ The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4, 29.4a and 29.5 are the compl
 |---|---|---|---|---|---|---|
 | `server.listen` | IP address and port, canonical form, such as `"0.0.0.0:8080"`. The main listener (14.2). | no | V | always | never | `"0.0.0.0:8080"` |
 | `server.ops_listen` | IP address and port, canonical form. The listener of the probes and the metrics (14.2). | no | V | always | never | `"0.0.0.0:9090"` |
-| `server.base_path` | Text of 1 to 128 bytes: `/`, or a path that starts and ends with `/`, with segments of 1 to 64 characters from `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. The prefix of the routes of `server.listen` (section 6). | no | V | always | never | `"/"` |
 | `server.history` | Boolean. The value `true` gives the history of a dashboard of the primary store: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.history` (11.18). A dashboard of a store that is not the primary store has no history, whatever the value (5.18). | no | V | always | never | `true` |
 | `server.export` | Boolean. The value `true` gives the file of the current document of a dashboard: `download=true` on the read of a dashboard (6.14). The value `false` refuses these requests with `403 export_disabled`, and the page shows no Export or Download entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.export` (11.18). The download of one version of the history is part of the history (6.17), and the commands of the command line are not concerned. | no | V | always | never | `true` |
 | `server.query_inspect` | Boolean. The value `true` adds the expanded SQL to the answer of a panel query. The page shows the menu item Inspect. In the mode `authzen`, only a subject with `source.query` and `dashboard.write` gets the SQL (11.21). Make sure that you accept this exposure: the SQL holds the values of the variables. | no | V | optional, default `false` | never | `false` |
@@ -761,7 +760,6 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `redis "<id>".user` | The effective value, also from `user_env` or `user_file`, has 1 to 128 bytes from `!` to `~` and is not `default`. The value `default` gives `expected an ACL user other than "default", found "default"`. Each client that sends no login is this user (8f.14). Another byte gives `expected an ACL user of 1 to 128 bytes from "!" to "~", found "x"`. |
 | `clickhouse "<id>".adhoc_columns` | Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`: a plain column name, with no dot and no map access. No item is repeated, and the comparison is exact and case-sensitive. A bad item gives `expected an item that matches ^[A-Za-z_][A-Za-z0-9_]{0,63}$, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. |
 | A build without the cargo feature `mongo-driver` | Stage 2 refuses each `mongodb` block with the error `mongodb "<id>": this build has no MongoDB driver`. The error has the line of the block. The modes of the store commands and of `import-grafana` do not make this check (13.18). |
-| `server.base_path` | The rule of 13.8. |
 | A URL | `url`, `access.pdp.url` and `telemetry.otlp_endpoint` parse as absolute URLs in canonical form, with the parts that their row permits. |
 | A whole number of seconds | `access.identity.max_age`, `access.identity.clock_skew` and `max_execution_time` of each source block (13.4). |
 | The PEP configuration and the action document | In the mode `authzen`, Hune builds the `PepConfig` of 11.10 and calls `PepConfig::check`. It builds the action document of 11.18 with `ActionDocumentBuilder::build`. Neither call uses the network. |
@@ -891,7 +889,6 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
 | C94 | `alerting.quick_silence`, `alerting.max_silence` | The silence of a card is at most the longest silence. | ``alerting.quick_silence, alerting.max_silence: `alerting.quick_silence` ("336h") is more than `alerting.max_silence` ("168h"): the Silence button of a card would make a silence that the route refuses`` |
 | C95 | `alerting.max_series`, `alerting.max_cells` | A series or an item holds one cell at least, so the series are at most the cells. | ``alerting.max_series, alerting.max_cells: `alerting.max_series` (5000) is more than `alerting.max_cells` (1000): a series holds one cell at least`` |
-| C96 | `alerting.public_url`, `server.base_path` | The path of the URL, followed by `/`, equals `server.base_path`. Thus the link of a message reaches the page of the alerts. | ``alerting.public_url, server.base_path: the path of `alerting.public_url` ("https://hune.example.org") followed by "/" is "/", but `server.base_path` is "/dashboards/"; give the URL "https://hune.example.org/dashboards"`` |
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
@@ -901,7 +898,7 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 | C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
+The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C95 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
 
 A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
 
@@ -956,7 +953,7 @@ A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. W30 co
 ### 13.16 Example file LOCAL
 
 This is the output of `hune print-reference --format hcl --profile local`: the volume backend, the mode `open` and no
-telemetry. The file of 17.6 starts from this file and sets `server.base_path = "/dashboards/"`.
+telemetry. The file of 17.6 starts from this file.
 
 ```hcl
 # Hune configuration, profile local: volume storage, access mode open, no telemetry.
@@ -965,7 +962,6 @@ telemetry. The file of 17.6 starts from this file and sets `server.base_path = "
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024
@@ -1035,7 +1031,6 @@ This is the output of `hune print-reference --format hcl --profile distributed`:
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024
@@ -1302,7 +1297,6 @@ The complete output for the file of 13.16:
 ```text
 server.listen = "0.0.0.0:8080"  # file
 server.ops_listen = "0.0.0.0:9090"  # file
-server.base_path = "/"  # file
 server.query_inspect = false  # default
 server.repeat_max_per_panel = 24  # default
 server.repeat_max_per_section = 12  # default
@@ -1644,7 +1638,7 @@ current file (14.18).
 
 | Property | `server.listen` | `server.ops_listen` |
 |---|---|---|
-| Routes | The pages, the static files, the API and the ProcurAuth routes of section 6, below `server.base_path`. | `GET` and `HEAD` of `/livez`, `/readyz` and `/metrics`. No base path. |
+| Routes | The pages, the static files, the API and the ProcurAuth routes of section 6, from the root `/`. A proxy can publish them under one or more path prefixes (12.6a). | `GET` and `HEAD` of `/livez`, `/readyz` and `/metrics`. No path prefix. |
 | Token in the mode `authzen` | On each route except the action document (11.29). | None. |
 | Clients | The proxy or the edge. | The container platform and the monitoring. |
 | Limits | 12.16. | 64 connections, 10 s to read the headers, no body. |
@@ -2197,15 +2191,15 @@ In each case, except the last one, `/readyz` stays 200 after the first load (14.
 
 1. Copy the directory `deploy/compose/volume/` of the release to the host. It holds `compose.yaml` and `config.hcl`
    (17.6).
-2. Edit `config.hcl`: the source, the user, the database and `server.base_path`. Keep its secret paths.
+2. Edit `config.hcl`: the source, the user and the database. Keep its secret paths.
 3. Create the ClickHouse account of 8.12.
 4. Make the directories `dashboards` and `secrets` and the two secret files with the commands of 17.6.
 5. Make sure that only the user 65532 of the host can read each secret file (12.10).
 6. Run `docker compose run --rm hune check-config -c /etc/hune/config.hcl`. Correct each error.
 7. Start the container: `docker compose up -d`.
 8. Find the log line `server.ready`. The container health check must show "healthy".
-9. Add the nginx location of 12.6, then reload nginx.
-10. Open the base path in a browser.
+9. Add the nginx location of 12.6, then reload nginx. The location removes the prefix, for example `/hune/` (12.6a).
+10. Open the address of the prefix in a browser, for example `https://<host>/hune/`.
 
 To bring the Grafana dashboards, follow section 15.
 

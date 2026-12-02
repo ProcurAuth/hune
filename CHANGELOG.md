@@ -6,6 +6,19 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 
 ## Unreleased
 
+### Removed (breaking)
+
+- `BREAKING:` The key `server.base_path` and the check C96. Hune serves each route from the root `/`, and the proxy removes the path prefix (6.1, 12.6a). One Hune can thus have two or more prefixes at the same time, for example `/hune/` and `/grafana/`. A file with the key stops the start with `server.base_path: unknown attribute`.
+- To update, remove the key from the file. Add `/` at the end of the URL of `proxy_pass` in each nginx `location` of Hune, so that nginx removes the prefix. Change the proxy and the binary in the same step. The old binary needs the prefix in the path, and the new binary needs the path without it. Stop the old instances before the new instances start. In the mode `authzen`, the edge reads the action document at `/.well-known/procurauth/actions` of Hune, with no prefix.
+
+### Changed (breaking)
+
+- `BREAKING:` The option `--link-prefix` of `import-grafana` takes the old prefix only, for example `/grafana/` (15.2). The importer rewrites each link `/grafana/d/<uid>` to `./d/<uid>`. The nginx maps of `--nginx-map` hold no prefix, and they have a line only for a uid that the importer changed (15.17). The report has `report_version` 2: `link_prefix` is a text, and `redirects` holds relative paths (15.11).
+
+### Changed
+
+- The `<base href>` of the shell comes from the path of the request: `./` at the root and `../` for each more level (6.25). The page thus stays under the prefix of its address. The answer of a create has the header `Location: dashboards/<uid>` or `alerts/<uid>`, relative to the request (6.4).
+
 ### Added
 
 - `BREAKING:` Each configuration file needs the block `alerting` (29.1). A file without it stops the start with `alerting: missing block`. Before the update, add `alerting { enabled = false }` to the file, and give the new pods their own configuration object (14.18, 26.17).
@@ -18,6 +31,7 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - With the block `alerting.postgres`, the leader loop makes the schema of the state database. The wait of this work never delays `/readyz` (26.1a, 26.16). The events `store.schema.*` have the field `block`.
 - The body of `/readyz` has the member `alerting`: `off`, `leader`, `follower` or `paused`. It never changes the status (26.16). When the module is on, `/metrics` has the metrics `hune_alert_*` (26.20).
 - The command `hune check-files --config <path>` checks the files of each volume with the checks of the start, before a deploy (13.19a). It writes each fault of each file on one line, and the exit code is 1 when it finds a fault. It reads no secret and no CA file, writes nothing and uses no network.
+- A link of a document can start with `./`. Such a link is relative to the root of Hune, so it works under each path prefix (4.23, rule 5). A text panel accepts the same links (9.19b).
 
 ## 0.6.2 - 2026-12-02
 

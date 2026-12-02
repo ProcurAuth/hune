@@ -43,7 +43,7 @@
   </div>
 </header>
 <main id="main">
-<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.6.2</span> Run it in production</p><h1>Operations</h1><p class="lede">The service, the stores, the logs and metrics, the limits, the upgrade and the steps to find a problem.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#run-it">Run it</a></li><li><a href="#network">Network</a></li><li><a href="#health">Health</a></li><li><a href="#logs-and-telemetry">Logs and telemetry</a></li><li><a href="#limits">Limits</a></li><li><a href="#stop">Stop</a></li><li><a href="#a-kafka-or-redpanda-source">A Kafka or Redpanda source</a></li><li><a href="#a-prometheus-source">A Prometheus source</a></li><li><a href="#a-mysql-or-mariadb-source">A MySQL or MariaDB source</a></li><li><a href="#a-redis-keydb-or-valkey-source">A Redis, KeyDB or Valkey source</a></li><li><a href="#alerting">Alerting</a></li><li><a href="#backup-and-restore">Backup and restore</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#find-a-problem">Find a problem</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/OPERATIONS.md"><code>docs/OPERATIONS.md</code></a> in the repository.</p><p>This document is for the operator of Hune. Part 6 of the <a href="specification.html">specification</a> has the full rules (sections 13 and 14).</p>
+<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.6.2</span> Run it in production</p><h1>Operations</h1><p class="lede">The service, the stores, the logs and metrics, the limits, the upgrade and the steps to find a problem.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#run-it">Run it</a></li><li><a href="#network">Network</a></li><li><a href="#path-prefixes">Path prefixes</a></li><li><a href="#health">Health</a></li><li><a href="#logs-and-telemetry">Logs and telemetry</a></li><li><a href="#limits">Limits</a></li><li><a href="#stop">Stop</a></li><li><a href="#a-kafka-or-redpanda-source">A Kafka or Redpanda source</a></li><li><a href="#a-prometheus-source">A Prometheus source</a></li><li><a href="#a-mysql-or-mariadb-source">A MySQL or MariaDB source</a></li><li><a href="#a-redis-keydb-or-valkey-source">A Redis, KeyDB or Valkey source</a></li><li><a href="#alerting">Alerting</a></li><li><a href="#backup-and-restore">Backup and restore</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#find-a-problem">Find a problem</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/OPERATIONS.md"><code>docs/OPERATIONS.md</code></a> in the repository.</p><p>This document is for the operator of Hune. Part 6 of the <a href="specification.html">specification</a> has the full rules (sections 13 and 14).</p>
 <h2 id="run-it"><a class="self" href="#run-it">Run it</a></h2>
 <p>Hune runs as one process: <code>hune serve -c &lt;file&gt;</code>. The release archive has a <code>Dockerfile</code> for a local image and the folder <code>deploy/</code>. The folder holds Docker Compose files for the two topologies and Kubernetes manifests. The project publishes no container image.</p>
 <div class="tablewrap"><table><thead><tr><th scope="col">Topology</th><th scope="col">Store</th><th scope="col">Instances</th><th scope="col">Folder</th></tr></thead><tbody><tr><th scope="row">Local</th><td data-label="Store">A volume (a folder)</td><td data-label="Instances">One writer process</td><td data-label="Folder"><code>deploy/compose/volume/</code></td></tr><tr><th scope="row">Distributed</th><td data-label="Store">PostgreSQL</td><td data-label="Instances">Two or more</td><td data-label="Folder"><code>deploy/compose/postgres/</code> and <code>deploy/kubernetes/</code></td></tr></tbody></table></div>
@@ -54,7 +54,37 @@
 <p>With a volume, also run <code>hune check-files -c &lt;file&gt;</code>. It reads the files of each volume with the checks of the start, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it on the files of a commit. Mount the files at the <code>path</code> of each volume block. The exit code is 0 when each file is valid, and 1 for a fault.</p>
 <h2 id="network"><a class="self" href="#network">Network</a></h2>
 <p>Hune has two listeners. <code>server.listen</code> serves the page and the API. <code>server.ops_listen</code> serves <code>/livez</code>, <code>/readyz</code> and <code>/metrics</code> and needs no token. Keep the ops port on a private network. Both listeners speak plain HTTP, so a proxy ends TLS.</p>
-<p>In the mode <code>open</code>, a reverse proxy must authenticate each request. Put it in front of the whole base path. The link from the proxy to Hune must stay on a private network. <code>server.base_path</code> sets the prefix. The proxy must keep the full path.</p>
+<p>In the mode <code>open</code>, a reverse proxy must authenticate each request. Put it in front of each path prefix of Hune. The link from the proxy to Hune must stay on a private network.</p>
+<h2 id="path-prefixes"><a class="self" href="#path-prefixes">Path prefixes</a></h2>
+<p>Hune serves each route from the root <code>/</code>, and the configuration has no prefix. The proxy publishes Hune under a path prefix and removes the prefix of each request. Two or more prefixes can lead to the same Hune at the same time. Section 12.6a of the specification has the rules.</p>
+<ul><li>End each prefix with <code>/</code>, and end the URL of <code>proxy_pass</code> with <code>/</code>. Then nginx removes the prefix. It also sends the address with no final <code>/</code> to the address with it.</li><li>Give each prefix the same access lines.</li><li>Keep the header <code>Host</code>, or set <code>X-Forwarded-Host</code>. The write guard compares the host of <code>Origin</code> with it.</li><li>Do not send <code>X-Forwarded-Prefix</code>. Hune does not read it.</li><li>Hune sets no cookie and sends no redirect. The login and its cookie belong to the proxy or to the edge.</li><li><code>alerting.public_url</code> is the one address with a prefix. It is the link of the messages of the alerts.</li></ul>
+<p>The same Hune under <code>/hune/</code> and under <code>/grafana/</code>:</p>
+<div class="code-wrap"><span class="label">nginx</span><pre data-copy tabindex="0" aria-label="Code example: nginx"><code>upstream hune {
+    server hune:8080;
+    keepalive 16;
+}
+
+location /hune/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+
+location /grafana/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}</code></pre></div>
+<p>The address <code>/hune/d/nodes</code> and the address <code>/grafana/d/nodes</code> show the same dashboard. Each page stays under the prefix of its address. A location that keeps the prefix is an error: the page shows "This address does not exist." and does not load its files.</p>
+<p>The two prefixes share the storage of the browser, so a draft shows under both. Two different instances of Hune on one host name share it too. To keep their drafts apart, give each instance its own host name.</p>
+<p>In the mode <code>authzen</code>, the edge maps <code>/.well-known/procurauth/</code> of the origin to the same path of Hune, with no prefix.</p>
+<p>After the import from Grafana, <code>/grafana/</code> can lead to Hune for 6 months. The nginx maps of <code>hune import-grafana --nginx-map</code> then send a changed uid and a short link of Grafana to their new address (section 15.17).</p>
 <h2 id="health"><a class="self" href="#health">Health</a></h2>
 <div class="tablewrap"><table><thead><tr><th scope="col">Route</th><th scope="col">Answer</th></tr></thead><tbody><tr><th scope="row"><code>/livez</code></th><td data-label="Answer"><code>200</code> while the process runs. The command <code>hune health -c &lt;file&gt;</code> calls it.</td></tr><tr><th scope="row"><code>/readyz</code></th><td data-label="Answer"><code>503</code> during the schema work, before the first load of the catalog and after the stop signal, else <code>200</code>. The body is JSON. A source that is down never makes it fail. With the alert module, the member <code>alerting</code> gives <code>off</code>, <code>leader</code>, <code>follower</code> or <code>paused</code>, and it never changes the status.</td></tr><tr><th scope="row"><code>/metrics</code></th><td data-label="Answer">The Prometheus text format.</td></tr></tbody></table></div>
 <p>The metrics have the prefix <code>hune_</code>. They count requests, query time and rows for each source, the queue wait, the store state and the PDP calls. The metrics <code>hune_alert_*</code> give the leader, the runs, the incidents and the messages of the alerts (26.20).</p>

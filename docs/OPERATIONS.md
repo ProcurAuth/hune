@@ -25,7 +25,53 @@ With a volume, also run `hune check-files -c <file>`. It reads the files of each
 
 Hune has two listeners. `server.listen` serves the page and the API. `server.ops_listen` serves `/livez`, `/readyz` and `/metrics` and needs no token. Keep the ops port on a private network. Both listeners speak plain HTTP, so a proxy ends TLS.
 
-In the mode `open`, a reverse proxy must authenticate each request. Put it in front of the whole base path. The link from the proxy to Hune must stay on a private network. `server.base_path` sets the prefix. The proxy must keep the full path.
+In the mode `open`, a reverse proxy must authenticate each request. Put it in front of each path prefix of Hune. The link from the proxy to Hune must stay on a private network.
+
+## Path prefixes
+
+Hune serves each route from the root `/`, and the configuration has no prefix. The proxy publishes Hune under a path prefix and removes the prefix of each request. Two or more prefixes can lead to the same Hune at the same time. Section 12.6a of the specification has the rules.
+
+- End each prefix with `/`, and end the URL of `proxy_pass` with `/`. Then nginx removes the prefix. It also sends the address with no final `/` to the address with it.
+- Give each prefix the same access lines.
+- Keep the header `Host`, or set `X-Forwarded-Host`. The write guard compares the host of `Origin` with it.
+- Do not send `X-Forwarded-Prefix`. Hune does not read it.
+- Hune sets no cookie and sends no redirect. The login and its cookie belong to the proxy or to the edge.
+- `alerting.public_url` is the one address with a prefix. It is the link of the messages of the alerts.
+
+The same Hune under `/hune/` and under `/grafana/`:
+
+```nginx
+upstream hune {
+    server hune:8080;
+    keepalive 16;
+}
+
+location /hune/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+
+location /grafana/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+```
+
+The address `/hune/d/nodes` and the address `/grafana/d/nodes` show the same dashboard. Each page stays under the prefix of its address. A location that keeps the prefix is an error: the page shows "This address does not exist." and does not load its files.
+
+The two prefixes share the storage of the browser, so a draft shows under both. Two different instances of Hune on one host name share it too. To keep their drafts apart, give each instance its own host name.
+
+In the mode `authzen`, the edge maps `/.well-known/procurauth/` of the origin to the same path of Hune, with no prefix.
+
+After the import from Grafana, `/grafana/` can lead to Hune for 6 months. The nginx maps of `hune import-grafana --nginx-map` then send a changed uid and a short link of Grafana to their new address (section 15.17).
 
 ## Health
 

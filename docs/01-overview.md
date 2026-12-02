@@ -234,7 +234,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D60 | Milestones M0 to M7. The use of Hune in place of Grafana starts after M4, in volume storage and mode `open`. | 1.6, 15, 18 |
 | D61 | Unused. | 18, 19 |
 | D62 | Out of scope: the alert rules, contact points and policies of Grafana, MongoDB (until the milestone MMG, 18.10b), annotations other than the query annotations of 4.5b, library panels, organisations, teams, plugins, public dashboards, short links. | 1.4, 1.7 |
-| D63 | URL contract: `/d/<uid>/<slug>`; query names `from`, `to`, `var-<name>`, `refresh`, `viewPanel`; `server.base_path`; relative URLs; an nginx `map` for the old Grafana URLs. | 6, 9, 15 |
+| D63 | URL contract: `/d/<uid>/<slug>`; query names `from`, `to`, `var-<name>`, `refresh`, `viewPanel`. No path prefix in the configuration: Hune serves the root, the proxy removes each prefix, and one Hune can have two or more prefixes. Relative URLs only, with a `<base href>` from the depth of the path of the request; a relative `Location`; `alerting.public_url` is the one absolute URL. An nginx `map` with no prefix for the old Grafana URLs. | 6, 9, 12.6a, 15 |
 | D64 | Time model: the browser resolves relative times to epoch milliseconds; the server gets absolute values and checks `from < to`; `timezone` is `browser` or `utc`. | 4.4, 4.6, 7, 9 |
 | D65 | API: the specification lists every route; errors are `{"error": {"code", "message", "retryable"}}` with a closed code table; the API has no version. | 6 |
 | D66 | Backup and restore: `hune export` and `hune import`; volume also by file copy or git; PostgreSQL also by CloudNativePG backups; CI restore drill. The tools carry the alert documents, never the state of alerting. | 5.38, 5.39, 5.41, 16, 22.20 |
@@ -473,7 +473,7 @@ A task that waits for a permit counts this wait against the deadline of its requ
 | Main | `server.listen` | The page, the static files, the API, `/.well-known/procurauth/actions`, `/.well-known/procurauth/resources` | Required on every route except the action document (section 11) |
 | Ops | `server.ops_listen` | `/livez`, `/readyz`, `/metrics` only | No token. The ops port MUST NOT be reachable through the edge. |
 
-Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6) and the page route `/alerts` (30a.2). It maps 23 more routes with `alerting.enabled = true` (30.3). All paths of the main listener are relative to `server.base_path`.
+Both listeners speak HTTP/1.1 through `hyper` 1.x. An own router maps about 30 routes (section 6) and the page route `/alerts` (30a.2). It maps 23 more routes with `alerting.enabled = true` (30.3). Each path of the main listener starts at the root `/`. A proxy can publish the listener under one or more path prefixes and removes the prefix (6.1, 12.6a).
 
 ### 3.9 Caches
 
@@ -564,14 +564,13 @@ Import of one document in the editor (section 10): the browser reads a file of f
  browser
     |  HTTPS
     v
- nginx (auth_request, prefix /dashboards/)        compose host
-    |  HTTP, full path (prefix kept)
+ nginx (auth_request, prefix /hune/)              compose host
+    |  HTTP, prefix removed: /hune/d/x -> /d/x
     v
  +------------------------------------------+
  | hune serve (one process, uid 65532)     |
  |   server.listen      0.0.0.0:8080        | <-- page and API
  |   server.ops_listen  0.0.0.0:9090        | <-- hune health, Prometheus
- |   server.base_path = "/dashboards/"      |
  |   access.mode = "open"                   |
  +--------------+----------------+----------+
                 |                |
@@ -581,7 +580,7 @@ Import of one document in the editor (section 10): the browser reads a file of f
    (bind mount; git optional)
 ```
 
-One process holds the lock of the volume. The ops port is on the compose network only. The proxy nginx holds the login for the whole prefix. It sends the full path, and Hune serves it below `server.base_path` (section 6).
+One process holds the lock of the volume. The ops port is on the compose network only. The proxy nginx holds the login for the whole prefix. It removes the prefix, and Hune serves the path from its root (6.1, 12.6a).
 
 ### 3.16 Topology DISTRIBUTED
 

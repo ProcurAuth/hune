@@ -12,7 +12,11 @@ the display filter.
 
 - The front end is native ES modules (ES2022), HTML and CSS. It has no framework, no bundler, no npm and no build step.
   The files in `web/` are the files that the browser runs.
-- The page calls only the API of section 6, with relative URLs.
+- The page calls only the API of section 6, with relative URLs. Each URL that the page makes is relative to the
+  `<base href>` of the shell. This applies to a fetch, a static file, a link, a history entry and a module. No text of
+  the code of the page starts an address with `/`, and the page never names the path prefix of the proxy (6.1). A
+  history entry can keep the path of the current address (9.5). The one exception is a URL of a document, which the
+  author writes (4.23).
 - The page puts text from a dashboard or a result in the DOM only with `textContent`, attribute setters or a canvas. Hune code never uses `innerHTML`, `outerHTML` or `insertAdjacentHTML` with such text. The copied modules of
   9.24 escape text with `util.escapeHtml` where they make HTML.
 - The page is in English only. It has no translation framework.
@@ -227,11 +231,13 @@ file of `web/` stays in one of the directories of this layout.
   holds the whole file or the whole copy. A `HEAD` gets the headers of the `GET` with the same `Accept-Encoding`.
 - The shell, the API answers and the errors are never compressed (12.8a). With `server.compress_static = false`, no
   answer is compressed, and the proxy can compress.
-- At start, the server makes the shell from `shell.html`. It replaces the marker `{{base_path}}` with
-  `server.base_path`, HTML-escaped, and the marker `{{build}}` with the build hash. It also replaces `{{version_text}}`
-  and `{{version_title}}` with the version line of the header and its title (9.6). These two texts have only the
-  characters `A-Z`, `a-z`, `0-9`, space and `.,:;+()_-`, so they are safe in the JSON string. The result does not change
-  while the process runs.
+- At start, the server makes the shell from `shell.html`. It replaces the marker `{{build}}` with the build hash. It
+  also replaces `{{version_text}}` and `{{version_title}}` with the version line of the header and its title (9.6).
+  These two texts have only the characters `A-Z`, `a-z`, `0-9`, space and `.,:;+()_-`, so they are safe in the JSON
+  string. These parts do not change while the process runs.
+- The marker `{{base}}` becomes the relative path `R` of 6.25 at each request: `./` or `../` one or more times. `R`
+  holds only `.` and `/`, so it needs no escape. The server keeps the shell as the part before the marker and the part
+  after it, and it joins `R` between them.
 - The marker `{{preload}}` becomes the links `modulepreload` of the route (9.6). The server makes four shells at start.
   One is for `/`, one is for `/d/{uid}[/{slug}]`, one is for `/alerts` (30a.2), and one is for the status 404.
 
@@ -269,11 +275,12 @@ Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'
 
 ### 9.5 URL contract and routing
 
-The paths are relative to `server.base_path` (6.1):
+The paths are relative to the root of Hune: the `<base href>` of the shell (6.1, 6.25). Under the prefix `/hune/`,
+the path `d/nodes` is the address `/hune/d/nodes`.
 
 | Path | Page |
 |---|---|
-| empty (the base path itself) | List page (9.7) |
+| empty (the root itself) | List page (9.7) |
 | `d/<uid>` | Dashboard page (9.8) |
 | `d/<uid>/<slug>` | Dashboard page (9.8) |
 | `alerts` | Alerts page (30a.2) |
@@ -321,12 +328,17 @@ An `interval` variable writes one `var-<name>` with the text of the option, or `
   for one panel, `viewPanel`. A name at the default is not in it. A user copies the address from the address bar.
   Hune has no short link and no public dashboard.
 - A copied address does not fix a value that equals the default. When the document changes a default, an old address shows the new default.
-- During 6 months after the cutover, an nginx `map` sends `/grafana/d/<old uid>/...` to the new prefix (15). The query
-  names `from`, `to`, `timezone`, `var-<name>`, `refresh` and `viewPanel` are the names of Grafana.
+- During 6 months after the cutover, the prefix `/grafana/` leads to Hune too (15.15). An nginx `map` sends
+  `/grafana/d/<old uid>/...` to the new uid when the importer changed the uid (15.17). The query names `from`, `to`,
+  `timezone`, `var-<name>`, `refresh` and `viewPanel` are the names of Grafana.
 
 `main.js` maps the location to the list page, to the dashboard page, or to the page "This address does not exist.". The entry redirect of 9.7 can replace the list page with a dashboard page.
 A link of the page is an `<a href>` with a relative URL. A click with no modifier key changes the view with
 `history.pushState` and no reload. A click with a modifier key keeps the action of the browser.
+
+Each history entry of the page has a URL under the root of Hune. The page makes it from a relative path and the base
+URL: `new URL(path, document.baseURI)`. Or it keeps the path of the current address and changes only the query or the
+fragment. Thus `pushState` and `replaceState` never write a path outside the prefix of the address bar.
 
 The names `viewPanel`, `edit`, `editPanel` and `editview` can be in one URL. Then rule 1 of 10.2a gives one state, and the page removes the names that this state does not use.
 A `viewPanel`, an `editPanel` or an `editview` with an unknown value is removed in the same way, with a notice.
@@ -375,7 +387,7 @@ The name `timezone`:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <base href="{{base_path}}">
+  <base href="{{base}}">
   <title>Hune</title>
   <link rel="icon" href="static/{{build}}/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="static/{{build}}/fonts/inter/InterVariable-main.woff2" as="font" type="font/woff2" crossorigin>
@@ -440,7 +452,9 @@ The page never preloads a module that it loads with `import()`: the panel module
 The page starts in this order:
 
 1. `boot_theme.js` sets `data-theme` (9.25). The attribute `data-hune-hold` holds the first paint until step 5 ends.
-2. `main.js` reads the boot block and builds the header with the version line. It starts to load the font Inter (weights 400 and 500), the file `icons.svg` and the module of the route. It calls `GET api/session` (6.10).
+2. `main.js` sets the attribute `href` of `<base>` to `document.baseURI`, the absolute base URL, before the router
+   writes a history entry. The HTML standard keeps the base URL of the element when the address changes, and this step
+   makes each browser do the same. Then `main.js` reads the boot block and builds the header with the version line. It starts to load the font Inter (weights 400 and 500), the file `icons.svg` and the module of the route. It calls `GET api/session` (6.10).
 3. `401` gives the full page "You are not signed in, or your session ended. Reload the page.". The edge does the
    login, not Hune.
 4. Another failure gives the full page "Hune does not answer." with a "Retry" button.
@@ -798,7 +812,7 @@ The list of a link of the kind `dashboards`:
 
 The URL of a link:
 
-- The URL of a dashboard item is `d/<uid>/<slug>` under the base path (9.5).
+- The URL of a dashboard item is the relative path `d/<uid>/<slug>` (9.5).
 - `keep_time` = `true` adds `from=<from>&to=<to>`. The two values are those that the URL of the page holds now (9.5). Grafana also adds `timezone=<zone>`. The URL of Hune has no zone member, so the page does not add it (paper, V7).
 - `include_vars` = `true` adds `var-<name>=<value>` for each variable, in document order, as 9.5 writes them. This is the text of the token `${__all_variables}` (9.18).
 - The page puts the added names at the end of the query. It writes `?` before the first name when the URL has no query, and `&` when it has one. It puts them before a fragment that starts with `#`. Grafana puts them after the fragment: this is a known difference (paper, V7).
@@ -2324,13 +2338,13 @@ Each mapping also has the members `text` and `color`. At least one of them is no
   `c%26d` in Hune. Grafana writes `${<name>}` of a multi variable as `{a b,c}`. Grafana 12 writes `${__url_time_range}`
   as `from=<ISO time>&to=<ISO time>&timezone=<zone>`, and Hune keeps the epoch milliseconds. A `text` field with a date
   unit gives the time of its text in Grafana, and `NaN` in Hune.
-- After the replacement, the URL MUST start with `/`, `?`, `#`, `http://` or `https://`, the rule of the prefix of 4.23
-  (`FE-09`). It MUST NOT start with `//` or `/\`, because a browser reads `/\` as `//`. The scheme compares with ASCII
+- After the replacement, the URL MUST start with `./`, `/`, `?`, `#`, `http://` or `https://`, the rule of the prefix
+  of 4.23 (`FE-09`). It MUST NOT start with `//`, `/\`, `.//` or `./\`, because a browser reads `\` as `/`. The scheme compares with ASCII
   letters folded to lower case. Another URL gives no link: the cell shows plain text, and the page writes a warning in
   the console.
 - `target_blank: true` gives `target="_blank"` and `rel="noopener noreferrer"`. Else the link opens in the same tab.
-- The importer rewrites the links to `/grafana/d/<uid>` with its option `--link-prefix` (15). It removes each U+FEFF of
-  a URL (15.6).
+- The importer rewrites the links to `/grafana/d/<uid>` with its option `--link-prefix` (15.17). The new link is
+  `./d/<uid>`, relative to the root of Hune, so it works under each prefix. It removes each U+FEFF of a URL (15.6).
 
 ### 9.19 Panel types and their options
 
@@ -2846,7 +2860,7 @@ The inline rules:
 Links. The rules are these:
 
 1. The form is `[text](destination)`, with no space before `(`. The destination has 1 to `MD_MAX_URL_BYTES` characters. Each character is a printable ASCII character (U+0021 to U+007E) and is not `(` or `)`. It has no title and no angle brackets. The text of the link has at least one character. A text that breaks this rule stays as text.
-2. The destination MUST pass the check of 4.23 and 9.18, with the prefixes as the server reads them. It starts with `/`, `?`, `#`, `http://` or `https://`. The prefixes are case sensitive: the destination `HTTP://a.example` is not a link. It does not start with `//` or `/\`.
+2. The destination MUST pass the check of 4.23 and 9.18, with the prefixes as the server reads them. It starts with `./`, `/`, `?`, `#`, `http://` or `https://`. The prefixes are case sensitive: the destination `HTTP://a.example` is not a link. It does not start with `//`, `/\`, `.//` or `./\`.
 3. A link holds no other link. The text of a link holds text, emphasis, strong and code. A `[text]` that holds a link stays as text.
 4. An autolink starts at `http://` or `https://`. The character before MUST NOT be a letter or a digit. The place MUST NOT be in the text of a link, or after a `[` that is still open.
    - It ends before the first character that is not printable ASCII, or is `<`.

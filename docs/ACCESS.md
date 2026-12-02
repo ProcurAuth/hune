@@ -29,7 +29,7 @@ Before the first start, the operator and Hune exchange these facts.
 | The longest life of a token, and the clock skew | Operator to Hune | `access.identity.max_age`, `access.identity.clock_skew` |
 | The URL and the credential of the PDP | Operator to Hune | `access.pdp.url`, `access.pdp.token_env` or `token_file` |
 
-With `server.base_path = "/"`, Hune serves the action document at the root. With another base path, the edge maps `/.well-known/procurauth/` to that path.
+Hune serves the action document at the root of its listener. When the proxy publishes Hune under a path prefix, the edge maps `/.well-known/procurauth/` of the origin to the same path of Hune, with no prefix. The origin has one action document, also when two prefixes lead to the same Hune.
 
 ## An example
 

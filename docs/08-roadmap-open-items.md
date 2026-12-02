@@ -568,6 +568,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.41p | The security choices of the Prometheus source | Open question |
 | 19.41r | The security choices of the Redis source | Open question |
 | 19.42 | The security choices of the MySQL source | Open question |
+| 19.43 | The path prefix: links of a document, the old prefix of Grafana, the importer report and the browser storage | Open question |
 | 33 | The open items and the decisions of the alert module (33.1 and next) | Open question, settled by default, or decided |
 
 ### 19.2 Unused
@@ -1532,6 +1533,24 @@ The design of section 8e and of 7.60 to 7.69 has choices that no review of real 
 | The cancel | `KILL QUERY` on a short connection of the same account, then a close. | 8e.8 |
 | The versions | MySQL 8.4 and newer, MariaDB 11.4 and newer. Another product of the protocol is refused. | 8e.15 |
 | The importer | No Grafana target maps to a `mysql` block, because no measured dashboard reads MySQL. | 15.6 |
+
+### 19.43 The path prefix
+
+The owner asked that Hune works under a path prefix with no prefix in the configuration (D63). The text of 6.1, 6.25,
+9.5, 9.6, 12.6a and 15.17 gives the rules. The owner did not set the points below. The owner MUST read them again.
+
+- The links of a document. A link can start with `./`, relative to the root of Hune (4.23, rule 5). The importer
+  writes `./d/<uid>` for an old link of Grafana. The other option keeps only absolute links: then each stored link
+  names one public prefix, and `--link-prefix` needs the new prefix again.
+- The old prefix of Grafana. From T, `/grafana/` leads to the same Hune for 6 months, and the maps redirect only a
+  changed uid and a short link (15.15, 15.17). The other option sends each `/grafana/` address to `/hune/` with a
+  redirect. Then the people never copy a `/grafana/` address, which stops at T + 6 months.
+- The report of the importer. The members `link_prefix` and `redirects` change form, so `report_version` is 2 (15.11).
+- The browser storage. Two prefixes on one origin share `localStorage`. This is right for one Hune. Two instances on
+  one host name share the drafts of a uid (12.6a). A key from the base URL would split the
+  drafts of one Hune under two prefixes. Thus the text only advises one host name for each instance.
+
+Open question: are these choices right? Default today: the text of the sections above.
 
 ## 20. Glossary and references
 

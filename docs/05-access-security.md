@@ -159,7 +159,7 @@ Before the integration, the operator and Hune exchange the facts of P 10.0.
 | Fact | Direction | Key or value |
 |---|---|---|
 | The id of the service | Hune to the operator | The value of `access.identity.audience`. |
-| The origin of the action document | Hune to the operator | The origin of the edge in front of `server.listen`. The document is at `server.base_path` followed by `.well-known/procurauth/actions`. |
+| The origin of the action document | Hune to the operator | The origin of the edge in front of `server.listen`. Hune serves the document at `/.well-known/procurauth/actions` of `server.listen`. |
 | The name of the token header | Operator to Hune | `access.identity.header` |
 | The issuer | Operator to Hune | `access.identity.issuer` |
 | The public keys of the edge | Operator to Hune | `access.identity.public_keys`, `public_keys_env` or `public_keys_file` |
@@ -168,8 +168,10 @@ Before the integration, the operator and Hune exchange the facts of P 10.0.
 | The URL of the PDP | Operator to Hune | `access.pdp.url`, `url_env` or `url_file` |
 | The credential of Hune for the PDP | Operator to Hune | `access.pdp.token_env` or `token_file` |
 
-P 5.1 puts the action document at the root of the origin. With `server.base_path = "/"`, Hune serves it there. With
-another base path, the edge maps the path `/.well-known/procurauth/` of the service origin to that base path.
+P 5.1 puts the action document at the root of the origin. Hune serves it at the root of `server.listen`. A proxy can
+publish Hune under a path prefix (12.6a). Then the edge maps the path `/.well-known/procurauth/` of the service origin
+to the same path of Hune, with no prefix. The origin has one action document, also when two prefixes lead to the same
+Hune.
 
 ### 11.8 The identity token
 
@@ -1494,8 +1496,8 @@ account of Hune. The mode `open` is thus safe only behind a proxy that authentic
 
 With `alerting.enabled = true` and a primary store, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel. With `storage.read_only = true`, each request can silence each alert and send a test through each channel (27.17).
 
-The mode `open` fits a deployment where the proxy guards the whole prefix with `auth_request`. A proxy can guard the prefix
-`/grafana/` of a Grafana instance in the same way.
+The mode `open` fits a deployment where the proxy guards each prefix of Hune with `auth_request` (12.6a). A proxy can
+guard the prefix `/grafana/` of a Grafana instance in the same way.
 
 ### 12.6 Deployment rules
 
@@ -1513,12 +1515,12 @@ These rules apply to each deployment. The examples of section 17 follow them.
 9. The keep-alive timeout of the proxy to Hune is less than `server.idle_timeout`.
 10. In the mode `authzen`, the edge replaces the token header that a client sends (P 9.1).
 
-An example with `server.base_path = "/dashboards/"`. Copy the `auth_request` lines of the location that guards your Grafana instance:
+An example with the prefix `/hune/`. Copy the `auth_request` lines of the location that guards your Grafana instance:
 
 ```nginx
-location /dashboards/ {
+location /hune/ {
     auth_request       /auth/verify;
-    proxy_pass         http://hune:8080;
+    proxy_pass         http://hune:8080/;
     proxy_http_version 1.1;
     proxy_set_header   Connection "";
     proxy_set_header   Host $host;
@@ -1528,6 +1530,58 @@ location /dashboards/ {
 
 The port of `server.ops_listen` is not in a `location` of nginx. The compose file publishes it at most on the loopback
 address of the host (`127.0.0.1`).
+
+### 12.6a Path prefixes
+
+Hune has no key for a path prefix (6.1). The proxy publishes Hune under one or more prefixes and removes the prefix of
+each request. These rules apply:
+
+1. Each prefix starts and ends with `/`. The `location` of nginx ends with `/`, and the URL of `proxy_pass` ends with
+   `/`. Thus nginx replaces the prefix with `/`, and it redirects the address with no final `/` to the address with it.
+2. Each prefix of Hune has the same access rule. In the mode `open`, each `location` has the `auth_request` lines. In
+   the mode `authzen`, the edge signs the token for each prefix (P 9.4).
+3. The proxy passes the header `Host` unchanged, or sets `X-Forwarded-Host` (12.6, rule 6). The write guard compares
+   only the host and the port, so it gives the same result under each prefix (12.7).
+4. The proxy sends no `X-Forwarded-Prefix`. Hune ignores it, so the header has no effect.
+5. A `location` that keeps the prefix is an error. Hune then gets `/hune/d/nodes`, which is not a route, and answers
+   the shell with the status 404 (6.25). The page cannot load its files and does not start.
+6. The ops listener has no prefix and no `location` (12.6, rule 4).
+
+The same Hune under the two prefixes `/hune/` and `/grafana/`, for example during the cutover of 15.15:
+
+```nginx
+upstream hune {
+    server hune:8080;
+    keepalive 16;
+}
+
+location /hune/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+
+location /grafana/ {
+    auth_request       /auth/verify;
+    proxy_pass         http://hune/;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host $host;
+    proxy_set_header   X-Request-Id $request_id;
+}
+```
+
+The address `/hune/d/nodes/node-disk` and the address `/grafana/d/nodes/node-disk` show the same dashboard. Each page
+stays under the prefix of its address: its files, its API calls and its history entries (6.25, 9.5). Hune has one
+store and one state, so a change under one prefix shows under the other prefix.
+
+The prefixes share the origin, so the pages share the storage of the browser (`localStorage`, 10.8). The same Hune
+under two prefixes thus shows the same draft under each prefix. Two different instances of Hune on one origin share
+it too, and a draft of one uid can show in the other instance. To keep the drafts apart, give each instance of Hune
+its own host name.
 
 ### 12.7 The write guard
 

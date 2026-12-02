@@ -29,7 +29,7 @@ The importer obeys these rules:
 hune import-grafana --in <dir>
                      --source-map <grafana-key>=<source-id> [--source-map ...]
                      [--folders <file>]
-                     [--link-prefix <old>=<new>]
+                     [--link-prefix <old>]
                      [--accept <file>]
                      [--report <path>]
                      [--nginx-map <file>]
@@ -41,10 +41,10 @@ hune import-grafana --in <dir>
 | `--in` | directory | Necessary. The export directory of 15.4. The importer reads only the names of 15.4. |
 | `--source-map` | `<grafana-key>=<source-id>` | Necessary, 1 to 64 times. Maps a Grafana data source to a `clickhouse "<id>"`, `postgres "<id>"` or `mongodb "<id>"` block (15.9). No Grafana data source maps to a `kafka` or a `prometheus` block or to a `redis` block or to a `mysql` block. The key is a data source uid or name, the name of a data source variable, or the name of an item of `__inputs`. |
 | `--folders` | JSON file | Optional. The folder map of 15.7. |
-| `--link-prefix` | `<old>=<new>` | Optional, at most one time. Both parts start and end with `/`. Example: `/grafana/=/dashboards/`. |
+| `--link-prefix` | `<old>` | Optional, at most one time. The path prefix of Grafana in the old links: `/`, or 1 to 128 bytes that start and end with `/`. Each segment has 1 to 64 characters from `A-Z a-z 0-9 . _ ~ -`, and is not `.` or `..`. Example: `/grafana/`. The importer rewrites each link that starts with `<old>d/` to the relative form `./d/` (15.17). |
 | `--accept` | text file | Optional. The list of accepted losses (15.10). |
 | `--report` | path without extension | Optional. Writes `<path>.json` and `<path>.md` (15.11). |
-| `--nginx-map` | file | Optional. Writes the nginx map of 15.17. Needs `--link-prefix`. |
+| `--nginx-map` | file | Optional. Writes the nginx maps of 15.17. They hold no prefix. |
 | `-c`, `--config` | configuration file | The option of 13.1. Necessary with `--write` (13.18). Optional in a dry run: then the importer opens the store read-only and compares (15.13). |
 | `--write` | none | Writes the documents through the store. |
 | `--replace` | none | Only with `--write`. Replaces a document whose uid exists with other bytes. |
@@ -900,7 +900,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 
 ```json
 {
-  "report_version": 1,
+  "report_version": 2,
   "hune_version": "0.6.2",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
@@ -913,7 +913,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
   },
   "options": {
     "source_map": { "clickhouse": "prod" },
-    "link_prefix": { "old": "/grafana/", "new": "/dashboards/" },
+    "link_prefix": "/grafana/",
     "folders_file": "folders.map.json",
     "accept_file": "accept.txt",
     "write": false,
@@ -943,8 +943,8 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
     }
   ],
   "redirects": [
-    { "from": "/grafana/d/abc123", "to": "/dashboards/d/abc123" },
-    { "from": "/grafana/goto/xYz12AB", "to": "/dashboards/d/abc123/nodes?from=now-7d&to=now" }
+    { "from": "d/Nodes_Prod", "to": "d/nodes-prod" },
+    { "from": "goto/xYz12AB", "to": "d/abc123/nodes?from=now-7d&to=now" }
   ],
   "exit_code": 0
 }
@@ -953,6 +953,8 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 | Member | Rule |
 |---|---|
 | `mode` | `dry_run` or `write`. |
+| `link_prefix` | The value of `--link-prefix`, or `null` without the option. |
+| `redirects` | The lines of the two maps of 15.17, as paths relative to the prefix of Grafana: each uid that the importer changed, then each short link. A uid that the importer kept has no item. |
 | `etag` | The etag of section 4 of the document that the importer makes. |
 | `value` | The original value as compact JSON, cut to 200 characters at a character boundary. `truncated` tells if it was cut. An `unsupported` item of a MongoDB query gives the JSON of its member, cut by the same rule. |
 | `panel_id`, `panel_title` | `null` for a member outside a panel. |
@@ -979,7 +981,7 @@ The Markdown report has these parts, in this order:
 2. The totals, as a table.
 3. The objects that are not imported.
 4. One table of items for each dashboard: id, class, panel, member, reason, fallback, accepted.
-5. The redirects, as an nginx block.
+5. The redirects, as the nginx maps of 15.17.
 6. The exit code and its reason.
 
 ### 15.12 Exit codes
@@ -1064,7 +1066,7 @@ Each tool has one access method:
 |---|---|---|
 | Export of 15.3 | SSH to the host of the Grafana instance, then `docker exec` in the Grafana container | The SSH key of the operator |
 | `import-grafana` and the test `parity_private` | None: they read local files only | None |
-| `capture.mjs` and `compare.mjs` | HTTPS through the reverse proxy of the instance (nginx in this runbook): `/grafana/` for Grafana and `/dashboards/` for Hune (15.15) | A login session of a person with access to both prefixes. This person logs in one time in the browser of the tool. The tool keeps the session state in the evidence directory (mode 0600), never the password, and removes it at the end of the run. |
+| `capture.mjs` and `compare.mjs` | HTTPS through the reverse proxy of the instance (nginx in this runbook): `/grafana/` for Grafana and `/hune/` for Hune (15.15) | A login session of a person with access to both prefixes. This person logs in one time in the browser of the tool. The tool keeps the session state in the evidence directory (mode 0600), never the password, and removes it at the end of the run. |
 
 The tools need no change on the host of the instance: no SSH tunnel to the Grafana port and no new nginx location.
 
@@ -1267,25 +1269,25 @@ Preconditions:
 
 | When | Step |
 |---|---|
-| T − 14 d | Add the service `hune` to the compose file of the host, with the volume as a read-only store: no `primary = true`, no `history_keep`, and a `title`. Give the file a second volume `scratch`, empty, with `primary = true` and `history_keep`, because a file needs one primary store (C10). Add the nginx location `/dashboards/` (below). Run the first import with `--write`. The importer uses a second file, `import.hcl`, equal to the file of `serve` except that the volume has `primary = true` and `history_keep`, and has no `title`. A read-only `serve` takes no lock (5.19), so the importer takes it (5.16). |
+| T − 14 d | Add the service `hune` to the compose file of the host, with the volume as a read-only store: no `primary = true`, no `history_keep`, and a `title`. Give the file a second volume `scratch`, empty, with `primary = true` and `history_keep`, because a file needs one primary store (C10). Add the nginx location `/hune/` (below). Run the first import with `--write`. The importer uses a second file, `import.hcl`, equal to the file of `serve` except that the volume has `primary = true` and `history_keep`, and has no `title`. A read-only `serve` takes no lock (5.19), so the importer takes it (5.16). |
 | T − 14 d to T − 2 d | Parallel run. Grafana stays the editor and the source of truth. After each Grafana change, and at least one time each day, export and import again with `--write --replace`. Users compare the two tools. Hune fixes come as new releases. The operator reads the nginx log for `/grafana/public-dashboards/` and `/grafana/goto/` (19.2). |
 | T − 2 d | Edit freeze. Give the role Viewer to each Grafana user. When an environment variable of the Grafana service sets the role, create the container again without a build (`docker compose up -d --no-deps grafana`). Grafana then refuses saves. Tell the users about the freeze. |
-| T | Final export and final import with `--write --replace`. Run V3 again for each dashboard that changed after the last V3. Give the volume of Hune `primary = true` and `history_keep`, remove its `title`, remove the volume `scratch`, and start it again. Set `GF_SERVER_ROOT_URL=/grafana-old/` on Grafana, create it again without a build, and route `/grafana-old/` to it. Replace the nginx location `/grafana/` with the redirects of 15.17. |
+| T | Final export and final import with `--write --replace`. Run V3 again for each dashboard that changed after the last V3. Give the volume of Hune `primary = true` and `history_keep`, remove its `title`, remove the volume `scratch`, and start it again. Set `GF_SERVER_ROOT_URL=/grafana-old/` on Grafana, create it again without a build, and route `/grafana-old/` to it. Replace the nginx location `/grafana/` with the location of Hune and the redirects of 15.17: the prefix `/grafana/` then leads to Hune too (12.6a). |
 | T to T + 14 d | Grafana stays reachable read-only at `/grafana-old/`, behind the same login, for comparison. |
 | T + 14 d | Stop the Grafana container (`docker compose stop grafana`). Do not touch its data volume. |
 | T + 30 d | End of the rollback window. Remove the Grafana service and archive `grafana.db` (19.10). |
-| T + 6 months | Remove the redirect locations of 15.17. |
+| T + 6 months | Remove the location `/grafana/` and the maps of 15.17. The old links then stop. |
 
-The nginx location of Hune copies the access rule of the current `/grafana/` location. With `server.base_path` set to
-`/dashboards/` (section 13), nginx passes the path without a change:
+The nginx location of Hune copies the access rule of the current `/grafana/` location. The URL of `proxy_pass` ends
+with `/`, so nginx removes the prefix `/hune/` (12.6a). Hune has no key for the prefix:
 
 ```nginx
-location /dashboards/ {
+location /hune/ {
     # Copy the access lines of the current location /grafana/ here, unchanged.
     auth_request /auth/verify;
     proxy_intercept_errors off;
 
-    proxy_pass http://hune:8080;
+    proxy_pass http://hune:8080/;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -1321,7 +1323,7 @@ Rollback procedure:
    after T.
 3. Give the Grafana users their roles of before the freeze again. Remove `GF_SERVER_ROOT_URL` from the Grafana service. Start
    it again without a build.
-4. Restore the old nginx location `/grafana/`. Remove the redirect locations. Run `nginx -t`, then reload nginx.
+4. Restore the old nginx location `/grafana/` in place of the location of Hune under `/grafana/`. Remove the maps of 15.17. Run `nginx -t`, then reload nginx.
 5. Tell the users about the rollback. People apply their Hune edits in Grafana by hand. Hune never writes to Grafana.
 
 ### 15.16 Changes after the cutover
@@ -1331,54 +1333,79 @@ exports from another Grafana later uses the same command, with a new acceptance 
 
 ### 15.17 The nginx redirect map
 
-The redirects keep the old links usable for 6 months: bookmarks, chat links and the short links. `--nginx-map <file>`
-writes the two maps below. The operator includes the file in the `http` context of nginx.
+From T, the prefix `/grafana/` leads to Hune too (15.15, 12.6a). An old link with a uid that the importer kept thus
+opens the dashboard in Hune, with its query and with no redirect. The redirects keep the other old links usable for 6
+months: a uid that the importer changed (15.8) and the short links. `--nginx-map <file>` writes the two maps below.
+They hold no prefix. The operator includes the file in the `http` context of nginx.
 
 ```nginx
 # Written by hune import-grafana. Include in the http context.
 map $hune_grafana_uid $hune_new_uid {
     default "";
-    "abc123" "abc123";
-    "Nodes_Prod" "nodes-prod";
+    "~^Nodes_Prod$" "nodes-prod";
 }
 map $hune_grafana_short $hune_short_target {
     default "";
-    "xYz12AB" "/dashboards/d/abc123/nodes?from=now-7d&to=now&var-node=%24__all";
+    "~^xYz12AB$" "d/abc123/nodes?from=now-7d&to=now&var-node=%24__all";
 }
 ```
 
-The operator writes these locations in the `server` context once. They replace the location `/grafana/` at T:
+The operator writes the prefix of Grafana once, in two maps of the `http` context:
 
 ```nginx
-location ~ ^/grafana/d/(?<hune_grafana_uid>[A-Za-z0-9_-]+)(/[^?]*)?$ {
-    if ($hune_new_uid = "") { return 302 /dashboards/; }
-    return 301 /dashboards/d/$hune_new_uid$is_args$args;
+map $uri $hune_grafana_uid {
+    default "";
+    "~^/grafana/d/([A-Za-z0-9_-]+)(/[^?]*)?$" $1;
 }
-location ~ ^/grafana/goto/(?<hune_grafana_short>[A-Za-z0-9_-]+)$ {
-    if ($hune_short_target = "") { return 302 /dashboards/; }
-    return 302 $hune_short_target;
+map $uri $hune_grafana_short {
+    default "";
+    "~^/grafana/goto/([A-Za-z0-9_-]+)$" $1;
 }
+```
+
+At T, the location `/grafana/` of Grafana becomes a location of Hune with two redirects:
+
+```nginx
 location /grafana/ {
-    return 302 /dashboards/;
+    if ($hune_new_uid != "")      { return 301 /grafana/d/$hune_new_uid$is_args$args; }
+    if ($hune_short_target != "") { return 302 /grafana/$hune_short_target; }
+    # Copy the access lines of the current location /grafana/ here, unchanged.
+    auth_request /auth/verify;
+    proxy_intercept_errors off;
+
+    proxy_pass http://hune:8080/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 120s;
 }
 ```
 
 The rules of the map:
 
-- A dashboard line maps each imported Grafana uid to its Hune uid (15.8). The redirect keeps the query string. Hune
-  uses the Grafana query names `from`, `to`, `var-<name>`, `refresh` and `viewPanel`, and drops `orgId` (9.5).
-- A short-link line maps the short uid to its target. The importer reads `path` of `short-urls.json`. A path
-  `d/<grafana uid>[/<slug>][?<query>]` becomes `<new>d/<hune uid>[/<slug>][?<query>]`, with `<new>` from
-  `--link-prefix`. Another path becomes `<new>` and an item of class `changed`.
+- A dashboard line maps a Grafana uid that the importer changed (15.8) to its Hune uid. A kept uid has no line,
+  because Hune serves it under `/grafana/` as it is. The redirect keeps the query string. Hune uses the Grafana query
+  names `from`, `to`, `var-<name>`, `refresh` and `viewPanel`, and drops `orgId` (9.5).
+- A value of the dashboard map obeys the uid rule of 4.3, and a key of the map does not obey it. Thus the target of a
+  redirect never gets a second redirect.
+- A short-link line maps the short uid to its target, relative to the prefix. The importer reads `path` of
+  `short-urls.json`. A path `d/<grafana uid>[/<slug>][?<query>]` becomes `d/<hune uid>[/<slug>][?<query>]`. Another
+  path gets no line and an item of class `changed`. Hune then shows the page "This address does not exist." (9.5).
 - The importer percent-encodes seven characters in a target: `$`, `"`, `\`, space, `;`, `{` and `}`. Their codes are
   `%24`, `%22`, `%5C`, `%20`, `%3B`, `%7B` and `%7D`. Reason: nginx reads `$` in a map value as a variable.
 - A Grafana uid or a short uid with a character outside `[A-Za-z0-9_-]` gets no line. It gets an item of class `changed`.
+- Each key is the regular expression `~^<uid>$`, which compares the case. A plain text key of nginx ignores the case,
+  but the Grafana uids `ABC` and `abc` are two dashboards. The characters `[A-Za-z0-9_-]` need no escape in the
+  expression.
+- An address of another Grafana page reaches Hune, for example `/grafana/dashboards`. Hune shows the page "This
+  address does not exist." with the button "Go to the list" (9.5).
 
-nginx runs `return` in its rewrite phase, before `auth_request`. So the redirects answer without the login check. They give
-no data: the target location `/dashboards/` checks the login.
+nginx runs `return` in its rewrite phase, before `auth_request`. So the redirects answer without the login check. They
+give no data: the target is under `/grafana/`, and the access lines of the location check the login.
 
 The importer also rewrites data links of the documents with `--link-prefix`. A link that starts with `<old>d/<grafana uid>`
-becomes `<new>d/<hune uid>` with the rest of the link unchanged. Without `--link-prefix`, such a link stays as it is and
+becomes `./d/<hune uid>` with the rest of the link unchanged. The new link is relative to the root of Hune (4.23,
+rule 5), so it works under `/hune/` and under `/grafana/`. Without `--link-prefix`, such a link stays as it is and
 gets an item of class `changed`.
 
 ### 15.18 Confidentiality
@@ -1840,6 +1867,7 @@ sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the rea
 | MY26 | The block `mysql "<id>"` (13.12e): each key at its minimum and its maximum, and one step out; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `auth_plugin` and of `tls_mode`, with the block `tls` that the mode needs or forbids; the host rule of 13.13; the contradictions C70 to C74 and C14 and C15 with a `mysql` block, each with its exact message; the warning W15 for a loopback host and for another host; the lines of `print-config` (13.20). |
 | K26 | The block `redis "<id>"`: each key at its minimum and its maximum; each list at its least and its most items, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `account_check` and of `tls_mode`, with the keys that the mode forbids. Also the rules of a key pattern, the user `default`, the forms of `host`, C80 to C84, W18 and W19, and the line of `print-config` for each key. |
 | K27 | `check-files` (13.19a), with the binary in a container with `--network none`. A volume with a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders gives one line for each error, in the order of 13.19a, and the exit code 1. A good volume gives no output and the exit code 0. A file whose secret files and CA files do not exist passes, because the command reads none of them. A configuration error gives the errors of 13.14 and opens no volume. A file with no block `storage.volume` gives its error and the exit code 1. The command passes while another process holds the lock of the primary volume. After the run, the names, the sizes and the times of change of each entry of the volume are the same. No `--config` gives the exit code 2. |
+| K28 | No key sets a path prefix (6.1). The attribute `base_path` in the block `server` stops the start with `server.base_path: unknown attribute` and its line, also with the value `"/"`. `print-config`, `print-reference` and the reference have no key of a prefix. `alerting.public_url` with a path, such as `https://hune.example.org/hune`, passes with no other key. |
 
 ### 16.6 Store conformance suite
 
@@ -1918,7 +1946,7 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A28 | A body above `server.max_request_bytes` is refused before the server reads all of it. A header block above 16 KiB is refused. A connection above `server.max_connections` is refused or waits, as section 14 says. |
 | A29 | Each class of answer (shell, static file, API, error) has the security headers of section 12, with the exact CSP text. |
 | A30 | `/static/{build-hash}/...` has the immutable cache header. Another build hash gives 404. The shell has `no-cache`. |
-| A31 | With `server.base_path = "/dashboards/"`, each route answers under the prefix, and the shell holds relative links only. |
+| A31 | Hune has no path prefix (6.1). Each route answers from the root. The `<base href>` of the shell is `./` for `/` and `/alerts`, `../` for `/d/<uid>`, `../../` for `/d/<uid>/<slug>`, and `../../../` for the shell with the status 404 of `/d/<uid>/<slug>/` (6.25). Each URL of the shell is relative. `POST /api/dashboards` and `POST /api/alerts` give `Location: dashboards/<uid>` and `Location: alerts/<uid>` (6.4). No answer of the suite has the status 301, 302, 303, 307 or 308, and no answer has `Set-Cookie`. The header `X-Forwarded-Prefix: /x/` changes no byte of an answer. A path with a prefix that the proxy did not remove, such as `/hune/api/session`, gets the shell with the status 404. |
 | A32 | Mode `open`: `/.well-known/procurauth/actions` and `/.well-known/procurauth/resources` give 404. |
 | A33 | Ops listener: `/livez` gives 200. `/readyz` gives 503 before the first load of the catalog and 200 after it. `/metrics` gives the text format with the prefix `hune_`. These paths give 404 on the main listener. The API paths give 404 on the ops listener. |
 | A34 | After the first load, stop PostgreSQL and ClickHouse: `/readyz` stays 200, `GET /api/dashboards/{uid}` gives 200 from the catalog, and a save fails with a retryable error. |
@@ -2356,7 +2384,7 @@ The cases of the first part need no server. They run with the fake client of 8f.
 
 The tests use Playwright in the test image `tests/browser/Dockerfile`. npm runs only inside this image. The
 image uses a committed `package-lock.json`. The tests run against the release build of the binary in compose, with
-ClickHouse and seed data. All cases run in Chromium. The cases B01, B02, B03, B07, B08, B15, B16, B18, B103, B112, B122, B141, B163 and B172 also run in Firefox.
+ClickHouse and seed data. All cases run in Chromium. The cases B01, B02, B03, B07, B08, B15, B16, B18, B103, B112, B122, B141, B163, B172 and B573 also run in Firefox.
 
 The runner drives Firefox with WebDriver BiDi: set `HUNE_BROWSER=firefox` (`tests/browser/lib/bidi.mjs`). Chrome is the default and its client is not changed.
 
@@ -2395,7 +2423,7 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B23 | Mode `authzen` with `fake-pdp`: no edit control without `dashboard.write`, no "Run" of a draft without `source.query`, and the notice of 9.6 when the PDP is down. |
 | B24 | A panel whose source is down shows its error. The other panels render. |
 | B25 | Data links follow 9.18: only `http`, `https` and relative URLs; each value is URL-encoded. A link with `target_blank` = `true` opens a new tab with `rel="noopener noreferrer"`. A link with `false` opens in the same tab. |
-| B26 | The application works under `server.base_path = "/dashboards/"`. |
+| B26 | The application works through a proxy that removes the prefix, under `/hune/` and `/grafana/` at the same time (12.6a). The proxy of the test is a small Node server in the test image: it removes each prefix and passes the rest of the request to one Hune. Under each prefix, the case loads the list, a dashboard and the alerts page, and opens the panel editor. The request log of the browser holds only addresses under the prefix of the page. A create under `/grafana/` shows in the list under `/hune/`. |
 | B27 | The request of a panel query has the `max_data_points` of 9.8: for a fixture panel of known size, the value equals the width that 9.8 names (19.31). |
 | B28 | No dashboard: the list page shows "No dashboard yet." and the URL stays the root. |
 | B29 | One dashboard: the entry page goes to it with `replaceState`, and the guard key is written. "Back" does not show the list. The brand link shows the list with its row, with no redirect. "Back" and "Forward" in the page show the list again. |
@@ -2773,6 +2801,7 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B570 | The lookup in a dashboard (4.25b, 9.22b). The query of a table reads the top 10 `user_id` of a real ClickHouse, with `ORDER BY orders DESC, user_id`. Its lookup reads the `email` of these users in a disposable MongoDB 8 with `${__keys:json_number}`. The table shows 10 rows in the order of the query, with the address in place of the id through `organize`. A build with no MongoDB driver reports the case as `skip`, as B47. |
 | B571 | The editor (9.22b). "Add lookup" on the selected query adds the row "Lookup" and the second SQL area with the template of the kind. "Run" shows the frame and the line "Lookup: matched 9 of 10 keys.". A lexer error in the text of the lookup marks the SQL area of the lookup, and the error starts with "Lookup: ". A save writes `lookup` as the last member of `data.query`, and a new load shows the lookup again. The tooltips of the inactive button at 8 counted queries and on a repeated panel are the texts of 9.22b. |
 | B572 | A bar chart with a lookup (4.25b, rule 5). The keys `9007199254740992` and `9007199254740993` of a ClickHouse `UInt64` column join a MongoDB Int64 field, and each key gets its own value. A table with the same query shows an empty cell for a key with no match. |
+| B573 | The history of the page under a prefix (6.25, 9.5, 9.6). Through the proxy of B26, under `/hune/`, the case opens `/hune/d/<uid>/<slug>` directly, then the panel view, the panel editor, the history and the settings, then the list, a second dashboard and the alerts page. It uses links of the page, the dashboard selector, "Back", "Forward" and a reload of each address. Each address of the address bar and of `history.state` starts with `/hune/`, and `document.baseURI` stays `/hune/` after each step. A dashboard link `./d/<uid>` (4.23, rule 5) opens `/hune/d/<uid>` under `/hune/` and `/grafana/d/<uid>` under `/grafana/`. The address `/hune/d/<uid>/<slug>/x` shows the page "This address does not exist." with its style sheets and its icons, and its button "Go to the list" opens `/hune/`. The case also runs in Firefox. |
 
 A build made with `--no-default-features` has no MongoDB driver and refuses the `mongodb` block at start (8b.2). The runner then reports B47 and B48 as `skip`, with the reason "no MongoDB driver in this build". It detects this case from the exit status and the message of `hune check-config`. A build with the driver (the default build) runs both cases against a disposable MongoDB 8.0 with `openssl` and `docker`.
 
@@ -3089,6 +3118,7 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
 - The regular expressions of the fixtures run in two engines: the check of `hune-core` (Rust) and the `RegExp` of the
   page (Node). Each pattern gives the same accept or refuse result and the same matches in both (19.30).
 - The vectors of a Grafana rule come from Grafana itself, through the capture of 16.13, where Grafana can give them.
+- The relative URLs of the page (9.1, 6.1). The test `static_rules.test.mjs` reads each module of `web/js/` outside `vendor/`, and `shell.html`. It fails on a string, a template, a `href` or a `src` that starts with `/api/`, `/static/`, `/d/`, `/alerts` or `/.well-known/`. The test `links.test.mjs` gives the vectors of `checkUrl` for the prefix `./` of 4.23, rule 5: `./d/nodes` and `./d/nodes?${__url_time_range}` pass, and `.//x`, `./\x`, `../x` and `.x` fail.
 - The lookup (4.25b, 9.22b).
   - `FE-160`: the model of the editor for a lookup, in `tests/frontend/lookup_editor.test.mjs`. The vectors give the panel after "Add lookup" for each kind of source, with the template and the members of 9.22b. They give the panel after "Delete lookup", after the delete of a query with a lookup, and the count of the queries with the lookups. They give the refusal of "Add lookup" at 8 counted queries, on a repeated panel and with no source for a lookup. They give the names of "Fields" for the texts `a`, ` a , b `, `a,a`, a name equal to Match, an empty text and 17 names. An edit of "Key" keeps the names of the draft, also names with a `,` that make "Fields" read-only.
     - A query of the kind `prometheus`, `mysql` or `redis` has no button "Add lookup", and "Add lookup" on it gives the same panel (D169).
@@ -3176,7 +3206,7 @@ a written reason. `docs/CONFORMANCE.md` records the counts of passed, failed and
 | I08 | The uid rule of 15.8, with a collision that gives the `g-` form. |
 | I09 | Folders: the root gives no folder; the folder map applies; a folder uid that breaks the rule and has no entry blocks its dashboards; two folders to one id give exit code 2. |
 | I10 | Sources: a mapped ClickHouse source; an unmapped one is `unsupported`; a MongoDB query that 7.28 to 7.33 refuse is `unsupported`, the panel is removed, and the report holds its JSON cut to 200 characters. |
-| I11 | `--link-prefix` rewrites the links. The nginx map equals its golden file. `$` is encoded as `%24`. Short links get their targets. |
+| I11 | `--link-prefix /grafana/` rewrites each link `/grafana/d/<uid>` to `./d/<uid>`. The old form `/grafana/=/hune/` gives exit code 2. The nginx maps equal their golden file: they hold no prefix, a line `~^<uid>$` for each changed uid and none for a kept uid, and a relative target for each short link. `$` is encoded as `%24`. `--nginx-map` with no `--link-prefix` works. An nginx 1.28 in the test image loads the maps and the location `/grafana/` of 15.17 (`nginx -t`), and a request for a changed uid, a kept uid and a short link gets the 301, the page and the 302 of 15.17. The changed uid `ABC` and the kept uid `abc` get two different answers. |
 | I12 | Each written document passes the validation of section 4 and the statement check of section 7. |
 | I13 | `--report` or `--nginx-map` inside a git checkout gives exit code 2. |
 | I14 | The amd64 and arm64 binaries give byte-equal documents and reports (except `created_at`). The `image` job runs this case. |
@@ -3784,7 +3814,6 @@ secrets:
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  base_path               = "/"
   history                 = true
   export                  = true
   max_connections         = 1024
@@ -3845,11 +3874,10 @@ alerting {
 is the document limit of 4 MiB plus 64 KiB, the lowest value of 13.8. The mode `open` forbids
 `max_concurrent_per_subject` (13.14, C13).
 
-At a deployment behind an nginx that exists, the same file differs in these values. The compose service joins the network of nginx and publishes no port.
+At a deployment behind an nginx that exists, the same file differs in these values. The compose service joins the network of nginx and publishes no port. The file has no prefix: the location of nginx removes it (12.6a).
 
 | Key | Value |
 |---|---|
-| `server.base_path` | `"/dashboards/"` |
 | `primary` of the volume | absent during the parallel run (a read-only store); `true` from T (15.15) |
 | `clickhouse "prod".url` | `"https://<clickhouse host>:8443"` |
 | `clickhouse "prod".database` | `"<database>"` |
@@ -4136,7 +4164,6 @@ data:
     server {
       listen                  = "0.0.0.0:8080"
       ops_listen              = "0.0.0.0:9090"
-      base_path               = "/"
       history                 = true
       export                  = true
       max_connections         = 1024

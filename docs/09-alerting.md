@@ -3981,7 +3981,7 @@ Each key below, except `alerting.enabled` and `alerting.ca_file`, is necessary w
 | `alerting.repeat_interval` | Duration, 1m to 168h. The time between two `REPEAT` messages of one pair (25.12). It is more than `alerting.group_window` (C92). The upper bound is one week: a longer wait hides an incident that stays open. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"4h"` |
 | `alerting.group_window` | Duration, 1s to 1h. The grouping window of 25.11: Hune adds it to the due time of each message row (25.8). The value `0s` is not valid: give `1s` for the shortest wait. Above 1h, the first message of an incident comes too late. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"30s"` |
 | `alerting.max_series_listed` | Integer, 1 to 100. The most series lines of one message, then the line `and <N> more` (28.3). A line holds a series key of 512 bytes at most, a value text of 28.11 and a level: about 1,000 bytes. So 100 lines keep the text of 28.3 under 100 KiB. 28.3 gives the rule for a type with a smaller limit. | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `20` |
-| `alerting.public_url` | Text of 1 to 512 bytes: an absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). The path followed by `/` is `server.base_path` (C96). Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15). | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"https://hune.example.org"` |
+| `alerting.public_url` | Text of 1 to 512 bytes: an absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). It is the public address of the root of Hune, with the path prefix of the proxy, for example `https://hune.example.org/hune`. It is the one absolute URL of Hune (6.1). With two or more prefixes (12.6a), give the prefix that people use. Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15). | no | V | `alerting.enabled = true` | `alerting.enabled = false` | `"https://hune.example.org"` |
 | `alerting.ca_file` | Absolute path of a PEM file (13.6, 13.13). The trust roots of the TLS link of each channel with TLS (28.2 rule 2). Hune uses no system store (12.14), so the file holds the root of each host of such a channel, a public host too. | no | V | `alerting.enabled = true` and the file has a channel with TLS | `alerting.enabled = false`, or the file has no channel with TLS (C100) | `"/run/secrets/alerting-ca/ca.pem"` |
 
 Hune stops the start when a key is out of its range, with the message form of 13.14: `expected <type and range>, found <value>`. Three keys bound a run: 24.12 gives their run codes `evaluation_timeout`, `too_many_series` and `too_many_cells`.
@@ -4090,7 +4090,7 @@ The values that come from E and F get the same checks after Hune reads them. The
 
 ### 29.8 Contradictions
 
-Rows added to the table of 13.14. The checks C91 to C96, C99 to C101, C103 and C104 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. C102 compares the effective values of the two users, as C37 does. The mode errors of C97 and C98 come from the engine in stage 1.
+Rows added to the table of 13.14. The checks C91 to C95, C99 to C101, C103 and C104 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. C102 compares the effective values of the two users, as C37 does. The mode errors of C97 and C98 come from the engine in stage 1.
 
 | # | Keys | Rule | Message |
 |---|---|---|---|
@@ -4100,7 +4100,6 @@ Rows added to the table of 13.14. The checks C91 to C96, C99 to C101, C103 and C
 | C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
 | C94 | `alerting.quick_silence`, `alerting.max_silence` | The silence of a card is at most the longest silence. | ``alerting.quick_silence, alerting.max_silence: `alerting.quick_silence` ("336h") is more than `alerting.max_silence` ("168h"): the Silence button of a card would make a silence that the route refuses`` |
 | C95 | `alerting.max_series`, `alerting.max_cells` | A series or an item holds one cell at least, so the series are at most the cells. | ``alerting.max_series, alerting.max_cells: `alerting.max_series` (5000) is more than `alerting.max_cells` (1000): a series holds one cell at least`` |
-| C96 | `alerting.public_url`, `server.base_path` | The path of the URL, followed by `/`, equals `server.base_path`. Thus the link of a message reaches the page of the alerts. | ``alerting.public_url, server.base_path: the path of `alerting.public_url` ("https://hune.example.org") followed by "/" is "/", but `server.base_path` is "/dashboards/"; give the URL "https://hune.example.org/dashboards"`` |
 | C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
 | C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
 | C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
@@ -4319,7 +4318,7 @@ Section 30 gives the routes of the alert module. It follows section 6. A paragra
 
 ### 30.1 General rules
 
-1. Each path of this section is relative to `server.base_path` (6.1). The routes exist only when `alerting.enabled` is `true`. With `false`, each method on each path of 30.3 answers `404 alerting_disabled` at step 3 of 6.28, before the token check (30.19, 30.20). The page route `/alerts` is not a route of 30.3: it serves the shell in both cases (30a.2).
+1. Each path of this section starts at the root of Hune (6.1). The routes exist only when `alerting.enabled` is `true`. With `false`, each method on each path of 30.3 answers `404 alerting_disabled` at step 3 of 6.28, before the token check (30.19, 30.20). The page route `/alerts` is not a route of 30.3: it serves the shell in both cases (30a.2).
 2. A body is JSON with the rules of 6.2. The member `document` of a create, a save, a validate and a dry run is an alert document (section 22). Hune checks it from its own bytes in the body, in the order of 22.4. Its faults give `422 invalid_document`, with pointers relative to the document (6.8).
 3. Member names use `snake_case`. A time of an event is RFC 3339 text in UTC with milliseconds (6.2). A time range and a point of a chart use integers of epoch milliseconds (7.3). A duration in an answer is an integer of milliseconds, and its name ends in `_ms`.
 4. A route accepts only the query parameters that its paragraph names, each one time at most (6.2). Each `GET` route also answers `HEAD`.
@@ -4477,7 +4476,7 @@ The order of the items is the folder id, then the title, then the uid (6.24). Er
 | `message` | Optional. 0 to 500 Unicode characters (`MAX_MESSAGE_CHARS`), with no control character (6.13). |
 | `document` | Necessary. An alert document (section 22). Its member `uid` is the uid of the new alert. |
 
-The body has no member `save_id`, because the header `Idempotency-Key` carries it (6.6). A uid that a store holds, also the uid of a deleted alert, gives `409 already_exists` (27.13). Alert uids and dashboard uids are two name spaces (22.9), so a dashboard with the same uid is no conflict. The answer is `201`, with `ETag` and `Location: api/alerts/<uid>`:
+The body has no member `save_id`, because the header `Idempotency-Key` carries it (6.6). A uid that a store holds, also the uid of a deleted alert, gives `409 already_exists` (27.13). Alert uids and dashboard uids are two name spaces (22.9), so a dashboard with the same uid is no conflict. The answer is `201`, with `ETag` and `Location: alerts/<uid>` (6.4):
 
 ```json
 { "uid": "disk-free", "folder": "infra", "etag": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
@@ -4948,7 +4947,7 @@ The pages use the shell of 9.6. They have no drawer and no dialog. The detail an
 
 ### 30a.2 Addresses
 
-The page path is `alerts`, relative to `server.base_path` (9.5). The server sends the shell for it (9.6). The `{{preload}}` list of the route is the static closure of `alert/page.js`.
+The page path is `alerts`, relative to the root of Hune (9.5). The page writes each address of this table as a relative URL, so it stays under the prefix of the address bar (6.1). The server sends the shell for it (9.6). The `{{preload}}` list of the route is the static closure of `alert/page.js`.
 
 | Address | View |
 |---|---|
@@ -6061,7 +6060,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B792 | A new alert and its first save (30a.9, 30a.15). `#new` shows query A, no expression, "Step 1" and the Required word of each other member, and the JSON view holds the draft of 30a.9 only. After the `201`, the address is `#alert=<uid>` by `replaceState`, the key `hune.alert-draft.v1.new` is gone, and the tab Builder shows "Saved as version 1.". |
 | B784 | Hostile texts. A title, a series key, a note, a channel label and a reason that hold `<img src=x onerror=alert(1)>` and `<b>x</b>` show as text in the band, the cards, the tooltips, the tab History and the forms. No element and no script come from them. |
 | B785 | No `securitypolicyviolation` event and no console error on each alert page of the suite, as B15. |
-| B786 | The pages and their links work under `server.base_path = "/dashboards/"` (30a.2, B26). |
+| B786 | The alerts page, its views and its links work through a proxy that removes the prefix, under `/hune/` and `/grafana/` at the same time. No request of the page leaves the prefix of its address (30a.2, B26). |
 | B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 | B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock and Silence, and no Disable. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
