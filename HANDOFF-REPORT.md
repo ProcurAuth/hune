@@ -22,30 +22,41 @@ Branch `alert-doc`, from `alert-spec` (941675c). Worktree `scratchpad/wt/alert-d
 
 All in Docker (`hune-builder`, toolchain 1.99.1).
 
-- `crates/hune-core/tests/alert_document.rs` (32 tests): AL-V01 to AL-V56 from `tests/golden/alert/AL-V-validator.json` with the configuration `tests/golden/alert/config.hcl`; the ids of the file equal the table of 23.27; the worked example of 22.23 (1,738 bytes, canonical, SHA-256 with the crate `sha2`); idempotent writer and any layout; `enabled` changes its line only; numbers of 4.38 rule 9; steps 2 to 4; 1 MiB limit; step 9 `too_large`; `uid_mismatch`; `too_many_errors`; class C order and only after class S; warnings stay (A3); leader checks; title, unit, durations, notify, counts, static types, Math, levels table of 23.19, Resample; reader chain; the limits tables of 22.22 and 23.23 against `limits.rs`; the route words.
+- `crates/hune-core/tests/alert_document.rs` (32 tests). It reads AL-V01 to AL-V56 from `tests/golden/alert/AL-V-validator.json`, with the configuration `tests/golden/alert/config.hcl`. The ids of the file equal the table of 23.27.
+  - The worked example of 22.23: 1,738 bytes, canonical, SHA-256 with the crate `sha2`.
+  - The writer: idempotent, any layout, the line of `enabled`, the numbers of 4.38 rule 9.
+  - The steps of 22.4: steps 2 to 4, the limit of 1 MiB, step 9 `too_large`, `uid_mismatch` and `too_many_errors`.
+  - The class C checks: their order, class C after class S, A3 and the leader checks.
+  - The members: title, unit, durations, notify, counts, static types, Math, the levels of 23.19, Resample.
+  - The reader chain, the tables of 22.22 and 23.23 against `limits.rs`, and the route words.
 - `crates/hune-core/tests/alert_math.rs` (3 tests): AL-Q01 to AL-Q36 from `tests/golden/alert/AL-Q-math.json`, ids against 23.29.
 - `crates/hune-core/tests/alert_query_profile.rs` (6 tests): A1, A2, A4 for each kind of source, the forms that stay text, panel against alert profile for each kind.
 - `alert::math` unit tests (7).
-- Full `cargo test -p hune-core`: see the end of this file. `cargo clippy --workspace --tests -- -D warnings` clean. `cargo fmt -p hune-core --check` clean.
+- Full `cargo test -p hune-core`: 100 test binaries, 1,862 tests passed, 0 failed. `cargo clippy --workspace --tests -- -D warnings` clean. `cargo fmt -p hune-core --check` clean.
 
 ## Not run
 
 - The test suites of the crates `hune`, `hune-store`, `hune-grafana`, `hune-source`: they compile with clippy `-D warnings`, and their code did not change. The dashboard behaviour of `hune-core` is unchanged (full suite green).
-- No compose, browser or database job (none needed).
+- No compose, browser or database job: the lot needs none.
+- `sh tests/ci/all.sh --only policy` with the policy words: ok, 42 checks.
 
 ## Spec issues
 
-1. Pointer of `missing_member`. The dashboard code puts it at the object (existing tests). The vectors AL-V04 and AL-V09 put it at the absent member. I followed the vectors for each object of an alert (`Obj::missing_at_member`), also the query object with the profile "alert". 22.6 does not say it: a sentence there would close the gap.
-2. `after` of 22.2. Escalation step 1: each value other than `0m` gives `out_of_range` (rule 2, first sentence), also a text that is not a duration. Steps 2 to 4: `0m` is not a duration of 4.4, so it gives `bad_format` (rule 1 and rule 2, last sentence). Writer's reading; the spec could say it.
+1. Pointer of `missing_member`. The dashboard code puts it at the object, and its tests check this. The vectors AL-V04 and AL-V09 put it at the absent member. I followed the vectors for each object of an alert (`Obj::missing_at_member`), also the query object with the profile "alert". 22.6 does not say it: a sentence there would close the gap.
+2. `after` of 22.2. Escalation step 1: each value other than `0m` gives `out_of_range` (rule 2, first sentence), also a text that is not a duration. Steps 2 to 4: `0m` is not a duration of 4.4, so it gives `bad_format` (rule 1 and rule 2, last sentence). This is the interpretation of the writer; the spec could say it.
 3. When the array `queries` or `expressions` does not read (wrong type or count), the rules X1 to X7 do not run. Else each ref of that array gives a second error (`bad_reference`, `not_used`) for one fault. The spec only says "the parts that passed". The notify rules still run.
 4. X6 when `condition` names an expression whose `kind` did not read: no `not_threshold` (23.21 rule 3: one fault, one error). Spec silent.
 5. Codes that the spec does not give: a title with a space at an end, or a character of rule 9 of 7.37, gives `bad_format`.
-6. 32.3 item 1 names `tests/golden/alert/config.hcl`. The file holds only the blocks of 23.27 (two sources, `alerting`, two channels); it is not a whole configuration. The policy check "No hclconf use outside the module config" refuses `hclconf` in `hune-core`, so the `hune-core` test reads the closed layout of this one file line by line (block headers, `alerting.min_interval`). After L5, the lead can add a check in `crates/hune/src/config/` that the blocks `alerting` and `channel` of this file pass the key tables of L5.
+6. 32.3 item 1 names `tests/golden/alert/config.hcl`. The file holds only the blocks of 23.27 (two sources, `alerting`, two channels); it is not a whole configuration. The policy check "No hclconf use outside the module config" refuses `hclconf` in `hune-core`. Thus the `hune-core` test reads the closed layout of this one file line by line: the block headers and `alerting.min_interval`. After L5, the lead can add a check in `crates/hune/src/config/` that the blocks `alerting` and `channel` of this file pass the key tables of L5.
 
 ## For the lead
 
-- L2 (expressions) must build its evaluator on `alert::math::Node` and `MathTree`: the parser is here because M13 and AL-V31 to AL-V36 need it, and AL-Q is green. Do not write a second parser. The static types of 23.21 are computed in `validate.rs` (X3); L2 may expose them from there.
+- L2 (expressions) must build its evaluator on `alert::math::Node` and `MathTree`. The parser is in L1 because M13 and AL-V31 to AL-V36 need it. AL-Q is green. Do not write a second parser. The static types of 23.21 are computed in `validate.rs` (X3); L2 may expose them from there.
 - L4 (store) wraps `CanonicalAlert` as the `CanonicalDocument` of the kind `alert` (22.14), reads stored bytes with `read_stored_alert`, and adds `MAX_ALERTS` to `types.rs`.
-- L6b (leader): `check_class_c` and `folder_gone` for 26.11 rule 10. The run of a Kafka or Redis query passes `usage: SqlUse::Panel` to the grammar `Check` today; it can pass `SqlUse::Alert` to refuse a warning-1 placeholder at run time too.
+- L6b (leader): `check_class_c` and `folder_gone` for 26.11 rule 10. Today the run of a Kafka or Redis query gives `usage: SqlUse::Panel` to the grammar `Check`. The run can give `SqlUse::Alert` to refuse a placeholder of warning 1 at run time too.
 - L8 (API): `validate_alert` gives `ValidatedAlert { alert, warnings }`; `Alert::sources()` and `Alert::channels()` serve the check of 22.4 rule 5; `create_uid_fault` serves 30.3.
-- Shared files touched with the smallest change: `lib.rs` (one line `pub mod alert;`), `error.rs` (five codes), `document/mod.rs` (`pub(crate)` on five modules, `parse_object_max`), `document/model.rs` (`QueryProfile`, `pub(crate) use text_enum`), `document/walk.rs` (profile), `document/read.rs`, `document/json.rs`, `document/migrate.rs` (+ its tests), `annotation.rs` (`check_chars` is `pub(crate)`), the check modules of the kinds, `kafka/expand.rs`, `redis/expand.rs`, `tests/kafka_golden.rs`, `Cargo.toml` of `hune-core`, `Cargo.lock`.
+- Shared files with the smallest change:
+  - `lib.rs`: one line `pub mod alert;`. `error.rs`: five codes. `annotation.rs`: `check_chars` is `pub(crate)`.
+  - `document/mod.rs`: `pub(crate)` on five modules, `parse_object_max`. `document/model.rs`: `QueryProfile`, `pub(crate) use text_enum`.
+  - `document/walk.rs` (the profile), `document/read.rs`, `document/json.rs`, `document/migrate.rs` and its tests.
+  - The check modules of the kinds, `kafka/expand.rs`, `redis/expand.rs`, `tests/kafka_golden.rs`. `Cargo.toml` and `Cargo.lock` do not change.
