@@ -6,6 +6,18 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 
 ## Unreleased
 
+### Removed (breaking)
+
+- `BREAKING:` The key `server.base_path` and the check C96. Hune serves each route from the root `/`, and the proxy removes the path prefix (6.1, 12.6a). One Hune can thus have two or more prefixes at the same time, for example `/hune/` and `/grafana/`. A file with the key stops the start with `server.base_path: unknown attribute`. Before the update, remove the key from the file. Then add `/` at the end of the URL of `proxy_pass` in each nginx `location` of Hune, so that nginx removes the prefix.
+
+### Changed (breaking)
+
+- `BREAKING:` The option `--link-prefix` of `import-grafana` takes the old prefix only, for example `/grafana/` (15.2). The importer rewrites each link `/grafana/d/<uid>` to `./d/<uid>`. The nginx maps of `--nginx-map` hold no prefix, and they have a line only for a uid that the importer changed (15.17). The report has `report_version` 2: `link_prefix` is a text, and `redirects` holds relative paths (15.11).
+
+### Changed
+
+- The `<base href>` of the shell comes from the path of the request: `./` at the root and `../` for each more level (6.25). The page thus stays under the prefix of its address. The answer of a create has the header `Location: dashboards/<uid>` or `alerts/<uid>`, relative to the request (6.4).
+
 ### Added
 
 - `BREAKING:` Each configuration file needs the block `alerting` (29.1). A file without it stops the start with `alerting: missing block`. Before the update, add `alerting { enabled = false }` to the file, and give the new pods their own configuration object (14.18, 26.17).
@@ -17,6 +29,7 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - With `alerting.enabled = true`, `serve` runs the alerts. One pod holds a session lock of PostgreSQL and leads (26.10). The leader runs each alert on its grid, writes each run in one transaction, and deletes old state rows (26.9, 26.11, 26.12). The pods of a deployment take turns: a pod that loses PostgreSQL pauses, and another pod leads after the loss of the leader (26.14, 26.15). The leader sends no message yet: the channels come in a later change.
 - With the block `alerting.postgres`, the leader loop makes the schema of the state database. The wait of this work never delays `/readyz` (26.1a, 26.16). The events `store.schema.*` have the field `block`.
 - The body of `/readyz` has the member `alerting`: `off`, `leader`, `follower` or `paused`. It never changes the status (26.16). When the module is on, `/metrics` has the metrics `hune_alert_*` (26.20).
+- A link of a document can start with `./`. Such a link is relative to the root of Hune, so it works under each path prefix (4.23, rule 5). A text panel accepts the same links (9.19b).
 
 ## 0.6.2 - 2026-12-02
 
