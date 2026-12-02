@@ -395,6 +395,12 @@ impl LockSession {
         })
     }
 
+    /// Sends a statement on the session outside the leader code: the tests of the fence use it (5.33 item 3).
+    #[cfg(any(test, feature = "conformance"))]
+    pub async fn test_statement(&self, sql: &str) -> R<()> {
+        self.client.batch_execute(sql).await.map_err(|e| StateError::db(&e))
+    }
+
     /// The pid of the backend that holds the lock, after a granted try.
     pub fn pid(&self) -> Option<i32> {
         self.pid

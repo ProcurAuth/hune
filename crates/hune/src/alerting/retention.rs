@@ -10,27 +10,66 @@ use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// `MAX_SILENCES_PER_HOUR` of 30.21: the silences of one alert or one folder in one hour.
-const MAX_SILENCES_PER_HOUR: f64 = 60.0;
+const MAX_SILENCES_PER_HOUR: u128 = 60;
 /// The bound of the series rows of one alert, in units of `alerting.max_series` (26.2).
-const MAX_SERIES_ROWS_FACTOR: f64 = 4.0;
+const MAX_SERIES_ROWS_FACTOR: u128 = hune_core::alert::state::MAX_SERIES_ROWS_FACTOR as u128;
 
-/// The numbers of 26.9 that the caps read, in seconds and rows.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The numbers of 26.9 that the caps read. The durations are in milliseconds, so the caps are exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Inputs {
     /// A: `MAX_ALERTS`.
-    pub alerts: f64,
+    pub alerts: u128,
     /// S: `alerting.max_series`.
-    pub max_series: f64,
-    /// E: `alerting.min_interval` in seconds.
-    pub min_interval: f64,
-    /// P: the shortest period of poll of the stores, in seconds.
-    pub poll: f64,
-    /// `RETENTION_PERIOD` in seconds.
-    pub period: f64,
-    /// `DISPATCH_TICK` in seconds.
-    pub dispatch_tick: f64,
+    pub max_series: u128,
+    /// E: `alerting.min_interval`.
+    pub min_interval_ms: u128,
+    /// P: the shortest period of poll of the stores.
+    pub poll_ms: u128,
+    /// `RETENTION_PERIOD`.
+    pub period_ms: u128,
+    /// `DISPATCH_TICK`.
+    pub dispatch_tick_ms: u128,
     /// `MAX_FOLDERS`.
-    pub folders: f64,
+    pub folders: u128,
+}
+
+/// A positive rational number: the arithmetic of the caps has no rounding before the last step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ratio {
+    n: u128,
+    d: u128,
+}
+
+fn gcd(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a.max(1)
+}
+
+impl Ratio {
+    fn new(n: u128, d: u128) -> Ratio {
+        let d = d.max(1);
+        let g = gcd(n, d);
+        Ratio { n: n / g, d: d / g }
+    }
+
+    fn int(n: u128) -> Ratio {
+        Ratio::new(n, 1)
+    }
+
+    fn add(self, o: Ratio) -> Ratio {
+        Ratio::new(self.n.saturating_mul(o.d).saturating_add(o.n.saturating_mul(self.d)), self.d.saturating_mul(o.d))
+    }
+
+    fn mul(self, o: Ratio) -> Ratio {
+        Ratio::new(self.n.saturating_mul(o.n), self.d.saturating_mul(o.d))
+    }
+
+    /// The smallest whole number that is not below the value.
+    fn ceil(self) -> u128 {
+        self.n.div_ceil(self.d)
+    }
 }
 
 /// The rows of one batch of a rule: B.
@@ -39,16 +78,23 @@ fn batch_of(rule: RetentionRule) -> i64 {
 }
 
 /// W: the highest number of rows that one second adds to the table of a rule (26.9).
-pub fn rows_per_second(rule: RetentionRule, i: &Inputs) -> f64 {
-    let r = i.alerts / i.min_interval + i.alerts / i.poll;
-    let dispatch = DISPATCH_BATCH as f64 / i.dispatch_tick;
+pub fn rows_per_second(rule: RetentionRule, i: &Inputs) -> Ratio {
+    let per_second = |count: u128, ms: u128| Ratio::new(count.saturating_mul(1_000), ms);
+    // R = A / E + A / P: the most runs and checks of one second.
+    let r = per_second(i.alerts, i.min_interval_ms).add(per_second(i.alerts, i.poll_ms));
+    let dispatch = per_second(u128::from(DISPATCH_BATCH), i.dispatch_tick_ms);
     match rule {
-        RetentionRule::Values => i.alerts * i.max_series / i.min_interval,
+        RetentionRule::Values => per_second(i.alerts.saturating_mul(i.max_series), i.min_interval_ms),
         RetentionRule::RunLog => r,
-        RetentionRule::Transitions => r * ((MAX_SERIES_ROWS_FACTOR + 1.0) * i.max_series + 300.0) + 2.0 * dispatch,
-        RetentionRule::Incidents => 2.0 * r,
-        RetentionRule::PairRows => 64.0 * r + dispatch,
-        RetentionRule::Silences => (i.alerts + i.folders) * MAX_SILENCES_PER_HOUR / 3_600.0,
+        RetentionRule::Transitions => {
+            let per_run = Ratio::int((MAX_SERIES_ROWS_FACTOR + 1).saturating_mul(i.max_series).saturating_add(300));
+            r.mul(per_run).add(Ratio::int(2).mul(dispatch))
+        }
+        RetentionRule::Incidents => Ratio::int(2).mul(r),
+        RetentionRule::PairRows => Ratio::int(64).mul(r).add(dispatch),
+        RetentionRule::Silences => {
+            Ratio::new(i.alerts.saturating_add(i.folders).saturating_mul(MAX_SILENCES_PER_HOUR), 3_600)
+        }
     }
 }
 
@@ -61,25 +107,24 @@ impl Caps {
     pub fn compute(i: &Inputs) -> Caps {
         let mut caps = BTreeMap::new();
         for rule in RetentionRule::ALL {
-            let n = (2.0 * rows_per_second(rule, i) * i.period / batch_of(rule) as f64).ceil();
-            // A cap above the range of u64 is no cap: the rate of the server is the real limit (26.9 rule 5).
-            let n = if n.is_finite() && n < u64::MAX as f64 { n.max(1.0) as u64 } else { u64::MAX };
-            caps.insert(rule.table(), n);
+            let batch = u128::try_from(batch_of(rule)).unwrap_or(1);
+            let n = Ratio::int(2).mul(rows_per_second(rule, i)).mul(Ratio::new(i.period_ms, 1_000 * batch)).ceil();
+            caps.insert(rule.table(), u64::try_from(n).unwrap_or(u64::MAX).max(1));
         }
         Caps(caps)
     }
 
     /// The caps of the keys of the leader, at its start.
     pub fn of(shared: &Shared) -> Caps {
-        let secs = |d: Duration| d.as_secs_f64().max(0.001);
+        let ms = |d: Duration| d.as_millis().max(1);
         Caps::compute(&Inputs {
-            alerts: hune_store::MAX_ALERTS as f64,
-            max_series: f64::from(shared.keys.max_series),
-            min_interval: secs(shared.keys.min_interval),
-            poll: secs(shared.stores.poll_interval()),
-            period: secs(shared.timing.retention_period),
-            dispatch_tick: secs(shared.timing.dispatch_tick),
-            folders: hune_store::MAX_FOLDERS as f64,
+            alerts: hune_store::MAX_ALERTS as u128,
+            max_series: u128::from(shared.keys.max_series),
+            min_interval_ms: ms(shared.keys.min_interval),
+            poll_ms: ms(shared.stores.poll_interval()),
+            period_ms: ms(shared.timing.retention_period),
+            dispatch_tick_ms: ms(shared.timing.dispatch_tick),
+            folders: hune_store::MAX_FOLDERS as u128,
         })
     }
 
@@ -196,13 +241,13 @@ mod tests {
 
     fn reference() -> Inputs {
         Inputs {
-            alerts: 1_000.0,
-            max_series: 1_000.0,
-            min_interval: 30.0,
-            poll: 5.0,
-            period: 60.0,
-            dispatch_tick: 1.0,
-            folders: 1_000.0,
+            alerts: 1_000,
+            max_series: 1_000,
+            min_interval_ms: 30_000,
+            poll_ms: 5_000,
+            period_ms: 60_000,
+            dispatch_tick_ms: 1_000,
+            folders: 1_000,
         }
     }
 
@@ -216,21 +261,26 @@ mod tests {
     #[test]
     fn the_cap_of_the_values_at_the_bounds_of_the_keys_is_1200000() {
         // 26.9 rule 4: S = 10000 and E = 1 s give W = 10,000,000 and N = 1,200,000.
-        let caps = Caps::compute(&Inputs { max_series: 10_000.0, min_interval: 1.0, ..reference() });
+        let caps = Caps::compute(&Inputs { max_series: 10_000, min_interval_ms: 1_000, ..reference() });
         assert_eq!(caps.of_rule(RetentionRule::Values), 1_200_000);
     }
 
     #[test]
     fn each_rule_has_the_w_of_its_row() {
         let i = reference();
-        let r = 1_000.0 / 30.0 + 1_000.0 / 5.0;
-        assert!((rows_per_second(RetentionRule::RunLog, &i) - r).abs() < 1e-9);
-        assert!((rows_per_second(RetentionRule::Incidents, &i) - 2.0 * r).abs() < 1e-9);
-        assert!((rows_per_second(RetentionRule::Transitions, &i) - (r * (5.0 * 1_000.0 + 300.0) + 128.0)).abs() < 1e-6);
-        assert!((rows_per_second(RetentionRule::PairRows, &i) - (64.0 * r + 64.0)).abs() < 1e-9);
-        assert!((rows_per_second(RetentionRule::Silences, &i) - 2_000.0 * 60.0 / 3_600.0).abs() < 1e-9);
-        // The incidents have batches of 100: N = ceil(2 x 2R x 60 / 100).
+        // R = 1000 / 30 + 1000 / 5 = 700 / 3.
+        let r = Ratio::new(700, 3);
+        assert_eq!(rows_per_second(RetentionRule::RunLog, &i), r);
+        assert_eq!(rows_per_second(RetentionRule::Incidents, &i), Ratio::new(1_400, 3));
+        assert_eq!(rows_per_second(RetentionRule::Transitions, &i), Ratio::new(700 * 5_300 + 3 * 128, 3));
+        assert_eq!(rows_per_second(RetentionRule::PairRows, &i), Ratio::new(64 * 700 + 3 * 64, 3));
+        assert_eq!(rows_per_second(RetentionRule::Silences, &i), Ratio::new(2_000 * 60, 3_600));
+        // The incidents have batches of 100: N = ceil(2 x 1400/3 x 60 / 100) = ceil(560) = 560.
         let caps = Caps::compute(&i);
-        assert_eq!(caps.of_rule(RetentionRule::Incidents), (2.0 * 2.0 * r * 60.0 / 100.0_f64).ceil() as u64);
+        assert_eq!(caps.of_rule(RetentionRule::Incidents), 560);
+        // The run log: N = ceil(2 x 700/3 x 60 / 1000) = ceil(28) = 28.
+        assert_eq!(caps.of_rule(RetentionRule::RunLog), 28);
+        // The silences: W = 100/3, N = ceil(2 x 100/3 x 60 / 1000) = ceil(4) = 4.
+        assert_eq!(caps.of_rule(RetentionRule::Silences), 4);
     }
 }
