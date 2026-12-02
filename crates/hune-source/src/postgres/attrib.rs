@@ -32,6 +32,7 @@ fn kind_text(kind: LogKind) -> &'static str {
         LogKind::Preview => "preview",
         LogKind::Probe => "probe",
         LogKind::Alert => "alert",
+        LogKind::AlertDryRun => "alert_dry_run",
     }
 }
 

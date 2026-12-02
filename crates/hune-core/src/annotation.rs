@@ -405,6 +405,11 @@ fn json_texts(s: &str, sink: &mut TagSink) -> bool {
     de.deserialize_seq(Items(sink)).is_ok() && de.end().is_ok()
 }
 
+/// True when a text passes rule 9 of 7.37: the note of a silence of an alert uses it (30.16).
+pub fn text_chars_ok(s: &str) -> bool {
+    check_chars(s).is_ok()
+}
+
 /// Checks the characters of a title, a text or a tag (7.37, rule 9). The title and the unit of an alert use it too
 /// (22.2).
 pub(crate) fn check_chars(s: &str) -> Result<(), AnnotationReason> {

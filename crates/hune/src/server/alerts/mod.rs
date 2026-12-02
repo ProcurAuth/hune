@@ -9,15 +9,21 @@
 //! - [`limits`]: the bounds of 30.21 that are not keys.
 //! - [`session`]: the member `alerting` of `GET /api/session` (30.18).
 
+pub mod channels;
+pub mod charts;
 pub mod check;
 pub mod common;
 pub mod docs;
+pub mod dry_run;
+pub mod incidents;
 pub mod gate;
 pub mod limits;
 pub mod list;
 pub mod prepass;
 pub mod session;
+pub mod silences;
 pub mod status;
+pub mod visibility;
 
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::ApiError;
@@ -38,6 +44,18 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         RouteId::AlertMove => docs::move_to(ctx, req).await,
         RouteId::AlertControl => docs::control(ctx, req).await,
         RouteId::AlertValidate => docs::validate(ctx, req).await,
-        _ => crate::server::handlers::stubs::todo(ctx, req).await,
+        RouteId::AlertDryRun => dry_run::dry_run(ctx, req).await,
+        RouteId::AlertValues => charts::values(ctx, req).await,
+        RouteId::AlertRuns => charts::runs(ctx, req).await,
+        RouteId::FolderValues => charts::folder_values(ctx, req).await,
+        RouteId::IncidentsList => incidents::list(ctx, req).await,
+        RouteId::IncidentGet => incidents::get(ctx, req).await,
+        RouteId::SilencesList => silences::list(ctx, req).await,
+        RouteId::SilenceCreate => silences::create(ctx, req).await,
+        RouteId::SilenceCancel => silences::cancel(ctx, req).await,
+        RouteId::ChannelsList => channels::list(ctx, req).await,
+        RouteId::ChannelSends => channels::sends(ctx, req).await,
+        RouteId::ChannelTest => channels::test(ctx, req).await,
+        _ => Err(ApiError::internal()),
     }
 }

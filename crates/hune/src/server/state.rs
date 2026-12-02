@@ -212,6 +212,16 @@ pub struct AppState {
     /// The time of the first failed read of the state tables in the current row of failed reads (30.4, `since` of
     /// `state_unavailable`). `None` after a read that worked.
     state_failed_since: Mutex<Option<hune_core::time::UtcMillis>>,
+    /// The permits of the chart reads of the alerts (30.21, `MAX_INFLIGHT_CHART_READS`).
+    pub chart_reads: Arc<Semaphore>,
+    /// The permits of the dry runs (30.21, `MAX_INFLIGHT_DRY_RUNS`).
+    pub dry_runs: Arc<Semaphore>,
+    /// The dry runs of each subject in flight, in the mode `authzen` (30.21).
+    pub dry_run_subjects: Arc<SubjectCaps>,
+    /// The places of the channel tests (30.21, 28.10).
+    channel_tests: crate::server::alerts::channels::TestPlaces,
+    /// The test send of the channels (28.10). The channel clients of section 28 give it.
+    test_sender: Mutex<Arc<dyn crate::server::alerts::channels::TestSender>>,
 }
 
 impl AppState {
@@ -265,6 +275,11 @@ impl AppState {
             alerting_task: Mutex::new(None),
             state_pool: OnceLock::new(),
             state_failed_since: Mutex::new(None),
+            chart_reads: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_CHART_READS)),
+            dry_runs: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS)),
+            dry_run_subjects: Arc::new(SubjectCaps::new(crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT)),
+            channel_tests: crate::server::alerts::channels::TestPlaces::default(),
+            test_sender: Mutex::new(Arc::new(crate::server::alerts::channels::NoTestSender)),
         })
     }
 
@@ -283,6 +298,21 @@ impl AppState {
                 abort.abort();
             }
         }
+    }
+
+    /// The places of the channel tests (30.21).
+    pub fn channel_tests(&self) -> &crate::server::alerts::channels::TestPlaces {
+        &self.channel_tests
+    }
+
+    /// The test send of the channels (28.10).
+    pub fn test_sender(&self) -> Arc<dyn crate::server::alerts::channels::TestSender> {
+        self.test_sender.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Sets the test send of the channels: the channel clients of section 28 call it at start, a test gives a double.
+    pub fn set_test_sender(&self, sender: Arc<dyn crate::server::alerts::channels::TestSender>) {
+        *self.test_sender.lock().unwrap_or_else(PoisonError::into_inner) = sender;
     }
 
     /// Gives the pool of the state database to the routes of the state (26.1a, 30.1 rule 6). It does nothing when the

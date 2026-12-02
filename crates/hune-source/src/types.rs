@@ -208,6 +208,8 @@ pub enum QueryKind {
     Preview,
     /// A query of the run of an alert (24.4). A run has no request and no subject: Hune runs it as the service.
     Alert,
+    /// A query of the dry run of an alert (24.11): it has the request id and the subject of the request (24.4).
+    AlertDryRun,
 }
 
 impl QueryKind {
@@ -219,6 +221,7 @@ impl QueryKind {
             QueryKind::Annotation => "annotation",
             QueryKind::Preview => "preview",
             QueryKind::Alert => "alert",
+            QueryKind::AlertDryRun => "alert_dry_run",
         }
     }
 }
@@ -359,6 +362,8 @@ pub enum LogKind {
     Probe,
     /// A query of the run of an alert (24.4).
     Alert,
+    /// A query of the dry run of an alert (24.11).
+    AlertDryRun,
 }
 
 impl LogKind {
@@ -370,6 +375,7 @@ impl LogKind {
             LogKind::Preview => "preview",
             LogKind::Probe => "probe",
             LogKind::Alert => "alert",
+            LogKind::AlertDryRun => "alert_dry_run",
         }
     }
 }
@@ -382,6 +388,7 @@ impl From<QueryKind> for LogKind {
             QueryKind::Annotation => LogKind::Annotation,
             QueryKind::Preview => LogKind::Preview,
             QueryKind::Alert => LogKind::Alert,
+            QueryKind::AlertDryRun => LogKind::AlertDryRun,
         }
     }
 }
@@ -653,6 +660,8 @@ mod tests {
         assert_eq!(LogKind::from(QueryKind::Options), LogKind::Options);
         assert_eq!(LogKind::from(QueryKind::Alert), LogKind::Alert);
         assert_eq!(QueryKind::Alert.as_str(), "alert");
+        assert_eq!(LogKind::from(QueryKind::AlertDryRun), LogKind::AlertDryRun);
+        assert_eq!(QueryKind::AlertDryRun.as_str(), "alert_dry_run");
         // 24.4: a run has no request and no subject, so the comment has `uid` and `ref` only.
         let a = LogComment {
             kind: LogKind::Alert,

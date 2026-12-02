@@ -385,6 +385,13 @@ pub struct AlertingMember {
     since: Option<String>,
 }
 
+impl AlertingMember {
+    /// True when this instance read the state tables for the member: `last_send` of 30.17 needs it.
+    pub fn readable(&self) -> bool {
+        self.reason != Some("state_unavailable")
+    }
+}
+
 /// Reads the member `alerting` (30.4): the lock of the leader in `pg_locks`, one time for each request.
 pub async fn alerting_member(ctx: &Ctx) -> AlertingMember {
     let unavailable =
