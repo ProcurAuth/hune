@@ -990,7 +990,7 @@ fn pg_import_grafana_writes_the_same_documents_as_the_volume() {
     let import = |config: &Path, write: bool| {
         let mut cmd = Command::new(BIN);
         cmd.arg("import-grafana").arg("--in").arg(&export).args(["--source-map", "clickhouse=prod", "--folders"]);
-        cmd.arg(&folders).arg("--accept").arg(&accept).args(["--link-prefix", "/grafana/=/dashboards/", "-c"]);
+        cmd.arg(&folders).arg("--accept").arg(&accept).args(["--link-prefix", "/grafana/", "-c"]);
         cmd.arg(config);
         if write {
             cmd.arg("--write");
