@@ -5,7 +5,7 @@
 
 use hune_core::alert::{
     ALERT_FORMAT_VERSION, AlertConfig, ExpressionBody, FailureOption, LevelIs, Severity, SourceChecks, check_class_c,
-    folder_gone, read_stored_alert, validate_alert,
+    create_uid_fault, folder_gone, read_stored_alert, validate_alert,
 };
 use hune_core::document::parse_duration_ms;
 use hune_core::error::{ErrorCode, ValidationError};
@@ -30,27 +30,48 @@ struct Config {
 }
 
 impl Config {
+    /// Reads the file. The policy of 16.18 keeps the HCL engine in the module `config` of `hune`, so the test reads the
+    /// closed layout of this one file: a block header `<kind> "<label>" {` or `alerting {` at the start of a line, one
+    /// attribute on each line, and `}` alone on a line. Another line outside a block stops the test.
     fn read() -> Config {
-        use hclconf::syntax::Literal;
-        let body = hclconf::syntax::parse(CONFIG).expect("config.hcl");
         let mut config =
             Config { sources: Vec::new(), prometheus: Vec::new(), channels: Vec::new(), min_interval_ms: 0 };
-        for block in &body.blocks {
-            let label = || block.labels.first().cloned().expect("a label");
-            match block.name.as_str() {
-                "clickhouse" | "postgres" | "mysql" => {
-                    config.sources.push((label(), Dialect::parse(&block.name).expect("a dialect")));
-                }
-                "prometheus" => config.prometheus.push(label()),
-                "channel" => config.channels.push(label()),
-                "alerting" => {
-                    let attr = block.body.attrs.iter().find(|a| a.name == "min_interval").expect("min_interval");
-                    let Literal::Str(text) = &attr.value else { panic!("min_interval is not a text") };
+        let mut block: Option<(String, String)> = None;
+        for line in CONFIG.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line == "}" {
+                assert!(block.take().is_some(), "config.hcl: a }} with no block");
+                continue;
+            }
+            if let Some((kind, label)) = &block {
+                let (name, value) = line.trim().split_once(" = ").unwrap_or_else(|| panic!("config.hcl: {line}"));
+                let name = name.trim_end();
+                if kind == "alerting" && name == "min_interval" {
+                    let text = value.trim_matches('"');
                     config.min_interval_ms = parse_duration_ms(text).expect("a duration");
                 }
+                assert!(!label.is_empty() || kind == "alerting", "config.hcl: {line}");
+                continue;
+            }
+            let header = line.strip_suffix(" {").unwrap_or_else(|| panic!("config.hcl: {line}"));
+            let (kind, label) = match header.split_once(' ') {
+                Some((kind, label)) => (kind, label.trim_matches('"')),
+                None => (header, ""),
+            };
+            match kind {
+                "clickhouse" | "postgres" | "mysql" => {
+                    config.sources.push((label.to_owned(), Dialect::parse(kind).expect("a dialect")));
+                }
+                "prometheus" => config.prometheus.push(label.to_owned()),
+                "channel" => config.channels.push(label.to_owned()),
+                "alerting" => {}
                 other => panic!("config.hcl: the block {other} is not a block of the vectors"),
             }
+            block = Some((kind.to_owned(), label.to_owned()));
         }
+        assert!(block.is_none(), "config.hcl: a block has no }}");
         config
     }
 }
@@ -798,4 +819,18 @@ fn the_constants_equal_the_tables_of_22_22_and_23_23() {
     assert_eq!(MAX_ALERT_QUERIES, MAX_QUERIES_PER_PANEL);
     assert_eq!(MAX_MATH_DEPTH, MAX_JSON_DEPTH);
     assert_eq!(hune_core::alert::MAX_ALERT_TITLE_CHARS, 128);
+}
+
+#[test]
+fn a_create_refuses_the_words_of_the_routes_after_step_9() {
+    for word in ["validate", "dry-run"] {
+        let mut v = base();
+        set(&mut v, "/uid", json!(word));
+        let bytes = serde_json::to_vec(&v).unwrap();
+        // The document is valid: the refusal comes after step 9, at a create only (22.4, rule 6).
+        let alert = validate_alert(&bytes, None, &Config::read()).unwrap().alert;
+        let e = create_uid_fault(alert.uid()).expect(word);
+        assert_eq!((e.code, e.pointer.as_str()), (ErrorCode::NotPermitted, "/uid"));
+    }
+    assert_eq!(create_uid_fault(&location()), None);
 }

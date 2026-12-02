@@ -154,6 +154,7 @@ fn class_s_tree(tree: Json, expected_uid: Option<&Uid>) -> Result<Alert, Vec<Val
     if !cx.stopped() {
         cross(&mut cx, &facts);
     }
+    drop(facts);
     drop(tree);
     match alert.filter(|_| cx.errors.is_empty()) {
         Some(alert) => Ok(alert),
@@ -231,6 +232,21 @@ pub fn folder_gone(folder: &str) -> ValidationError {
     )
 }
 
+/// The words of the routes of 30.3 that a create refuses as the uid of an alert.
+pub const ROUTE_WORDS: [&str; 2] = ["validate", "dry-run"];
+
+/// The check of a create after step 9 of 22.4: the uid `validate` or `dry-run` gives `not_permitted` at `/uid` (30.3),
+/// because a route word takes its path. A save, a restore and the scan of a volume do not run this check.
+pub fn create_uid_fault(uid: &Uid) -> Option<ValidationError> {
+    ROUTE_WORDS.contains(&uid.as_str()).then(|| {
+        ValidationError::new(
+            "/uid",
+            ErrorCode::NotPermitted,
+            format!("uid must not be a word of the routes of 30.3; value {}", quoted(uid.as_str())),
+        )
+    })
+}
+
 /// K1 to K3 of one query (23.22). A source that the configuration does not declare gives K1 only (23.7, item 3).
 fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut SaveReport) {
     let Some(checks) = config.source(q.source.as_str()) else {
@@ -279,9 +295,9 @@ fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut
 /// What the rules across members (step 6 of 22.4) need from the walk. Each part holds only what passed its member
 /// checks (4.36, step 6).
 #[derive(Default)]
-struct Facts {
+struct Facts<'a> {
     /// The queries, then the expressions: the ref order (23.2).
-    items: Vec<RefItem>,
+    items: Vec<RefItem<'a>>,
     /// `true` when the arrays `queries` and `expressions` both read. Else the ref order is not complete, and the rules
     /// X1 to X7 do not run: a ref of an array that did not read would give a second error for one fault.
     refs_read: [bool; 2],
@@ -292,16 +308,41 @@ struct Facts {
 }
 
 /// One item of the ref order.
-struct RefItem {
+struct RefItem<'a> {
     /// The pointer of the item: `/queries/0` or `/expressions/1`.
     ptr: String,
     /// The ref, when it matched its grammar (M4).
     name: Option<String>,
     /// What the item is.
     what: What,
-    /// The names that the item reads, for the rule X7: its `input` when it is a text, and each `$` name of its
-    /// `expression` when it is a text, whatever its kind (23.22, rule 2).
-    reads: Vec<String>,
+    /// The texts that tell the names that the item reads, for the rule X7 (23.22, rule 2).
+    reads: Reads<'a>,
+}
+
+/// The members `input` and `expression` of an expression when they are texts, whatever its kind and whatever the
+/// result of its member checks. The texts stay in the JSON tree: the rule X7 scans them and copies no name.
+#[derive(Default)]
+struct Reads<'a> {
+    input: Option<&'a str>,
+    expression: Option<&'a str>,
+}
+
+impl<'a> Reads<'a> {
+    fn of(json: &'a Json) -> Reads<'a> {
+        let Json::Obj(members) = json else { return Reads::default() };
+        let text = |name: &str| {
+            members.iter().find(|(k, _)| k == name).and_then(|(_, v)| match v {
+                Json::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+        };
+        Reads { input: text("input"), expression: text("expression") }
+    }
+
+    /// Tells if the item reads `name`: its `input` is `name`, or a `$` name of its `expression` (rule L4) is `name`.
+    fn reads(&self, name: &str) -> bool {
+        self.input == Some(name) || self.expression.is_some_and(|t| math::dollar_names(t).any(|d| d == name))
+    }
 }
 
 /// The kind of an item, with the parts that passed their member checks.
@@ -356,7 +397,7 @@ impl RefType {
 const ANY: TextRule = TextRule::bytes(0, usize::MAX);
 
 /// Reads the top-level object in the order of 22.2, then the unknown members in input order.
-fn walk_alert(cx: &mut Ctx, mut obj: Obj<'_>, expected_uid: Option<&Uid>, facts: &mut Facts) -> Option<Alert> {
+fn walk_alert<'a>(cx: &mut Ctx, mut obj: Obj<'a>, expected_uid: Option<&Uid>, facts: &mut Facts<'a>) -> Option<Alert> {
     obj.opt("format_version");
     let uid = obj.get(cx, "uid").and_then(|f| uid_field(cx, &f, expected_uid));
     let title = obj.get(cx, "title").and_then(|f| title(cx, &f));
@@ -454,14 +495,15 @@ fn ref_text(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
 }
 
 /// The member `queries`: 1 to 8 queries with the profile "alert" (23.3, M1).
-fn queries(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<QueryData>> {
+fn queries(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts<'_>) -> Option<Vec<QueryData>> {
     let items = f.items(cx, 1, MAX_ALERT_QUERIES, ErrorCode::OutOfRange)?;
     facts.refs_read[0] = true;
     let mut out = Vec::with_capacity(items.len());
     let mut ok = true;
     for item in &items {
         let (query, name, format) = alert_query(cx, &item);
-        facts.items.push(RefItem { ptr: item.ptr().into_owned(), name, what: What::Query(format), reads: Vec::new() });
+        let ptr = item.ptr().into_owned();
+        facts.items.push(RefItem { ptr, name, what: What::Query(format), reads: Reads::default() });
         match query {
             Some(q) => out.push(q),
             None => ok = false,
@@ -471,7 +513,7 @@ fn queries(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<QueryDa
 }
 
 /// The member `expressions`: 0 to 16 expressions (23.13, M8).
-fn expressions(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<Expression>> {
+fn expressions<'a>(cx: &mut Ctx, f: &Field<'a>, facts: &mut Facts<'a>) -> Option<Vec<Expression>> {
     let items = f.items(cx, 0, MAX_ALERT_EXPRESSIONS, ErrorCode::OutOfRange)?;
     facts.refs_read[1] = true;
     let mut out = Vec::with_capacity(items.len());
@@ -483,21 +525,6 @@ fn expressions(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<Exp
         }
     }
     ok.then_some(out)
-}
-
-/// The names that an expression reads for the rule X7: its member `input` when it is a text, and each `$` name of
-/// its member `expression` when it is a text (23.22, rule 2). The scan reads the JSON value, whatever the kind.
-fn raw_reads(json: &Json) -> Vec<String> {
-    let Json::Obj(members) = json else { return Vec::new() };
-    let mut out = Vec::new();
-    for (key, value) in members {
-        match (key.as_str(), value) {
-            ("input", Json::Str(s)) => out.push(s.clone()),
-            ("expression", Json::Str(s)) => out.extend(math::dollar_names(s).map(str::to_owned)),
-            _ => {}
-        }
-    }
-    out
 }
 
 /// The member `kind` (M9): a kind of 23.13. `classic_condition` and `sql` give `not_permitted` (21.4). Another text
@@ -529,9 +556,9 @@ fn input(cx: &mut Ctx, obj: &mut Obj<'_>) -> Option<String> {
 }
 
 /// One expression (23.13 to 23.19). An expression whose `kind` did not read gets no other member check (23.13).
-fn expression(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Expression> {
+fn expression<'a>(cx: &mut Ctx, f: &Field<'a>, facts: &mut Facts<'a>) -> Option<Expression> {
     let ptr = f.ptr().into_owned();
-    let reads = raw_reads(f.json);
+    let reads = Reads::of(f.json);
     let Some(obj) = f.object(cx, "expression") else {
         facts.items.push(RefItem { ptr, name: None, what: What::UnknownKind, reads });
         return None;
@@ -667,7 +694,7 @@ fn level_values(cx: &mut Ctx, f: &Field<'_>, is: Option<LevelIs>) -> Option<Vec<
 }
 
 /// The member `notify`: 1 to 4 escalation steps (22.2).
-fn notify(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<NotifyStep>> {
+fn notify(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts<'_>) -> Option<Vec<NotifyStep>> {
     let items = f.items(cx, 1, MAX_NOTIFY_STEPS, ErrorCode::OutOfRange)?;
     let mut out = Vec::with_capacity(items.len());
     let mut ok = true;
@@ -681,7 +708,7 @@ fn notify(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<NotifySt
 }
 
 /// One escalation step: `after` and `channels` (22.2).
-fn notify_step(cx: &mut Ctx, f: &Field<'_>, index: usize, facts: &mut Facts) -> Option<NotifyStep> {
+fn notify_step(cx: &mut Ctx, f: &Field<'_>, index: usize, facts: &mut Facts<'_>) -> Option<NotifyStep> {
     let ptr = f.ptr().into_owned();
     let mut step = StepFacts { ptr, after_ms: None, channels: Vec::new() };
     let Some(obj) = f.object(cx, "escalation step") else {
@@ -737,7 +764,7 @@ fn channels(cx: &mut Ctx, f: &Field<'_>, names: &mut Vec<(usize, String)>) -> Op
 
 /// The rules X1 to X7 of 23.22 in this order, then the rules of `notify` (22.2). Each rule walks the items in ref
 /// order.
-fn cross(cx: &mut Ctx, facts: &Facts) {
+fn cross(cx: &mut Ctx, facts: &Facts<'_>) {
     if facts.refs_read == [true, true] {
         ref_rules(cx, facts);
     }
@@ -745,7 +772,7 @@ fn cross(cx: &mut Ctx, facts: &Facts) {
 }
 
 /// The rules X1 to X7 of 23.22, on a complete ref order.
-fn ref_rules(cx: &mut Ctx, facts: &Facts) {
+fn ref_rules(cx: &mut Ctx, facts: &Facts<'_>) {
     let items = &facts.items;
     // The first item of each ref, in ref order (23.2, rule 6). A later item with the same ref is refused by X1.
     let first_of = |name: &str| items.iter().position(|it| it.name.as_deref() == Some(name));
@@ -889,7 +916,7 @@ fn ref_rules(cx: &mut Ctx, facts: &Facts) {
         if duplicate[i] || condition_item == Some(i) {
             continue;
         }
-        let used = items.iter().skip(i + 1).any(|later| later.reads.iter().any(|r| r == name));
+        let used = items.iter().skip(i + 1).any(|later| later.reads.reads(name));
         if !used {
             cx.push(
                 &format!("{}/ref", it.ptr),

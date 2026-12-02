@@ -795,7 +795,6 @@ dependencies = [
 name = "hune-core"
 version = "0.6.2"
 dependencies = [
- "hclconf",
  "regex",
  "regex-syntax",
  "ryu",
