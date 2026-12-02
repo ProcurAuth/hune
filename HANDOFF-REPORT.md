@@ -31,6 +31,7 @@ All runs used the image `hune-builder`, and one container of PostgreSQL (`hune-t
 | `cargo test -p hune` (no database) | 1,167 unit tests and each CLI file pass |
 | `cargo test -p hune-core -p hune-store --features conformance --no-fail-fast` | 2,142 pass. One timing test of `sql::values` failed at a load average of 50 and passes alone |
 | `cargo clippy -p hune -p hune-store -p hune-core --all-targets --features hune-store/conformance -D warnings`, `cargo fmt --check` | clean |
+| `tests/ci/all.sh --only policy` with the policy words, `tools/ste_lint.py`, `scripts/check-docs.py` | ok (check-docs names this report only) |
 
 The vector file comes from `scratchpad/lots/l7-tools/gen_al_n.py`. It computes the cells of AL-N12, AL-N13, AL-N17 and AL-N19 with code apart from the renderer. The Rust renderer passed all 27 cases at the first run.
 
