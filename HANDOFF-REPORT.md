@@ -18,21 +18,23 @@ Branch `alert-channels`, from `alert-leader` (b3df29a), with a merge of `alert-i
 
 ## Tests
 
-All runs used the image `hune-builder`, and one container of PostgreSQL 18.4 (`hune-test-pg-l7-alert-channels`, now removed).
+All runs used the image `hune-builder`, and one container of PostgreSQL (`hune-test-pg-l7-alert-channels`): 18.4, then 15. It is removed now.
 
 | Test | Result |
 |---|---|
 | `hune-core` `alert_messages`: AL-N01 to AL-N22 (27 cases of `tests/golden/alert/AL-N-messages.json`), the ids against 28.12, AL-C11 (fit at the limit, one unit more, a character outside the BMP, the escape), AL-C12 (1,458 units) | pass |
 | Unit tests of `message`, `channels`, `http`, `smtp` (date, subject words, labels, delivery texts, the table of 28.9 rule 2, depth 1,000, line rules, dot rule, enhanced codes) | pass |
 | `server::tests::alerting_channels` with the fake servers of `fake_channels.rs`: AL-C01 to AL-C06, AL-C08, AL-C09, AL-C14, AL-C17 | 12 pass |
-| `alerting_dispatch` on PostgreSQL: AL-C07 (6 attempts at the waits, the same bytes and key), AL-C10 and AL-C15 (the send facts, the delivery texts, no secret in the logs or `/metrics`, no send again after a new leader), AL-C16 with a silence and a final status, the repeat timer, AL-T13 (a crash after the first transaction and after the send) | 5 pass |
-| `pg_alert_state` on PostgreSQL: AL-T15 (new), AL-T18 with the read of the sends of a channel, and the tests of L6b | 9 pass |
-| `alerting_pg` (the tests of L6b) with the real dispatcher | 17 of 18 pass, see item 14 below |
+| `alerting_dispatch` on PostgreSQL 15 and 18: AL-C07 (6 attempts at the waits, the same bytes and key), AL-C10 and AL-C15 (the send facts, the delivery texts, no secret in the logs or `/metrics`, no send again after a new leader), AL-C16 with a silence and a final status, the repeat timer, AL-T13 (a crash after the first transaction and after the send) | 5 pass |
+| `pg_alert_state` on PostgreSQL 15 and 18: AL-T15 (new), AL-T18 with the read of the sends of a channel, and the tests of L6b | 9 pass |
+| `alerting_pg` (the tests of L6b) with the real dispatcher | 18 pass on 15. On 18, AL-P01 failed in 2 of 3 runs (item 14 below) |
+| `cargo test -p hune` (no database) | 1,167 unit tests and each CLI file pass |
+| `cargo test -p hune-core -p hune-store --features conformance --no-fail-fast` | 2,142 pass. One timing test of `sql::values` failed at a load average of 50 and passes alone |
 | `cargo clippy -p hune -p hune-store -p hune-core --all-targets --features hune-store/conformance -D warnings`, `cargo fmt --check` | clean |
 
 The vector file comes from `scratchpad/lots/l7-tools/gen_al_n.py`. It computes the cells of AL-N12, AL-N13, AL-N17 and AL-N19 with code apart from the renderer. The Rust renderer passed all 27 cases at the first run.
 
-Not run: PostgreSQL 15 and the compose project `fake-channels` of 32.7, which is not in the repository. Also not run: AL-C06 with `SSL_CERT_FILE`, AL-C13 (hostile labels from ClickHouse), and the jobs `browser`, `api` and `load`.
+Not run: the compose project `fake-channels` of 32.7, which is not in the repository. Also not run: AL-C06 with `SSL_CERT_FILE`, AL-C13 (hostile labels from ClickHouse), and the jobs `browser`, `api` and `load`.
 
 ## Spec issues
 
