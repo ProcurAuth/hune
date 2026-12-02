@@ -21,6 +21,8 @@ const CA_A: &str = include_str!("../../../../tests/fixtures/config/ca-a.pem");
 const CA_B: &str = include_str!("../../../../tests/fixtures/config/ca-b.pem");
 const JWKS: &str = include_str!("../../../../tests/fixtures/config/jwks.json");
 const ED_PEM: &str = include_str!("../../../../tests/fixtures/config/ed25519.pub.pem");
+/// A client certificate and its key, for the option `tlsCertificateKeyFile` of a MongoDB URI.
+const CLIENT_PEM: &str = include_str!("../../../../tests/fixtures/config/client-cert-key.pem");
 const REFERENCE_DOC: &str = include_str!("../../../../docs/configuration-reference.md");
 
 /// The local file with its volume as a read-only store: no primary store, a title, no history.
@@ -50,8 +52,9 @@ const FILES: [(&str, &str, &str); 41] = [
     ("/run/secrets/postgres-metrics/username", "pgm-user", "hune_ro\n"),
     ("/run/secrets/postgres-metrics/password", "pgm-pw", "pgmpass\n"),
     ("/run/secrets/postgres-metrics-ca/ca.crt", "pgm-ca.crt", CA_A),
-    ("/run/secrets/mongodb-events/username", "mge-user", "hune_ro\n"),
-    ("/run/secrets/mongodb-events/password", "mge-pw", "mgepass\n"),
+    // The URI of 13.12b. `Fx::new` writes it again with the path of the test CA file in `tlsCAFile`.
+    ("/run/secrets/mongodb-events/uri", "mge-uri", ""),
+    ("/run/secrets/mongodb-events/client.pem", "mge-client.pem", CLIENT_PEM),
     ("/run/secrets/mongodb-events-ca/ca.crt", "mge-ca.crt", CA_A),
     ("/run/secrets/kafka-events/username", "kfe-user", "hune_ro\n"),
     ("/run/secrets/kafka-events/password", "kfe-pw", "kfepass\n"),
@@ -90,7 +93,11 @@ impl Fx {
         for (_, name, content) in FILES {
             crate::config::test_support::write_file(dir.path().join(name), content).unwrap();
         }
-        Fx { dir }
+        let fx = Fx { dir };
+        // The file of `mongodb "events".uri_file` (13.12b): its CA file is the test file of the example path.
+        crate::config::test_support::write_file(fx.dir.path().join("mge-uri"), fx.substitute(mongodb::URI_TEXT) + "\n")
+            .unwrap();
+        fx
     }
 
     fn path(&self, name: &str) -> String {
@@ -246,7 +253,7 @@ fn append(text: &str, block: &str) -> String {
 fn kind_examples(fx: &Fx) -> [(&'static str, String, &'static str); 6] {
     [
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
-        ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
+        ("mongodb", fx.substitute(&mongodb::block(false)), "mongodb \"events\" {"),
         ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
         ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
         ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
@@ -638,11 +645,7 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
     }
     if path.starts_with("mongodb.") {
         let authzen = path == "mongodb.max_concurrent_per_subject";
-        let replica_set = matches!(path, "mongodb.hosts" | "mongodb.replica_set");
-        text = append(
-            &if authzen { fx.distributed() } else { fx.local() },
-            &fx.substitute(&mongodb::block(replica_set, authzen)),
-        );
+        text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&mongodb::block(authzen)));
     }
     if path.starts_with("kafka.") {
         let authzen = path == "kafka.max_concurrent_per_subject";

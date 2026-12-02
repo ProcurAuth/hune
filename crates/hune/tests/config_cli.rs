@@ -23,8 +23,9 @@ const FILES: [(&str, &str, &str); 37] = [
     ("/run/secrets/postgres-metrics/username", "pgm-user", "hune_ro\n"),
     ("/run/secrets/postgres-metrics/password", "pgm-pw", "pgmpass-cli\n"),
     ("/run/secrets/postgres-metrics-ca/ca.crt", "pgm-ca.crt", "@ca-a.pem"),
-    ("/run/secrets/mongodb-events/username", "mge-user", "hune_ro\n"),
-    ("/run/secrets/mongodb-events/password", "mge-pw", "mgepass-cli\n"),
+    // The URI of 13.12b. `Setup::new` writes it with the path of the test CA file in `tlsCAFile`.
+    ("/run/secrets/mongodb-events/uri", "mge-uri", ""),
+    ("/run/secrets/mongodb-events/client.pem", "mge-client.pem", "@client-cert-key.pem"),
     ("/run/secrets/mongodb-events-ca/ca.crt", "mge-ca.crt", "@ca-a.pem"),
     ("/run/secrets/kafka-events/username", "kfe-user", "hune_ro\n"),
     ("/run/secrets/kafka-events/password", "kfe-pw", "kfepass-cli\n"),
@@ -79,16 +80,10 @@ postgres "metrics" {
 const MONGODB_BLOCK: &str = r#"
 mongodb "events" {
   label                      = "Events"
-  topology                   = "direct"
-  host                       = "hune-mongo-ro"
-  port                       = 27017
-  user_file                  = "/run/secrets/mongodb-events/username"
-  password_file              = "/run/secrets/mongodb-events/password"
-  auth_database              = "admin"
+  uri_file                   = "/run/secrets/mongodb-events/uri"
   databases                  = ["analytics"]
   collections                = ["node_load", "node_events"]
   read_preference            = "secondaryPreferred"
-  tls_mode                   = "verify-full"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -96,10 +91,6 @@ mongodb "events" {
   max_query_size             = 1048576
   max_concurrent             = 16
   queue_wait                 = "5s"
-
-  tls {
-    ca_file = "/run/secrets/mongodb-events-ca/ca.crt"
-  }
 }
 "#;
 
@@ -230,7 +221,13 @@ impl Setup {
             };
             std::fs::write(dir.path().join(name), content).unwrap();
         }
-        Setup { dir }
+        let setup = Setup { dir };
+        let uri = format!(
+            "mongodb://hune_ro:mgepass-cli@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile={}\n",
+            setup.path("mge-ca.crt")
+        );
+        std::fs::write(setup.dir.path().join("mge-uri"), uri).unwrap();
+        setup
     }
 
     fn path(&self, name: &str) -> String {
@@ -510,25 +507,27 @@ fn k18_a_build_without_the_driver_refuses_a_mongodb_block_in_check_config_and_pr
     // The checks of the stage still find a mistake of the block, with the refusal in the same list.
     let bad = s.write(
         "bad.hcl",
-        &source.replace("auth_database              = \"admin\"", "auth_database              = \"a.b\""),
+        &source.replace("databases                  = [\"analytics\"]", "databases                  = [\"a.b\"]"),
     );
     let check = hune(&["check-config", "-c", bad.to_str().unwrap()], &[]);
     assert_eq!(check.status.code(), Some(1));
-    assert!(text(&check.stderr).contains("mongodb \"events\".auth_database: expected a text that matches"));
+    assert!(text(&check.stderr).contains("mongodb \"events\".databases: expected an item that matches"));
     assert!(text(&check.stderr).contains("this build has no MongoDB driver"));
     // A mistake of the key table comes first, alone (stage 1).
-    let bad =
-        s.write("bad1.hcl", &source.replace("port                       = 27017", "port                       = 0"));
+    let bad = s.write(
+        "bad1.hcl",
+        &source.replace("max_concurrent             = 16", "max_concurrent             = 0"),
+    );
     let check = hune(&["check-config", "-c", bad.to_str().unwrap()], &[]);
     assert_eq!(check.status.code(), Some(1));
-    assert!(text(&check.stderr).contains("mongodb \"events\".port: expected an integer from 1 to 65535, found 0"));
+    assert!(text(&check.stderr).contains("mongodb \"events\".max_concurrent: expected an integer from 1 to 256, found 0"));
     assert!(!text(&check.stderr).contains("MongoDB driver"));
     // A file with no `mongodb` block is valid.
     let good = hune(&["check-config", "-c", s.config("local.hcl").to_str().unwrap()], &[]);
     assert_eq!(good.status.code(), Some(0), "{}", text(&good.stderr));
 }
 
-/// With the driver, the example block of 13.12b gives the lines of 13.20 and hides the password.
+/// With the driver, the example block of 13.12b gives the lines of 13.20 and hides the password of the URI.
 #[cfg(feature = "mongo-driver")]
 #[test]
 fn k18_print_config_of_a_mongodb_block_shows_the_sources_and_hides_the_password() {
@@ -539,15 +538,53 @@ fn k18_print_config_of_a_mongodb_block_shows_the_sources_and_hides_the_password(
     assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
     let stdout = s.back(&text_of(&out.stdout));
     for line in [
-        "mongodb \"events\".topology = \"direct\"  # file",
-        "mongodb \"events\".user = \"hune_ro\"  # file:/run/secrets/mongodb-events/username",
-        "mongodb \"events\".password = <hidden>  # file:/run/secrets/mongodb-events/password",
+        "mongodb \"events\".uri = \"mongodb://hune_ro:<hidden>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt\"  # file:/run/secrets/mongodb-events/uri",
         "mongodb \"events\".databases = [\"analytics\"]  # file",
         "mongodb \"events\".collections = [\"node_load\", \"node_events\"]  # file",
     ] {
         assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
     }
     assert!(!text_of(&out.stdout).contains("mgepass-cli") && !text_of(&out.stderr).contains("mgepass-cli"));
+}
+
+/// K18: a URI in the file with a password stops `check-config`, and the error never holds the password. A key file of
+/// `tlsCertificateKeyFile` that does not exist stops the start with the path and the option. The option `tlsInsecure`
+/// gives the warning W16 on the standard error.
+#[cfg(feature = "mongo-driver")]
+#[test]
+fn k18_the_uri_checks_stop_check_config_and_tls_insecure_gives_w16() {
+    let s = Setup::new();
+    let base = format!("{}{}", s.config_text("local.hcl"), s.back_paths(MONGODB_BLOCK));
+    let with_uri = |uri: &str| {
+        base.replace(
+            &format!("uri_file                   = \"{}\"", s.path("mge-uri")),
+            &format!("uri = \"{}\"", s.back_paths(uri)),
+        )
+    };
+    let clear = s.write("clear.hcl", &with_uri("mongodb://hune_ro:pw-cli-marker@db/?tls=true"));
+    let check = hune(&["check-config", "-c", clear.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(1));
+    assert!(text(&check.stderr).contains("found a password in the user information (value hidden)"), "{}", text(&check.stderr));
+    assert!(!text(&check.stderr).contains("pw-cli-marker"));
+    let x509 = |key: &str| {
+        format!(
+            "mongodb://hune-mongo-ro:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt&tlsCertificateKeyFile={key}&tlsInsecure=true&directConnection=true&serverSelectionTimeoutMS=5000"
+        )
+    };
+    let missing = s.write("missing.hcl", &with_uri(&x509("/nonexistent/client.pem")));
+    let check = hune(&["check-config", "-c", missing.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(1));
+    let stderr = text(&check.stderr);
+    assert!(stderr.contains("mongodb \"events\".uri: cannot read the file /nonexistent/client.pem: "), "{stderr}");
+    assert!(stderr.contains("(option tlsCertificateKeyFile)"), "{stderr}");
+    let good = s.write("x509.hcl", &with_uri(&x509("/run/secrets/mongodb-events/client.pem")));
+    let check = hune(&["check-config", "-c", good.to_str().unwrap()], &[]);
+    assert_eq!(check.status.code(), Some(0), "{}", text(&check.stderr));
+    assert!(
+        text(&check.stderr).contains("warning: mongodb \"events\".uri: mongodb \"events\".uri has tlsInsecure=true: Hune does not check the certificate"),
+        "{}",
+        text(&check.stderr)
+    );
 }
 
 /// The kind `kafka` has no driver feature: each build accepts the example block of 13.12d. `check-config` and

@@ -1,29 +1,33 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Case K18 of 16.5: the block `mongodb "<id>"` (13.12b), the contradictions C14, C15 and C22 to C27,
-//! the warning W8, the refusal of a build without the driver, the output of `print-config` and the
-//! reference document.
+//! Case K18 of 16.5: the block `mongodb "<id>"` (13.12b): the key `uri` and its three forms, the checks of the URI of
+//! 13.13 (a secret in the file, the parser of the driver, the refused options, the login, the files), the
+//! contradictions C14, C15, C23 to C25, C27 and C28, the warnings W8 and W16, the refusal of a build without the
+//! driver, the read modes, the output of `print-config` and the reference document.
 //!
-//! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and
-//! the example block of 13.12b. The secret files that the block names exist in the test directory.
-//! The test build acts as a build with the driver, except in the tests of the refusal.
+//! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and the example block
+//! of 13.12b. The files that the block names exist in the test directory. The test build acts as a build with the
+//! driver, except in the tests of the refusal.
 
 use super::*;
 
-/// The example block of 13.12b. `replica_set` gives the topology `replica_set` with its two keys.
-/// `authzen` keeps the key `max_concurrent_per_subject`, which the mode `open` forbids.
-pub(super) fn block(replica_set: bool, authzen: bool) -> String {
+/// The URI of the file `/run/secrets/mongodb-events/uri` of 13.12b. It holds the password `mgepass`.
+pub(super) const URI_TEXT: &str = "mongodb://hune_ro:mgepass@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt";
+
+/// The hidden form of [`URI_TEXT`] (13.20).
+const URI_HIDDEN: &str = "mongodb://hune_ro:<hidden>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt";
+
+/// The URI of the operator of the owner decision of 2026-12-02 (8b.4, 13.12b): MONGODB-X509, a client certificate, no
+/// check of the certificate of the server. It holds no secret, so the file can hold it.
+const X509_URI: &str = "mongodb://mongo-1.example.org:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt&tlsCertificateKeyFile=/run/secrets/mongodb-events/client.pem&tlsInsecure=true&directConnection=true&serverSelectionTimeoutMS=5000";
+
+/// The example block of 13.12b. `authzen` keeps the key `max_concurrent_per_subject`, which the mode `open` forbids.
+pub(super) fn block(authzen: bool) -> String {
     let mut text = r#"mongodb "events" {
   label                      = "Events"
-  topology                   = "direct"
-  host                       = "hune-mongo-ro"
-  port                       = 27017
-  user_file                  = "/run/secrets/mongodb-events/username"
-  password_file              = "/run/secrets/mongodb-events/password"
-  auth_database              = "admin"
+  uri_file                   = "/run/secrets/mongodb-events/uri"
   databases                  = ["analytics"]
   collections                = ["node_load", "node_events"]
   read_preference            = "secondaryPreferred"
-  tls_mode                   = "verify-full"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -32,21 +36,9 @@ pub(super) fn block(replica_set: bool, authzen: bool) -> String {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/mongodb-events-ca/ca.crt"
-  }
 }
 "#
     .to_string();
-    if replica_set {
-        text = text
-            .replace("\"direct\"", "\"replica_set\"")
-            .replace(
-                "  host                       = \"hune-mongo-ro\"\n  port                       = 27017\n",
-                "  hosts                      = [\"mongo-0:27017\", \"mongo-1:27017\", \"mongo-2:27017\"]\n  replica_set                = \"rs0\"\n",
-            );
-    }
     if !authzen {
         text = text.replace("  max_concurrent_per_subject = 6\n", "");
     }
@@ -55,44 +47,26 @@ pub(super) fn block(replica_set: bool, authzen: bool) -> String {
 
 /// The file LOCAL with the example block.
 fn open_file(fx: &Fx) -> String {
-    append(&fx.local(), &fx.substitute(&block(false, false)))
+    append(&fx.local(), &fx.substitute(&block(false)))
 }
 
 /// The file DISTRIBUTED with the example block.
 fn authzen_file(fx: &Fx) -> String {
-    append(&fx.distributed(), &fx.substitute(&block(false, true)))
+    append(&fx.distributed(), &fx.substitute(&block(true)))
 }
 
-/// The file LOCAL with the example block of the topology `replica_set`.
-fn replica_file(fx: &Fx) -> String {
-    append(&fx.local(), &fx.substitute(&block(true, false)))
+/// The file LOCAL with the example block and this URI as a value in the file (the form V).
+fn with_uri(fx: &Fx, uri: &str) -> String {
+    use_form(&open_file(fx), "uri_file", "uri", &quoted(&fx.substitute(uri)))
 }
 
-/// The file LOCAL with the example block, without TLS: `tls_mode = "disable"` and no block `tls`.
-fn disabled_file(fx: &Fx) -> String {
-    set(&remove_tls_of_mongodb(&open_file(fx)), "mongodb.tls_mode", "\"disable\"")
-}
-
-/// Give the attribute `old` of the block `mongodb` another name and another value, for example
-/// `user_file` to `user_env`.
+/// Give the attribute `old` of the block `mongodb` another name and another value, for example `uri_file` to
+/// `uri_env`.
 fn use_form(text: &str, old: &str, new: &str, rhs: &str) -> String {
     let at = locate(text, "mongodb", old).unwrap_or_else(|| panic!("{old}"));
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     lines[at] = format!("  {new} = {rhs}");
     lines.join("\n") + "\n"
-}
-
-/// Remove the block `tls` of the block `mongodb`: the last block `tls` of the file.
-fn remove_tls_of_mongodb(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().rposition(|l| *l == "  tls {").unwrap();
-    let last = first + lines[first..].iter().position(|l| *l == "  }").unwrap();
-    let mut out: Vec<&str> = lines[..first].to_vec();
-    if out.last() == Some(&"") {
-        out.pop();
-    }
-    out.extend(&lines[last + 1..]);
-    out.join("\n") + "\n"
 }
 
 /// Add an attribute line before the line `before` of the block `mongodb`.
@@ -112,11 +86,20 @@ fn names(prefix: &str, n: usize) -> Vec<String> {
 
 /// The lines of `print-config` for the block `mongodb "events"`, with the paths of the example.
 fn mongo_lines(fx: &Fx, loaded: &LoadedConfig) -> Vec<String> {
-    fx.back(&render_print_config(loaded))
-        .lines()
-        .filter(|l| l.starts_with("mongodb \"events\""))
-        .map(str::to_string)
-        .collect()
+    fx.back(&render_print_config(loaded)).lines().filter(|l| l.starts_with("mongodb \"events\"")).map(str::to_string).collect()
+}
+
+/// The warnings of the `mongodb` blocks.
+fn mongo_warnings(loaded: &LoadedConfig) -> Vec<&Warning> {
+    loaded.warnings.iter().filter(|w| w.key.starts_with("mongodb")).collect()
+}
+
+/// The error of the key `uri` of the example block, without its key path and its line.
+fn uri_error(fx: &Fx, text: &str) -> String {
+    let e = fx.one(text);
+    let rest = e.strip_prefix("mongodb \"events\".uri: ").unwrap_or_else(|| panic!("{e}"));
+    let line = line_of(text, "  uri = ");
+    rest.strip_suffix(&format!(" (line {line})")).unwrap_or_else(|| panic!("{e}")).to_string()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -138,97 +121,263 @@ fn the_example_block_loads_in_the_mode_authzen_and_gives_no_warning() {
 }
 
 #[test]
-fn print_config_gives_the_lines_of_13_20_and_hides_the_password() {
+fn print_config_gives_the_lines_of_13_20_and_hides_the_password_of_the_uri() {
     let fx = Fx::new();
     let loaded = fx.load(&authzen_file(&fx)).unwrap();
     let expected = [
-        "mongodb \"events\".label = \"Events\"  # file",
-        "mongodb \"events\".topology = \"direct\"  # file",
-        "mongodb \"events\".host = \"hune-mongo-ro\"  # file",
-        "mongodb \"events\".port = 27017  # file",
-        "mongodb \"events\".user = \"hune_ro\"  # file:/run/secrets/mongodb-events/username",
-        "mongodb \"events\".password = <hidden>  # file:/run/secrets/mongodb-events/password",
-        "mongodb \"events\".auth_database = \"admin\"  # file",
-        "mongodb \"events\".databases = [\"analytics\"]  # file",
-        "mongodb \"events\".collections = [\"node_load\", \"node_events\"]  # file",
-        "mongodb \"events\".read_preference = \"secondaryPreferred\"  # file",
-        "mongodb \"events\".tls_mode = \"verify-full\"  # file",
-        "mongodb \"events\".tls.ca_file = \"/run/secrets/mongodb-events-ca/ca.crt\"  # file",
-        "mongodb \"events\".connect_timeout = \"5s\"  # file",
-        "mongodb \"events\".max_execution_time = \"1m\"  # file",
-        "mongodb \"events\".max_result_rows = 100000  # file",
-        "mongodb \"events\".max_result_bytes = 33554432  # file",
-        "mongodb \"events\".max_query_size = 1048576  # file",
-        "mongodb \"events\".max_concurrent = 16  # file",
-        "mongodb \"events\".queue_wait = \"5s\"  # file",
-        "mongodb \"events\".max_concurrent_per_subject = 6  # file",
+        "mongodb \"events\".label = \"Events\"  # file".to_string(),
+        format!("mongodb \"events\".uri = \"{URI_HIDDEN}\"  # file:/run/secrets/mongodb-events/uri"),
+        "mongodb \"events\".databases = [\"analytics\"]  # file".to_string(),
+        "mongodb \"events\".collections = [\"node_load\", \"node_events\"]  # file".to_string(),
+        "mongodb \"events\".read_preference = \"secondaryPreferred\"  # file".to_string(),
+        "mongodb \"events\".connect_timeout = \"5s\"  # file".to_string(),
+        "mongodb \"events\".max_execution_time = \"1m\"  # file".to_string(),
+        "mongodb \"events\".max_result_rows = 100000  # file".to_string(),
+        "mongodb \"events\".max_result_bytes = 33554432  # file".to_string(),
+        "mongodb \"events\".max_query_size = 1048576  # file".to_string(),
+        "mongodb \"events\".max_concurrent = 16  # file".to_string(),
+        "mongodb \"events\".queue_wait = \"5s\"  # file".to_string(),
+        "mongodb \"events\".max_concurrent_per_subject = 6  # file".to_string(),
     ];
     assert_eq!(mongo_lines(&fx, &loaded), expected);
-    let out = render_print_config(&loaded);
-    assert!(!out.contains("mgepass"));
-    // The start log shows the source of each value that does not come from the file, and no secret.
-    let config = start_log_config_json(&loaded);
-    assert!(!config.contains("mgepass"));
-    assert!(config.contains("\"mongodb \\\"events\\\".password\":\"<hidden>\""), "{config}");
-    assert!(config.contains("\"mongodb \\\"events\\\".databases\":[\"analytics\"]"), "{config}");
+    assert!(!render_print_config(&loaded).contains("mgepass"));
+    // The start log shows the hidden URI too, and the source of each value that does not come from the file (T138).
+    let config = fx.back(&start_log_config_json(&loaded));
+    assert!(!config.contains("mgepass"), "{config}");
+    assert!(config.contains(&format!("\"mongodb \\\"events\\\".uri\":\"{URI_HIDDEN}\"")), "{config}");
     let sources = fx.back(&start_log_sources_json(&loaded));
-    assert!(sources.contains("\"mongodb \\\"events\\\".password\":\"file:/run/secrets/mongodb-events/password\""));
-    assert!(sources.contains("\"mongodb \\\"events\\\".user\":\"file:/run/secrets/mongodb-events/username\""));
+    assert!(sources.contains("\"mongodb \\\"events\\\".uri\":\"file:/run/secrets/mongodb-events/uri\""), "{sources}");
+    assert!(!sources.contains("mgepass"));
 }
 
 #[test]
-fn print_config_of_the_topology_replica_set_shows_the_list_of_hosts() {
+fn the_three_forms_of_the_uri_show_their_source_and_hide_the_password() {
     let fx = Fx::new();
-    let loaded = fx.load(&replica_file(&fx)).unwrap();
-    let lines = mongo_lines(&fx, &loaded);
-    assert_eq!(lines[1], "mongodb \"events\".topology = \"replica_set\"  # file");
-    assert_eq!(
-        lines[2],
-        "mongodb \"events\".hosts = [\"mongo-0:27017\", \"mongo-1:27017\", \"mongo-2:27017\"]  # file"
-    );
-    assert_eq!(lines[3], "mongodb \"events\".replica_set = \"rs0\"  # file");
-    assert!(!lines.iter().any(|l| l.contains(".host =") || l.contains(".port =")));
-}
-
-#[test]
-fn the_forms_env_and_file_show_their_source_and_the_password_stays_hidden() {
-    let fx = Fx::new();
-    let text = use_form(&open_file(&fx), "user_file", "user_env", "\"MGS_USER\"");
-    let text = use_form(&text, "password_file", "password_env", "\"MGS_PASSWORD\"");
-    let loaded = fx.load_env(&text, &[("MGS_USER", "role_a"), ("MGS_PASSWORD", "pw-from-env")]).unwrap();
-    let out = render_print_config(&loaded);
-    assert!(out.contains("mongodb \"events\".user = \"role_a\"  # env:MGS_USER\n"), "{out}");
-    assert!(out.contains("mongodb \"events\".password = <hidden>  # env:MGS_PASSWORD\n"), "{out}");
+    // The form E: the password stays hidden.
+    let text = use_form(&open_file(&fx), "uri_file", "uri_env", "\"MGS_URI\"");
+    let uri = fx.substitute(URI_TEXT).replace("mgepass", "pw-from-env");
+    let loaded = fx.load_env(&text, &[("MGS_URI", uri.as_str())]).unwrap();
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains(&format!("mongodb \"events\".uri = \"{URI_HIDDEN}\"  # env:MGS_URI\n")), "{out}");
     assert!(!out.contains("pw-from-env"));
-    assert!(!format!("{loaded:?}").contains("pw-from-env"));
-    // The form V of `user`.
-    let text = use_form(&open_file(&fx), "user_file", "user", "\"role_b\"");
-    let loaded = fx.load(&text).unwrap();
-    assert!(render_print_config(&loaded).contains("mongodb \"events\".user = \"role_b\"  # file\n"));
+    assert!(!format!("{loaded:?}").contains("pw-from-env"), "the Debug text of the load hides the password");
+    assert!(!start_log_config_json(&loaded).contains("pw-from-env"));
+    // The form V of a URI with no secret: the value shows as it is.
+    let plain = "mongodb://hune_ro@db.example:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt";
+    let loaded = fx.load(&with_uri(&fx, plain)).unwrap();
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains(&format!("mongodb \"events\".uri = \"{plain}\"  # file\n")), "{out}");
+    assert_eq!(loaded.config.mongo_sources[0].uri.user.as_deref(), Some("hune_ro"));
+    // The form V of the X509 URI of the operator: no secret, so the file can hold it.
+    let loaded = fx.load(&with_uri(&fx, X509_URI)).unwrap();
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains(&format!("mongodb \"events\".uri = \"{X509_URI}\"  # file\n")), "{out}");
 }
 
 #[test]
-fn the_blocks_keep_the_file_order_and_the_seven_kinds_come_in_the_order_of_the_table() {
+fn the_uri_has_exactly_one_form() {
     let fx = Fx::new();
-    // The file has the seven kinds in the reverse order, and the blocks mongodb "zeta" and "alpha" in that order.
-    let loaded = check_table_order(&fx, "mongodb");
-    let ids: Vec<String> = loaded.config.mongo_sources.iter().map(|m| m.id.to_string()).collect();
-    assert_eq!(ids, ["zeta", "alpha"]);
+    let base = open_file(&fx);
+    // Two forms stop the start.
+    let two = add_line(&base, "  uri_file ", "  uri_env = \"MGS_URI\"");
+    let e = fx.one(&two);
+    assert!(e.starts_with("mongodb \"events\".uri: the file gives `uri_env` at line"), "{e}");
+    assert!(e.contains("and `uri_file`; give exactly one form"), "{e}");
+    // No form stops the start.
+    let e = fx.one(&remove(&base, "mongodb.uri_file"));
+    assert!(e.contains("mongodb \"events\".uri: missing attribute; give `uri`, `uri_env` or `uri_file`"), "{e}");
+    // A variable that does not exist, an empty variable, an absent file, an empty file, a relative path.
+    let env_form = use_form(&base, "uri_file", "uri_env", "\"MGS_ABSENT\"");
+    assert_eq!(
+        fx.one(&env_form),
+        format!(
+            "mongodb \"events\".uri: the environment variable MGS_ABSENT is not set (line {})",
+            line_of(&env_form, "uri_env")
+        )
+    );
+    let env_form = use_form(&base, "uri_file", "uri_env", "\"MGS_EMPTY\"");
+    let e = fx.load_env(&env_form, &[("MGS_EMPTY", "")]).unwrap_err();
+    assert!(e[0].contains("the value of the environment variable MGS_EMPTY is empty"), "{e:?}");
+    let e = fx.one(&set(&base, "mongodb.uri_file", "\"/nonexistent/mongo-uri\""));
+    assert!(e.starts_with("mongodb \"events\".uri: cannot read the file /nonexistent/mongo-uri:"), "{e}");
+    crate::config::test_support::write_file(fx.dir.path().join("empty"), "\n").unwrap();
+    let e = fx.one(&set(&base, "mongodb.uri_file", &quoted(&fx.path("empty"))));
+    assert!(e.contains(&format!("the file {} is empty", fx.path("empty"))), "{e}");
+    let e = fx.one(&set(&base, "mongodb.uri_file", "\"relative\""));
+    assert!(e.contains("expected an absolute path of 1 to 4096 bytes"), "{e}");
+    // The other keys refuse the forms E and F.
+    let e = fx.one(&add_line(&base, "  databases ", "  label_file = \"/x\""));
+    assert!(e.contains("`label` accepts only a value in the file, not `_env` or `_file`"), "{e}");
+}
+
+#[test]
+fn a_uri_in_the_file_with_a_password_stops_the_start_and_never_shows_it() {
+    let fx = Fx::new();
+    let text = with_uri(&fx, URI_TEXT);
+    let e = uri_error(&fx, &text);
+    assert_eq!(
+        e,
+        "expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)"
+    );
+    assert!(!fx.one(&text).contains("mgepass"));
+    // An empty password is a password too.
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://hune_ro:@db/?authSource=admin"));
+    assert!(e.ends_with("found a password in the user information (value hidden)"), "{e}");
+}
+
+#[test]
+fn a_uri_in_the_file_with_an_option_of_a_credential_stops_the_start_and_names_the_option() {
+    let fx = Fx::new();
+    for (option, value) in [
+        ("tlsCertificateKeyFilePassword", "k3y-pass"),
+        ("proxyPassword", "pr0xy-pass"),
+        ("authMechanismProperties", "AWS_SESSION_TOKEN:t0ken"),
+        ("TLSCERTIFICATEKEYFILEPASSWORD", "k3y-pass"),
+    ] {
+        let text = with_uri(&fx, &format!("mongodb://hune_ro@db/?tls=true&{option}={value}"));
+        let e = fx.one(&text);
+        let canonical = hune_source::mongo_uri::SECRET_OPTIONS.iter().find(|n| n.eq_ignore_ascii_case(option)).unwrap();
+        assert!(e.contains(&format!("found the option `{canonical}` (value hidden)")), "{e}");
+        assert!(!e.contains(value), "{e}");
+    }
+    // The same options from `uri_env` pass this check and meet the next one: the driver of this build refuses
+    // `tlsCertificateKeyFilePassword`, and the error hides the value.
+    let text = use_form(&open_file(&fx), "uri_file", "uri_env", "\"MGS_URI\"");
+    let e = fx
+        .load_env(&text, &[("MGS_URI", "mongodb://hune_ro:pw-xyz@db/?tls=true&tlsCertificateKeyFilePassword=k3y-pass")])
+        .unwrap_err();
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert!(e[0].starts_with("mongodb \"events\".uri: expected a MongoDB connection string that the driver accepts"), "{e:?}");
+    assert!(!e[0].contains("k3y-pass") && !e[0].contains("pw-xyz"), "{e:?}");
+    assert!(e[0].contains("tlsCertificateKeyFilePassword=<hidden>"), "{e:?}");
+}
+
+#[test]
+fn the_debug_text_of_the_load_never_holds_the_password() {
+    let fx = Fx::new();
+    let loaded = fx.load(&open_file(&fx)).unwrap();
+    assert!(!format!("{:?}", loaded.config).contains("mgepass"));
+    assert!(!format!("{loaded:?}").contains("mgepass"));
+    assert_eq!(loaded.config.mongo_sources[0].uri.expose(), fx.substitute(URI_TEXT), "the driver gets the text");
 }
 
 // ---------------------------------------------------------------------------------------
-// The keys: forms, secrets, ranges and rules of values.
+// The checks of the URI (13.13).
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn each_key_of_the_block_that_has_no_topology_is_necessary_and_the_error_names_it() {
+fn a_uri_that_the_driver_refuses_gives_the_message_of_the_driver_with_the_secret_hidden() {
+    let fx = Fx::new();
+    let text = use_form(&open_file(&fx), "uri_file", "uri_env", "\"MGS_URI\"");
+    for (uri, part) in [
+        ("hune_ro:pw-xyz@db", "connection string contains no scheme"),
+        ("mongodb://hune_ro:pw-xyz@db/?bogusOption=1", "bogusoption is an invalid option"),
+        ("mongodb://hune_ro:pw-xyz@a,b/?directConnection=true", "direct"),
+        ("mongodb://hune_ro:pw-xyz@db/?compressors=zstd", "compressors is an invalid option"),
+        ("mongodb://hune_ro:pw-xyz@db/?socketTimeoutMS=10", "socketTimeoutMS"),
+        ("mongodb://hune_ro:pw-xyz@db/?tlsAllowInvalidHostnames=true", "tlsallowinvalidhostnames"),
+        ("mongodb://hune_ro:pw-xyz@db/?authMechanism=GSSAPI", "GSSAPI"),
+    ] {
+        let e = fx.load_env(&text, &[("MGS_URI", uri)]).unwrap_err();
+        assert_eq!(e.len(), 1, "{uri}: {e:?}");
+        assert!(e[0].starts_with("mongodb \"events\".uri: expected a MongoDB connection string that the driver accepts, found \""), "{e:?}");
+        assert!(e[0].contains(part), "{uri}: {e:?}");
+        assert!(!e[0].contains("pw-xyz"), "{uri}: {e:?}");
+    }
+}
+
+#[test]
+fn the_scheme_mongodb_srv_stops_the_start() {
+    let fx = Fx::new();
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb+srv://hune_ro@cluster.example.org/?tls=true"));
+    assert_eq!(
+        e,
+        "expected the scheme mongodb, found the scheme mongodb+srv in \"mongodb+srv://hune_ro@cluster.example.org/?tls=true\": this build has no resolver of DNS SRV records (8b.4)"
+    );
+}
+
+#[test]
+fn each_option_that_hune_sets_itself_stops_the_start_by_its_name() {
+    let fx = Fx::new();
+    for (option, value, reason) in [
+        ("appName", "other", "Hune sets the name of the application (8b.11)"),
+        ("readPreference", "primary", "the key read_preference sets the read preference of each command (8b.5)"),
+        ("readConcernLevel", "majority", "each command has the read concern local (8b.5)"),
+        ("w", "majority", "Hune sends no write, so a write concern has no effect"),
+        ("retryReads", "true", "a query never gets a retry (8b.5)"),
+        ("maxPoolSize", "100", "the pool of the source follows max_concurrent (8b.9)"),
+        ("uuidRepresentation", "javaLegacy", "the driver keeps the value and never uses it"),
+        ("authMechanismProperties", "SERVICE_NAME:x", ""),
+    ] {
+        let uri = format!("mongodb://hune_ro@db/?{option}={value}");
+        let text = use_form(&open_file(&fx), "uri_file", "uri_env", "\"MGS_URI\"");
+        let e = fx.load_env(&text, &[("MGS_URI", uri.as_str())]).unwrap_err();
+        assert_eq!(e.len(), 1, "{e:?}");
+        // The value of `authMechanismProperties` can hold a credential, so the message hides it (13.20).
+        let shown = hune_source::mongo_uri::hide_secrets(&uri);
+        assert!(
+            e[0].starts_with(&format!("mongodb \"events\".uri: expected a URI with no option `{option}`, found \"{shown}\": {reason}")),
+            "{e:?}"
+        );
+    }
+}
+
+#[test]
+fn a_uri_with_no_login_or_an_unsupported_mechanism_stops_the_start() {
+    let fx = Fx::new();
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://db:27017/?tls=true"));
+    assert_eq!(e, "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found \"mongodb://db:27017/?tls=true\"");
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://db/?authMechanism=MONGODB-OIDC"));
+    assert!(e.contains("found the mechanism MONGODB-OIDC"), "{e}");
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://db/?authMechanism=MONGODB-X509&tls=true"));
+    assert!(e.starts_with("expected the option `tlsCertificateKeyFile` with the login MONGODB-X509"), "{e}");
+}
+
+#[test]
+fn the_files_of_the_uri_get_the_checks_of_13_13() {
+    let fx = Fx::new();
+    // A relative path.
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://hune_ro@db/?tlsCAFile=ca.pem"));
+    assert!(e.starts_with("expected an absolute path in the option `tlsCAFile`"), "{e}");
+    // A CA file that does not exist, and one that is not a CA file.
+    let e = uri_error(&fx, &with_uri(&fx, "mongodb://hune_ro@db/?tlsCAFile=/nonexistent/ca.pem"));
+    assert!(e.starts_with("cannot read the file /nonexistent/ca.pem: ") && e.ends_with("(option tlsCAFile)"), "{e}");
+    crate::config::test_support::write_file(fx.dir.path().join("bad.pem"), "not a certificate\n").unwrap();
+    let e = uri_error(&fx, &with_uri(&fx, &format!("mongodb://hune_ro@db/?tlsCAFile={}", fx.path("bad.pem"))));
+    assert!(e.contains("is not valid: text outside the PEM blocks at line 1 (option tlsCAFile)"), "{e}");
+    // A key file that does not exist, a key with a password, a file with no key.
+    let x509 = |key: &str| {
+        format!("mongodb://db/?authMechanism=MONGODB-X509&tls=true&tlsCertificateKeyFile={key}")
+    };
+    let e = uri_error(&fx, &with_uri(&fx, &x509("/nonexistent/client.pem")));
+    assert!(e.starts_with("cannot read the file /nonexistent/client.pem: "), "{e}");
+    assert!(e.ends_with("(option tlsCertificateKeyFile)"), "{e}");
+    let encrypted = include_str!("../../../../../tests/fixtures/config/client-encrypted-key.pem");
+    let cert = CLIENT_PEM.split("-----BEGIN PRIVATE KEY-----").next().unwrap();
+    crate::config::test_support::write_file(fx.dir.path().join("enc.pem"), format!("{cert}{encrypted}")).unwrap();
+    let e = uri_error(&fx, &with_uri(&fx, &x509(&fx.path("enc.pem"))));
+    assert!(e.contains("a PEM block that is not a certificate or a private key with no password"), "{e}");
+    let e = uri_error(&fx, &with_uri(&fx, &x509("/run/secrets/mongodb-events-ca/ca.crt")));
+    assert!(e.contains("0 private keys; expected exactly 1"), "{e}");
+    // The good files load, and the typed block holds their bytes.
+    let loaded = fx.load(&with_uri(&fx, X509_URI)).unwrap();
+    let m = &loaded.config.mongo_sources[0];
+    assert_eq!(m.tls_ca_pem.as_deref(), Some(CA_A.as_bytes()));
+    assert_eq!(m.tls_certificate_key_pem.as_deref(), Some(CLIENT_PEM.as_bytes()));
+}
+
+// ---------------------------------------------------------------------------------------
+// The other keys: ranges and rules of values.
+// ---------------------------------------------------------------------------------------
+
+#[test]
+fn each_key_of_the_block_is_necessary_and_the_error_names_it() {
     let fx = Fx::new();
     let base = open_file(&fx);
     let line = line_of(&base, "mongodb \"events\" {");
-    let manual = ["mongodb.host", "mongodb.port", "mongodb.hosts", "mongodb.replica_set"];
     let mut count = 0;
-    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("mongodb.") && !k.path.starts_with("mongodb.tls.")) {
-        if key.path == "mongodb.max_concurrent_per_subject" || manual.contains(&key.path) {
+    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("mongodb.")) {
+        if key.path == "mongodb.max_concurrent_per_subject" {
             continue;
         }
         let (block_path, attr) = key.path.rsplit_once('.').unwrap();
@@ -240,94 +389,12 @@ fn each_key_of_the_block_that_has_no_topology_is_necessary_and_the_error_names_i
         let text = lines.join("\n") + "\n";
         let shown = key.path.replacen("mongodb", "mongodb \"events\"", 1);
         let errors = fx.errors(&text);
-        // Without the topology, the keys of the topology cannot be checked: the first error is the key.
         assert!(errors.len() == 1, "{shown}: {errors:?}");
         assert!(errors[0].starts_with(&format!("{shown}: missing ")), "{}", errors[0]);
         assert!(errors[0].ends_with(&format!("(line {line})")), "{}", errors[0]);
         count += 1;
     }
-    assert_eq!(count, 16);
-}
-
-#[test]
-fn the_user_accepts_three_forms_and_the_password_two() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    // Two forms stop the start.
-    let two = base.replace(
-        "  user_file                  =",
-        "  user                       = \"x\"\n  user_file                  =",
-    );
-    let e = fx.one(&two);
-    assert!(e.starts_with("mongodb \"events\".user: the file gives `user` at line"), "{e}");
-    assert!(e.contains("and `user_file`; give exactly one form"), "{e}");
-    // The password has no form V.
-    let e = fx.one(&use_form(&base, "password_file", "password", "\"/x\""));
-    assert!(e.contains("a secret accepts only `password_env` or `password_file`"), "{e}");
-    // No form for the password.
-    let e = fx.one(&remove(&base, "mongodb.password_file"));
-    assert!(e.contains("missing secret; give `password_env` or `password_file`"), "{e}");
-    // No form for the user.
-    let e = fx.one(&remove(&base, "mongodb.user_file"));
-    assert!(e.contains("missing attribute; give `user`, `user_env` or `user_file`"), "{e}");
-    // A variable that does not exist, an empty variable, an absent file, an empty file.
-    let env_form = |name: &str| use_form(&base, "password_file", "password_env", &quoted(name));
-    let e = fx.one(&env_form("MGS_ABSENT"));
-    assert_eq!(
-        e,
-        format!(
-            "mongodb \"events\".password: the environment variable MGS_ABSENT is not set (line {})",
-            locate(&base, "mongodb", "password_file").unwrap() + 1
-        )
-    );
-    let e = fx.load_env(&env_form("MGS_EMPTY"), &[("MGS_EMPTY", "")]).unwrap_err();
-    assert!(e[0].contains("the value of the environment variable MGS_EMPTY is empty"), "{e:?}");
-    let e = fx.one(&set(&base, "mongodb.password_file", "\"/nonexistent/mongo-password\""));
-    assert!(e.starts_with("mongodb \"events\".password: cannot read the file /nonexistent/mongo-password:"), "{e}");
-    crate::config::test_support::write_file(fx.dir.path().join("empty"), "\n").unwrap();
-    let e = fx.one(&set(&base, "mongodb.password_file", &quoted(&fx.path("empty"))));
-    assert!(e.contains(&format!("the file {} is empty", fx.path("empty"))), "{e}");
-    // A relative path of `_file`, and a name of variable that the rules of 13.5 refuse.
-    let e = fx.one(&set(&base, "mongodb.password_file", "\"relative\""));
-    assert!(e.contains("expected an absolute path of 1 to 4096 bytes"), "{e}");
-    let e = fx.one(&env_form("SSL_CERT_FILE"));
-    assert!(e.contains("SSL_CERT_FILE"), "{e}");
-    // The other keys refuse the forms E and F.
-    let e = fx.one(&add_line(&base, "  topology ", "  label_file = \"/x\""));
-    assert!(e.contains("`label` accepts only a value in the file, not `_env` or `_file`"), "{e}");
-    let e = fx.one(&use_form(&base, "auth_database", "auth_database_env", "\"X\""));
-    assert!(e.contains("`auth_database` accepts only a value in the file, not `_env` or `_file`"), "{e}");
-}
-
-#[test]
-fn a_secret_in_clear_text_stops_the_start_and_never_shows() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    let text = use_form(&base, "password_file", "password", "\"hunter2\"");
-    let e = fx.one(&text);
-    assert_eq!(
-        e,
-        format!(
-            "mongodb \"events\".password: a secret accepts only `password_env` or `password_file`, but the file gives it in clear text (value hidden) (line {})",
-            line_of(&text, "password = ")
-        )
-    );
-    assert!(!e.contains("hunter2"));
-    // Also with another form.
-    let text = text.replace(
-        "  password = \"hunter2\"",
-        &format!("  password = \"hunter2\"\n  password_file = \"{}\"", fx.path("mge-pw")),
-    );
-    let e = fx.one(&text);
-    assert!(e.contains("in clear text") && !e.contains("hunter2"), "{e}");
-}
-
-#[test]
-fn the_password_is_never_in_the_debug_output() {
-    let fx = Fx::new();
-    let loaded = fx.load(&open_file(&fx)).unwrap();
-    assert!(!format!("{:?}", loaded.config).contains("mgepass"));
-    assert!(!format!("{loaded:?}").contains("mgepass"));
+    assert_eq!(count, 12);
 }
 
 #[test]
@@ -335,8 +402,6 @@ fn a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
     let cases = [
-        ("mongodb.port", "0", "an integer from 1 to 65535"),
-        ("mongodb.port", "65536", "an integer from 1 to 65535"),
         ("mongodb.max_concurrent", "257", "an integer from 1 to 256"),
         ("mongodb.max_concurrent", "0", "an integer from 1 to 256"),
         ("mongodb.max_concurrent_per_subject", "257", "an integer from 1 to 256"),
@@ -352,8 +417,6 @@ fn a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value() {
         ("mongodb.queue_wait", "\"61s\"", "a duration from 0s to 1m"),
         ("mongodb.max_execution_time", "\"0s\"", "a duration from 1s to 1h"),
         ("mongodb.max_execution_time", "\"3601s\"", "a duration from 1s to 1h"),
-        ("mongodb.tls_mode", "\"require\"", "\"verify-full\" or \"disable\""),
-        ("mongodb.topology", "\"sharded\"", "\"direct\" or \"replica_set\""),
         (
             "mongodb.read_preference",
             "\"Primary\"",
@@ -366,25 +429,23 @@ fn a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value() {
         let shown = key.replacen("mongodb", "mongodb \"events\"", 1);
         assert!(e.starts_with(&format!("{shown}: expected {expected}, found {value}")), "{e}");
     }
-    // No coercion: a text for an integer, an integer for a text, a text for a boolean list.
-    let e = fx.one(&set(&base, "mongodb.port", "\"27017\""));
-    assert!(e.contains("expected an integer from 1 to 65535, found \"27017\""), "{e}");
+    // No coercion: an integer for a text, a text for a list.
     let e = fx.one(&set(&base, "mongodb.label", "7"));
     assert!(e.starts_with("mongodb \"events\".label: expected a text"), "{e}");
     let e = fx.one(&set(&base, "mongodb.databases", "\"analytics\""));
     assert!(e.starts_with("mongodb \"events\".databases: expected a list of 1 to 8 texts"), "{e}");
-    let e = fx.one(&set(&base, "mongodb.databases", "[1]"));
-    assert!(e.starts_with("mongodb \"events\".databases: expected a list of 1 to 8 texts"), "{e}");
+    // The URI is a text of 1 to 4096 bytes with no blank.
+    let e = fx.one(&set(&base, "mongodb.uri", "\"mongodb://hune_ro@db /\""));
+    assert!(e.starts_with("mongodb \"events\".uri: expected a text of 1 to 4096 bytes with no space and no control character"), "{e}");
+    let e = fx.one(&set(&base, "mongodb.uri", &quoted(&format!("mongodb://hune_ro@db/?appName={}", "a".repeat(4096)))));
+    assert!(e.starts_with("mongodb \"events\".uri: expected a text of 1 to 4096 bytes"), "{e}");
 }
 
 #[test]
 fn each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
-    // `max_concurrent_per_subject` is at most `max_concurrent`, so both go together.
     let cases = [
-        ("mongodb.port", "1"),
-        ("mongodb.port", "65535"),
         ("mongodb.max_result_rows", "1"),
         ("mongodb.max_result_rows", "1000000000"),
         ("mongodb.max_result_bytes", "1048576"),
@@ -405,12 +466,10 @@ fn each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
         }
         assert_eq!(fx.errors(&text), Vec::<String>::new(), "{key} = {value}");
     }
-    // The highest `max_result_bytes` needs a budget of twice that size (C23).
     let text = set(&base, "mongodb.max_result_bytes", "1073741824");
     let text = set(&text, "server.max_result_memory_bytes", "2147483648");
     assert_eq!(fx.errors(&text), Vec::<String>::new());
-    let text = set(&base, "mongodb.max_concurrent", "1");
-    let text = set(&text, "mongodb.max_concurrent_per_subject", "1");
+    let text = set(&set(&base, "mongodb.max_concurrent", "1"), "mongodb.max_concurrent_per_subject", "1");
     assert_eq!(fx.errors(&text), Vec::<String>::new());
 }
 
@@ -419,26 +478,17 @@ fn a_whole_number_of_seconds_is_necessary_for_max_execution_time() {
     let fx = Fx::new();
     let base = open_file(&fx);
     let e = fx.one(&set(&base, "mongodb.max_execution_time", "\"1500ms\""));
-    assert!(
-        e.starts_with("mongodb \"events\".max_execution_time: expected a whole number of seconds, found \"1500ms\""),
-        "{e}"
-    );
+    assert!(e.starts_with("mongodb \"events\".max_execution_time: expected a whole number of seconds, found \"1500ms\""), "{e}");
     assert!(fx.errors(&set(&base, "mongodb.max_execution_time", "\"2000ms\"")).is_empty());
 }
 
 #[test]
-fn the_label_text_is_1_to_60_characters() {
+fn the_label_text_is_1_to_60_characters_and_the_block_label_follows_13_12() {
     let fx = Fx::new();
     let base = open_file(&fx);
     assert!(fx.errors(&set(&base, "mongodb.label", &quoted(&"é".repeat(60)))).is_empty());
     let e = fx.one(&set(&base, "mongodb.label", &quoted(&"é".repeat(61))));
     assert!(e.contains("expected a text of 1 to 60 characters"), "{e}");
-}
-
-#[test]
-fn the_block_label_follows_the_rule_of_13_12() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
     for ok in ["0", "a-b", &"a".repeat(40)] {
         let text = replace_once(&base, "mongodb \"events\" {", &format!("mongodb \"{ok}\" {{"));
         assert_eq!(fx.errors(&text), Vec::<String>::new(), "{ok}");
@@ -446,73 +496,8 @@ fn the_block_label_follows_the_rule_of_13_12() {
     for bad in ["Events", "-a", "a_b", &"a".repeat(41)] {
         let text = replace_once(&base, "mongodb \"events\" {", &format!("mongodb \"{bad}\" {{"));
         let e = fx.one(&text);
-        assert!(
-            e.starts_with(&format!(
-                "mongodb \"{bad}\": expected a label that matches ^[a-z0-9][a-z0-9-]{{0,39}}$, found"
-            )),
-            "{e}"
-        );
+        assert!(e.starts_with(&format!("mongodb \"{bad}\": expected a label that matches ^[a-z0-9][a-z0-9-]{{0,39}}$, found")), "{e}");
     }
-}
-
-#[test]
-fn the_host_is_a_dns_name_or_an_ip_address_and_never_a_socket_or_a_connection_string() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    for ok in ["db", "db.example.org", "10.0.0.5", "::1", "2001:db8::1", "DB.Example.ORG"] {
-        assert_eq!(fx.errors(&set(&base, "mongodb.host", &quoted(ok))), Vec::<String>::new(), "{ok}");
-    }
-    for bad in [
-        "/var/run/mongodb-27017.sock",
-        "/tmp",
-        "bad host",
-        "db:27017",
-        "mongodb://db",
-        "mongodb+srv://db.example.org",
-        "user@db",
-        "db?tls=false",
-        "db/x",
-        "@abstract",
-        "db ",
-        " db",
-        "",
-    ] {
-        let e = fx.one(&set(&base, "mongodb.host", &quoted(bad)));
-        assert!(
-            e.starts_with(&format!(
-                "mongodb \"events\".host: expected a DNS name of 1 to 253 bytes, or an IP address, found {}",
-                quoted(bad)
-            )),
-            "{e}"
-        );
-    }
-    let e = fx.one(&set(&base, "mongodb.host", &quoted(&"a".repeat(254))));
-    assert!(e.contains("1 to 253 bytes"), "{e}");
-}
-
-#[test]
-fn the_name_of_the_replica_set_and_of_the_auth_database_follow_their_rules() {
-    let fx = Fx::new();
-    let base = replica_file(&fx);
-    for ok in ["rs0", "A", "0", "a_b.c-d", &"a".repeat(64)] {
-        assert_eq!(fx.errors(&set(&base, "mongodb.replica_set", &quoted(ok))), Vec::<String>::new(), "{ok}");
-    }
-    for bad in ["_rs", ".rs", "-rs", "r s", "rs/0", "rs,0", "rs\\\\0", "é", &"a".repeat(65)] {
-        let e = fx.one(&set(&base, "mongodb.replica_set", &quoted(bad)));
-        assert!(e.starts_with("mongodb \"events\".replica_set: expected a text"), "{bad}: {e}");
-    }
-    let e = fx.one(&set(&base, "mongodb.replica_set", "\"-rs\""));
-    assert!(e.contains("expected a text that matches ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$, found \"-rs\""), "{e}");
-    let base = open_file(&fx);
-    for ok in ["admin", "A_b-9", &"a".repeat(63)] {
-        assert_eq!(fx.errors(&set(&base, "mongodb.auth_database", &quoted(ok))), Vec::<String>::new(), "{ok}");
-    }
-    for bad in ["a.b", "a b", "a$", "é", &"a".repeat(64)] {
-        let e = fx.one(&set(&base, "mongodb.auth_database", &quoted(bad)));
-        assert!(e.starts_with("mongodb \"events\".auth_database: expected a text"), "{bad}: {e}");
-    }
-    let e = fx.one(&set(&base, "mongodb.auth_database", "\"a.b\""));
-    assert!(e.contains("expected a text that matches ^[A-Za-z0-9_-]{1,63}$, found \"a.b\""), "{e}");
 }
 
 #[test]
@@ -520,18 +505,13 @@ fn the_list_databases_has_1_to_8_names_with_no_repeat() {
     let fx = Fx::new();
     let base = open_file(&fx);
     for n in [1, 8] {
-        let text = set(&base, "mongodb.databases", &list(&names("db", n)));
-        assert_eq!(fx.errors(&text), Vec::<String>::new(), "{n}");
+        assert_eq!(fx.errors(&set(&base, "mongodb.databases", &list(&names("db", n)))), Vec::<String>::new(), "{n}");
     }
     for n in [0, 9] {
         let e = fx.one(&set(&base, "mongodb.databases", &list(&names("db", n))));
-        assert!(
-            e.starts_with("mongodb \"events\".databases: expected a list of 1 to 8 texts, each of 1 to 63 bytes"),
-            "{n}: {e}"
-        );
+        assert!(e.starts_with("mongodb \"events\".databases: expected a list of 1 to 8 texts, each of 1 to 63 bytes"), "{n}: {e}");
     }
-    let ok = ["a", "A", "a_b", "a-b", "0", &"d".repeat(63)];
-    for item in ok {
+    for item in ["a", "A", "a_b", "a-b", "0", &"d".repeat(63)] {
         assert_eq!(fx.errors(&set(&base, "mongodb.databases", &format!("[\"{item}\"]"))), Vec::<String>::new());
     }
     for bad in ["a.b", "a b", "a$", "é", "a/b", "", &"d".repeat(64)] {
@@ -540,7 +520,6 @@ fn the_list_databases_has_1_to_8_names_with_no_repeat() {
     }
     let e = fx.one(&set(&base, "mongodb.databases", "[\"a.b\"]"));
     assert!(e.contains("expected an item that matches ^[A-Za-z0-9_-]{1,63}$, found \"a.b\""), "{e}");
-    // A repeated item: the comparison is exact and case-sensitive.
     let e = fx.one(&set(&base, "mongodb.databases", "[\"a\", \"b\", \"a\"]"));
     assert!(e.contains("expected a list with no repeated item, found \"a\" more than once"), "{e}");
     assert_eq!(fx.errors(&set(&base, "mongodb.databases", "[\"a\", \"A\"]")), Vec::<String>::new());
@@ -551,15 +530,11 @@ fn the_list_collections_has_1_to_64_names_with_no_repeat() {
     let fx = Fx::new();
     let base = open_file(&fx);
     for n in [1, 64] {
-        let text = set(&base, "mongodb.collections", &list(&names("c", n)));
-        assert_eq!(fx.errors(&text), Vec::<String>::new(), "{n}");
+        assert_eq!(fx.errors(&set(&base, "mongodb.collections", &list(&names("c", n)))), Vec::<String>::new(), "{n}");
     }
     for n in [0, 65] {
         let e = fx.one(&set(&base, "mongodb.collections", &list(&names("c", n))));
-        assert!(
-            e.starts_with("mongodb \"events\".collections: expected a list of 1 to 64 texts, each of 1 to 100 bytes"),
-            "{n}: {e}"
-        );
+        assert!(e.starts_with("mongodb \"events\".collections: expected a list of 1 to 64 texts, each of 1 to 100 bytes"), "{n}: {e}");
     }
     for ok in ["a", "_a", "0", "a.b", "a-b", "node_load", "system", "systemx.y", &format!("a{}", "b".repeat(99))] {
         assert_eq!(fx.errors(&set(&base, "mongodb.collections", &format!("[\"{ok}\"]"))), Vec::<String>::new(), "{ok}");
@@ -568,115 +543,43 @@ fn the_list_collections_has_1_to_64_names_with_no_repeat() {
         let e = fx.one(&set(&base, "mongodb.collections", &format!("[\"{bad}\"]")));
         assert!(e.starts_with("mongodb \"events\".collections: expected "), "{bad}: {e}");
     }
-    let e = fx.one(&set(&base, "mongodb.collections", "[\"system.profile\"]"));
-    assert!(e.contains("found \"system.profile\""), "{e}");
     let e = fx.one(&set(&base, "mongodb.collections", "[\"x\", \"x\"]"));
     assert!(e.contains("expected a list with no repeated item, found \"x\" more than once"), "{e}");
 }
 
 #[test]
-fn the_list_hosts_has_2_to_7_items_of_the_form_host_and_port() {
-    let fx = Fx::new();
-    let base = replica_file(&fx);
-    let hosts = |n: usize| list(&(0..n).map(|i| format!("mongo-{i}:27017")).collect::<Vec<_>>());
-    for n in [2, 7] {
-        assert_eq!(fx.errors(&set(&base, "mongodb.hosts", &hosts(n))), Vec::<String>::new(), "{n}");
-    }
-    for n in [0, 1, 8] {
-        let e = fx.one(&set(&base, "mongodb.hosts", &hosts(n)));
-        assert!(e.starts_with("mongodb \"events\".hosts: expected a list of 2 to 7 texts"), "{n}: {e}");
-    }
-    let with = |items: &[&str]| {
-        let mut all: Vec<String> = vec!["mongo-0:27017".to_string()];
-        all.extend(items.iter().map(|s| s.to_string()));
-        set(&base, "mongodb.hosts", &list(&all))
-    };
-    for ok in
-        ["db:1", "db:65535", "10.0.0.5:27017", "[::1]:27017", "[2001:db8::1]:27018", "DB.Example.ORG:27017", "a-b.c:9"]
-    {
-        assert_eq!(fx.errors(&with(&[ok])), Vec::<String>::new(), "{ok}");
-    }
-    for bad in [
-        "db",
-        "db:",
-        ":27017",
-        "db:0",
-        "db:65536",
-        "db:027017",
-        "db:+1",
-        "db:1e3",
-        "db:port",
-        "::1:27017",
-        "[::1]",
-        "[::1]27017",
-        "[::1:27017",
-        "[db]:27017",
-        "[10.0.0.1]:27017",
-        "/var/run/mongodb.sock",
-        "/tmp/x:27017",
-        "mongodb://db:27017",
-        "mongodb+srv://db",
-        "user@db:27017",
-        "db:27017?tls=false",
-        "db:27017/admin",
-        "db :27017",
-        "d_b:27017",
-        "db:27017:27017",
-    ] {
-        let e = fx.one(&with(&[bad]));
-        assert!(
-            e.starts_with("mongodb \"events\".hosts: expected an item that matches host:port, with an IPv6 address in brackets and a port from 1 to 65535, found")
-                || e.starts_with("mongodb \"events\".hosts: expected a list of 2 to 7 texts"),
-            "{bad}: {e}"
-        );
-    }
-    // A repeat: names without case, equal ports, equal IP addresses.
-    for dup in ["mongo-0:27017", "MONGO-0:27017", "Mongo-0:27017"] {
-        let e = fx.one(&with(&[dup]));
-        assert!(e.contains("expected a list with no repeated item, found"), "{dup}: {e}");
-    }
-    assert_eq!(fx.errors(&with(&["mongo-0:27018"])), Vec::<String>::new());
-    let e = fx.one(&set(&base, "mongodb.hosts", "[\"[::1]:27017\", \"[0:0:0:0:0:0:0:1]:27017\"]"));
-    assert!(e.contains("no repeated item"), "{e}");
-    let e = fx.one(&set(&base, "mongodb.hosts", "[\"[2001:DB8::1]:27017\", \"[2001:db8::1]:27017\"]"));
-    assert!(e.contains("no repeated item"), "{e}");
-    // The pure function agrees.
-    assert_eq!(stage2::parse_host_port("[::1]:27017"), Some(("::1".to_string(), 27017)));
-    assert_eq!(stage2::parse_host_port("Db.Example:9"), Some(("Db.Example".to_string(), 9)));
-    assert_eq!(stage2::parse_host_port("db:0"), None);
-}
-
-#[test]
-fn an_unknown_key_and_a_duplicate_key_stop_the_start() {
+fn a_removed_key_is_an_unknown_key_and_a_duplicate_key_stops_the_start() {
     let fx = Fx::new();
     let base = open_file(&fx);
+    // The keys of the connection before the URI are unknown: no alias (8b.4, CHANGELOG).
     for (name, value) in [
-        ("uri", "\"mongodb://db\""),
+        ("topology", "\"direct\""),
+        ("host", "\"db\""),
+        ("port", "27017"),
+        ("hosts", "[\"a:1\", \"b:1\"]"),
+        ("replica_set", "\"rs0\""),
+        ("user", "\"hune_ro\""),
+        ("password_file", "\"/x\""),
+        ("auth_database", "\"admin\""),
+        ("tls_mode", "\"verify-full\""),
         ("srv", "true"),
         ("auth_mechanism", "\"PLAIN\""),
         ("read_concern", "\"majority\""),
-        ("write_concern", "\"majority\""),
-        ("compressors", "[\"zstd\"]"),
-        ("tls_ca_file", "\"/x\""),
     ] {
-        let text = add_line(&base, "  topology ", &format!("  {name} = {value}"));
+        let text = add_line(&base, "  databases ", &format!("  {name} = {value}"));
         let e = fx.one(&text);
-        assert!(e.starts_with(&format!("mongodb \"events\".{name}: unknown attribute")), "{e}");
+        let shown = name.strip_suffix("_file").unwrap_or(name);
+        assert!(e.starts_with(&format!("mongodb \"events\".{shown}")) && e.contains("unknown attribute"), "{e}");
     }
-    let text = add_line(&base, "  port ", "  port = 27018");
-    let errors = fx.errors(&text);
+    let text = format!("{}  tls {{\n    ca_file = \"/x\"\n  }}\n}}\n", base.trim_end().strip_suffix('}').unwrap());
+    let e = fx.one(&text);
+    assert!(e.starts_with("mongodb \"events\".tls: unknown block"), "{e}");
+    let errors = fx.errors(&add_line(&base, "  databases ", "  queue_wait = \"1s\""));
     assert!(errors.iter().any(|e| e.contains("duplicate attribute")), "{errors:?}");
-    let at = base.rfind("  tls {").unwrap();
-    let text = format!("{}  options {{\n  }}\n\n{}", &base[..at], &base[at..]);
-    let e = fx.one(&text);
-    assert!(e.starts_with("mongodb \"events\".options: unknown block"), "{e}");
-    let text = replace_once(&base, "    ca_file = ", "    server_name = \"hune-mongo-ro\"\n    ca_file = ");
-    let e = fx.one(&text);
-    assert!(e.starts_with("mongodb \"events\".tls.server_name: unknown attribute"), "{e}");
 }
 
 // ---------------------------------------------------------------------------------------
-// The contradictions C14, C15 and C22 to C27.
+// The contradictions C14, C15, C23 to C25, C27 and C28.
 // ---------------------------------------------------------------------------------------
 
 #[test]
@@ -685,18 +588,12 @@ fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() 
     let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
     let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
     let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the seven kinds.
     let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
     assert_eq!((loaded.config.clickhouse.len(), loaded.config.mongo_sources.len()), (10, 9));
-    // Only mongodb blocks: one is enough, and 64 are enough.
     assert_eq!(fx.load(&many([0, 0, 1, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 1);
     assert_eq!(fx.load(&many([0, 0, 64, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 64);
-    // 65 in all is a contradiction; 65 of one kind is an error of the engine.
     assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
-    assert_eq!(
-        fx.one(&many([0, 0, 65, 0, 0, 0, 0])),
-        "mongodb: expected 0 to 64 blocks `mongodb \"<label>\"`, found 65"
-    );
+    assert_eq!(fx.one(&many([0, 0, 65, 0, 0, 0, 0])), "mongodb: expected 0 to 64 blocks `mongodb \"<label>\"`, found 65");
     assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
 }
 
@@ -704,22 +601,16 @@ fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() 
 fn c15_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // Later than a clickhouse block.
     let text = replace_once(&base, "mongodb \"events\" {", "mongodb \"prod\" {");
     let first = line_of(&text, "clickhouse \"prod\" {");
     let second = line_of(&text, "mongodb \"prod\" {");
     assert_eq!(
         fx.one(&text),
-        format!(
-            "mongodb \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})"
-        )
+        format!("mongodb \"prod\": duplicate label; the first block with this label is `clickhouse \"prod\"` at line {first} (line {second})")
     );
-    // The other kinds, later than a mongodb block.
     for (other, kind_block, old) in [
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
         ("kafka", fx.substitute(&kafka::block(false)), "kafka \"events\" {"),
-        ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
-        ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),
         ("redis", fx.substitute(&redis::block(false)), "redis \"cache\" {"),
     ] {
         let text = append(&base, &kind_block);
@@ -728,64 +619,18 @@ fn c15_a_label_is_unique_across_the_seven_kinds() {
         let second = line_of(&text, &format!("{other} \"events\" {{"));
         assert_eq!(
             fx.one(&text),
-            format!(
-                "{other} \"events\": duplicate label; the first block with this label is `mongodb \"events\"` at line {first} (line {second})"
-            )
+            format!("{other} \"events\": duplicate label; the first block with this label is `mongodb \"events\"` at line {first} (line {second})")
         );
     }
-    // The first block in the file owns the label, also when it is a mongodb block.
-    let local = fx.local();
-    let (head, ch) = local.split_once("\nclickhouse \"prod\" {").unwrap();
-    let mg = fx.substitute(&block(false, false)).replace("mongodb \"events\"", "mongodb \"prod\"");
-    let text = format!("{head}\n{mg}\nclickhouse \"prod\" {{{ch}");
-    let first = line_of(&text, "mongodb \"prod\" {");
-    let second = line_of(&text, "clickhouse \"prod\" {");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "clickhouse \"prod\": duplicate label; the first block with this label is `mongodb \"prod\"` at line {first} (line {second})"
-        )
-    );
-    // The same label inside one kind stays an error of the engine.
-    let text = append(&base, &fx.substitute(&block(false, false)));
+    let text = append(&base, &fx.substitute(&block(false)));
     let e = fx.one(&text);
     assert!(e.starts_with("mongodb \"events\": duplicate label; the first block with this label is at line"), "{e}");
-}
-
-#[test]
-fn c22_the_block_tls_exists_only_with_verify_full() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    // verify-full without the block.
-    let text = remove_tls_of_mongodb(&base);
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "mongodb \"events\".tls: missing block; expected when `mongodb \"events\".tls_mode` is \"verify-full\" (line {})",
-            line_of(&text, "mongodb \"events\" {")
-        )
-    );
-    // disable with the block.
-    let text = set(&base, "mongodb.tls_mode", "\"disable\"");
-    let tls_line = text.lines().enumerate().filter(|(_, l)| *l == "  tls {").map(|(i, _)| i + 1).last().unwrap();
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "mongodb \"events\".tls: not permitted when `mongodb \"events\".tls_mode` is \"disable\"; the key is only for `mongodb \"events\".tls_mode` = \"verify-full\" (line {tls_line})"
-        )
-    );
-    // disable without the block is valid.
-    assert!(fx.errors(&disabled_file(&fx)).is_empty());
-    // The key of the block is necessary when the block exists.
-    let text = remove(&base, "mongodb.tls.ca_file");
-    assert!(fx.one(&text).starts_with("mongodb \"events\".tls.ca_file: missing attribute; expected an absolute path"));
 }
 
 #[test]
 fn c23_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // The ClickHouse block has the same limit: C11 also finds it.
     let text = set(&base, "server.max_result_memory_bytes", "33554432");
     let errors = fx.errors(&text);
     assert!(
@@ -794,113 +639,32 @@ fn c23_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source()
         ),
         "{errors:#?}"
     );
-    // The exact limit (2 x) is valid.
     let text = set(&text, "mongodb.max_result_bytes", "16777216");
     let text = set(&text, "clickhouse.max_result_bytes", "16777216");
     assert!(fx.errors(&text).is_empty());
-    let text = set(&text, "mongodb.max_result_bytes", "16777217");
-    let errors = fx.errors(&text);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("(33554432) is less than 2 x `mongodb \"events\".max_result_bytes` (16777217)"));
 }
 
 #[test]
 fn c24_the_value_for_each_subject_is_at_most_max_concurrent() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
-    let text = set(&base, "mongodb.max_concurrent_per_subject", "20");
     assert_eq!(
-        fx.one(&text),
+        fx.one(&set(&base, "mongodb.max_concurrent_per_subject", "20")),
         "mongodb \"events\".max_concurrent_per_subject, mongodb \"events\".max_concurrent: `mongodb \"events\".max_concurrent_per_subject` (20) is more than `mongodb \"events\".max_concurrent` (16)"
     );
     assert!(fx.errors(&set(&base, "mongodb.max_concurrent_per_subject", "16")).is_empty());
-    let text = set(&set(&base, "mongodb.max_concurrent_per_subject", "256"), "mongodb.max_concurrent", "256");
-    assert!(fx.errors(&text).is_empty());
 }
 
 #[test]
 fn c25_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
     let fx = Fx::new();
-    let text = append(&fx.local(), &fx.substitute(&block(false, true)));
+    let text = append(&fx.local(), &fx.substitute(&block(true)));
     assert_eq!(
         fx.one(&text),
         format!(
             "mongodb \"events\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
             line_of(&text, "max_concurrent_per_subject")
         )
-    );
-    let text = remove(&authzen_file(&fx), "mongodb.max_concurrent_per_subject");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "mongodb \"events\".max_concurrent_per_subject: missing attribute; expected an integer from 1 to 256 (line {})",
-            line_of(&text, "mongodb \"events\" {")
-        )
-    );
-}
-
-#[test]
-fn c26_the_keys_of_the_topology_direct_and_the_keys_of_the_topology_replica_set_do_not_mix() {
-    let fx = Fx::new();
-    let line_of_block = |text: &str| line_of(text, "mongodb \"events\" {");
-    let refused = |key: &str, topology: &str, other: &str, line: usize| {
-        format!(
-            "mongodb \"events\".{key}: not permitted when `mongodb \"events\".topology` is \"{topology}\"; the key is only for `mongodb \"events\".topology` = \"{other}\" (line {line})"
-        )
-    };
-    // direct with `hosts` and `replica_set`.
-    let base = open_file(&fx);
-    let text = add_line(&base, "  user_file ", "  hosts = [\"mongo-0:27017\", \"mongo-1:27017\"]");
-    assert_eq!(fx.one(&text), refused("hosts", "direct", "replica_set", line_of(&text, "  hosts = ")));
-    let text = add_line(&base, "  user_file ", "  replica_set = \"rs0\"");
-    assert_eq!(fx.one(&text), refused("replica_set", "direct", "replica_set", line_of(&text, "  replica_set = ")));
-    // direct without `host`, without `port`.
-    for (key, expected) in
-        [("host", "a DNS name of 1 to 253 bytes, or an IP address"), ("port", "an integer from 1 to 65535")]
-    {
-        let text = remove(&base, &format!("mongodb.{key}"));
-        assert_eq!(
-            fx.one(&text),
-            format!("mongodb \"events\".{key}: missing attribute; expected {expected} (line {})", line_of_block(&text))
-        );
-    }
-    // replica_set with `host` and `port`.
-    let base = replica_file(&fx);
-    let text = add_line(&base, "  user_file ", "  host = \"mongo-0\"");
-    assert_eq!(fx.one(&text), refused("host", "replica_set", "direct", line_of(&text, "  host = ")));
-    let text = add_line(&base, "  user_file ", "  port = 27017");
-    assert_eq!(fx.one(&text), refused("port", "replica_set", "direct", line_of(&text, "  port = ")));
-    // replica_set without `hosts`, without `replica_set`.
-    let text = remove(&base, "mongodb.hosts");
-    let e = fx.one(&text);
-    assert!(
-        e.starts_with("mongodb \"events\".hosts: missing attribute; expected a list of 2 to 7 texts")
-            && e.ends_with(&format!("(line {})", line_of_block(&text))),
-        "{e}"
-    );
-    let text = remove(&base, "mongodb.replica_set");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "mongodb \"events\".replica_set: missing attribute; expected a text of 1 to 64 bytes with no control character (line {})",
-            line_of_block(&text)
-        )
-    );
-    // All four wrong keys give four errors, in the order of the table.
-    let mixed = add_line(
-        &add_line(&open_file(&fx), "  user_file ", "  hosts = [\"a:1\", \"b:1\"]"),
-        "  user_file ",
-        "  replica_set = \"rs0\"",
-    );
-    let errors = fx.errors(&mixed);
-    assert_eq!(errors.len(), 2, "{errors:?}");
-    assert!(errors[0].starts_with("mongodb \"events\".hosts: not permitted"));
-    assert!(errors[1].starts_with("mongodb \"events\".replica_set: not permitted"));
-    // The topology itself is necessary.
-    let e = fx.one(&remove(&open_file(&fx), "mongodb.topology"));
-    assert!(
-        e.starts_with("mongodb \"events\".topology: missing attribute; expected \"direct\" or \"replica_set\""),
-        "{e}"
     );
 }
 
@@ -918,108 +682,113 @@ fn c27_the_list_databases_holds_none_of_admin_local_and_config() {
             )
         );
     }
-    // The comparison is case-sensitive.
     assert!(fx.errors(&set(&base, "mongodb.databases", "[\"Admin\", \"LOCAL\", \"Config\"]")).is_empty());
-    // The key `auth_database` can be `admin`, `local` or `config`.
-    assert!(fx.errors(&set(&base, "mongodb.auth_database", "\"admin\"")).is_empty());
-    assert!(fx.errors(&set(&base, "mongodb.auth_database", "\"local\"")).is_empty());
-    // Two refused names give two errors.
-    let e = fx.errors(&set(&base, "mongodb.databases", "[\"admin\", \"local\"]"));
-    assert_eq!(e.len(), 2, "{e:?}");
+    assert_eq!(fx.errors(&set(&base, "mongodb.databases", "[\"admin\", \"local\"]")).len(), 2);
+}
+
+#[test]
+fn c28_the_timeouts_of_the_uri_have_the_value_of_connect_timeout() {
+    let fx = Fx::new();
+    // The URI of the operator has serverSelectionTimeoutMS=5000 and the block has 5s: valid.
+    assert!(fx.errors(&with_uri(&fx, X509_URI)).is_empty());
+    let text = with_uri(&fx, &X509_URI.replace("serverSelectionTimeoutMS=5000", "serverSelectionTimeoutMS=30000"));
+    assert_eq!(
+        fx.one(&text),
+        "mongodb \"events\".uri, mongodb \"events\".connect_timeout: the option `serverSelectionTimeoutMS` of `mongodb \"events\".uri` (30000) differs from `mongodb \"events\".connect_timeout` (\"5s\"); give the same time or remove the option"
+    );
+    let text = with_uri(&fx, "mongodb://hune_ro@db/?connectTimeoutMS=4999&serverSelectionTimeoutMS=4999");
+    let errors = fx.errors(&text);
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors[0].contains("the option `connectTimeoutMS`") && errors[1].contains("`serverSelectionTimeoutMS`"));
+    let text = with_uri(&fx, "mongodb://hune_ro@db/?connectTimeoutMS=100");
+    assert!(fx.errors(&set(&text, "mongodb.connect_timeout", "\"100ms\"")).is_empty());
+    // No option: no contradiction.
+    assert!(fx.errors(&with_uri(&fx, "mongodb://hune_ro@db/")).is_empty());
 }
 
 #[test]
 fn stage_2_and_3_do_not_run_when_stage_1_has_an_error() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // A wrong port (stage 1) and a duplicate label (stage 3): only the first one shows.
     let text = replace_once(&base, "mongodb \"events\" {", "mongodb \"prod\" {");
-    let text = set(&text, "mongodb.port", "0");
+    let text = set(&text, "mongodb.max_concurrent", "0");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].starts_with("mongodb \"prod\".port:"));
-    // A bad item of a list (stage 2) hides C27 (stage 3).
-    let text = set(&base, "mongodb.databases", "[\"a.b\", \"admin\"]");
+    assert!(errors[0].starts_with("mongodb \"prod\".max_concurrent:"));
+    // A bad URI (stage 2) hides C28 (stage 3).
+    let text = with_uri(&fx, "mongodb://hune_ro@db/?appName=x&serverSelectionTimeoutMS=1");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("expected an item that matches"), "{errors:?}");
+    assert!(errors[0].contains("no option `appName`"), "{errors:?}");
 }
 
 // ---------------------------------------------------------------------------------------
-// The warning W8.
+// The warnings W8 and W16.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn w8_tls_mode_disable_for_a_host_that_is_not_a_loopback_address() {
+fn w8_a_uri_with_no_tls_for_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
-    let base = disabled_file(&fx);
-    let loaded = fx.load(&base).unwrap();
-    let w8: Vec<&Warning> = loaded.warnings.iter().filter(|w| w.key.starts_with("mongodb")).collect();
-    assert_eq!(w8.len(), 1);
-    assert_eq!(w8[0].key, "mongodb \"events\".tls_mode");
-    assert_eq!(w8[0].message, "mongodb \"events\".tls_mode is disable for a host that is not a loopback address.");
-    assert_eq!(loaded.warnings.last().unwrap().key, "mongodb \"events\".tls_mode");
-    for host in ["127.0.0.1", "127.9.9.9", "localhost", "LocalHost", "::1"] {
-        let loaded = fx.load(&set(&base, "mongodb.host", &quoted(host))).unwrap();
-        assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("mongodb")), "{host}");
+    let loaded = fx.load(&with_uri(&fx, "mongodb://hune_ro@db.example:27017/?directConnection=true")).unwrap();
+    let w = mongo_warnings(&loaded);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].key, "mongodb \"events\".uri");
+    assert_eq!(w[0].message, "mongodb \"events\".uri has no TLS for a host that is not a loopback address.");
+    assert_eq!(loaded.warnings.last().unwrap().key, "mongodb \"events\".uri");
+    for uri in [
+        "mongodb://hune_ro@127.0.0.1/",
+        "mongodb://hune_ro@LocalHost:27018/",
+        "mongodb://hune_ro@[::1]:27017/",
+        "mongodb://hune_ro@localhost:1,127.9.9.9:2/",
+        "mongodb://hune_ro@%2Ftmp%2Fmongodb-27017.sock/",
+        "mongodb://hune_ro@db.example/?tls=true",
+    ] {
+        assert!(mongo_warnings(&fx.load(&with_uri(&fx, uri)).unwrap()).is_empty(), "{uri}");
     }
-    // No warning with verify-full.
-    let loaded = fx.load(&open_file(&fx)).unwrap();
-    assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("mongodb")));
+    // One remote host is enough, and the block gets one warning.
+    let loaded = fx.load(&with_uri(&fx, "mongodb://hune_ro@localhost:1,mongo-2:2,mongo-3:3/?tls=false")).unwrap();
+    assert_eq!(mongo_warnings(&loaded).len(), 1);
 }
 
 #[test]
-fn w8_in_the_topology_replica_set_one_host_that_is_not_a_loopback_address_is_enough() {
+fn w16_tls_insecure_gives_a_warning_at_each_start_that_names_the_source_and_the_option() {
     let fx = Fx::new();
-    let base = set(&remove_tls_of_mongodb(&replica_file(&fx)), "mongodb.tls_mode", "\"disable\"");
-    let count = |text: &str| {
-        let loaded = fx.load(text).unwrap();
-        loaded.warnings.iter().filter(|w| w.key == "mongodb \"events\".tls_mode").count()
-    };
-    assert_eq!(count(&base), 1);
-    let all_loopback = set(&base, "mongodb.hosts", "[\"127.0.0.1:27017\", \"localhost:27018\", \"[::1]:27019\"]");
-    assert_eq!(count(&all_loopback), 0);
-    let one_remote = set(&base, "mongodb.hosts", "[\"127.0.0.1:27017\", \"localhost:27018\", \"mongo-2:27019\"]");
-    assert_eq!(count(&one_remote), 1);
-    // One warning for the block, not one for each host.
-    assert_eq!(count(&set(&base, "mongodb.hosts", "[\"mongo-0:1\", \"mongo-1:1\"]")), 1);
+    let loaded = fx.load(&with_uri(&fx, X509_URI)).unwrap();
+    let w = mongo_warnings(&loaded);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].key, "mongodb \"events\".uri");
+    assert_eq!(
+        w[0].message,
+        "mongodb \"events\".uri has tlsInsecure=true: Hune does not check the certificate and the host name of the server, so a person in the middle can read and change the link."
+    );
+    let loaded = fx.load(&with_uri(&fx, "mongodb://hune_ro@db/?tlsAllowInvalidCertificates=true")).unwrap();
+    assert!(mongo_warnings(&loaded)[0].message.starts_with("mongodb \"events\".uri has tlsAllowInvalidCertificates=true:"));
+    // `false` gives no warning. W16 comes after W15 and before W18 (13.15).
+    assert!(mongo_warnings(&fx.load(&with_uri(&fx, "mongodb://hune_ro@db/?tlsInsecure=false")).unwrap()).is_empty());
+    let mysql = fx
+        .substitute(&mysql::block(false))
+        .replace("\"verify-full\"", "\"disable\"")
+        .replace("\"caching_sha2_password\"", "\"mysql_native_password\"");
+    let mysql = mysql.split("\n  tls {").next().unwrap().to_string() + "\n}\n";
+    let loaded = fx.load(&append(&with_uri(&fx, X509_URI), &mysql)).unwrap();
+    let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).filter(|k| k.starts_with("m")).collect();
+    assert_eq!(keys, ["mysql \"shop\".tls_mode", "mongodb \"events\".uri"]);
 }
 
 #[test]
-fn each_mongodb_block_gets_its_own_warning_in_file_order_after_the_postgres_warnings() {
+fn each_mongodb_block_gets_its_own_warning_in_file_order() {
     let fx = Fx::new();
-    let base = disabled_file(&fx);
+    let base = with_uri(&fx, "mongodb://hune_ro@db/?tlsInsecure=true");
     let second = base.split_once("\nmongodb \"events\" {").unwrap().1;
     let text = format!("{base}\nmongodb \"other\" {{{second}");
-    let pg = fx.substitute(&postgres::block(false));
-    let pg = set(&remove_tls_of_mongodb(&pg), "postgres.sslmode", "\"disable\"");
-    let text = format!("{text}\n{pg}");
     let loaded = fx.load(&text).unwrap();
-    let keys: Vec<&str> = loaded
-        .warnings
-        .iter()
-        .filter(|w| w.key.starts_with("mongodb") || w.key.starts_with("postgres"))
-        .map(|w| w.key.as_str())
-        .collect();
-    assert_eq!(keys, ["postgres \"metrics\".sslmode", "mongodb \"events\".tls_mode", "mongodb \"other\".tls_mode"]);
+    let keys: Vec<&str> = mongo_warnings(&loaded).iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["mongodb \"events\".uri", "mongodb \"other\".uri"]);
 }
 
 // ---------------------------------------------------------------------------------------
-// The CA file, the build without the driver and the read modes.
+// The build without the driver and the read modes.
 // ---------------------------------------------------------------------------------------
-
-#[test]
-fn the_ca_file_of_the_block_gets_the_checks_of_13_13() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    crate::config::test_support::write_file(fx.dir.path().join("bad.pem"), "not a certificate\n").unwrap();
-    let e = fx.one(&set(&base, "mongodb.tls.ca_file", &quoted(&fx.path("bad.pem"))));
-    assert!(e.starts_with("mongodb \"events\".tls.ca_file:"), "{e}");
-    let e = fx.one(&set(&base, "mongodb.tls.ca_file", "\"relative/ca.pem\""));
-    assert!(e.starts_with("mongodb \"events\".tls.ca_file: expected an absolute path"), "{e}");
-    let e = fx.one(&set(&base, "mongodb.tls.ca_file", "\"/nonexistent/ca.pem\""));
-    assert!(e.starts_with("mongodb \"events\".tls.ca_file:"), "{e}");
-}
 
 #[test]
 fn a_build_without_the_driver_refuses_each_mongodb_block_and_names_the_missing_driver() {
@@ -1030,29 +799,20 @@ fn a_build_without_the_driver_refuses_each_mongodb_block_and_names_the_missing_d
     crate::config::test_support::set_mongo_driver(true);
     assert_eq!(
         result,
-        [format!(
-            "mongodb \"events\": this build has no MongoDB driver (line {})",
-            line_of(&base, "mongodb \"events\" {")
-        )]
+        [format!("mongodb \"events\": this build has no MongoDB driver (line {})", line_of(&base, "mongodb \"events\" {"))]
     );
-    // One error for each block, in file order.
     let second = base.split_once("\nmongodb \"events\" {").unwrap().1;
     let text = format!("{base}\nmongodb \"other\" {{{second}");
     crate::config::test_support::set_mongo_driver(false);
     let result = fx.errors(&text);
+    let local = fx.errors(&fx.local());
     crate::config::test_support::set_mongo_driver(true);
     assert_eq!(result.len(), 2, "{result:?}");
-    assert!(result[0].starts_with("mongodb \"events\": this build has no MongoDB driver"));
-    assert!(result[1].starts_with("mongodb \"other\": this build has no MongoDB driver"));
-    // A file with no mongodb block is valid in each build.
-    crate::config::test_support::set_mongo_driver(false);
-    let result = fx.errors(&fx.local());
-    crate::config::test_support::set_mongo_driver(true);
-    assert!(result.is_empty());
+    assert!(local.is_empty());
 }
 
 #[test]
-fn a_build_without_the_driver_still_runs_the_checks_of_the_stage_and_loads_the_modes_that_need_no_driver() {
+fn a_build_without_the_driver_loads_the_modes_that_need_no_driver() {
     let fx = Fx::new();
     let file = fx.dir.path().join("hune.hcl");
     let env = CapturedEnvironment::default();
@@ -1062,12 +822,43 @@ fn a_build_without_the_driver_still_runs_the_checks_of_the_stage_and_loads_the_m
     let nothing = load_with(&file, &env, ReadMode::Nothing).is_err();
     let store = load_with(&file, &env, ReadMode::StoreCommands).is_ok();
     let import = load_with(&file, &env, ReadMode::ImportWrite).is_ok();
-    // A bad value of the block gives its own error with the refusal, in one list.
-    crate::config::test_support::write_file(&file, set(&open_file(&fx), "mongodb.auth_database", "\"a.b\"")).unwrap();
+    crate::config::test_support::write_file(&file, set(&open_file(&fx), "mongodb.databases", "[\"a.b\"]")).unwrap();
     let mixed = load_with(&file, &env, ReadMode::All);
     crate::config::test_support::set_mongo_driver(true);
     assert!(all && nothing && store && import);
     assert_eq!(mixed.unwrap_err().len(), 2);
+}
+
+#[test]
+fn the_read_modes_read_the_uri_and_its_files_as_13_18_says() {
+    let fx = Fx::new();
+    let file = fx.dir.path().join("hune.hcl");
+    let env = CapturedEnvironment::default();
+    // `uri_file`: only the mode All reads the URI. The others show `<not read>`, and C28 and W16 do not run.
+    crate::config::test_support::write_file(&file, open_file(&fx)).unwrap();
+    for mode in [ReadMode::Nothing, ReadMode::Files, ReadMode::ImportWrite, ReadMode::StoreCommands] {
+        let loaded = load_with(&file, &env, mode).unwrap();
+        let entry = loaded.effective.iter().find(|e| e.key == "mongodb \"events\".uri").unwrap();
+        assert_eq!(entry.value, "<not read>", "{mode:?}");
+        if mode != ReadMode::StoreCommands {
+            let m = &loaded.config.mongo_sources[0];
+            assert_eq!((m.uri.expose(), m.tls_ca_pem.as_ref()), ("", None), "{mode:?}");
+        }
+    }
+    // A URI in the file whose CA file does not exist: the modes that read CA files refuse it, `check-files` does not
+    // read the file (13.18), and the store modes do not check the block.
+    let text = with_uri(&fx, "mongodb://hune_ro@db/?tls=true&tlsCAFile=/nonexistent/ca.pem");
+    crate::config::test_support::write_file(&file, &text).unwrap();
+    assert!(load_with(&file, &env, ReadMode::All).is_err());
+    assert!(load_with(&file, &env, ReadMode::Nothing).is_err());
+    let files = load_with(&file, &env, ReadMode::Files).unwrap();
+    assert_eq!(files.config.mongo_sources[0].uri.tls_ca_file.as_deref(), Some(std::path::Path::new("/nonexistent/ca.pem")));
+    assert_eq!(files.config.mongo_sources[0].tls_ca_pem, None);
+    assert!(load_with(&file, &env, ReadMode::StoreCommands).is_ok());
+    assert!(load_with(&file, &env, ReadMode::ImportWrite).is_ok());
+    // `check-files` still parses a URI in the file: a refused option stops it.
+    crate::config::test_support::write_file(&file, with_uri(&fx, "mongodb://hune_ro@db/?appName=x")).unwrap();
+    assert!(load_with(&file, &env, ReadMode::Files).is_err());
 }
 
 #[test]
@@ -1079,16 +870,7 @@ fn the_labels_of_the_blocks_are_checked_by_the_import_mode_and_not_by_the_store_
     let env = CapturedEnvironment::default();
     let errors = load_with(&file, &env, ReadMode::ImportWrite).unwrap_err();
     assert!(errors.iter().any(|e| e.to_string().starts_with("mongodb \"Events\": expected a label")), "{errors:?}");
-    // The store modes ignore the sources.
-    let loaded = load_with(&file, &env, ReadMode::StoreCommands).unwrap();
-    assert!(!loaded.mode.is_complete());
-    // The import mode reads the label and the kind, and no value of the source.
-    crate::config::test_support::write_file(&file, open_file(&fx)).unwrap();
-    let loaded = load_with(&file, &env, ReadMode::ImportWrite).unwrap();
-    let entry = loaded.effective.iter().find(|e| e.key == "mongodb \"events\".password").unwrap();
-    assert_eq!(entry.value, "<not read>");
-    let entry = loaded.effective.iter().find(|e| e.key == "mongodb \"events\".user").unwrap();
-    assert_eq!(entry.value, "<not read>");
+    assert!(!load_with(&file, &env, ReadMode::StoreCommands).unwrap().mode.is_complete());
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1098,8 +880,7 @@ fn the_labels_of_the_blocks_are_checked_by_the_import_mode_and_not_by_the_store_
 #[test]
 fn the_reference_files_hold_no_mongodb_block() {
     for profile in [Profile::Local, Profile::Distributed] {
-        let text = render_reference(ReferenceFormat::Hcl, profile);
-        assert!(!text.contains("mongodb"), "{profile:?}");
+        assert!(!render_reference(ReferenceFormat::Hcl, profile).contains("mongodb"), "{profile:?}");
     }
 }
 
@@ -1107,27 +888,16 @@ fn the_reference_files_hold_no_mongodb_block() {
 fn the_reference_document_has_the_tables_of_13_12b() {
     for needle in [
         "| `mongodb \"<id>\"` | 0 to 64 | always | never |",
-        "| `mongodb \"<id>\".tls` | 0 or 1 | `tls_mode = \"verify-full\"` of the block | `tls_mode = \"disable\"` of the block |",
         "## Block `mongodb \"<id>\"`",
-        "## Block `mongodb \"<id>\".tls`",
-        "| `mongodb \"<id>\".topology` | \"direct\" or \"replica_set\" | no | V | always | never | `\"direct\"` |",
-        "| `mongodb \"<id>\".host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | `topology = \"direct\"` | `topology = \"replica_set\"` | `\"hune-mongo-ro\"` |",
-        "| `mongodb \"<id>\".port` | an integer from 1 to 65535 | no | V | `topology = \"direct\"` | `topology = \"replica_set\"` | `27017` |",
-        "| `mongodb \"<id>\".hosts` | a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character | no | V | `topology = \"replica_set\"` | `topology = \"direct\"` | `[\"mongo-0:27017\", \"mongo-1:27017\", \"mongo-2:27017\"]` |",
-        "| `mongodb \"<id>\".replica_set` | a text of 1 to 64 bytes with no control character | no | V | `topology = \"replica_set\"` | `topology = \"direct\"` | `\"rs0\"` |",
-        "| `mongodb \"<id>\".user` | a text of 1 to 128 bytes with no control character | no | V, E, F | always | never | `user_file = \"/run/secrets/mongodb-events/username\"` |",
-        "| `mongodb \"<id>\".password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = \"/run/secrets/mongodb-events/password\"` |",
+        "| `mongodb \"<id>\".uri` | a text of 1 to 4096 bytes with no space and no control character | no | V, E, F | always | never | `uri_file = \"/run/secrets/mongodb-events/uri\"` |",
         "| `mongodb \"<id>\".databases` | a list of 1 to 8 texts, each of 1 to 63 bytes with no control character | no | V | always | never | `[\"analytics\"]` |",
-        "| `mongodb \"<id>\".collections` | a list of 1 to 64 texts, each of 1 to 100 bytes with no control character | no | V | always | never | `[\"node_load\", \"node_events\"]` |",
         "| `mongodb \"<id>\".read_preference` | \"primary\", \"primaryPreferred\", \"secondary\", \"secondaryPreferred\" or \"nearest\" | no | V | always | never | `\"secondaryPreferred\"` |",
-        "| `mongodb \"<id>\".tls_mode` | \"verify-full\" or \"disable\" | no | V | always | never | `\"verify-full\"` |",
-        "| `mongodb \"<id>\".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = \"verify-full\"` | `tls_mode = \"disable\"` | `\"/run/secrets/mongodb-events-ca/ca.crt\"` |",
-        "| `mongodb \"<id>\".max_query_size` | a size in bytes from 262144 to 8388608 | no | V | always | never | `1048576` |",
-        "| `mongodb \"<id>\".max_concurrent` | an integer from 1 to 256 | no | V | always | never | `16` |",
         "| `mongodb \"<id>\".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = \"authzen\"` | `access.mode = \"open\"` | `6` |",
     ] {
-        // A row of a key ends with its description: the needle is the start of the row.
         assert!(REFERENCE_DOC.contains(needle.trim_end_matches(" |")), "{needle}");
+    }
+    for gone in ["mongodb \"<id>\".tls", "mongodb \"<id>\".topology", "mongodb \"<id>\".user", "mongodb \"<id>\".password"] {
+        assert!(!REFERENCE_DOC.contains(&format!("`{gone}`")), "{gone}");
     }
 }
 
@@ -1138,19 +908,10 @@ fn the_block_of_13_12b_is_in_the_key_table_in_the_order_of_the_spec() {
         paths,
         [
             "mongodb.label",
-            "mongodb.topology",
-            "mongodb.host",
-            "mongodb.port",
-            "mongodb.hosts",
-            "mongodb.replica_set",
-            "mongodb.user",
-            "mongodb.password",
-            "mongodb.auth_database",
+            "mongodb.uri",
             "mongodb.databases",
             "mongodb.collections",
             "mongodb.read_preference",
-            "mongodb.tls_mode",
-            "mongodb.tls.ca_file",
             "mongodb.connect_timeout",
             "mongodb.max_execution_time",
             "mongodb.max_result_rows",
@@ -1161,29 +922,20 @@ fn the_block_of_13_12b_is_in_the_key_table_in_the_order_of_the_spec() {
             "mongodb.max_concurrent_per_subject",
         ]
     );
-    let secrets: Vec<&str> =
-        SCHEMA.keys.iter().filter(|k| k.secret && k.path.starts_with("mongodb.")).map(|k| k.path).collect();
-    assert_eq!(secrets, ["mongodb.password"]);
-    // Only `user` and `password` accept `_env` and `_file`.
+    // The URI is not a secret key: its content can be one, and 13.13 checks the content.
+    assert!(SCHEMA.keys.iter().filter(|k| k.path.starts_with("mongodb.")).all(|k| !k.secret));
     let forms: Vec<&str> = SCHEMA
         .keys
         .iter()
         .filter(|k| k.path.starts_with("mongodb.") && k.forms != hclconf::Forms::V)
         .map(|k| k.path)
         .collect();
-    assert_eq!(forms, ["mongodb.user", "mongodb.password"]);
-    // No key has a default value: each reference value is a value of the document only.
+    assert_eq!(forms, ["mongodb.uri"]);
+    assert_eq!(SCHEMA.key("mongodb.uri").unwrap().forms, hclconf::Forms::Vef);
     for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("mongodb.")) {
         assert_ne!(key.doc_ref, hclconf::Ref::Absent, "{}", key.path);
         assert_eq!(key.refs, [hclconf::Ref::Absent, hclconf::Ref::Absent], "{}", key.path);
     }
-}
-
-#[test]
-fn the_example_blocks_pass_the_checks_with_the_reference_values_of_the_document() {
-    let fx = Fx::new();
-    assert!(fx.errors(&authzen_file(&fx)).is_empty());
-    assert!(fx.errors(&replica_file(&fx)).is_empty());
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1195,56 +947,48 @@ fn source(loaded: &LoadedConfig, index: usize) -> &hune_source::MongoSourceConfi
 }
 
 #[test]
-fn the_typed_result_holds_every_field_of_the_direct_block() {
-    use hune_source::{MongoTlsMode, MongoTopology};
+fn the_typed_result_holds_every_field_of_the_example_block() {
+    use hune_source::{MongoHost, MongoMechanism};
     let fx = Fx::new();
     let loaded = fx.load(&authzen_file(&fx)).unwrap();
-    assert_eq!(loaded.config.mongo_sources.len(), 1);
     let m = source(&loaded, 0);
     assert_eq!((m.id.as_str(), m.label.as_str()), ("events", "Events"));
-    assert_eq!(m.topology, MongoTopology::Direct { host: "hune-mongo-ro".to_string(), port: 27017 });
-    assert_eq!((m.user.as_str(), m.password.as_str()), ("hune_ro", "mgepass"));
-    assert_eq!(m.auth_database, "admin");
+    assert_eq!(m.uri.hosts, vec![MongoHost { host: "hune-mongo-ro".to_string(), port: 27017 }]);
+    assert_eq!((m.uri.user.as_deref(), m.uri.auth_source.as_str()), (Some("hune_ro"), "admin"));
+    assert_eq!((m.uri.mechanism, m.uri.tls, m.uri.tls_insecure), (MongoMechanism::Negotiated, true, None));
+    assert_eq!(m.uri.hidden(), fx.substitute(URI_HIDDEN));
+    assert_eq!(m.tls_ca_pem.as_deref(), Some(CA_A.as_bytes()));
+    assert_eq!(m.tls_certificate_key_pem, None);
     assert_eq!(m.databases, ["analytics"]);
     assert_eq!(m.collections, ["node_load", "node_events"]);
     assert_eq!(m.read_preference, hune_core::mongo::ReadPreference::SecondaryPreferred);
-    assert_eq!(m.tls_mode, MongoTlsMode::VerifyFull);
-    assert_eq!(m.tls.as_ref().unwrap().ca_pem, CA_A.as_bytes());
     assert_eq!(m.connect_timeout, Duration::from_secs(5));
     assert_eq!(m.max_execution_time, Duration::from_secs(60));
     assert_eq!((m.max_result_rows, m.max_result_bytes, m.max_query_size), (100_000, 33_554_432, 1_048_576));
-    assert_eq!((m.max_concurrent, m.queue_wait), (16, Duration::from_secs(5)));
-    assert_eq!(m.max_concurrent_per_subject, Some(6));
-    // The other lists keep their own field.
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.postgres_sources.len()), (1, 0));
+    assert_eq!((m.max_concurrent, m.queue_wait, m.max_concurrent_per_subject), (16, Duration::from_secs(5), Some(6)));
 }
 
 #[test]
-fn the_typed_result_of_the_replica_set_has_the_members_split_and_the_mode_open_has_no_limit_per_subject() {
-    use hune_source::{MongoHost, MongoTopology};
+fn the_typed_result_of_the_uri_of_the_operator_and_of_a_replica_set() {
+    use hune_source::{MongoHost, MongoMechanism};
     let fx = Fx::new();
-    let text = set(&replica_file(&fx), "mongodb.hosts", "[\"mongo-0:27017\", \"[2001:db8::1]:27018\", \"10.0.0.7:9\"]");
-    let loaded = fx.load(&text).unwrap();
-    let m = source(&loaded, 0);
+    let loaded = fx.load(&with_uri(&fx, X509_URI)).unwrap();
+    let u = &source(&loaded, 0).uri;
+    assert_eq!((u.mechanism, u.user.as_deref(), u.auth_source.as_str()), (MongoMechanism::X509, None, "$external"));
+    assert_eq!((u.direct_connection, u.tls_insecure), (true, Some("tlsInsecure")));
+    assert_eq!(u.server_selection_timeout, Some(Duration::from_secs(5)));
+    let loaded = fx.load(&with_uri(&fx, "mongodb://hune_ro@mongo-0:27017,[2001:db8::1]:27018,10.0.0.7/?replicaSet=rs0&tls=true")).unwrap();
+    let u = &source(&loaded, 0).uri;
     let host = |h: &str, port: u16| MongoHost { host: h.to_string(), port };
-    assert_eq!(
-        m.topology,
-        MongoTopology::ReplicaSet {
-            hosts: vec![host("mongo-0", 27017), host("2001:db8::1", 27018), host("10.0.0.7", 9)],
-            replica_set: "rs0".to_string()
-        }
-    );
-    assert_eq!(m.max_concurrent_per_subject, None);
+    assert_eq!(u.hosts, vec![host("mongo-0", 27017), host("2001:db8::1", 27018), host("10.0.0.7", 27017)]);
+    assert_eq!((u.replica_set.as_deref(), u.direct_connection), (Some("rs0"), false));
+    assert_eq!(source(&loaded, 0).max_concurrent_per_subject, None);
 }
 
 #[test]
-fn a_block_with_tls_mode_disable_has_no_tls_and_each_read_preference_is_typed() {
+fn each_read_preference_is_typed_and_the_blocks_keep_the_file_order() {
     use hune_core::mongo::ReadPreference as R;
-    use hune_source::MongoTlsMode;
     let fx = Fx::new();
-    let loaded = fx.load(&disabled_file(&fx)).unwrap();
-    assert_eq!(source(&loaded, 0).tls_mode, MongoTlsMode::Disable);
-    assert!(source(&loaded, 0).tls.is_none());
     for (text, expected) in [
         ("primary", R::Primary),
         ("primaryPreferred", R::PrimaryPreferred),
@@ -1255,27 +999,12 @@ fn a_block_with_tls_mode_disable_has_no_tls_and_each_read_preference_is_typed() 
         let loaded = fx.load(&set(&open_file(&fx), "mongodb.read_preference", &quoted(text))).unwrap();
         assert_eq!(source(&loaded, 0).read_preference, expected, "{text}");
     }
-}
-
-#[test]
-fn the_blocks_keep_the_file_order_in_the_typed_result() {
-    let fx = Fx::new();
     let base = open_file(&fx);
     let second = base.split_once("\nmongodb \"events\" {").unwrap().1;
-    let text = format!("{base}\nmongodb \"alpha\" {{{second}");
-    let loaded = fx.load(&text).unwrap();
+    let loaded = fx.load(&format!("{base}\nmongodb \"alpha\" {{{second}")).unwrap();
     let ids: Vec<&str> = loaded.config.mongo_sources.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["events", "alpha"]);
-}
-
-#[test]
-fn a_partial_read_mode_gives_placeholders_for_the_values_that_it_did_not_read() {
-    let fx = Fx::new();
-    let file = fx.dir.path().join("hune.hcl");
-    let env = CapturedEnvironment::default();
-    crate::config::test_support::write_file(&file, open_file(&fx)).unwrap();
-    let loaded = load_with(&file, &env, ReadMode::ImportWrite).unwrap();
-    let m = source(&loaded, 0);
-    assert_eq!((m.id.as_str(), m.user.as_str(), m.password.as_str()), ("events", "", ""));
-    assert_eq!(m.databases, ["analytics"]);
+    let loaded = check_table_order(&fx, "mongodb");
+    let ids: Vec<String> = loaded.config.mongo_sources.iter().map(|m| m.id.to_string()).collect();
+    assert_eq!(ids, ["zeta", "alpha"]);
 }

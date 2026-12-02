@@ -836,7 +836,7 @@ fn k25_c15_a_label_is_unique_across_the_seven_kinds() {
     );
     // The other kinds, later than a kafka block.
     for (other, kind_block, old) in [
-        ("mongodb", fx.substitute(&mongodb::block(false, false)), "mongodb \"events\" {"),
+        ("mongodb", fx.substitute(&mongodb::block(false)), "mongodb \"events\" {"),
         ("postgres", fx.substitute(&postgres::block(false)), "postgres \"metrics\" {"),
         ("prometheus", fx.substitute(&prometheus::block(false)), "prometheus \"metrics\" {"),
         ("mysql", fx.substitute(&mysql::block(false)), "mysql \"shop\" {"),

@@ -11,8 +11,7 @@ use hune_core::limits::{MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPE
 use hune_core::mongo::ReadPreference;
 use hune_core::redis::{KeyLists, KeyPattern, PatternUse};
 use hune_source::{
-    KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoSourceConfig,
-    MongoTlsMode, MongoTopology, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode, PostgresSourceConfig,
+    KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoSourceConfig, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode, PostgresSourceConfig,
     PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig,
     RedisTlsMode, SourceTls,
 };
@@ -362,22 +361,6 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             Err(_) if partial => continue,
             Err(_) => return Err(internal(&shown, "a checked label is not a source id")),
         };
-        let topology = match m.text("mongodb.topology")?.as_str() {
-            "direct" => MongoTopology::Direct { host: m.text("mongodb.host")?, port: m.int16("mongodb.port")? },
-            "replica_set" => {
-                let mut hosts = Vec::new();
-                for item in m.text_list("mongodb.hosts")? {
-                    match stage2::parse_host_port(&item) {
-                        Some((host, port)) => hosts.push(MongoHost { host, port }),
-                        // A partial read mode does not check the items of a list (13.18).
-                        None if partial => {}
-                        None => return Err(internal("mongodb.hosts", "a checked item is not host:port")),
-                    }
-                }
-                MongoTopology::ReplicaSet { hosts, replica_set: m.text("mongodb.replica_set")? }
-            }
-            _ => return Err(internal("mongodb.topology", "a topology was expected")),
-        };
         let read_preference = match m.text("mongodb.read_preference")?.as_str() {
             "primary" => ReadPreference::Primary,
             "primaryPreferred" => ReadPreference::PrimaryPreferred,
@@ -386,38 +369,26 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             "nearest" => ReadPreference::Nearest,
             _ => return Err(internal("mongodb.read_preference", "a read preference was expected")),
         };
-        let tls_mode = match m.text("mongodb.tls_mode")?.as_str() {
-            "verify-full" => MongoTlsMode::VerifyFull,
-            "disable" => MongoTlsMode::Disable,
-            _ => return Err(internal("mongodb.tls_mode", "a tls mode was expected")),
-        };
-        // The key table has no `tls.server_name` for this kind: the certificate must hold the host
-        // name of each address (8b.4), so the name of `SourceTls` stays empty.
-        let tls = match m.checked.block_in(label, "mongodb.tls") {
-            Some(_) => Some(SourceTls {
-                ca_pem: m.ca_pem("mongodb.tls.ca_file", stage)?.unwrap_or_default(),
-                server_name: String::new(),
-            }),
-            None => None,
-        };
-        // The driver reads the trust roots from a file only (8b.4), so it needs the path as well.
-        let tls_ca_file = match tls {
-            Some(_) => Some(m.path("mongodb.tls.ca_file")?),
-            None => None,
+        // The URI that stage 2 checked (13.13). A partial read mode that did not read it gets a URI with no facts.
+        let uri_key = m.key("mongodb.uri")?;
+        let checked = match stage.mongo_uris.get(&uri_key.display) {
+            Some(checked) => checked.clone(),
+            None if partial => super::stage2::MongoUriChecked {
+                uri: hune_source::MongoUri::with_text(String::new()),
+                ca_pem: None,
+                key_pem: None,
+            },
+            None => return Err(internal("mongodb.uri", "the URI was not checked")),
         };
         mongo_sources.push(MongoSourceConfig {
             id,
             label: m.text("mongodb.label")?,
-            topology,
-            user: m.text("mongodb.user")?,
-            password: m.secret("mongodb.password")?.expose().to_owned(),
-            auth_database: m.text("mongodb.auth_database")?,
+            uri: checked.uri,
+            tls_ca_pem: checked.ca_pem,
+            tls_certificate_key_pem: checked.key_pem,
             databases: m.text_list("mongodb.databases")?,
             collections: m.text_list("mongodb.collections")?,
             read_preference,
-            tls_mode,
-            tls,
-            tls_ca_file,
             connect_timeout: m.duration("mongodb.connect_timeout")?,
             max_execution_time: m.duration("mongodb.max_execution_time")?,
             max_result_rows: m.int("mongodb.max_result_rows")?,

@@ -15,16 +15,10 @@ const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const MONGODB_BLOCK: &str = r#"
 mongodb "events" {
   label              = "Events"
-  topology           = "direct"
-  host               = "127.0.0.1"
-  port               = 1
-  user               = "hune_ro"
-  password_file      = "@PW@"
-  auth_database      = "admin"
+  uri                = "mongodb://hune_ro@127.0.0.1:1/?directConnection=true"
   databases          = ["analytics"]
   collections        = ["orders", "node_load"]
   read_preference    = "primary"
-  tls_mode           = "disable"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000

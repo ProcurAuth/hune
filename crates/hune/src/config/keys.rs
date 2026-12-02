@@ -99,7 +99,7 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
 ];
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 31] = [
+static BLOCKS: [BlockDesc; 30] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
@@ -147,8 +147,6 @@ static BLOCKS: [BlockDesc; 31] = [
         "One MongoDB server or one replica set for panel queries (section 8b). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "events"),
-    BlockDesc::new("mongodb.tls", "mongodb.tls", "The TLS link to one MongoDB source (12.14).")
-        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "kafka",
         "kafka",
@@ -230,15 +228,6 @@ const TLS_NECESSARY: &str = "`sslmode = \"verify-full\"`";
 /// The text of the column "Forbidden when" of a key of `postgres "<id>".tls`.
 const TLS_FORBIDDEN: &str = "`sslmode = \"disable\"`";
 
-/// The text of the column "Necessary when" of a key of `mongodb "<id>".tls`.
-const MONGO_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
-/// The text of the column "Forbidden when" of a key of `mongodb "<id>".tls`.
-const MONGO_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
-/// The texts of the columns of the keys of the topology `direct` of a `mongodb` block.
-const MONGO_DIRECT: &str = "`topology = \"direct\"`";
-/// The texts of the columns of the keys of the topology `replica_set` of a `mongodb` block.
-const MONGO_REPLICA_SET: &str = "`topology = \"replica_set\"`";
-
 /// The text of the column "Necessary when" of a key of `kafka "<id>".tls`.
 const KAFKA_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
 /// The text of the column "Forbidden when" of a key of `kafka "<id>".tls`.
@@ -278,7 +267,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 260] = [
+static KEYS: [KeyDesc; 251] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -828,8 +817,7 @@ static KEYS: [KeyDesc; 260] = [
     .when(AUTHZEN)
     .doc_ref(Ref::Int(6)),
     // 13.12b: mongodb. The reference files hold no `mongodb` block, so each reference value is a
-    // value of the reference document only (`doc_ref`). The keys of one topology are `manual`:
-    // the engine does not decide on a key of a labelled block, so the contradiction C26 does.
+    // value of the reference document only (`doc_ref`). The key `uri` is the only key of the connection (8b.4).
     KeyDesc::new(
         "mongodb.label",
         text(1, 240, TextRule::NoControl),
@@ -837,51 +825,12 @@ static KEYS: [KeyDesc; 260] = [
     )
     .doc_ref(Ref::Str("Events")),
     KeyDesc::new(
-        "mongodb.topology",
-        Kind::Enum(&["direct", "replica_set"]),
-        "The value `direct` is one host, with no discovery. The value `replica_set` is the complete list of the members (8b.4).",
-    )
-    .doc_ref(Ref::Str("direct")),
-    KeyDesc::new(
-        "mongodb.host",
-        text(1, 253, TextRule::HostOrIp),
-        "The one host that Hune connects to (8b.4): a DNS name or an IP address. A Unix socket path, a connection string and the scheme `mongodb+srv` are not valid.",
-    )
-    .manual(MONGO_DIRECT, MONGO_REPLICA_SET)
-    .doc_ref(Ref::Str("hune-mongo-ro")),
-    KeyDesc::new("mongodb.port", Kind::Integer { min: 1, max: 65535 }, "The port of the host.")
-        .manual(MONGO_DIRECT, MONGO_REPLICA_SET)
-        .doc_ref(Ref::Int(27017)),
-    KeyDesc::new(
-        "mongodb.hosts",
-        Kind::TextList { min_items: 2, max_items: 7, item_min: 1, item_max: 262, rule: TextRule::NoControlNoSpace },
-        "The members of the replica set, all of them (8b.4). Each item is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. No item is repeated.",
-    )
-    .manual(MONGO_REPLICA_SET, MONGO_DIRECT)
-    .doc_ref(Ref::StrList(&["mongo-0:27017", "mongo-1:27017", "mongo-2:27017"])),
-    KeyDesc::new(
-        "mongodb.replica_set",
-        text(1, 64, TextRule::NoControl),
-        "The name of the replica set. It matches `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`.",
-    )
-    .manual(MONGO_REPLICA_SET, MONGO_DIRECT)
-    .doc_ref(Ref::Str("rs0")),
-    KeyDesc::new(
-        "mongodb.user",
-        text(1, 128, TextRule::NoControl),
-        "The name of the read-only user (8b.13).",
+        "mongodb.uri",
+        text(1, 4096, TextRule::NoControlNoSpace),
+        "One MongoDB connection string: the hosts, TLS and the login (8b.4). The parser of the driver reads it at start, and the rules of 13.13 apply. A value in the file holds no password and no option of a credential: give such a URI with `uri_env` or `uri_file`. `print-config`, the start log and each error show the URI with its secret parts hidden.",
     )
     .forms(Forms::Vef)
-    .doc_ref(Ref::File("/run/secrets/mongodb-events/username")),
-    KeyDesc::new("mongodb.password", text(1, 1024, TextRule::Any), "The password of the read-only user.")
-        .secret()
-        .doc_ref(Ref::File("/run/secrets/mongodb-events/password")),
-    KeyDesc::new(
-        "mongodb.auth_database",
-        text(1, 63, TextRule::NoControl),
-        "The database that holds the user. It matches `^[A-Za-z0-9_-]{1,63}$`. It can be `admin`.",
-    )
-    .doc_ref(Ref::Str("admin")),
+    .doc_ref(Ref::File("/run/secrets/mongodb-events/uri")),
     KeyDesc::new(
         "mongodb.databases",
         Kind::TextList { min_items: 1, max_items: 8, item_min: 1, item_max: 63, rule: TextRule::NoControl },
@@ -897,23 +846,13 @@ static KEYS: [KeyDesc; 260] = [
     KeyDesc::new(
         "mongodb.read_preference",
         Kind::Enum(&["primary", "primaryPreferred", "secondary", "secondaryPreferred", "nearest"]),
-        "The read preference of each command (8b.5).",
+        "The read preference of each command (8b.5). The URI cannot set it (8b.4).",
     )
     .doc_ref(Ref::Str("secondaryPreferred")),
     KeyDesc::new(
-        "mongodb.tls_mode",
-        Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the host name (12.14).",
-    )
-    .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("mongodb.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(MONGO_TLS_NECESSARY)
-        .forbidden(MONGO_TLS_FORBIDDEN)
-        .doc_ref(Ref::Str("/run/secrets/mongodb-events-ca/ca.crt")),
-    KeyDesc::new(
         "mongodb.connect_timeout",
         Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, the TLS handshake, the login and the server selection (8b.4).",
+        "The longest time for the connection, the TLS handshake, the login and the server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have this value (C28).",
     )
     .doc_ref(Ref::Str("5s")),
     KeyDesc::new(
@@ -1867,7 +1806,6 @@ mod tests {
                 "access.pdp.token",
                 "clickhouse.password",
                 "postgres.password",
-                "mongodb.password",
                 "kafka.password",
                 "prometheus.password",
                 "prometheus.token",
@@ -1903,8 +1841,7 @@ mod tests {
                 "clickhouse.password",
                 "postgres.user",
                 "postgres.password",
-                "mongodb.user",
-                "mongodb.password",
+                "mongodb.uri",
                 "kafka.user",
                 "kafka.password",
                 "prometheus.user",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20 to C24, C26 to C29, C30 to C41, C43 to C45, C60 to C66,
-//! C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C104 (stage 3 of 13.19) and the warnings W1 to W15, W18, W19
-//! and W30 to W36 (13.15, 29.9).
+//! The contradiction checks C2, C5 to C12, C14 to C18, C20, C21, C23, C24, C27 to C29, C30 to C41, C43 to C45, C60
+//! to C66, C70 to C72, C74, C80 to C84, C90 to C96 and C99 to C104 (stage 3 of 13.19) and the warnings W1 to W16,
+//! W18, W19 and W30 to W36 (13.15, 29.9).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
@@ -265,7 +265,7 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         }
     }
     postgres_limits(c, memory, &mut errors);
-    mongodb_limits(c, memory, &mut errors);
+    mongodb_limits(c, stage, memory, &mut errors);
     kafka_limits(c, memory, &mut errors);
     prometheus_limits(c, memory, &mut errors);
     mysql_limits(c, memory, &mut errors);
@@ -545,69 +545,11 @@ fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) 
     redis_structure(c, errors);
 }
 
-/// The keys that exist only in one topology of a `mongodb` block (C26): the topology, then the keys.
-const MONGO_DIRECT_KEYS: [&str; 2] = ["mongodb.host", "mongodb.port"];
-const MONGO_REPLICA_SET_KEYS: [&str; 2] = ["mongodb.hosts", "mongodb.replica_set"];
-
-/// C22, C26 and C27 for each `mongodb` block, in file order.
+/// C27 for each `mongodb` block, in file order. The URI is the only key of the connection, so the block has no
+/// keys of a mode (8b.4).
 fn mongodb_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     for block in c.blocks().iter().filter(|b| b.path == "mongodb") {
         let Some(label) = block.label.as_deref() else { continue };
-        let name = |key: &str| format!("mongodb {}.{key}", quote(label));
-        // C22: the block tls exists only with `verify-full`.
-        if let Some(mode) = text_in(c, label, "mongodb.tls_mode") {
-            let mode_key = name("tls_mode");
-            let tls_key = name("tls");
-            match (mode, c.block_in(label, "mongodb.tls")) {
-                ("verify-full", None) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!("missing block; expected when `{mode_key}` is \"verify-full\""),
-                    block.line,
-                )),
-                ("disable", Some(tls)) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!(
-                        "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
-                    ),
-                    tls.line,
-                )),
-                _ => {}
-            }
-        }
-        // C26: the keys of the topology that the block names, and no key of the other topology.
-        if let Some(topology) = text_in(c, label, "mongodb.topology") {
-            let topology_key = name("topology");
-            // `other` is the topology that the refused keys are for.
-            let (needed, refused, other) = if topology == "direct" {
-                (MONGO_DIRECT_KEYS, MONGO_REPLICA_SET_KEYS, "replica_set")
-            } else {
-                (MONGO_REPLICA_SET_KEYS, MONGO_DIRECT_KEYS, "direct")
-            };
-            for path in needed {
-                if c.get_in(label, path).is_none() {
-                    let expected = SCHEMA.key(path).map(|k| k.kind.expected()).unwrap_or_default();
-                    let attr = path.strip_prefix("mongodb.").unwrap_or(path);
-                    errors.push(ConfigError::at(
-                        name(attr),
-                        format!("missing attribute; expected {expected}"),
-                        block.line,
-                    ));
-                }
-            }
-            for path in refused {
-                if let Some(key) = c.get_in(label, path) {
-                    errors.push(ConfigError::at(
-                        key.display.clone(),
-                        format!(
-                            "not permitted when `{topology_key}` is {}; the key is only for `{topology_key}` = {}",
-                            quote(topology),
-                            quote(other),
-                        ),
-                        key.line,
-                    ));
-                }
-            }
-        }
         // C27: `databases` holds none of `admin`, `local` and `config`.
         if let Some(key) = c.get_in(label, "mongodb.databases")
             && let Value::List(items) = &key.value
@@ -627,10 +569,36 @@ fn mongodb_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// C23 and C24: the limits of each `mongodb` block.
-fn mongodb_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
+/// C23, C24 and C28: the limits of each `mongodb` block. C28 reads the URI that stage 2 checked: a read mode that did
+/// not read the URI skips it.
+fn mongodb_limits(c: &Checked, stage: &Stage2, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
     for label in c.labels("mongodb") {
         let name = |key: &str| format!("mongodb {}.{key}", quote(label));
+        // C28: the timeouts of the URI have the value of `connect_timeout` (8b.4).
+        if let (Some(checked), Some(Value::DurationMs(ms))) =
+            (stage.mongo_uris.get(&name("uri")), c.get_in(label, "mongodb.connect_timeout").map(|k| &k.value))
+        {
+            let options = [
+                ("connectTimeoutMS", checked.uri.connect_timeout),
+                ("serverSelectionTimeoutMS", checked.uri.server_selection_timeout),
+            ];
+            for (option, value) in options {
+                if let Some(value) = value
+                    && value.as_millis() != u128::from(*ms)
+                {
+                    errors.push(contradiction(
+                        &format!("{}, {}", name("uri"), name("connect_timeout")),
+                        format!(
+                            "the option `{option}` of `{}` ({}) differs from `{}` ({}); give the same time or remove the option",
+                            name("uri"),
+                            value.as_millis(),
+                            name("connect_timeout"),
+                            quote(&hclconf::value::format_duration(*ms))
+                        ),
+                    ));
+                }
+            }
+        }
         if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "mongodb.max_result_bytes"))
             && memory < bytes.saturating_mul(2)
         {
@@ -1444,30 +1412,15 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
         }
     }
-    // W8: a `mongodb` block without TLS to a host that is not a loopback address. In the topology
-    // `replica_set`, one such host in `hosts` is enough. A host name is compared without case.
+    // W8: the URI of a `mongodb` block has no TLS, and a host that is not a loopback address or a Unix socket. One
+    // such host is enough. A host name is compared without case. A read mode that did not read the URI skips it.
     for label in c.labels("mongodb") {
-        let key = format!("mongodb {}.tls_mode", quote(label));
-        if text_in(c, label, "mongodb.tls_mode") != Some("disable") {
-            continue;
-        }
-        let remote = match text_in(c, label, "mongodb.topology") {
-            Some("direct") => {
-                text_in(c, label, "mongodb.host").is_some_and(|h| !is_loopback_host(&h.to_ascii_lowercase()))
-            }
-            Some("replica_set") => match c.get_in(label, "mongodb.hosts").map(|k| &k.value) {
-                Some(Value::List(items)) => items.iter().any(|item| match item {
-                    Value::Str(text) => {
-                        parse_host_port(text).is_some_and(|(h, _)| !is_loopback_host(&h.to_ascii_lowercase()))
-                    }
-                    _ => false,
-                }),
-                _ => false,
-            },
-            _ => false,
-        };
-        if remote {
-            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
+        let key = format!("mongodb {}.uri", quote(label));
+        let Some(checked) = stage.mongo_uris.get(&key) else { continue };
+        let remote =
+            checked.uri.hosts.iter().any(|h| !h.is_socket() && !is_loopback_host(&h.host.to_ascii_lowercase()));
+        if !checked.uri.tls && remote {
+            out.push(warning(&key, format!("{key} has no TLS for a host that is not a loopback address.")));
         }
     }
     // W9: the block `geomap` (13.12c). Each viewer contacts the tile host.
@@ -1540,6 +1493,19 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             && !is_loopback_host(&host.to_ascii_lowercase())
         {
             out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
+        }
+    }
+    // W16: the URI of a `mongodb` block turns off the check of the certificate and of the host name (8b.4). The
+    // message names the option of the URI.
+    for label in c.labels("mongodb") {
+        let key = format!("mongodb {}.uri", quote(label));
+        if let Some(option) = stage.mongo_uris.get(&key).and_then(|checked| checked.uri.tls_insecure) {
+            out.push(warning(
+                &key,
+                format!(
+                    "{key} has {option}=true: Hune does not check the certificate and the host name of the server, so a person in the middle can read and change the link."
+                ),
+            ));
         }
     }
     // W18 and W19: a `redis` block that skips the check of the account, or that has no TLS to a host that is not a
