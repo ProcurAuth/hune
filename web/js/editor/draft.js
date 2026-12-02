@@ -541,10 +541,10 @@ export function readRecord(text, uid, subject) {
   return { draft: { json_text: null, save_id: null, message: "", base_version: 0, ...record } };
 }
 
-// The notice text of a draft that is found at load (10.8).
-export function resumeNotice(record, currentEtag, formatTime) {
+// The notice text of a draft that is found at load (10.8). `noun` is "dashboard", or "alert" for an alert draft (30a.15).
+export function resumeNotice(record, currentEtag, formatTime, noun = "dashboard") {
   const parts = [`You have changes that are not saved, from ${formatTime(record.updated_at_ms)}.`];
-  if (record.base_etag !== currentEtag) parts.push("The dashboard changed since then.");
+  if (record.base_etag !== currentEtag) parts.push(`The ${noun} changed since then.`);
   return parts.join(" ");
 }
 

@@ -1,6 +1,7 @@
 // The query area (10.3, 30a.1 rules 2 and 3): the queries of a draft, the settings of a query and its SQL area.
 // The panel editor and the alert builder use this one module. A host object gives the draft, the sources, the errors, the eye and the layout.
 // The layout "strip" is the chip strip of 10.3 with one query on view. The texts and the hooks (`data-testid`) of 10.3 stay for a panel.
+// The layout "cards" is the query area of the alert builder (30a.10): one card for each query, with the texts of 30a.21.
 
 import { button, el, icon, toggle } from "../ui.js";
 import { field, segmentedField, selectOf } from "./form.js";
@@ -26,8 +27,76 @@ export const kindOf = (sources, id) => (sources.find((s) => s.id === id) || {}).
 const FORMATS = { table: "Table", time_series: "Time series", logs: "Logs" };
 
 /**
+ * The parts of the row of one query that both layouts have (10.3, 30a.10): Source, Format, Instant and Name. `at()` gives the index of the
+ * query in the items now, `sql()` its SQL area. `formatLabel` names the group of Format. With `choose`, a query with no source shows the
+ * first item "Choose a source", and a query with no format has no pressed segment (30a.10 rule 3).
+ */
+function rowParts(host, q, at, sql, { formatLabel = "Format", choose = false, readOnly = false } = {}) {
+  const { scope } = host;
+  // The item shows the kind of the source (6.22): "Label (PostgreSQL, up)".
+  const options = choose && typeof q.source !== "string" ? [["", "Choose a source"], ...host.sources().map((s) => [s.id, sourceText(s)])] : sourceOptions(host.sources(), q.source);
+  const source = field("Source", selectOf(options, typeof q.source === "string" ? q.source : ""));
+  // The row has no room for a visible label here: the label stays for the screen reader, and the title says the name.
+  source.node.querySelector(".field__label").classList.add("visually-hidden");
+  source.control.title = "Source";
+  // The kind of the source of the query now, or "" for a source that the list does not hold.
+  const kindOfSource = (sourceId) => kindOf(host.sources(), sourceId);
+  // The check box "Instant" (10.3, 7.51): only for a query of a `prometheus` source. It is in the row of the query, and the source decides if it shows.
+  const instant = toggle({
+    label: "Instant",
+    kind: "check",
+    checked: q.instant === true,
+    testid: "query-instant",
+    onChange: (checked) => host.apply((x) => setInstantAt(x, at(), checked)),
+  });
+  instant.input.title = "Run an instant query: one value for each series at the end of the range.";
+  const instantItem = el("div", { class: "qbar__item qbar__item--check", hidden: !hasInstant(kindOfSource(q.source)) }, instant.el);
+  source.control.addEventListener("change", () => {
+    const kind = kindOfSource(source.control.value);
+    // A change of the source to another kind removes the member `instant` in the same draft change (10.3).
+    host.apply((x) => setSourceAt(x, at(), source.control.value, kind));
+    instantItem.hidden = !hasInstant(kind);
+    if (!hasInstant(kind)) instant.input.checked = false;
+    // The colours and the tree of the text follow the kind of the source now (10.3c).
+    sql().refresh();
+    host.onSource(at());
+  });
+  const format = segmentedField(formatLabel, host.formats.map((value) => ({ value, label: FORMATS[value] })), q.format, (value) => host.apply((x) => setAt(x, at(), { format: value })));
+  // The group of the choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
+  format.node.querySelector(".field__label").remove();
+
+  // The field "Name" (10.3): a text of the grammar of 4.3. The text applies 300 ms after the last key. A rename that asks first waits for
+  // the end of the entry (the event `change`).
+  const name = field("Name", el("input", { class: "input input--mono input--ref", type: "text", value: q.ref, maxlength: "16", spellcheck: "false", autocomplete: "off", dataset: { testid: "query-ref" } }));
+  const rename = (final) => {
+    const ref = name.control.value.trim();
+    const items = host.items();
+    const i = at();
+    if (!items[i]) return;
+    const error = refErrorIn(items, i, ref);
+    name.error(error);
+    if (error || ref === items[i].ref) return;
+    const old = items[i].ref;
+    host.rename(i, ref, final, (ok) => {
+      if (ok) return;
+      name.control.value = old;
+      name.error("");
+    });
+  };
+  name.control.addEventListener("input", scope.debounce(() => rename(false), 300));
+  name.control.addEventListener("change", () => rename(true));
+  if (readOnly) {
+    source.control.disabled = true;
+    instant.input.disabled = true;
+    for (const b of format.node.querySelectorAll("button")) b.disabled = true;
+    name.control.readOnly = true;
+  }
+  return { source, instantItem, format, name, kindOfSource };
+}
+
+/**
  * The query area of the host `host`. All the members are mandatory:
- * - `layout`: "strip". Another value throws an error. The layout "cards" of 30a.10 is not in this module yet.
+ * - `layout`: "strip" or "cards". Another value throws an error. The layout "cards" has the members of `cardsArea` below.
  * - `items()`: the queries of the draft now, as the items of `query_ops.js`. `apply(fn)` changes the draft with `fn`, a function of a list.
  * - `sources()`: the list of `GET api/sources`. `errors(index)`: the lines (from 1) that the SQL area of the query at `index` marks.
  * - `eye`: `hidden(index)` gives the state of the eye of a query, and `set(index, hide)` changes it.
@@ -45,6 +114,7 @@ const FORMATS = { table: "Table", time_series: "Time series", logs: "Logs" };
  * and `strip()` draws the chips again.
  */
 export function createQueryArea(host) {
+  if (host.layout === "cards") return cardsArea(host);
   if (host.layout !== "strip") throw new Error(`query area: unknown layout ${JSON.stringify(host.layout)}`);
   const { scope } = host;
   const at = host.at();
@@ -88,57 +158,9 @@ export function createQueryArea(host) {
     return strip;
   }
 
-  // The item shows the kind of the source (6.22): "Label (PostgreSQL, up)".
-  const source = field("Source", selectOf(sourceOptions(host.sources(), q.source), q.source));
-  // The row has no room for a visible label here: the label stays for the screen reader, and the title says the name.
-  source.node.querySelector(".field__label").classList.add("visually-hidden");
-  source.control.title = "Source";
-  // The kind of the source of the query now, or "" for a source that the list does not hold.
-  const kindOfSource = (sourceId) => kindOf(host.sources(), sourceId);
-  // The check box "Instant" (10.3, 7.51): only for a query of a `prometheus` source. It is in the row of the query, and the source decides if it shows.
-  const instant = toggle({
-    label: "Instant",
-    kind: "check",
-    checked: q.instant === true,
-    testid: "query-instant",
-    onChange: (checked) => host.apply((x) => setInstantAt(x, host.at(), checked)),
-  });
-  instant.input.title = "Run an instant query: one value for each series at the end of the range.";
-  const instantItem = el("div", { class: "qbar__item qbar__item--check", hidden: !hasInstant(kindOfSource(q.source)) }, instant.el);
-  source.control.addEventListener("change", () => {
-    const kind = kindOfSource(source.control.value);
-    // A change of the source to another kind removes the member `instant` in the same draft change (10.3).
-    host.apply((x) => setSourceAt(x, host.at(), source.control.value, kind));
-    instantItem.hidden = !hasInstant(kind);
-    if (!hasInstant(kind)) instant.input.checked = false;
-    // The colours and the tree of the text follow the kind of the source now (10.3c).
-    sql.refresh();
-    host.onSource(host.at());
-  });
-  const format = segmentedField("Format", host.formats.map((value) => ({ value, label: FORMATS[value] })), q.format, (value) => host.apply((x) => setAt(x, host.at(), { format: value })));
-  // The group of the choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
-  format.node.querySelector(".field__label").remove();
-
-  // The field "Name" (10.3): a text of the grammar of 4.3. The text applies 300 ms after the last key. A rename that asks first waits for
-  // the end of the entry (the event `change`).
-  const name = field("Name", el("input", { class: "input input--mono input--ref", type: "text", value: q.ref, maxlength: "16", spellcheck: "false", autocomplete: "off", dataset: { testid: "query-ref" } }));
-  const rename = (final) => {
-    const ref = name.control.value.trim();
-    const items = host.items();
-    const i = host.at();
-    if (!items[i]) return;
-    const error = refErrorIn(items, i, ref);
-    name.error(error);
-    if (error || ref === items[i].ref) return;
-    const old = items[i].ref;
-    host.rename(i, ref, final, (ok) => {
-      if (ok) return strip();
-      name.control.value = old;
-      name.error("");
-    });
-  };
-  name.control.addEventListener("input", scope.debounce(() => rename(false), 300));
-  name.control.addEventListener("change", () => rename(true));
+  // A rename draws the chips again, and the text field of the name keeps the focus.
+  const rowHost = { ...host, rename: (i, ref, final, done) => host.rename(i, ref, final, (ok) => { done(ok); if (ok) strip(); }) };
+  const { source, instantItem, format, name, kindOfSource } = rowParts(rowHost, q, () => host.at(), () => sql);
 
   const sql = createSqlEditor({
     lines: q.sql,
@@ -169,5 +191,88 @@ export function createQueryArea(host) {
     sql,
     mark: () => sql.markLines(host.errors(host.at())),
     strip,
+  };
+}
+
+// The name of the text of a query in its card (30a.21): "Query <ref>: SQL", "PromQL" or "JSON query", from the kind of its source.
+const TEXT_WORDS = { prometheus: "PromQL", mongodb: "JSON query", kafka: "JSON query", redis: "JSON query" };
+
+/**
+ * The layout "cards" of the alert builder (30a.10): one card for each query, then "Add query". The host members are those of the layout
+ * "strip", except `at`, `select` and `run`, with these changes and additions:
+ * - `items()` is the whole ref space (23.2): the queries, then the expressions. `count()` is the number of the queries at its start.
+ * - `add(items)`: the items with a new query after the last query (30a.10 rule 6).
+ * - `head(q, index)`: the nodes of the card head after the chip and "Delete" (the kind of the source and the type of the ref).
+ * - `changed(what, index, ref)`: the area calls it after "add", "delete" and "eye", and with "refused" for a click on "Add query" that is
+ *   not active. The host draws the area again and gives the focus (30a.20).
+ * - `readOnly`: no control that changes the draft is active. The eye stays active (30a.9).
+ * A text area with no text writes no member `sql` (30a.10 rule 6). The area gives { el, sqls, mark, flush }.
+ */
+function cardsArea(host) {
+  const { scope } = host;
+  const items = host.items();
+  const count = host.count();
+  const sqls = [];
+  const flush = () => {
+    scope.flush();
+    for (const sql of sqls) sql.flush();
+  };
+  const cards = items.slice(0, count).map((q, i) => {
+    const ref = typeof q.ref === "string" ? q.ref : "";
+    const hidden = host.eye.hidden(i);
+    let sql = null;
+    const { source, instantItem, format, name, kindOfSource } = rowParts(host, q, () => i, () => sql, { formatLabel: `Format of query ${ref}`, choose: true, readOnly: host.readOnly });
+    const word = () => TEXT_WORDS[kindOfSource(host.items()[i]?.source)] || "SQL";
+    sql = createSqlEditor({
+      lines: Array.isArray(q.sql) ? q.sql : [""],
+      label: `Query ${ref}: ${word()}`,
+      dialect: () => kindOfSource(host.items()[i]?.source) || "clickhouse",
+      variables: host.variables,
+      onChange: (lines) => {
+        const next = lines.every((l) => l === "") ? undefined : lines;
+        const now = host.items()[i];
+        if (!now || JSON.stringify(now.sql) === JSON.stringify(next)) return;
+        host.apply((x) => setAt(x, i, { sql: next }));
+      },
+    });
+    if (host.readOnly) sql.input.readOnly = true;
+    sqls.push(sql);
+    // The eye hides the query from the chart of the Dry run only (30a.10 rule 5). Its name says what a click does.
+    const eye = el("button", { type: "button", class: "qchip__eye", "aria-label": `${hidden ? "Show" : "Hide"} query ${ref} in the chart of the Dry run`, "data-tooltip": hidden ? "Show it in the chart" : "Hide it from the chart", dataset: { testid: `query-hide-${ref}` }, on: { click: () => {
+      flush();
+      host.eye.set(i, !hidden);
+      host.changed("eye", i, ref);
+    } } }, icon(hidden ? "eye-off" : "eye", 14));
+    const chip = el("span", { class: "qchip", dataset: { hidden: String(hidden) } }, el("span", { class: "qchip__name", text: ref }), eye);
+    const head = el("div", { class: "qcard__head" }, chip);
+    if (count > 1 && !host.readOnly) {
+      head.append(el("button", { type: "button", class: "btn btn--ghost btn--sm btn--icon qcard__delete", "aria-label": `Delete query ${ref}`, "data-tooltip": "Delete", dataset: { testid: `query-delete-${ref}` }, on: { click: () => {
+        flush();
+        host.apply((list) => deleteAt(list, i));
+        host.changed("delete", i, ref);
+      } } }, icon("trash", 16)));
+    }
+    head.append(...host.head(q, i));
+    const row = el("div", { class: "qbar", role: "group", "aria-label": `Settings of query ${ref}` },
+      el("div", { class: "qbar__item qbar__item--source" }, source.node),
+      el("div", { class: "qbar__item qbar__item--fixed" }, format.node),
+      instantItem,
+      el("div", { class: "qbar__item qbar__item--name" }, name.node),
+      ...host.row(q, i));
+    return el("section", { class: "qcard", "aria-label": `Query ${ref}`, dataset: { testid: `alert-query-${ref}` } }, head, row, sql.el, ...host.below(q, i, sql));
+  });
+  const refusal = host.refusal();
+  const add = button("Add query", { dataset: { testid: "query-add" }, "aria-disabled": refusal ? "true" : "false", ...(refusal ? { "data-tooltip": refusal } : {}), on: { click: () => {
+    if (refusal) return host.changed("refused", -1, "");
+    flush();
+    host.apply((list) => host.add(list));
+    return host.changed("add", host.count() - 1, "");
+  } } }, "plus", { size: "sm" });
+  if (host.readOnly) add.hidden = true;
+  return {
+    el: el("div", { class: "qarea qarea--cards" }, ...cards, el("div", { class: "qarea__add" }, add)),
+    sqls,
+    mark: () => sqls.forEach((sql, i) => sql.markLines(host.errors(i))),
+    flush,
   };
 }
