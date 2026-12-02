@@ -132,6 +132,15 @@ impl Ctx {
         if self.stopped {
             return;
         }
+        self.push_error(ValidationError::new(pointer, code, message));
+    }
+
+    /// Adds an error that has its own `line` and `column`, for example a fault of the Math text of an alert
+    /// (22.6). The cap of [`Ctx::push`] applies.
+    pub fn push_error(&mut self, error: ValidationError) {
+        if self.stopped {
+            return;
+        }
         if self.errors.len() + 1 >= MAX_ERRORS {
             self.stopped = true;
             self.errors.push(ValidationError::new(
@@ -141,7 +150,7 @@ impl Ctx {
             ));
             return;
         }
-        self.errors.push(ValidationError::new(pointer, code, message));
+        self.errors.push(error);
     }
 
     /// Tells if the list is closed.
@@ -347,7 +356,13 @@ impl<'a> Field<'a> {
             self.fail(cx, ErrorCode::WrongType, "must be an object");
             return None;
         };
-        Some(Obj { items, taken: vec![false; items.len()], ptr: self.ptr().into_owned(), label })
+        Some(Obj {
+            items,
+            taken: vec![false; items.len()],
+            ptr: self.ptr().into_owned(),
+            label,
+            missing_at_member: false,
+        })
     }
 
     /// Reads a member that has the value `null` or a value of a type: `null` gives `Some(None)`.
@@ -418,13 +433,21 @@ pub(crate) struct Obj<'a> {
     taken: Vec<bool>,
     pub ptr: String,
     label: &'static str,
+    /// `true`: a `missing_member` error has the pointer of the absent member. `false`: the pointer of the object.
+    missing_at_member: bool,
 }
 
 impl<'a> Obj<'a> {
     /// Makes the object of the whole document.
     pub fn root(json: &'a Json, label: &'static str) -> Option<Obj<'a>> {
         match json {
-            Json::Obj(items) => Some(Obj { items, taken: vec![false; items.len()], ptr: String::new(), label }),
+            Json::Obj(items) => Some(Obj {
+                items,
+                taken: vec![false; items.len()],
+                ptr: String::new(),
+                label,
+                missing_at_member: false,
+            }),
             _ => None,
         }
     }
@@ -443,11 +466,23 @@ impl<'a> Obj<'a> {
         Some(Field { json, at })
     }
 
+    /// Gives a `missing_member` error the pointer of the absent member, as the vectors of an alert do (23.27). A
+    /// dashboard keeps the pointer of the object.
+    pub fn missing_at_member(mut self) -> Self {
+        self.missing_at_member = true;
+        self
+    }
+
     /// Takes a member of the table that MUST be present.
     pub fn get(&mut self, cx: &mut Ctx, name: &str) -> Option<Field<'a>> {
         let found = self.find(name);
         if found.is_none() {
-            cx.push(&self.ptr, ErrorCode::MissingMember, format!("member {name} is necessary in {}", self.label));
+            let message = format!("member {name} is necessary in {}", self.label);
+            if self.missing_at_member {
+                cx.push(&format!("{}/{}", self.ptr, pointer_token(name)), ErrorCode::MissingMember, message);
+            } else {
+                cx.push(&self.ptr, ErrorCode::MissingMember, message);
+            }
         }
         found
     }
@@ -465,8 +500,21 @@ impl<'a> Obj<'a> {
     /// Adds one `unknown_member` error for each member that no table member took, in input
     /// order (4.36).
     pub fn finish(self, cx: &mut Ctx, permitted: &[&str]) {
+        self.finish_refusing(cx, permitted, &[], "");
+    }
+
+    /// Does what [`Obj::finish`] does, but a member of `refused` gives `not_permitted` with the reason `why`, in
+    /// place of `unknown_member`. The members keep the input order. An alert query uses it for the members of a
+    /// panel query that the profile "alert" refuses (23.4).
+    pub fn finish_refusing(self, cx: &mut Ctx, permitted: &[&str], refused: &[&str], why: &str) {
         for ((key, _), taken) in self.items.iter().zip(&self.taken) {
-            if !taken {
+            if !taken && refused.contains(&key.as_str()) {
+                cx.push(
+                    &format!("{}/{}", self.ptr, pointer_token(key)),
+                    ErrorCode::NotPermitted,
+                    format!("member {} is not permitted in {}: {why}", clip(key), self.label),
+                );
+            } else if !taken {
                 cx.push(
                     &format!("{}/{}", self.ptr, pointer_token(key)),
                     ErrorCode::UnknownMember,

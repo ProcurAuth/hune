@@ -44,6 +44,16 @@ pub enum ErrorCode {
     FormatVersion,
     /// The list stopped at `MAX_ERRORS`.
     TooManyErrors,
+    /// An alert only: a ref feeds no expression and is not the condition (23.25).
+    NotUsed,
+    /// An alert only: `condition` names a ref that is not a Threshold (23.25).
+    NotThreshold,
+    /// An alert only: a level of the Threshold has a severity that is not above the level under it (23.25).
+    NotOrdered,
+    /// An alert only: a level of the Threshold has an operator other than the operator of the first level (23.25).
+    MixedDirection,
+    /// An alert only: a level of the Threshold is not stricter than the level under it (23.25).
+    NotStricter,
 }
 
 impl ErrorCode {
@@ -67,6 +77,11 @@ impl ErrorCode {
             ErrorCode::UidMismatch => "uid_mismatch",
             ErrorCode::FormatVersion => "format_version",
             ErrorCode::TooManyErrors => "too_many_errors",
+            ErrorCode::NotUsed => "not_used",
+            ErrorCode::NotThreshold => "not_threshold",
+            ErrorCode::NotOrdered => "not_ordered",
+            ErrorCode::MixedDirection => "mixed_direction",
+            ErrorCode::NotStricter => "not_stricter",
         }
     }
 }

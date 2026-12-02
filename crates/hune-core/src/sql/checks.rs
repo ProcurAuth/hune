@@ -33,6 +33,10 @@ pub enum SqlUse {
     /// The SQL of a query A that has a lookup (4.25b, 7.98). It has the rules of `Panel`, except that
     /// `$__adhocFilters` is not permitted.
     LookupQuery,
+    /// The text of an alert query: the profile "alert" of 23.4. It has the interval of a panel (A4). The alert has
+    /// no variable, so the caller gives an empty list (A1), and `$__adhocFilters` is not permitted. A placeholder
+    /// that warning 1 names is a fault `not_permitted` at its line (A2). The checks of each kind read this value.
+    Alert,
 }
 
 impl SqlUse {
@@ -40,7 +44,7 @@ impl SqlUse {
     pub(crate) fn has_no_interval(self) -> bool {
         match self {
             SqlUse::Variable | SqlUse::Annotation => true,
-            SqlUse::Panel | SqlUse::Lookup | SqlUse::LookupQuery => false,
+            SqlUse::Panel | SqlUse::Lookup | SqlUse::LookupQuery | SqlUse::Alert => false,
         }
     }
 
@@ -49,14 +53,20 @@ impl SqlUse {
     pub(crate) fn has_lookup(self) -> bool {
         match self {
             SqlUse::Lookup | SqlUse::LookupQuery => true,
-            SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation => false,
+            SqlUse::Panel | SqlUse::Variable | SqlUse::Annotation | SqlUse::Alert => false,
         }
     }
 
-    /// Gives the words of the messages: `a variable` or `an annotation`.
+    /// Tells if a placeholder that warning 1 names is a fault (the profile "alert", rule A2 of 23.4).
+    pub(crate) fn refuses_unknown_variable(self) -> bool {
+        self == SqlUse::Alert
+    }
+
+    /// Gives the words of the messages: `a variable`, `an annotation` or `an alert`.
     fn owner(self) -> &'static str {
         match self {
             SqlUse::Annotation => "an annotation",
+            SqlUse::Alert => "an alert",
             SqlUse::Variable | SqlUse::Panel | SqlUse::Lookup | SqlUse::LookupQuery => "a variable",
         }
     }
@@ -71,6 +81,9 @@ pub struct AdhocSave<'a> {
     /// True when the document has an `adhoc` variable whose source is the source of the text.
     pub on_source: bool,
 }
+
+/// The end of the message of a placeholder that warning 1 names, under the profile "alert" (23.4, A2).
+pub(crate) const ALERT_REFUSES: &str = "an alert query refuses it: an alert has no variable (23.4)";
 
 /// The message of `$__keys` outside the text of a lookup (4.25b, 7.98).
 const KEYS_NOT_PERMITTED: &str = "$__keys is permitted only in the text of a lookup (4.25b).";
@@ -376,6 +389,13 @@ impl Checker<'_> {
             return;
         }
         let Some(def) = self.var(ph.name) else {
+            if self.usage.refuses_unknown_variable() {
+                let msg = || {
+                    format!("{} is not a variable of the document; {}", shown(&src[ph.start..ph.end]), ALERT_REFUSES)
+                };
+                self.fault_with(ErrorCode::NotPermitted, ph.start, msg);
+                return;
+            }
             let msg = || format!("{} is not a variable of the document", shown(&src[ph.start..ph.end]));
             self.warn_with(WarningKind::UnknownVariable, ph.start, msg);
             return;

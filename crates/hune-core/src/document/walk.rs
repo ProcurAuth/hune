@@ -75,7 +75,7 @@ fn id_text(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
     f.text(cx, ANY)
 }
 
-fn uid_field(cx: &mut Ctx, f: &Field<'_>, expected: Option<&Uid>) -> Option<Uid> {
+pub(crate) fn uid_field(cx: &mut Ctx, f: &Field<'_>, expected: Option<&Uid>) -> Option<Uid> {
     let text = id_text(cx, f)?;
     let Ok(uid) = Uid::parse(&text) else {
         f.fail(cx, ErrorCode::BadFormat, "must match ^[a-z0-9][a-z0-9-]{0,39}$");
@@ -1038,6 +1038,10 @@ struct DataFacts {
     queries: usize,
     /// The pointers of the members `lookup` of the panel, in document order (4.25b, rule on `repeat`).
     lookups: Vec<String>,
+    /// The profile "alert" only: the ref and the format of the query when they passed their checks. The rules across
+    /// the members of an alert read them (23.22), also when another member of the query failed.
+    alert_ref: Option<String>,
+    alert_format: Option<QueryFormat>,
 }
 
 impl DataFacts {
@@ -1118,7 +1122,7 @@ fn query_with_extras(
     facts: &mut DataFacts,
 ) -> Option<QueryData> {
     let mut first_ref = DEFAULT_QUERY_REF.to_owned();
-    let first = query_data(cx, q, &mut first_ref, facts);
+    let first = query_data(cx, q, QueryProfile::Panel, &mut first_ref, facts);
     let extras = match extra {
         None => Some(Vec::new()),
         Some(e) => extra_queries(cx, e, panel_type, &first_ref, facts),
@@ -1223,8 +1227,36 @@ fn query_ref(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
     }
 }
 
-/// Reads `data.query`. `first_ref` gets the ref of the query: `A` when the member is absent or did not read.
-fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String, facts: &mut DataFacts) -> Option<QueryData> {
+/// Reads one item of `queries` of an alert: the query object with the profile "alert" (23.3, 23.4). Gives the query,
+/// and the ref and the format that passed their checks. The rules across members read them (23.22).
+pub(crate) fn alert_query(cx: &mut Ctx, f: &Field<'_>) -> (Option<QueryData>, Option<String>, Option<QueryFormat>) {
+    let mut facts = DataFacts::default();
+    let query = query_data(cx, f, QueryProfile::Alert, &mut String::new(), &mut facts);
+    (query, facts.alert_ref, facts.alert_format)
+}
+
+/// The members of an alert query, in the canonical order of 23.3.
+const ALERT_QUERY_MEMBERS: [&str; 9] =
+    ["ref", "source", "format", "sql", "instant", "time_from", "time_shift", "min_interval", "max_data_points"];
+
+/// The members of a panel query that the profile "alert" refuses with `not_permitted` (23.4). The members
+/// `extra_queries`, `query` and `reuse` give `unknown_member`: an alert query is one flat object.
+const ALERT_REFUSED_MEMBERS: [&str; 3] = ["hide", "hide_time_override", "lookup"];
+
+/// Reads a query object with the member table of its profile (23.3): `data.query` of a panel, or an item of
+/// `queries` of an alert. `first_ref` gets the ref of a panel query: `A` when the member is absent or did not read.
+/// The member readers are the same for both profiles.
+fn query_data(
+    cx: &mut Ctx,
+    f: &Field<'_>,
+    profile: QueryProfile,
+    first_ref: &mut String,
+    facts: &mut DataFacts,
+) -> Option<QueryData> {
+    if profile == QueryProfile::Alert {
+        let obj = f.object(cx, "alert query")?.missing_at_member();
+        return alert_query_members(cx, obj, facts);
+    }
     let mut obj = f.object(cx, "query")?;
     let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
     let format = obj.en::<QueryFormat>(cx, "format");
@@ -1281,6 +1313,72 @@ fn query_data(cx: &mut Ctx, f: &Field<'_>, first_ref: &mut String, facts: &mut D
         extra_queries: Vec::new(),
         lookup: lookup?,
     })
+}
+
+/// The member table of an alert query, in canonical order (23.3), then the refusals of 23.4. Each member is
+/// necessary, except `instant` and `time_shift`. A missing member has the pointer of the member (23.27).
+fn alert_query_members(cx: &mut Ctx, mut obj: Obj<'_>, facts: &mut DataFacts) -> Option<QueryData> {
+    let query_ref = obj.get(cx, "ref").and_then(|f| query_ref(cx, &f));
+    facts.alert_ref.clone_from(&query_ref);
+    let source = obj.get(cx, "source").and_then(|f| source_field(cx, &f));
+    let format = obj.get(cx, "format").and_then(|f| alert_query_format(cx, &f));
+    facts.alert_format = format;
+    let sql = obj.get(cx, "sql").and_then(|f| sql_lines(cx, &f));
+    let instant = optional(&mut obj, "instant", |f| f.boolean(cx));
+    let time_from = obj.get(cx, "time_from").and_then(|f| {
+        time_override(cx, &f, "must be now-<count><unit>[/<unit>] or now/<unit> (4.15)", |t| {
+            parse_time_from(t).is_some()
+        })
+    });
+    let time_shift = optional(&mut obj, "time_shift", |f| {
+        time_override(cx, f, "must be <count><unit> (4.15)", |t| parse_time_shift(t).is_some())
+    });
+    let min_interval = obj.get(cx, "min_interval").and_then(|f| f.nullable(|f| min_interval(cx, f)));
+    let max_data_points = obj.get(cx, "max_data_points").and_then(|f| {
+        if f.is_null() {
+            f.fail(cx, ErrorCode::WrongType, "must be an integer: an alert has no plot (23.4)");
+            return None;
+        }
+        f.int(cx, 1, 10_000).and_then(|v| u32::try_from(v).ok())
+    });
+    obj.finish_refusing(cx, &ALERT_QUERY_MEMBERS, &ALERT_REFUSED_MEMBERS, "an alert query refuses it (23.4)");
+    Some(QueryData {
+        source: source?,
+        format: format?,
+        sql: sql?,
+        min_interval: min_interval?,
+        max_data_points: Some(max_data_points?),
+        time_from: Some(time_from?),
+        time_shift: time_shift?,
+        hide_time_override: false,
+        query_ref: query_ref?,
+        hide: false,
+        instant: instant?.unwrap_or(false),
+        extra_queries: Vec::new(),
+        lookup: None,
+    })
+}
+
+/// Reads the member `format` of an alert query: `table` or `time_series`. The value `logs` gives `not_permitted`,
+/// because a log frame has no value column (23.4).
+fn alert_query_format(cx: &mut Ctx, f: &Field<'_>) -> Option<QueryFormat> {
+    match f.json {
+        Json::Str(s) if s == QueryFormat::Logs.as_str() => {
+            f.fail(cx, ErrorCode::NotPermitted, "must be table or time_series: a log frame has no value column (23.4)");
+            None
+        }
+        Json::Str(s) => {
+            let parsed = QueryFormat::parse(s);
+            if parsed.is_none() {
+                f.fail(cx, ErrorCode::BadFormat, "must be one of table, time_series");
+            }
+            parsed
+        }
+        _ => {
+            f.fail(cx, ErrorCode::WrongType, "must be text");
+            None
+        }
+    }
 }
 
 /// Reads the member `lookup` of a query (4.25b): a closed object with five necessary members. The rules of the
@@ -1636,7 +1734,7 @@ fn property_set(cx: &mut Ctx, f: &Field<'_>, label: &'static str, pc: PropertyCo
     ok.then_some(ps)
 }
 
-fn unit(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
+pub(crate) fn unit(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
     let text = f.text(cx, ANY)?;
     if is_valid_unit(&text) {
         Some(text)

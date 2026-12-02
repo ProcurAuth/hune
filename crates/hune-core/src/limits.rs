@@ -141,3 +141,24 @@ pub const MAX_ANNOTATION_TAG_CHARS: usize = 64;
 pub const MAX_QUERIES_PER_PANEL: usize = 8;
 /// The largest number of queries in one document, hidden queries included (4.15a, 4.35). It is twice `MAX_PANELS`.
 pub const MAX_QUERIES: usize = 400;
+
+// ------------------------------------------------------------------ alerts
+
+/// The largest input and canonical alert document, in bytes (22.22).
+pub const MAX_ALERT_BYTES: usize = 1_048_576;
+/// The largest number of items of `queries` of one alert (23.23). It equals `MAX_QUERIES_PER_PANEL`.
+pub const MAX_ALERT_QUERIES: usize = 8;
+/// The largest number of items of `expressions` of one alert (23.23).
+pub const MAX_ALERT_EXPRESSIONS: usize = 16;
+/// The largest Math text of one expression, in bytes (23.16, 23.23).
+pub const MAX_MATH_BYTES: usize = 1_024;
+/// The largest number of tokens of one Math text (23.16, 23.23).
+pub const MAX_MATH_TOKENS: usize = 256;
+/// The largest depth of `(` in one Math text (23.16, 23.23). It equals `MAX_JSON_DEPTH`.
+pub const MAX_MATH_DEPTH: usize = 32;
+/// The largest number of levels of the Threshold of one alert: the items of `steps` (23.19, 23.23).
+pub const MAX_ALERT_LEVELS: usize = 4;
+/// The largest number of escalation steps of `notify` (22.2, 23.23).
+pub const MAX_NOTIFY_STEPS: usize = 4;
+/// The largest number of channels of one escalation step (22.2, 23.23).
+pub const MAX_STEP_CHANNELS: usize = 8;

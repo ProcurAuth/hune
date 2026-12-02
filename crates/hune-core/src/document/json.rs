@@ -6,7 +6,7 @@
 //! gives the line and the column (in characters, from 1) of an `encoding` or `syntax` error.
 
 use crate::error::{ErrorCode, ValidationError, pointer_token};
-use crate::limits::{MAX_DOCUMENT_BYTES, MAX_JSON_DEPTH};
+use crate::limits::MAX_JSON_DEPTH;
 use std::collections::HashSet;
 
 /// A JSON value. An object keeps its members in input order.
@@ -81,13 +81,14 @@ impl Num {
     }
 }
 
-/// Checks the size and the encoding of the input (4.36, step 1) and gives the text.
-pub(crate) fn check_bytes(bytes: &[u8]) -> Result<&str, ValidationError> {
-    if bytes.len() > MAX_DOCUMENT_BYTES {
+/// Checks the size and the encoding of the input with the byte limit of its kind: `MAX_DOCUMENT_BYTES` for a
+/// dashboard (4.36, step 1), `MAX_ALERT_BYTES` for an alert (22.4, step 2). Gives the text.
+pub(crate) fn check_bytes_max(bytes: &[u8], max_bytes: usize) -> Result<&str, ValidationError> {
+    if bytes.len() > max_bytes {
         return Err(ValidationError::new(
             "",
             ErrorCode::TooLarge,
-            format!("document must have at most {MAX_DOCUMENT_BYTES} bytes; value {} bytes", bytes.len()),
+            format!("document must have at most {max_bytes} bytes; value {} bytes", bytes.len()),
         ));
     }
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
@@ -442,6 +443,7 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::MAX_DOCUMENT_BYTES;
 
     fn err(text: &str) -> ValidationError {
         parse(text).unwrap_err()
@@ -515,11 +517,11 @@ mod tests {
 
     #[test]
     fn encoding_errors() {
-        let e = check_bytes(b"\xEF\xBB\xBF{}").unwrap_err();
+        let e = check_bytes_max(b"\xEF\xBB\xBF{}", MAX_DOCUMENT_BYTES).unwrap_err();
         assert_eq!((e.code, e.line, e.column), (ErrorCode::Encoding, Some(1), Some(1)));
-        let e = check_bytes(b"{\n\"a\": \"\xFF\"}").unwrap_err();
+        let e = check_bytes_max(b"{\n\"a\": \"\xFF\"}", MAX_DOCUMENT_BYTES).unwrap_err();
         assert_eq!((e.code, e.line, e.column), (ErrorCode::Encoding, Some(2), Some(7)));
         let big = vec![b' '; MAX_DOCUMENT_BYTES + 1];
-        assert_eq!(check_bytes(&big).unwrap_err().code, ErrorCode::TooLarge);
+        assert_eq!(check_bytes_max(&big, MAX_DOCUMENT_BYTES).unwrap_err().code, ErrorCode::TooLarge);
     }
 }

@@ -405,8 +405,9 @@ fn json_texts(s: &str, sink: &mut TagSink) -> bool {
     de.deserialize_seq(Items(sink)).is_ok() && de.end().is_ok()
 }
 
-/// Checks the characters of a title, a text or a tag (7.37, rule 9).
-fn check_chars(s: &str) -> Result<(), AnnotationReason> {
+/// Checks the characters of a title, a text or a tag (7.37, rule 9). The title and the unit of an alert use it too
+/// (22.2).
+pub(crate) fn check_chars(s: &str) -> Result<(), AnnotationReason> {
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         let refused = match c {

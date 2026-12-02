@@ -17,7 +17,9 @@ use hune_core::kafka::grammar::{Check, Phase, check_top};
 use hune_core::kafka::json::{JsonErrorKind, parse_text};
 use hune_core::kafka::{KafkaExpandError, KafkaExpandRequest, prepare};
 use hune_core::mongo::{DefNames, ResolvedNames};
-use hune_core::sql::{RequestValues, TextValueType, ValuesError, VariableDef, check_time_range, resolve_values};
+use hune_core::sql::{
+    RequestValues, SqlUse, TextValueType, ValuesError, VariableDef, check_time_range, resolve_values,
+};
 use kafka_common::{FROM_MS, TO_MS, defs, groups, save_with, topics};
 use serde_json::Value;
 
@@ -85,8 +87,13 @@ fn golden_query_vectors() {
                     }
                     Ok(parsed) => {
                         let names = DefNames(&variables);
-                        let check =
-                            Check { phase: Phase::Stored, vars: &names, topics: &topics, groups: Some(&groups) };
+                        let check = Check {
+                            phase: Phase::Stored,
+                            vars: &names,
+                            topics: &topics,
+                            groups: Some(&groups),
+                            usage: SqlUse::Panel,
+                        };
                         let faults = check_top(&parsed.value, &check).report.faults;
                         let hit = faults.iter().find(|f| {
                             f.item.as_str() == item

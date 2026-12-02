@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The alert document of alert format 1 (22.1, 22.2): the typed model, the canonical writer (22.7) and the etag.
+//!
+//! Only the validation of [`super::validate`] makes a [`CanonicalAlert`]. The rest of the code reads the typed
+//! [`Alert`]. Each type has the members of its table, in table order, which is the canonical order.
+
+use super::math::MathTree;
+use crate::document::canonical::{self, Out};
+use crate::document::{QueryData, TextEnum, text_enum};
+use crate::etag::Etag;
+use crate::ids::Uid;
+
+/// The alert format that this binary reads and writes (22.8). It does not follow the format of a dashboard.
+pub const ALERT_FORMAT_VERSION: u32 = 1;
+
+text_enum! {
+    /// The members `if_no_data` and `if_error` (24.7). No value is preselected.
+    pub enum FailureOption { Error => "error", Firing => "firing", Ok => "ok", KeepState => "keep_state" }
+}
+text_enum! {
+    /// The member `function` of a Reduce and of a Resample (23.14): the names of `reduce.calc` (4.26).
+    pub enum ReduceFunction {
+        Last => "last", Mean => "mean", Min => "min", Max => "max", Total => "total", Count => "count"
+    }
+}
+text_enum! {
+    /// The member `mode` of a Reduce (23.14). No value has a default.
+    pub enum ReduceMode { Strict => "strict", DropNonNumeric => "drop_non_numeric" }
+}
+text_enum! {
+    /// The severities of Hune, from the lowest to the highest (21.6, 23.19). The order of the values is this order.
+    pub enum Severity { Info => "info", Warning => "warning", Critical => "critical" }
+}
+text_enum! {
+    /// The member `is` of a level of the Threshold (23.19). The bounds are strict.
+    pub enum LevelIs { Above => "above", Below => "below", Within => "within", Outside => "outside" }
+}
+text_enum! {
+    /// The member `kind` of an expression (23.13).
+    pub enum ExpressionKind { Reduce => "reduce", Math => "math", Resample => "resample", Threshold => "threshold" }
+}
+
+impl Severity {
+    /// The rank of the severity: 0 for `info`, 2 for `critical`.
+    pub fn rank(self) -> u8 {
+        match self {
+            Severity::Info => 0,
+            Severity::Warning => 1,
+            Severity::Critical => 2,
+        }
+    }
+}
+
+/// A duration of an alert: its text as the document holds it, and its value in milliseconds. The canonical form
+/// writes the text, so `60s` and `1m` stay two texts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DurationText {
+    text: String,
+    ms: u64,
+}
+
+impl DurationText {
+    pub(crate) fn new(text: String, ms: u64) -> DurationText {
+        DurationText { text, ms }
+    }
+
+    /// The text of the document, for example `5m`.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The value in milliseconds. The text `0m` of an escalation step 1 gives 0 (22.2).
+    pub fn ms(&self) -> u64 {
+        self.ms
+    }
+}
+
+/// One level of the Threshold: an item of `steps` (23.19).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Level {
+    /// The severity of the level.
+    pub severity: Severity,
+    /// The operator. All the levels of a valid Threshold have the operator of the first level (C3).
+    pub is: LevelIs,
+    /// One finite number for `above` and `below`. Two for `within` and `outside`, the first lower than the second.
+    pub values: Vec<f64>,
+}
+
+/// The members of an expression after `ref` and `kind`, for each kind of 23.13.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExpressionBody {
+    /// A Reduce (23.14): a `series` ref to a `numbers` ref.
+    Reduce {
+        /// An earlier ref of the type `series`.
+        input: String,
+        /// The function.
+        function: ReduceFunction,
+        /// The mode.
+        mode: ReduceMode,
+    },
+    /// A Math expression (23.15 to 23.17).
+    Math {
+        /// The text of the member `expression`.
+        expression: String,
+        /// The tree of the text and its `$REF`.
+        tree: MathTree,
+    },
+    /// A Resample (23.18): a `series` ref to a `series` ref.
+    Resample {
+        /// An earlier ref of the type `series`.
+        input: String,
+        /// The window: 1s to 1d.
+        window: DurationText,
+        /// A function of Reduce. The mode is `strict`.
+        function: ReduceFunction,
+    },
+    /// The Threshold (23.19): a `numbers` ref to a `numbers` ref with a level for each item.
+    Threshold {
+        /// An earlier ref of the type `numbers`.
+        input: String,
+        /// 1 to 3 levels, from the lowest severity to the highest.
+        steps: Vec<Level>,
+    },
+}
+
+impl ExpressionBody {
+    /// The kind of the expression.
+    pub fn kind(&self) -> ExpressionKind {
+        match self {
+            ExpressionBody::Reduce { .. } => ExpressionKind::Reduce,
+            ExpressionBody::Math { .. } => ExpressionKind::Math,
+            ExpressionBody::Resample { .. } => ExpressionKind::Resample,
+            ExpressionBody::Threshold { .. } => ExpressionKind::Threshold,
+        }
+    }
+}
+
+/// One item of `expressions` (23.13).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expression {
+    /// The ref (23.2). It is unique over the queries and the expressions.
+    pub expr_ref: String,
+    /// The members of the kind.
+    pub body: ExpressionBody,
+}
+
+/// One escalation step: an item of `notify` (22.2, 25.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifyStep {
+    /// `0m` for the escalation step 1. A duration from 1m to 7d for the next steps, later than the step before.
+    pub after: DurationText,
+    /// 1 to 8 channel names. A name is in one step only, one time.
+    pub channels: Vec<String>,
+}
+
+/// A valid alert document of alert format 1 (22.2). The members are in canonical order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    /// The uid. It equals the location of the alert (22.9).
+    pub uid: Uid,
+    /// 1 to 128 characters.
+    pub title: String,
+    /// `true`: the leader runs the alert (22.18).
+    pub enabled: bool,
+    /// A unit of 4.20.
+    pub unit: String,
+    /// The interval of the runs: 1s to 7d. Class C: at least `alerting.min_interval`.
+    pub every: DurationText,
+    /// 1 to 8 queries: the panel query object with the profile "alert" (23.3). `max_data_points` and `time_from` are
+    /// always present, `hide` is `false`, and there is no lookup and no extra query.
+    pub queries: Vec<QueryData>,
+    /// 1 to 16 expressions. One of them is the Threshold.
+    pub expressions: Vec<Expression>,
+    /// The ref of the one Threshold (23.20).
+    pub condition: String,
+    /// `None`: fire at the first breach. Else 1s to 7d (25.2).
+    pub fire_after: Option<DurationText>,
+    /// `None`: no grace. Else 1s to 7d (25.2).
+    pub keep_firing_for: Option<DurationText>,
+    /// The failure option of a run with no data (24.7).
+    pub if_no_data: FailureOption,
+    /// The failure option of a run with an error (24.7).
+    pub if_error: FailureOption,
+    /// 1 to 4 escalation steps.
+    pub notify: Vec<NotifyStep>,
+}
+
+impl Alert {
+    /// The Threshold of the alert: the expression that `condition` names.
+    pub fn condition_expression(&self) -> Option<&Expression> {
+        self.expressions.iter().find(|e| e.expr_ref == self.condition)
+    }
+
+    /// The source ids of the queries, in array order, each one time. The access questions of 27.7 read them.
+    pub fn sources(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for q in &self.queries {
+            if !out.contains(&q.source.as_str()) {
+                out.push(q.source.as_str());
+            }
+        }
+        out
+    }
+
+    /// The channel names of `notify`, in document order. A name occurs one time in a valid alert (22.2, rule 3).
+    pub fn channels(&self) -> impl Iterator<Item = &str> {
+        self.notify.iter().flat_map(|s| s.channels.iter().map(String::as_str))
+    }
+}
+
+/// A valid alert: the canonical bytes, the etag, the uid, the title and the typed alert. Only the validation of
+/// [`super::validate`] makes it. The store wraps it as a `CanonicalDocument` of the kind `alert` (22.14).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CanonicalAlert {
+    bytes: Vec<u8>,
+    etag: Etag,
+    alert: Alert,
+}
+
+impl CanonicalAlert {
+    pub(crate) fn new(bytes: Vec<u8>, alert: Alert) -> CanonicalAlert {
+        let etag = Etag::of(&bytes);
+        CanonicalAlert { bytes, etag, alert }
+    }
+
+    /// The canonical bytes (22.7).
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The SHA-256 of the canonical bytes (22.7, 4.39).
+    pub fn etag(&self) -> &Etag {
+        &self.etag
+    }
+
+    /// The member `uid`.
+    pub fn uid(&self) -> &Uid {
+        &self.alert.uid
+    }
+
+    /// The member `title`.
+    pub fn title(&self) -> &str {
+        &self.alert.title
+    }
+
+    /// The typed alert.
+    pub fn alert(&self) -> &Alert {
+        &self.alert
+    }
+
+    /// The format version of the canonical bytes: always [`ALERT_FORMAT_VERSION`] in this binary.
+    pub fn format_version(&self) -> u32 {
+        ALERT_FORMAT_VERSION
+    }
+}
+
+/// A stored alert that the reader chain read (22.8): the alert in the current format and the format of the stored
+/// bytes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredAlert {
+    /// The alert in the current format ([`ALERT_FORMAT_VERSION`]).
+    pub alert: CanonicalAlert,
+    /// The format version of the stored bytes. The chain of this release has the format 1 only.
+    pub format: u32,
+}
+
+// ------------------------------------------------------------------ the canonical writer (22.7)
+
+fn s(v: &str) -> Out {
+    Out::Str(v.to_owned())
+}
+
+fn e<T: TextEnum>(v: T) -> Out {
+    Out::Str(v.as_str().to_owned())
+}
+
+fn texts(items: &[String]) -> Out {
+    Out::Arr(items.iter().map(|v| s(v)).collect())
+}
+
+fn duration(v: Option<&DurationText>) -> Out {
+    v.map_or(Out::Null, |d| s(d.text()))
+}
+
+/// The members of an alert query in the order of 23.3. The writer leaves out `instant` when it is `false` and
+/// `time_shift` when it is absent, and it writes each other member, `"min_interval": null` included (22.7 rule 3).
+fn query(q: &QueryData) -> Out {
+    let mut m = vec![
+        ("ref", s(&q.query_ref)),
+        ("source", s(q.source.as_str())),
+        ("format", e(q.format)),
+        ("sql", texts(&q.sql)),
+    ];
+    if q.instant {
+        m.push(("instant", Out::Bool(true)));
+    }
+    m.push(("time_from", q.time_from.as_deref().map_or(Out::Null, s)));
+    if let Some(shift) = &q.time_shift {
+        m.push(("time_shift", s(shift)));
+    }
+    m.push(("min_interval", q.min_interval.as_deref().map_or(Out::Null, s)));
+    m.push(("max_data_points", q.max_data_points.map_or(Out::Null, |v| Out::Int(i64::from(v)))));
+    Out::Obj(m)
+}
+
+/// The members of an expression in the order of 23.13.
+fn expression(x: &Expression) -> Out {
+    let mut m = vec![("ref", s(&x.expr_ref)), ("kind", e(x.body.kind()))];
+    match &x.body {
+        ExpressionBody::Reduce { input, function, mode } => {
+            m.extend([("input", s(input)), ("function", e(*function)), ("mode", e(*mode))]);
+        }
+        ExpressionBody::Math { expression, .. } => m.push(("expression", s(expression))),
+        ExpressionBody::Resample { input, window, function } => {
+            m.extend([("input", s(input)), ("window", s(window.text())), ("function", e(*function))]);
+        }
+        ExpressionBody::Threshold { input, steps } => {
+            m.push(("input", s(input)));
+            m.push(("steps", Out::Arr(steps.iter().map(level).collect())));
+        }
+    }
+    Out::Obj(m)
+}
+
+fn level(l: &Level) -> Out {
+    Out::Obj(vec![
+        ("severity", e(l.severity)),
+        ("is", e(l.is)),
+        ("values", Out::Arr(l.values.iter().map(|v| Out::Num(*v)).collect())),
+    ])
+}
+
+fn notify_step(n: &NotifyStep) -> Out {
+    Out::Obj(vec![("after", s(n.after.text())), ("channels", texts(&n.channels))])
+}
+
+/// Converts an alert to the value that the writer of 4.38 writes, with the member order of 22.2.
+pub(crate) fn alert_out(a: &Alert) -> Out {
+    Out::Obj(vec![
+        ("format_version", Out::Int(i64::from(ALERT_FORMAT_VERSION))),
+        ("uid", s(a.uid.as_str())),
+        ("title", s(&a.title)),
+        ("enabled", Out::Bool(a.enabled)),
+        ("unit", s(&a.unit)),
+        ("every", s(a.every.text())),
+        ("queries", Out::Arr(a.queries.iter().map(query).collect())),
+        ("expressions", Out::Arr(a.expressions.iter().map(expression).collect())),
+        ("condition", s(&a.condition)),
+        ("fire_after", duration(a.fire_after.as_ref())),
+        ("keep_firing_for", duration(a.keep_firing_for.as_ref())),
+        ("if_no_data", e(a.if_no_data)),
+        ("if_error", e(a.if_error)),
+        ("notify", Out::Arr(a.notify.iter().map(notify_step).collect())),
+    ])
+}
+
+/// The length of the canonical bytes of an alert, with no buffer (22.4, step 9).
+pub(crate) fn canonical_length(out: &Out) -> usize {
+    canonical::length(out)
+}
+
+/// The canonical bytes of an alert whose length [`canonical_length`] gives.
+pub(crate) fn canonical_bytes(out: &Out, len: usize) -> Vec<u8> {
+    canonical::write_sized(out, len)
+}

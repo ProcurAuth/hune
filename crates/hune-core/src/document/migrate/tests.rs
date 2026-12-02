@@ -45,7 +45,7 @@ static FAKE_STEPS: [Step; 3] = [
 ];
 
 fn fake_chain() -> Chain<'static> {
-    Chain { current: 4, steps: &FAKE_STEPS }
+    Chain { current: 4, steps: &FAKE_STEPS, max_bytes: crate::limits::MAX_DOCUMENT_BYTES }
 }
 
 fn doc(format: u32, extra: &str) -> Vec<u8> {
@@ -158,7 +158,7 @@ fn the_error_of_a_step_has_its_pointer_and_the_stored_format() {
 
 #[test]
 fn the_errors_of_the_steps_have_the_cap_of_4_36_step_7() {
-    let chain = Chain { current: 4, steps: &CAP_STEPS };
+    let chain = Chain { current: 4, steps: &CAP_STEPS, max_bytes: crate::limits::MAX_DOCUMENT_BYTES };
     for count in [MAX_ERRORS, 20_000] {
         let sections = vec!["{}"; count].join(",");
         let input = format!("{{\"format_version\": 3, \"sections\": [{sections}]}}").into_bytes();

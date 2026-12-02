@@ -380,6 +380,12 @@ pub enum WarnKind {
     MacroInText,
 }
 
+/// The message of the fault that warning 1 becomes under the profile "alert" (23.4, A2). `warning` is the message of
+/// warning 1. The checks of 7.36, 7.47 and 7.89 use it.
+pub(crate) fn alert_refusal(warning: &str) -> String {
+    format!("{warning}; {}", crate::sql::checks::ALERT_REFUSES)
+}
+
 /// One warning of 7.36.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
@@ -1255,6 +1261,11 @@ impl<'a> Walker<'a, '_> {
         let class = classify(s, self.check.vars, self.macros_on(), &mut warns);
         if self.check.phase == Phase::Stored {
             for (kind, message) in warns {
+                // The profile "alert" makes warning 1 a fault (23.4, A2).
+                if kind == WarnKind::UnknownVariable && self.check.usage.refuses_unknown_variable() {
+                    self.fault(Item::L6, ErrorCode::NotPermitted, false, alert_refusal(&message));
+                    continue;
+                }
                 if self.warnings.len() >= self.warning_limit {
                     self.more_warnings = true;
                     break;

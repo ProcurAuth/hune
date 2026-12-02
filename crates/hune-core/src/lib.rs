@@ -7,6 +7,7 @@
 //! environment, a clock or a random source. Time values and random bytes are arguments.
 #![forbid(unsafe_code)]
 
+pub mod alert;
 pub mod annotation;
 pub mod document;
 pub mod error;
