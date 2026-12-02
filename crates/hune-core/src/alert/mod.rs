@@ -6,6 +6,7 @@
 //! - [`math`]: the text of a Math expression: its limits, its lexer and its parser (23.16).
 
 pub mod document;
+pub mod frame;
 pub mod math;
 pub mod validate;
 

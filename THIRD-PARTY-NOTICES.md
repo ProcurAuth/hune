@@ -163,6 +163,21 @@ places, so that the driver reads no environment variable. Each changed Rust line
 `vendor/mongodb.patch` holds the changes, and `vendor/mongodb.lock.json` holds the hash of each file. The copy keeps the text
 of the licence in `vendor/mongodb/LICENSE`.
 
+## Ported code
+
+`crates/hune-core/src/units.rs` holds a Rust port of the functions `__ieee754_log` (`e_log.c`) and `__ieee754_log10`
+(`e_log10.c`) of fdlibm 5.3. The JavaScript engines use these functions for `Math.log` and `Math.log10`. The value text of an
+alert message must be the text of the page (28.11), so the port gives the same bits. The port keeps the notice of fdlibm:
+
+```text
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+```
+
 ## Rust crates
 
 The release binary links the crates below (`Cargo.lock` fixes each version). The list comes from `cargo metadata` for the

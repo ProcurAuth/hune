@@ -1,0 +1,137 @@
+{
+ "id": "FE-202",
+ "cases": [
+  {
+   "unit": "percent",
+   "v": 61.2,
+   "expect": "61.2%"
+  },
+  {
+   "unit": "percent",
+   "v": 4.5,
+   "expect": "4.50%"
+  },
+  {
+   "unit": "percent",
+   "v": -0.5,
+   "expect": "-0.500%"
+  },
+  {
+   "unit": "none",
+   "v": -1234.5,
+   "expect": "-1234"
+  },
+  {
+   "unit": "none",
+   "v": 1234.5,
+   "expect": "1235"
+  },
+  {
+   "unit": "none",
+   "v": 1.005,
+   "expect": "1.00"
+  },
+  {
+   "unit": "none",
+   "v": 999.5,
+   "expect": "1000"
+  },
+  {
+   "unit": "none",
+   "v": 99.99999999999999,
+   "expect": "100.0"
+  },
+  {
+   "unit": "none",
+   "v": 0.30000000000000004,
+   "expect": "0.300"
+  },
+  {
+   "unit": "none",
+   "v": 123456789012345680000,
+   "expect": "123456789012345680000"
+  },
+  {
+   "unit": "none",
+   "v": 1e+21,
+   "expect": "1e+21"
+  },
+  {
+   "unit": "none",
+   "v": 1e-7,
+   "expect": "1e-7"
+  },
+  {
+   "unit": "none",
+   "v": 0.000001234,
+   "expect": "0.00000123"
+  },
+  {
+   "unit": "none",
+   "v": 1.234e-10,
+   "expect": "1.23e-10"
+  },
+  {
+   "unit": "short",
+   "v": 1.5e+21,
+   "expect": "1.50 Sext"
+  },
+  {
+   "unit": "s",
+   "v": 86399.6,
+   "expect": "24.0 hours"
+  },
+  {
+   "unit": "s",
+   "v": 1e+300,
+   "expect": "3.168879072405718e+292 years"
+  },
+  {
+   "unit": "bytes",
+   "v": 1.7976931348623157e+308,
+   "expect": "1.4870169084777829e+284 YiB"
+  },
+  {
+   "unit": "suffix: req",
+   "v": 42,
+   "expect": "42 req"
+  },
+  {
+   "unit": "prefix:$",
+   "v": 42,
+   "expect": "$42"
+  },
+  {
+   "unit": "currencyEUR",
+   "v": -1500,
+   "expect": "-€1.50K"
+  },
+  {
+   "unit": "dtdhms",
+   "v": 98765432,
+   "expect": "1143 d 02:50:32"
+  }
+ ],
+ "message": [
+  {
+   "unit": "locale",
+   "v": 1234.5678,
+   "expect": "1235"
+  },
+  {
+   "unit": "dateTimeAsIso",
+   "v": 1794211200000,
+   "expect": "2026-11-09 08:00:00"
+  },
+  {
+   "unit": "dateTimeFromNow",
+   "v": 1794211200000,
+   "expect": "2026-11-09 08:00:00"
+  },
+  {
+   "unit": "sishort",
+   "v": 1,
+   "expect": "1"
+  }
+ ]
+}

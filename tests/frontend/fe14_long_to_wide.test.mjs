@@ -23,6 +23,24 @@ test("FE-14 worked example of 9.22 and the display names", () => {
   assert.equal(out[1].kind, "number");
 });
 
+// The Rust copy of 23.9 runs each case of the file with the same rule (crates/hune-core/tests/alert_frame_vectors.rs), so a
+// case cannot pass in silence in one copy only (23.12). A case with no `expect` and no `error` keeps its fields (9.22, rule 2).
+test("FE-14 each case of the file: known members, then expect, error or the same fields", () => {
+  const cases = Object.entries(v).filter(([id]) => id !== "id");
+  assert.equal(v.id, "FE-14");
+  for (const [id, c] of cases) {
+    for (const member of Object.keys(c)) assert.ok(["cols", "expect", "names", "error"].includes(member), `${id}: unknown member ${member}`);
+    assert.ok(!("expect" in c && "error" in c) && (!("names" in c) || "expect" in c), `${id}: the members do not agree`);
+    const fields = toFields(c.cols);
+    if ("expect" in c) {
+      const out = longToWide(fields);
+      assert.deepEqual(shape(out), c.expect, id);
+      if ("names" in c) assert.deepEqual(baseDisplayNames(out), c.names, id);
+    } else if ("error" in c) assert.throws(() => longToWide(fields), { message: c.error }, id);
+    else assert.equal(longToWide(fields), fields, id);
+  }
+});
+
 test("FE-14 null time left out, sorted, last row wins, null label is empty text", () => {
   assert.deepEqual(shape(longToWide(toFields(v.unsorted_null_time_duplicates.cols))), v.unsorted_null_time_duplicates.expect);
 });
