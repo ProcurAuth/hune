@@ -92,7 +92,7 @@ async fn al_c10_al_c15_a_row_goes_out_once_with_its_frozen_text_and_its_facts_an
          || ' ' || (remote_code IS NULL) || ' ' || (first_attempt_at IS NOT NULL) FROM hune_alert_outbox",
     );
     let id = row.split(' ').next().unwrap().to_owned();
-    assert_eq!(row, format!("{id} 1 201 3 FIRING f t t"));
+    assert_eq!(row, format!("{id} 1 201 3 FIRING false true true"));
     assert_eq!(text(&env, &db, "SELECT body FROM hune_alert_outbox"), "[critical] FIRING CPU cpu-high (cpu-high)");
     let rs = fake.requests();
     assert_eq!(rs.len(), 1);
@@ -174,7 +174,7 @@ async fn al_c07_a_row_has_six_attempts_at_the_waits_of_notify_backoff_with_the_s
             &db,
             "SELECT attempts || ' ' || detail || ' ' || final_failure || ' ' || last_status FROM hune_alert_outbox"
         ),
-        "6 status f 502"
+        "6 status false 502"
     );
     let failed = named(&h, "notification.failed");
     assert_eq!(failed.len(), 6);
@@ -211,6 +211,8 @@ async fn al_c10_al_c16_a_final_status_a_silence_and_a_channel_that_left_the_file
         &db,
         "INSERT INTO hune_alert_incidents VALUES ('00000000-0000-7000-8000-0000000000aa', 'gone-alert', 'firing', \
          'critical', now() - interval '1 minute', NULL, 'gone-alert|firing'); \
+         INSERT INTO hune_alert_members VALUES ('00000000-0000-7000-8000-0000000000aa', 'host=a', 'critical', 95, NULL, \
+         NULL, NULL, now() - interval '1 minute', NULL, NULL); \
          INSERT INTO hune_alert_incident_channels VALUES ('00000000-0000-7000-8000-0000000000aa', 'gone', 1, now(), NULL, 1); \
          INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at, \
          attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES \
@@ -230,14 +232,14 @@ async fn al_c10_al_c16_a_final_status_a_silence_and_a_channel_that_left_the_file
             &db,
             "SELECT remote_code || ' ' || final_failure || ' ' || detail FROM hune_alert_outbox WHERE channel = 'ops'"
         ),
-        "forbidden_group t status"
+        "forbidden_group true status"
     );
     assert_eq!(delivery(&h, "quiet").await, "not sent: silenced");
     assert!(quiet.requests().is_empty());
     assert_eq!(delivery(&h, "gone").await, "unknown_channel, 0 attempts: final");
     assert_eq!(
         text(&env, &db, "SELECT attempts || ' ' || (body IS NULL) FROM hune_alert_outbox WHERE channel = 'gone'"),
-        "0 t"
+        "0 true"
     );
     let failed: Vec<_> = named(&h, "notification.failed").into_iter().filter(|e| e["channel"] == "gone").collect();
     assert_eq!(failed.len(), 1);
