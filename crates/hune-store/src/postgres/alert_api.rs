@@ -929,7 +929,7 @@ pub struct Examined {
 /// the range, `$4` the bound.
 const V_ROWS: &str = "r0 AS (SELECT uid, run_at, series_key, input_value, level FROM hune_alert_values
    WHERE uid = ANY($1::text[]) AND run_at >= $2 AND run_at < $3
-   ORDER BY run_at DESC, uid, series_key LIMIT $4 + 1),
+   ORDER BY run_at DESC, uid, series_key LIMIT $4::bigint + 1),
  r AS (SELECT * FROM r0 ORDER BY run_at DESC, uid, series_key LIMIT $4)";
 const V_EXAMINED: &str = "WITH {R} SELECT (SELECT count(*) FROM r0) > $4, (SELECT min(run_at) FROM r)";
 const V_RANK: &str = "WITH {R} SELECT series_key, max({L}), (array_agg(input_value ORDER BY run_at DESC))[1]
@@ -951,7 +951,7 @@ SELECT DISTINCT ON (uid, b) uid, run_at, input_value, level FROM (
     FROM r JOIN a ON a.uid = r.uid) x
  ORDER BY uid, b, rk DESC, d DESC, run_at DESC";
 const V_RUNS: &str = "WITH r0 AS (SELECT run_at, duration_ms, class, code FROM hune_alert_run_log
-   WHERE uid = $1 AND run_at >= $2 AND run_at < $3 ORDER BY run_at DESC LIMIT $4 + 1),
+   WHERE uid = $1 AND run_at >= $2 AND run_at < $3 ORDER BY run_at DESC LIMIT $4::bigint + 1),
  r AS (SELECT * FROM r0 ORDER BY run_at DESC LIMIT $4)
 SELECT b, count(*), min(run_at), max(run_at), max(duration_ms),
        percentile_disc(0.5) WITHIN GROUP (ORDER BY duration_ms),
@@ -961,7 +961,7 @@ SELECT b, count(*), min(run_at), max(run_at), max(duration_ms),
   FROM (SELECT *, ((EXTRACT(EPOCH FROM run_at) * 1000)::bigint - $5) / $6 AS b FROM r) x
  GROUP BY b ORDER BY b";
 const V_RUNS_EXAMINED: &str = "WITH r0 AS (SELECT run_at FROM hune_alert_run_log
-   WHERE uid = $1 AND run_at >= $2 AND run_at < $3 ORDER BY run_at DESC LIMIT $4 + 1),
+   WHERE uid = $1 AND run_at >= $2 AND run_at < $3 ORDER BY run_at DESC LIMIT $4::bigint + 1),
  r AS (SELECT * FROM r0 ORDER BY run_at DESC LIMIT $4)
 SELECT (SELECT count(*) FROM r0) > $4, (SELECT min(run_at) FROM r)";
 

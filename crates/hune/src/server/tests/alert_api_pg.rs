@@ -229,8 +229,11 @@ async fn al_a02_to_a11_the_document_routes() {
     assert_eq!((recreate.status, recreate.code()), (409, "already_exists".to_owned()));
     // The log line `alert.changed` names each write, with no document.
     let lines: Vec<Value> = h.logger.memory_lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect();
-    let actions: Vec<&str> =
-        lines.iter().filter(|l| l["event"] == "alert.changed").map(|l| l["action"].as_str().unwrap()).collect();
+    let actions: Vec<&str> = lines
+        .iter()
+        .filter(|l| l["event"] == "alert.changed" && l["uid"] == uid)
+        .map(|l| l["action"].as_str().unwrap())
+        .collect();
     assert_eq!(actions, ["create", "save", "disable", "enable", "restore", "move", "delete"]);
 }
 
@@ -373,8 +376,9 @@ fn seed(env: &PgEnv, db: &str, now_ms: i64) {
 async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("al_a01");
-    let h = Harness::start(primary(&env, &db)).await;
+    // The test session takes the lock first: an advisory lock needs no table (26.10).
     let _lock = env.hold_leader_lock(&db);
+    let h = Harness::start(primary(&env, &db)).await;
     folder(&h, FOLDER, None).await;
     let r = write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc("disk-free", "Disk free", true)}), None).await;
     assert_eq!(r.status, 201, "{}", r.text());
@@ -407,7 +411,9 @@ async fn al_a01_a14_a15_a17_the_reads_of_the_state() {
     // first.
     let from = now - 3_600_000;
     let values = read(&h, &format!("/api/alerts/disk-free/values?from_ms={from}&to_ms={now}&max_points=1&max_series=1"), None).await;
-    assert_eq!(values.status, 200, "{}", values.text());
+    let failures: Vec<String> =
+        h.logger.memory_lines().into_iter().filter(|l| l.contains("alerting.state_read_failed")).collect();
+    assert_eq!(values.status, 200, "{} {failures:?}", values.text());
     let v = values.json();
     assert_eq!(v["more"], 1);
     assert_eq!(v["series"][0]["key"], "host=ch-5");
