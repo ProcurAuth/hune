@@ -4995,7 +4995,7 @@ The page path is `alerts`, relative to the root of Hune (9.5). The page writes e
 
 1. The page writes the filters with `history.replaceState`, in the order of the table. A new view uses `pushState`, so the browser "Back" gives the page at its scroll position (9.5, 9.6).
 2. The zone of the pages is UTC. The page has no `timezone` name. Each absolute time names `UTC`, as the messages do (28.3).
-3. An unknown `<uid>`, an alert that the reader cannot see, and an unknown channel give the alerts page or the channels page. A notice tells the reason (30a.21).
+3. An unknown `<uid>`, an alert that the reader cannot see, and an unknown channel give the alerts page or the channels page. A notice tells the reason (30a.21). The page checks its own list and reads nothing more. A new alert thus gives the notice of an unknown uid until the page loads the list again.
 4. `#new` and `#new=<folder id>` need `alert.write` on one folder. Without it they give the alerts page.
 5. The page ignores a query name that the table does not list.
 
@@ -5096,7 +5096,7 @@ The tabs "Builder" and "History" are under the chart. "History" counts the open 
 - The actions row has three items at the left: the problem count, the chip of the last Dry run and the state of the draft. The buttons "Discard changes", Dry run and Save are at the right.
 - The result of the Dry run is under the two columns.
 - At 1100 px or less the page has one column (30a.20). Its order is the actions row, the read note, the toolbar, the query area or the JSON area, the options pane and the Dry run.
-- A reader with no `access.write` gets the builder in read mode, and a volume alert too. A note is on top, and Save and "Discard changes" are absent. No control that changes the draft is active: the JSON view, the versions, the eye and the heads of the groups stay active.
+- A reader with no `access.write` gets the builder in read mode, and a volume alert too. A note is on top, and Save and "Discard changes" are absent. No control that changes the draft is active: the JSON view, the versions, the eye and the heads of the groups stay active. The switch "Enabled" of a saved alert is active with `access.control`, also in read mode, because it changes no draft (30a.15). A volume alert has no such switch (22.18 rule 7).
 - A new alert starts with the draft `{ "format_version": 1, "queries": [ { "ref": "A", "min_interval": null } ], "expressions": [], "notify": [ {} ] }`. The page adds no other member, so each other mandatory member shows Required (30a.13). `#new=<folder id>` also chooses the folder.
 
 ### 30a.10 The query area
@@ -5152,6 +5152,7 @@ The pane is the `optionGroup` list of 10.3 with four groups: Alert, Evaluation, 
 8. The JSON area marks each problem: a wavy line under the member, a mark in the gutter for the line, and a hover card. The hover opens after 400 ms, or 150 ms when a card is open. Escape closes it. F8 moves the caret to the next problem.
 9. The page checks the JSON syntax and the duplicate members itself, with the line and the column (10.4). The other problems come from the server.
 10. The page shows the message of each item as the server gives it (23.25).
+11. A new alert with no folder has one Required problem, with the word "a folder", at the place of the folder. The page then sends no validate request, because 30.10 needs a `uid` or a `folder`.
 
 ### 30a.14 The Dry run
 
@@ -5169,6 +5170,7 @@ The Dry run runs the queries and the expressions of the draft one time on the se
 10. For a new alert the chart is the chart of the workspace. For a saved alert it is in the result card, and the workspace chart keeps the stored values.
 11. The eye of a query (30a.10) removes the query from this chart. The chart draws again from the last answer.
 12. A ref with `omitted` (30.12), or with the `result` `failed` or `not_run`, shows the fixed text of 30a.21 in place of its table. The condition table always shows.
+13. A query with the frame `table` gives one row for each row of the frame. The text columns make the key, and the number column makes the value. A table of a ref shows its numbers with no unit. Only the condition table shows the unit.
 
 ### 30a.15 Save, versions, diff, conflicts and drafts
 
@@ -6003,7 +6005,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B704 | The header (30a.3): the six parts; the tree of the selector with "Alerts", the groups with their alerts, and "New alert"; the search of 100 bytes at most, "Search alerts", "Search channels" and "No match"; the tooltip "<title>: <state word>. <line>". "Back to the alerts" opens the group of the alert and scrolls it into view. "More actions" has "Settings" and a dot with "<n> channel(s) need(s) attention". "New alert" shows only with `access.write` on a folder. |
 | B705 | The band (30a.4): one row for each open incident, at most two for an alert; the order by level, then the newest `opened_at`; a `firing` row with 3 members "<key> <value with unit> <level>" and "and <n> more" from `members_open`, also when each member clears; with two open incidents, the marks of each row follow its own `escalation`; "(no labels)"; an `error` row with its reason text; the column titles; the badge; the note "<n> critical, <n> warning, <n> info" with no level of count 0. |
 | B706 | The rules of the band (30a.4): 10 rows, then "Show all <n>" and "Show the first 10"; a click on a row opens the workspace, and a click on a channel mark does not; the title is a toggle. With an absolute `to`, the band is absent. With no open incident: the read `GET /api/incidents?open=false&order=closed&limit=1`, "No open incident." and "The last one, <title>, closed at <HH:MM> (<age> ago).". |
-| B707 | A visit runs no source query (30a.4, 30.1 rule 7). The query log of ClickHouse holds no query of Hune while the page loads, opens three groups and a workspace, and refreshes. |
+| B707 | A visit runs no source query (30a.4, 30.1 rule 7). The query log of ClickHouse holds no query of Hune while the page loads, opens three groups and a workspace, and refreshes. The runs of the leader (`kind` `alert`) and the probes of the sources (`kind` `probe`) come from the server, and the case does not count them. |
 | B708 | The search (30a.5 rule 1): the title or the uid, with the ASCII fold; "Search title or uid"; 100 bytes at most; the total "<n> alerts" and "<k> of <n> alerts". |
 | B709 | The selectors (30a.5 rules 2 to 4): the menu with check marks stays open; OR in a selector and AND across; the counts under the other filters; a value of count 0 is muted; `OK` has no count; the channels in byte order; the text "<Name>: <n>". |
 | B710 | A change of a filter shows and hides the cards, the legend rows and the groups in place. Only a group whose set of alerts changes draws its chart again: the draw counter of `data-chart` of each other group stays (30a.5 rule 5). |
@@ -6085,10 +6087,10 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B790 | Removals and the focus (30a.20). "Remove expression <ref>" with "Expression <ref> removed.", "Remove step <k>" with "Step <k> removed.", and "Remove <name> from step <k>". After each add, the focus is on the first control of the new item; after each removal, on the "Add" button of the same kind, or on the select of the step for a channel. |
 | B791 | Tooltips by keyboard and touch (30a.20). The escalation line, the channel marks, the strip segments, the lane bars and "+<n> series" take the focus or name their tooltip. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The arrow keys move from one bar or segment to the next. |
 | B792 | A new alert and its first save (30a.9, 30a.15). `#new` shows query A, no expression, "Step 1" and the Required word of each other member, and the JSON view holds the draft of 30a.9 only. After the `201`, the address is `#alert=<uid>` by `replaceState`, the key `hune.alert-draft.v1.new` is gone, and the tab Builder shows "Saved as version 1.". |
-| B784 | Hostile texts. A title, a series key, a note, a channel label and a reason that hold `<img src=x onerror=alert(1)>` and `<b>x</b>` show as text in the band, the cards, the tooltips, the tab History and the forms. No element and no script come from them. |
+| B784 | Hostile texts. A series key and a channel label that hold `<img src=x onerror=alert(1)>` and `<b>x</b>` show as text in the band, the cards, the tooltips, the tab History and the forms. A note with quotes and `&` shows as text too. A note with `<` gets `400`, and a title with `<` gets `422` (rule 9 of 7.37). A reason is a fixed text (24.12). No element and no script come from the texts. |
 | B785 | No `securitypolicyviolation` event and no console error on each alert page of the suite, as B15. |
 | B786 | The alerts page, its views and its links work through a proxy that removes the prefix, under `/hune/` and `/grafana/` at the same time. No request of the page leaves the prefix of its address (30a.2, B26). |
-| B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. |
+| B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. The runs and the probes of the server do not count, as in B707. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 | B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock and Silence, and no Disable. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
 
