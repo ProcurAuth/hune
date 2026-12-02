@@ -14,6 +14,8 @@ The format is not Grafana JSON. A member that Grafana does not have is optional,
 
 Format 2 has the panel member `transparent` (4.13). Format 3 has six features that format 2 has not (4.5a, 4.6, 4.15, 4.18, 4.19). The table of 4.42 lists them. The binary reads the formats 1, 2 and 3 and writes format 3 (4.42). `hune-core` holds the types, the parser, the validator and the writer of the canonical form. The server, the importer, the checks of the editor and the tests use this one implementation.
 
+Part 9 gives a second document kind: the alert. It has its own closed format, alert format 1, with its own number (22.1, 22.8).
+
 ### 4.2 Types and general rules
 
 | Term | Rule |
@@ -42,16 +44,21 @@ Format 2 has the panel member `transparent` (4.13). Format 3 has six features th
 | Identifier | Rule | Unique in |
 |---|---|---|
 | `uid` of a dashboard | `^[a-z0-9][a-z0-9-]{0,39}$` | The store (all folders) |
+| `uid` of an alert | `^[a-z0-9][a-z0-9-]{0,39}$` | The store (all folders). The uids of alerts and the uids of dashboards are two name spaces (22.9). |
 | Folder id | `^[a-z0-9][a-z0-9-]{0,39}$` | The store |
 | Source id (each member `source`) | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (a block `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"` or `redis "<id>"`, section 13) |
+| Channel name: the label of a block `channel "<name>"` | `^[a-z0-9][a-z0-9-]{0,39}$` | The configuration (29.3) |
 | Panel `id` | Integer 1 to 2147483647 | The document |
 | Variable `name` | `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, and not `__` as the first two characters | The document |
-| `ref` of a query (4.15a) | `^[A-Za-z][A-Za-z0-9_]{0,15}$`. Absent in `data.query`: `A`. | The panel |
+| `ref` of a query (4.15a), or of a query or an expression of an alert (23.2) | `^[A-Za-z][A-Za-z0-9_]{0,15}$`. Absent in `data.query`: `A`. Necessary in an alert. | The panel, or the alert |
 
 1. A uid and a folder id have lower-case letters only. Thus a case-insensitive file system cannot merge two ids. The 13 real uids of the reference Grafana fit this rule.
 2. The client always gives the uid, in the member `uid` of the document that it creates. The server never makes a uid. A uid that exists gives `Exists` (5.6). The page of the editor makes the uid of a new dashboard (10.7). The importer keeps or makes the uid of each Grafana dashboard (section 15).
 3. The folder id does not change after the folder is created. The folder title can change (5.4).
 4. A folder id `general` has no special rule in the store. A dashboard can have no folder: the store keeps no folder for it, and the API writes `null` (section 6). The importer puts the Grafana root dashboards in no folder (section 15). The access tree names the place of these dashboards `_root` (the file ACCESS.md). The id `_root` is not a folder id, so no folder can have it.
+
+   An alert always has a folder (22.17).
+
 5. The format does not check that a source id names a block of the configuration. Thus a document is valid on every instance. The document does not hold the kind of a source: the member `query` is the same for each kind. Section 7 checks the source at save and at run, with the dialect of its kind (7.19).
 6. A panel id does not change when the document is saved. The editor gives a new panel the highest id of the document plus 1 (section 10).
 7. A variable name that starts with `__` is reserved for the built-in names of section 7.
@@ -164,7 +171,7 @@ An annotation is a saved query that gives time marks for the time series panels 
 5. A panel `reuse` and each copy of a `repeat` use the id of their panel. A new panel made by "Duplicate" has a new id, so a list `panels` does not name it.
 6. An annotation has no field `id` and no link. The text of its marks is data from the source. It is never markup (9.19d).
 7. The columns of the result and the limits of the marks are in 7.37. A document is valid when the SQL is valid. The check of the columns happens at run time, because the source gives them.
-8. The Grafana built-in item "Annotations & Alerts" has no form here. Hune has no alert and no stored annotation (15.6).
+8. The Grafana built-in item "Annotations & Alerts" has no form here. Hune has no stored annotation (15.6). The alerts of Part 9 are not annotations of a dashboard.
 9. The kind of the source is a fact of the configuration, not of the document. So the format validation does not check it. The save checks of 7.18 check the query with the language of the kind. A kind that a later version adds to 8.2 is not valid for an annotation until the specification adds it. The save refuses it with `not_permitted`, and the route of 6.21a refuses it again at run time.
 
 Example (a deploy marker and a maintenance region on the time series 2 and 5):
@@ -608,7 +615,7 @@ The members `min_interval`, `max_data_points`, `time_from`, `time_shift` and `hi
 | `time_shift` = `1w` | yes | The range moves back by one week |
 | `time_shift` = `-1d` | no | The member holds no sign |
 
-1. The browser computes the panel range (9.8b), so the server and section 7 do not change. The server gets absolute times only (7.3).
+1. The browser computes the panel range (9.8b), so the server and section 7 do not change. The server gets absolute times only (7.3). An alert query is the exception: the server resolves its `time_from` and `time_shift` at the start of the run (23.5).
 2. An optional member that has its default value is not written (4.38, rule 6). The value `false` of `hide_time_override` is valid in the input, and the canonical form leaves it out.
 3. A member `hide_time_override` with no `time_from` and no `time_shift` is valid. It has no effect.
 
@@ -2390,6 +2397,8 @@ A test compares the table with `limits.rs` and with the defaults in `web/js/repe
 
 Section 13 sets the minimum of `server.max_request_bytes` to `MAX_DOCUMENT_BYTES` plus 65,536, that is 4,259,840 bytes.
 
+An alert document has its own limits. `MAX_ALERT_BYTES` (1,048,576) is a constant of `limits.rs` (22.22). 23.23 gives the parse limits of an alert. `MAX_ERRORS` also applies to an alert (22.6).
+
 ### 4.36 Validation
 
 `hune-core` validates a document in these steps. The validation is the only function that makes a `CanonicalDocument` (5.2): the rest of the code reads only the typed value.
@@ -2405,6 +2414,8 @@ Section 13 sets the minimum of `server.max_request_bytes` to `MAX_DOCUMENT_BYTES
 
 The result is a `CanonicalDocument` or the list of errors. The list is in the order of the walk. For each object, the walk takes the members of the table in table order, then the unknown members in input order. The server, the importer, the store tools and the editor (section 10) use the same result.
 
+22.4 adapts these steps to an alert document.
+
 ### 4.37 Form of a validation error
 
 Each error is one object:
@@ -2415,7 +2426,7 @@ Each error is one object:
 | `code` | enum | One code of the table below |
 | `message` | string | One English sentence: the member, the rule and the value (at most 200 characters of the value) |
 | `line` | integer or null | The line (from 1) for the codes `encoding` and `syntax`. Else `null`. |
-| `column` | integer or null | The column in characters (from 1) for the codes `encoding` and `syntax`. Else `null`. |
+| `column` | integer or null | The column in characters (from 1) for the codes `encoding` and `syntax`. For a fault of the Math text of an alert, the column in that text (22.6). Else `null`. |
 
 | Code | Cause |
 |---|---|
@@ -2436,6 +2447,11 @@ Each error is one object:
 | `uid_mismatch` | The `uid` differs from the location |
 | `format_version` | The format version is not the version of this binary |
 | `too_many_errors` | The list stopped at `MAX_ERRORS` |
+| `not_used` | An alert only: a ref feeds no expression and is not the condition (23.25) |
+| `not_threshold` | An alert only: `condition` names a ref that is not a Threshold (23.25) |
+| `not_ordered` | An alert only: the steps of the Threshold do not go from the lowest severity to the highest (23.25) |
+| `mixed_direction` | An alert only: the steps of the Threshold have two operators (23.25) |
+| `not_stricter` | An alert only: a step of the Threshold is not stricter than the step under it (23.25) |
 
 Example: the grid of the third panel has `"w": 30` and an extra member `"heigth": 8`. The validation gives two errors:
 
@@ -2462,7 +2478,7 @@ Section 6 gives the place of this list in the API error `invalid_document`.
 
 ### 4.38 Canonical form
 
-The canonical form gives exactly one byte sequence for each document. Both backends store these bytes, and the etag is their hash. The rules are:
+The canonical form gives exactly one byte sequence for each document. An alert uses these rules with the member order of 22.7. Both backends store these bytes, and the etag is their hash. The rules are:
 
 1. The bytes are UTF-8 without a byte order mark.
 2. An object is `{`, a line end, each member on its own line, then `}` on its own line. A member is `"name": value`. A comma ends each member line except the last.
@@ -2923,7 +2939,7 @@ A folder has one folder file. In a volume, it is `<root>/<folder id>/_folder.jso
 10. A change of the version follows expand and contract over two releases. In release k, the binary reads the old format and the new format, and the chain has the new step. It still writes the old format. In release k+1, the binary writes the new format.
 11. Two releases are necessary because the update is progressive. During a progressive update, a pod of the previous release still runs. That pod reads only the formats of its own release. Release k writes the old format, so a pod of release k-1 reads each saved document. Release k+1 writes the new format, and a pod of release k reads it.
 12. A change comes with the step function and with the new table in this section. It also comes with the golden fixtures of each released format: the input and the output of the current format. The test of the chain uses a fake step, so it does not depend on a real format.
-13. The folder file and the history metadata file (5.11) have their own `format_version`. It changes only when their schema changes. Then the same rule applies. The changes of the document format to 2 and to 3 do not change them: they stay at 1.
+13. The folder file and the history metadata file (5.11) have their own `format_version`. It changes only when their schema changes. Then the same rule applies. The changes of the document format to 2 and to 3 do not change them: they stay at 1. The alert document has its own format number and its own chain (22.8).
 14. The versions of the history keep their bytes and their format. The chain upgrades a version in memory when a reader asks for it. `download=true` gives its stored bytes (6.17). `Store::restore` upgrades the version and saves the current format (5.4, item 4). It compares the stored etag of the version with the etag in its metadata. It writes the etag of the upgraded document.
 15. The code uses the one constant `FORMAT_VERSION` for the format that the chain reads to and for the format that a save writes. The release that adds a format makes a second constant for the write format. In release k, the chain ends at the new format and the write format stays the old one. In release k+1, the write format becomes the new one.
 
@@ -3085,7 +3101,7 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 1. Both backends implement the one `Store` trait of 5.3, with the semantics of 5.4 and 5.5.
 2. Both backends store the canonical bytes of 4.38 and give the same etags (4.39).
 3. One conformance suite (5.33 to 5.36) runs on both backends.
-4. The catalog (5.8) sits above the trait. The server reads dashboards from the catalog.
+4. The catalog (5.8) sits above the trait. The server reads dashboards and alerts from the catalog. The leader of the alert module runs the alerts of the catalog (26.1).
 5. The enum `AnyStore { Volume(VolumeStore), Postgres(PgStore) }` dispatches the calls (3.4, R8).
 6. `hune copy-store`, `hune export` and `hune import` move a store between the two kinds (5.37 to 5.39).
 7. The type `Stores` holds the stores of one process behind the same trait: one primary store and the read-only stores (5.42 to 5.44).
@@ -3094,11 +3110,11 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 
 | Type | Definition |
 |---|---|
-| `Uid`, `FolderId` | A checked id (4.3) |
+| `Uid`, `FolderId` | A checked id (4.3). A `Uid` carries the kind of its document: `dashboard` or `alert` (22.14). |
 | `FolderTitle` | A text of 1 to 256 characters |
 | `Etag` | 32 bytes. Text form: 64 lower-case hex characters. |
 | `SaveId` | A UUID (16 bytes). Text form: `8-4-4-4-12` lower-case hex. |
-| `CanonicalDocument` | The canonical bytes, the etag, the uid, the title, the format version and the typed document. Only the validation of 4.36, after the reader chain of 4.42, makes it. |
+| `CanonicalDocument` | The kind (`dashboard` or `alert`), the canonical bytes, the etag, the uid, the title, the format version and the typed document. Only the validation of 4.36, after the reader chain of 4.42, makes it. For an alert, the class S checks of 22.5 make it. |
 | `Subject` | A text of 1 to 256 characters: the ProcurAuth subject, or one of the reserved texts `-` (mode `open` and the command line), `external` (5.5, rule 7) and `import-grafana` (section 15). Section 11 refuses a token whose subject is one of the three reserved texts. |
 | `Message` | A text of 0 to 500 characters |
 | `UtcMillis` | A UTC time with millisecond precision. Text form: `YYYY-MM-DDTHH:MM:SS.mmmZ`. |
@@ -3108,7 +3124,7 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `Version` | A `VersionMeta` and the bytes of its document (absent for `delete` and for an `external` version without bytes) |
 | `Current` | uid, folder, version, etag, canonical bytes, `saved_at` and `saved_by` of the current version. When the current etag differs from the etag of the head version (an outside change), `version` is the head number, `saved_by` is `external` and `saved_at` is the modification time of the file (volume) or `updated_at` of the row (PostgreSQL). Without a head version (a file from git, or a read-only volume), `version` is 0 with the same `saved_by` and `saved_at`. |
 | `Saved` | uid, folder, version, etag (absent after a delete), outcome: `written`, `unchanged` or `replayed` |
-| `CatalogEntry` | Valid: a `Current` and the typed document. Invalid: uid, folder, etag of the raw bytes (4.39), list of errors (4.37). |
+| `CatalogEntry` | Valid: a `Current` and the typed document. Invalid: uid, folder, etag of the raw bytes (4.39), list of errors (4.37). Each entry has the kind of its document (22.14). |
 
 | Version kind | Written by |
 |---|---|
@@ -3120,8 +3136,12 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `import` | `hune import-grafana --write` (section 15) |
 | `external` | The store, when the current document differs from the head version (5.5, rule 7). It holds the canonical bytes of a valid current document. For a current document that is not valid, it holds no bytes, and its etag is the SHA-256 of the raw bytes. |
 | `migrate` | No command writes it. A store can hold a version of this kind, and the history shows it. |
+| `enable` | `Store::save` from the control route of an alert, when `enabled` becomes `true` (22.18). An alert only. |
+| `disable` | `Store::save` from the control route of an alert, when `enabled` becomes `false` (22.18). An alert only. |
 
 The API calls `Store::create` with the kind `create`, and `Store::save` with the kind `save`. `hune import-grafana --write` calls both with the kind `import`. The store never checks the kind. `hune import` and `hune copy-store` copy each version with its own kind, `migrate` included.
+
+The kinds `import`, `external` and `migrate` are for dashboards only. An alert has the seven kinds of 22.15.
 
 The time `saved_at` comes from the clock of the instance that writes, cut to the millisecond. The version number, not the time, gives the order of the versions.
 
@@ -3154,15 +3174,19 @@ pub trait Store: Send + Sync {
 }
 
 // Exporter: folders() -> Vec<FolderRecord>; uids() -> Vec<Uid>;
-//           dashboard(&Uid) -> DashboardRecord; end().
-// Importer: folder(FolderRecord); dashboard(DashboardRecord); commit() -> ImportReport.
-// FolderRecord: id, title. DashboardRecord: uid, all versions in ascending order
+//           document(&Uid) -> DocumentRecord; end().
+// Importer: folder(FolderRecord); document(DocumentRecord); commit() -> ImportReport.
+// FolderRecord: id, title. DocumentRecord: kind, uid, all versions in ascending order
 // (VersionMeta and bytes), and the current document with its folder, or none after a delete.
 ```
 
-`Snapshot` holds all folders and all catalog entries. `Marks` holds one item for each folder and each uid of the catalog. An item has the folder, the etag and the file signature of 5.17 (volume only). `Delta` holds the changed and the removed folders and entries.
+`Snapshot` holds all folders and all catalog entries. `Marks` holds one item for each folder and each pair of a kind and a uid of the catalog. An item has the folder, the etag and the file signature of 5.17 (volume only). `Delta` holds the changed and the removed folders and entries.
+
+An alert is a second document kind of this trait. The key of a document is the pair of its kind and its uid (22.14).
 
 ### 5.4 Operations
+
+The rows and the items of this paragraph name a dashboard. They hold for an alert in the same way, for the pair of the kind and the uid (22.14). 22.15 gives the exceptions.
 
 | Operation | Input | Output | Errors |
 |---|---|---|---|
@@ -3202,11 +3226,14 @@ These rules apply to both backends. The conformance suite checks each rule.
 5. A `save` or a `restore` whose new etag equals the current etag returns the outcome `unchanged` and writes no version. A `move_to` to the current folder also returns `unchanged`.
 6. When N writes with the same `if_match` run at the same time, exactly one returns `written`. The others return `Conflict`, or `replayed` when they carry the `save_id` of the first.
 7. Before a write, the store compares the etag of the head version with the current etag. When they differ, it first writes a version of kind `external`. This version holds the canonical bytes of the current document, or no bytes when the current document is not valid (5.2). A change outside Hune (`git pull`) or an earlier crash causes this case.
+
+   This rule does not apply to an alert (22.15).
+
 8. The history version is durable before the effect is visible. A crash between the two leaves at most one version that was never current.
 9. The version numbers of one uid start at 1 and increase by 1 for each version. A number is never used two times. This is also true after the retention, a delete and a conflict at step 12 of 5.14.
 10. `get`, `history` and `version` read the backend, not the catalog.
 11. A store never sends a write again by itself after an error that hides the outcome. It returns `Unavailable`. The caller sends the write again with the same `save_id` (rule 3).
-12. A folder operation is atomic. `delete_folder` fails when a current dashboard is in the folder. The history does not count.
+12. A folder operation is atomic. `delete_folder` fails when a current dashboard or a current alert is in the folder (22.16). The history does not count.
 13. `create` and `create_folder` check the limits of 5.7 under the same exclusion as the write.
 14. A version v is applied when its effect is visible:
     - For `create`, `save`, `restore`, `import` and `migrate`, the current document has the etag of v. For `move`, the current document is in the folder of v. For `delete`, the uid has no current document.
@@ -3223,17 +3250,17 @@ These rules apply to both backends. The conformance suite checks each rule.
 
 | Variant | Meaning | HTTP status and code | Retryable |
 |---|---|---|---|
-| `NotFound` | No current dashboard with this uid | 404 `not_found` | no |
+| `NotFound` | No current document of the kind with this uid | 404 `not_found` | no |
 | `FolderNotFound` | No valid folder with this id | 404 `not_found` | no |
 | `VersionNotFound` | No version at this number | 404 `not_found` | no |
 | `Exists` | The uid (current or with versions) or the folder id exists. For a uid, it carries the folder of the current dashboard, or of the head version of a deleted dashboard. | 409 `already_exists` | no |
 | `Conflict` | `if_match` differs from the current etag, or the folder differs from `expected_folder`. It carries the `Current` of the dashboard (etag, version, folder, `saved_at`, `saved_by`). | 409 `conflict` | no |
-| `FolderNotEmpty` | The folder holds a dashboard or another entry | 409 `folder_not_empty` | no |
-| `ReadOnly` | The store is read-only: it is not the primary store (5.42), or a command opened a volume read-only | 403 `read_only_store` | no |
+| `FolderNotEmpty` | The folder holds a dashboard, an alert or another entry (22.16) | 409 `folder_not_empty` | no |
+| `ReadOnly` | The store is read-only: it is not the primary store (5.42), or a command opened a volume read-only, or the target is an alert of a volume (22.11) | 403 `read_only_store` | no |
 | `Invalid` | A stored document is not valid after its upgrade (4.42), for a `get` or a `move_to`. It carries the errors of 4.37. | 422 `stored_document_invalid` | no |
 | `NotRestorable` | The version is a tombstone or an `external` version without bytes, or its bytes are not valid after their upgrade (4.42) | 422 `not_restorable` | no |
 | `SaveIdReused` | The `save_id` belongs to a version of another request (5.5, rule 4) | 422 `idempotency_key_reused` | no |
-| `Full` | No space (`ENOSPC`, `EDQUOT`), or a limit of 5.7 | 507 `storage_full` | no |
+| `Full` | No space (`ENOSPC`, `EDQUOT`), or a limit of 5.7 or of 22.22 | 507 `storage_full` | no |
 | `Unavailable` | The backend does not answer, or an I/O error | 503 `storage_unavailable` | yes |
 | `NotEmpty` | The target of an import is not empty | command line only (exit code 1) | no |
 
@@ -3242,13 +3269,14 @@ These rules apply to both backends. The conformance suite checks each rule.
 | Constant | Value |
 |---|---|
 | `MAX_DASHBOARDS` | 10,000 current dashboards in one store |
+| `MAX_ALERTS` | 1,000 current alerts in one store (22.22) |
 | `MAX_FOLDERS` | 1,000 folders in one store |
 | `MAX_MESSAGE_CHARS` | 500 characters in one history message |
 | `MAX_SUBJECT_CHARS` | 256 characters in `saved_by` |
 | `MAX_HISTORY_PAGE` | 100 versions in one answer of `history` |
 | Retention | `history_keep` versions for each uid (5.18, 5.27) |
 
-A `create` above `MAX_DASHBOARDS` or a `create_folder` above `MAX_FOLDERS` returns `Full`. These limits bound the memory of the catalog.
+A `create` above `MAX_DASHBOARDS` or `MAX_ALERTS`, or a `create_folder` above `MAX_FOLDERS`, returns `Full`. `MAX_FOLDERS` counts the folders of both kinds (22.22). These limits bound the memory of the catalog.
 
 ### 5.8 The catalog
 
@@ -3261,6 +3289,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 5. An invalid entry holds its errors. The list of dashboards shows it with its errors, and the server does not serve it. Section 6 gives the answers of the API for an invalid entry. Only the PostgreSQL store gives an invalid entry: a volume stops the start (5.43) or keeps the last valid state (5.44).
 6. When a poll fails, the catalog keeps its content and serves it. The metric `hune_store_up` goes to 0, and the log line `store.sync_failed` occurs one time. The next poll tries again. The first poll that succeeds writes `store.sync_recovered` and sets `hune_store_up` to 1.
 7. A change between two polls is visible after one poll period, plus the time of the poll.
+8. The catalog also holds the alert entries (22.14). The leader runs the valid alert entries. An invalid alert entry is not run (26.11).
 
 ### 5.9 Volume: layout
 
@@ -3272,10 +3301,15 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
     <uid>/                             the versions of one uid; mode 0750
       <n>.json                         the document bytes of version n (absent for a delete)
       <n>.meta.json                    the metadata of version n (5.11); written last
+  .history-alert/                      reserved; with the alert module only (22.10); mode 0750
+    <uid>/                             the versions of one alert; mode 0750
+      <n>.alert.json                   the document bytes of version n (absent for a delete)
+      <n>.meta.json                    the metadata of version n (5.11); written last
   <uid>.json                           one dashboard without a folder: its document; mode 0640
   <folder id>/                         one folder; mode 0750
     _folder.json                       the folder file (4.41)
     <uid>.json                         one dashboard: its document; mode 0640
+    <uid>.alert.json                   one alert: its document; mode 0640 (22.10)
     .<name>.tmp-<16 hex>               a temporary file during a write
 ```
 
@@ -3283,6 +3317,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 2. The number `<n>` is a decimal integer from 1, without a `0` before the first other digit.
 3. A temporary file has the name `.<final name>.tmp-<16 hex>`, with 64 random bits in lower-case hex. It is in the directory of its final file.
 4. The underscore of `_folder.json` cannot start a uid, so no name collides.
+5. An alert file is `<root>/<folder id>/<uid>.alert.json`. A uid has no dot, so the stem `<uid>.alert` never fits the uid rule. Thus an alert file never collides with a dashboard file (22.3, 22.10).
 
 ### 5.10 Volume: entries of the scan
 
@@ -3309,6 +3344,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 4. A file of more than `MAX_DOCUMENT_BYTES` is an invalid entry with the error `too_large`. The scan reads at most `MAX_DOCUMENT_BYTES` plus 1 bytes of it.
 5. A file `<name>.json` at the root is a dashboard when `<name>` fits the uid rule. This holds for a file that is no dashboard, for example `package.json`: it is an invalid entry, and the start stops (5.43). A file with another kind of name, for example `README.md` or `Notes.json`, is ignored.
 6. A dashboard without a folder is in the root of the volume. Its folder is none: the API writes `null` (section 6). The access tree names the place of such a dashboard `_root` (the file ACCESS.md).
+7. With `alerting.enabled = true`, the four rows of 22.10 join this table: `.history-alert` and the files `<uid>.alert.json`. With `alerting.enabled = false`, the table does not change.
 
 ### 5.11 Volume: history metadata file
 
@@ -3317,8 +3353,8 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 | `format_version` | integer | `1`. It does not change with the format of the document (4.42, item 13). |
 | `uid` | text | The uid. It MUST equal the name of the directory. |
 | `version` | integer | 1 to 9223372036854775807. It MUST equal `<n>` of the file name. |
-| `kind` | enum | A version kind (5.2) |
-| `folder` | text or null | The folder id of the dashboard at this version, or `null` for a dashboard without a folder |
+| `kind` | enum | A version kind (5.2), or of 22.15 for an alert |
+| `folder` | text or null | The folder id of the dashboard at this version, or `null` for a dashboard without a folder. Never `null` for an alert version (22.20). |
 | `etag` | text or null | The etag of `<n>.json`. For an `external` version without bytes: the SHA-256 of the raw bytes of the invalid file. `null` exactly when `kind` is `delete`. |
 | `saved_at` | text | A `UtcMillis` text |
 | `saved_by` | text | A subject of 1 to 256 characters, or a reserved text `-`, `external` or `import-grafana` (5.2) |
@@ -3486,7 +3522,7 @@ Inside the process, the backend has two kinds of locks. The store lock is one as
 The catalog calls `Store::poll` every `rescan_interval` of the volume block. The volume backend then does these steps:
 
 1. List the root. For each folder directory, read the signature of `_folder.json` and list the directory.
-2. For each dashboard file, read its signature with `fstatat`. The signature is `(dev, ino, size, mtime_ns, ctime_ns)`.
+2. For each dashboard file and each alert file (22.10), read its signature with `fstatat`. The signature is `(dev, ino, size, mtime_ns, ctime_ns)`.
 3. When the signature equals the mark of the catalog, skip the file.
 4. Else read the file, validate it with the uid of its stem (4.36), and compute its etag (4.39). Then read the head metadata file of `.history/<uid>` (the highest `<n>`). The entry takes its `version`, `saved_at` and `saved_by` from it, with the rules of `Current` in 5.2 (an outside change, or no head version).
 5. A file that is absent now is a removed entry. A folder directory that is absent now is a removed folder.
@@ -3497,6 +3533,9 @@ These rules apply to the poll:
 
 1. The signature is a hint only. A write always compares the etag of the bytes (5.14). Thus a cache of file attributes on NFS cannot cause a lost update.
 2. A changed file can have an etag that differs from the etag of the catalog. Then the backend writes the log line `dashboard.changed` with the action `external`, the uid and the two etags (section 14). It writes no version: the next write records the version `external` (5.5, rule 7).
+
+   For an alert file, the line is `alert.changed`. No version follows, because Hune never writes a volume alert (22.10, 22.11).
+
 3. An error on one file makes that entry invalid. An error on the root fails the poll (5.8, item 6).
 4. In `.history`, the poll reads only the head metadata file of each changed uid.
 5. After its own write, the backend gives the catalog the new signature. Thus the next poll does not read the file again.
@@ -3536,7 +3575,7 @@ The start stops with exit code 1 and a message that names the path in each of th
 1. `path` of the volume block breaks a rule of 5.12, item 1.
 2. The root does not exist, is not a directory, or the process cannot read it.
 3. Others can write the root.
-4. `.hune` or `.history` exists and is not a directory.
+4. `.hune` or `.history` exists and is not a directory. With `alerting.enabled = true`, the same holds for `.history-alert` (22.10).
 5. A writer cannot write the root. The writer checks it with a probe file `.hune/probe-<16 hex>`: create with `O_EXCL`, write, `fsync`, remove.
 6. The lock is held by another process (5.16).
 
@@ -3547,7 +3586,7 @@ After it takes the lock, a writer removes the temporary files of 5.9. It looks i
 ### 5.22 Volume: use with git
 
 1. Add `.hune/` to `.gitignore`.
-2. `.history/` can be in git or in `.gitignore`. The command `git clean -fdx` removes an ignored history.
+2. `.history/` and `.history-alert/` can be in git or in `.gitignore`. The command `git clean -fdx` removes an ignored history.
 3. A `git pull` is visible after one rescan. The next write records the version `external` before its own version.
 4. A file with git conflict markers is not valid JSON. It is an invalid entry until a person corrects it.
 5. A change of a file in use by an editor of Hune can conflict with a save (5.14). The save then answers `Conflict`, or, in a small window, the outside change is lost.
@@ -3576,6 +3615,9 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 3. With `storage.postgres.sslmode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.tls.ca_file`. The backend checks the server name `storage.postgres.tls.server_name`. It accepts TLS 1.2 and TLS 1.3. The pool prefers channel binding. The owner session requires it (item 6).
 4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
 5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
+
+   With `alerting.enabled = true`, `storage.postgres.host` MUST reach the primary directly, with no pooler. The lock session of the leader uses it (26.10, 29.4).
+
 6. Channel binding ties the SCRAM-SHA-256 login to the TLS session. It works only with TLS. With `sslmode = "disable"`, the pool and the owner session prefer it, so they do not use it.
    - With `verify-full`, the pool prefers channel binding. The pool can go through PgBouncer in session mode, and PgBouncer never offers `SCRAM-SHA-256-PLUS`. The check of the certificate still holds for the pool.
    - With `verify-full`, the owner session requires channel binding. When the server does not use it, the schema work refuses the session and names `storage.postgres.owner.host` (5.28).
@@ -3595,12 +3637,12 @@ A read (`load`, `poll`, `get`, `history`, `version`) that meets a connection err
 
 ### 5.24 PostgreSQL: DDL
 
-The schema has a number. The binary has the schema number M (3 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql` and `step-0003.sql` upgrade a schema of number N-1 to the number N.
+The schema has a number. The binary has the schema number M (4 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql`, `step-0003.sql` and `step-0004.sql` upgrade a schema of number N-1 to the number N.
 
 Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25). The files are in the form below, byte for byte.
 
 ```sql
--- The Hune schema, version 3, for an empty database.
+-- The Hune schema, version 4, for an empty database.
 -- Each name is qualified. The runner writes the version row of hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
@@ -3648,9 +3690,9 @@ CREATE TABLE public.hune_versions (
 );
 ```
 
-The schema work writes the version row, because the files never write it. After the base, it inserts the row with `version` M, `min_reader` K and `updated_at` `now()`. After a step, it updates the row with `version` M, `updated_at` `now()` and `min_reader` equal to the higher of the stored K' and K. A schema below 3 has no K', so `min_reader` is K. The table `hune_schema` has one row.
+The file `base.sql` holds the statements of step 4 (26.3) after the statements above. The schema work writes the version row, because the files never write it. After the base, it inserts the row with `version` M, `min_reader` K and `updated_at` `now()`. After a step, it updates the row with `version` M, `updated_at` `now()` and `min_reader` equal to the higher of the stored K' and K. A schema below 3 has no K', so `min_reader` is K. The table `hune_schema` has one row.
 
-The base is the result of the released steps 1 and 2 and of step 3. A database of an older number gets the steps that it lacks. These are the steps:
+The base is the result of the released steps 1 to 3 and of step 4. A database of an older number gets the steps that it lacks. These are the steps:
 
 ```sql
 -- Step 2 of the Hune schema: a dashboard can have no folder.
@@ -3660,6 +3702,7 @@ ALTER TABLE public.hune_versions ALTER COLUMN folder_id DROP NOT NULL;
 -- Step 3 of the Hune schema: the window of the readers. The column min_reader holds the
 -- lowest schema number that a binary can have to use this schema.
 ALTER TABLE public.hune_schema ADD COLUMN min_reader integer CHECK (min_reader >= 1);
+Step 4 makes the twelve tables of the alert module and their indexes. 26.3 gives its statements, and 26.4 gives its rules.
 ```
 
 1. The column `document` holds the canonical bytes as `text`, not `jsonb`. `jsonb` keeps the last of two duplicate members, changes the order of members and changes the bytes. The etag would then differ from the volume.
@@ -3687,7 +3730,7 @@ The platform makes the database and the two roles. Hune never makes a role or a 
 
 | Role | Configuration | Used for | Rights |
 |---|---|---|---|
-| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the four tables. Has `CREATE` on the database and `CREATE` on the schema `public`. |
+| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the sixteen tables of schema 4 (26.4). Has `CREATE` on the database and `CREATE` on the schema `public`. |
 | Application role (example `hune_app`) | Keys `storage.postgres.user` and `password_*` | The pool: every query of the process | `CONNECT` on the database and the exact list of grants below. It cannot change the schema. |
 
 The platform runs this SQL one time, for example as the bootstrap of the database cluster:
@@ -3709,6 +3752,7 @@ At each start, the schema work gives the rights as an exact list. The list is pa
    - `CONNECT` on the database and `USAGE` on the schema `public`.
    - `SELECT` on `public.hune_schema`.
    - `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.hune_folders`, `public.hune_dashboards` and `public.hune_versions`.
+   - The rights of the twelve tables of step 4, as the table of 26.7 gives them.
    - `EXECUTE` on a function, only when the plan of the binary says so (5.24, item 14).
 
    The application role gets no right on a sequence.
@@ -3806,7 +3850,12 @@ SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboar
 SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t
                 WHERE t.schemaname = 'public'
-                  AND t.tablename IN ('hune_schema', 'hune_folders', 'hune_dashboards', 'hune_versions')
+                  AND t.tablename IN ('hune_schema', 'hune_folders', 'hune_dashboards', 'hune_versions',
+                                      'hune_alerts', 'hune_alert_versions', 'hune_alert_runs',
+                                      'hune_alert_run_log', 'hune_alert_series', 'hune_alert_values',
+                                      'hune_alert_incidents', 'hune_alert_members',
+                                      'hune_alert_incident_channels', 'hune_alert_outbox',
+                                      'hune_alert_transitions', 'hune_alert_silences')
                   AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
   FROM pg_roles r WHERE r.rolname = current_user;
 -- P32 Schema number N and lowest reader number K (start, poll of the schema).
@@ -3820,6 +3869,8 @@ SELECT EXISTS (SELECT 1 FROM hune_dashboards WHERE uid = $1)
 ```
 
 The lock key of the schema work is 8532464671393841153. The key of the creates (P12) is this key plus 1. The statements of the owner session are DDL and queries of the catalog (the statements `O1` to `O21` of `schema.rs`). They run on the owner session and are not part of this list.
+
+The key of the lock of the leader of the alert module is this key plus 2 (26.2). The statements of the alert documents have the form of P5 to P27, on the tables `hune_alerts` and `hune_alert_versions` (22.13). P12 also serialises the creates of alerts, and P13 counts `hune_alerts` for an alert. P27 also counts the rows of the twelve tables of step 4 (22.20). Section 26 gives the statements of the state.
 
 At the open of `serve`, the application role also reads the powers of a role (5.25, item 1). A statement in the code can select more columns than the text above. It can also join the head version of the dashboard (P5, P7, P8).
 
@@ -3837,14 +3888,14 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 | `restore`, dashboard deleted | Before `BEGIN`: the read and the validation, as above. Then `BEGIN`; P21; P12; P9 (a row: then the case above); P10; P14 for the folder of the version (`FolderNotFound`); P13 (`Full`); P11 (n = head plus 1); P16; P15 with kind `restore`; `COMMIT` |
 | `create_folder` | `BEGIN`; P12; P13 (folders at `MAX_FOLDERS`: `Full`); P22 (0 rows: `Exists`); `COMMIT` |
 | `rename_folder` | P23 alone (0 rows: `FolderNotFound`) |
-| `delete_folder` | P24 alone (SQLSTATE `23503`: `FolderNotEmpty`; 0 rows: `FolderNotFound`) |
+| `delete_folder` | `BEGIN`; P24 (SQLSTATE `23503`: `FolderNotEmpty`; 0 rows: `FolderNotFound`); a read of one row of `hune_alerts` with this `folder_id` (a row: `ROLLBACK` and `FolderNotEmpty`); `COMMIT` (26.6) |
 | `get` | P8 (no row: `NotFound`); validate the bytes and compare the etag (5.24, item 8; `Invalid`) |
 | `history` | P20; with no row and no `before`, `P_UID_KNOWN` (false: `NotFound`; true: an empty list) |
 | `version` | P21 (no row: `VersionNotFound`; `document` null: the metadata without bytes) |
 | `load` | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P5; `COMMIT` |
 | `poll` | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P6; `COMMIT`; then P7 for the changed uids |
-| export | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P25; for each uid P26 and P8; `COMMIT` |
-| import | `BEGIN`; P12; P27 (not 0: `NotEmpty`); P22 for each folder; for each uid, P15 for each version in ascending order, then P16 for the current document; `COMMIT` |
+| export | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`; P4; P25; for each uid P26 and P8; the same reads on the alert tables (22.13); `COMMIT` |
+| import | `BEGIN`; P12; P27 (not 0: `NotEmpty`); P22 for each folder; for each uid, P15 for each version in ascending order, then P16 for the current document; the same writes for each alert, on the alert tables (22.13); `COMMIT` |
 
 1. The version number of a new version is the head number plus 1. After a version `external`, the next version takes the number after it.
 2. P9 serialises the writes on one uid. P12 serialises the creates, so P13 counts exactly.
@@ -3884,7 +3935,7 @@ The schema work is one attempt. It never tries again by itself (the caller does,
    - Send `pg_advisory_xact_lock` as the first query of the transaction. The query waits for the lock. It never tries and gives up.
    - Check the powers of the owner role (5.25, item 1). This check comes first, because a superuser has every right.
    - Check that the owner role owns the database. The check reads the catalog, so it needs no `USAGE` on the schema `public`.
-   - When the owner role has `USAGE` on the schema `public`, lock each Hune table. The table must exist, be a table and have the owner role as its owner. Send `LOCK TABLE public.hune_schema IN SHARE ROW EXCLUSIVE MODE` first. Then send `LOCK TABLE ... IN SHARE UPDATE EXCLUSIVE MODE` for each of the three other tables.
+   - When the owner role has `USAGE` on the schema `public`, lock each Hune table. The table must exist, be a table and have the owner role as its owner. Send `LOCK TABLE public.hune_schema IN SHARE ROW EXCLUSIVE MODE` first. Then send `LOCK TABLE ... IN SHARE UPDATE EXCLUSIVE MODE` for each other Hune table of the schema N that the work found. At an upgrade from schema 3, the tables of step 4 do not exist, so the work does not lock them.
    - These locks stay until the commit. The application role continues to read and to write. No other session can add a trigger, a rule or a policy to one of these tables before the commit.
    - The isolation level is explicit, because a default of `repeatable read` on the role would take the snapshot before the lock.
 5. Do the other checks of the roles and the rights in the transaction. The two roles are two roles. The application role exists, has no power and has no member. The owner role has `CREATE` on the database. The schema `public` has the right owner and gives `CREATE` to the owner role (5.25). The table of refusals below gives each check, its key and its message.
@@ -3987,6 +4038,7 @@ Safety rules:
    - A new column has no `CONSTRAINT`, `CHECK`, `REFERENCES`, `UNIQUE`, `PRIMARY KEY`, `GENERATED`, `IDENTITY` or serial type.
    - `CREATE INDEX` is permitted only on a table that the same step makes. A new function is `CREATE FUNCTION`, not `CREATE OR REPLACE`. The plan of the binary MUST list it.
    - A statement names at most one table that the step does not make. This limit prevents a deadlock between two such tables and the application.
+   - The rules on the type and the options of a column apply to `ADD COLUMN`. A new table can have `PRIMARY KEY`, `UNIQUE`, `CHECK` and `REFERENCES` to a table of the same step (26.5).
    - A compat test runs the DML of the previous schemas against the new schema, as the application role. The DML is a fixture for each released schema. The fixtures hold the types of the parameters and of the results of the old binary. The test MUST pass.
    - `SET LOCAL lock_timeout` bounds each lock wait of a step. The steps use `owner.statement_timeout`, not the statement timeout of the pool.
 5. S5 (no repair). A process that finds no schema at run time (5.30) stops. It never makes or repairs a schema outside the schema work at start.
@@ -4040,9 +4092,9 @@ Hune does not use `LISTEN` and `NOTIFY`. Each instance polls the catalog every `
 1. Send P32 with the application role, before the poll. The poll reads N and K' again.
 2. Refuse when the table `hune_schema` does not exist (SQLSTATE `42P01`) or the schema `public` does not exist (`3F000`). Refuse when the window K' <= M <= N does not hold: N below M, M below K' and a partial row break it. Then write `store.schema.refused` and `server.stopping` with `signal` equal to `store.schema.refused`. Stop the process with exit code 1. No poll makes or repairs a schema.
 3. Every other error of this read is a failed poll (rule 6 of 5.8). Examples are a lock wait that a timeout cuts, a deadlock and a lost connection. It never stops the process.
-4. In one read-only transaction, send P4 and P6.
+4. In one read-only transaction, send P4 and P6, and the read of the marks of the alerts (22.14).
 5. Compare the result with the marks of the catalog. A new folder title is a change. A new uid, an absent uid, and a uid with another etag or folder are changes.
-6. Send P7 for the changed uids, in groups of at most 1000.
+6. Send P7 for the changed uids, in groups of at most 1000. Do the same for the changed alerts, on `hune_alerts` (22.13).
 7. Return the changes.
 
 A change on one instance is visible on the other instances after at most `poll_interval` plus the time of the poll. Every panel query carries the etag of its dashboard. Thus a page that shows an old version gets 409 and loads the new version (3.13).
@@ -4084,6 +4136,7 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 4. CI runs the common tests (5.34) on a volume in a temporary directory and on PostgreSQL 15 and 18 in containers. It runs the tests of 5.35 on the volume and the tests of 5.36 on PostgreSQL.
 5. A common test MUST pass on both backends. A failure on one backend fails the job.
 6. The tests use small fixtures. The fixture of 4.40 is one of them.
+7. Each common test runs for each document kind: dashboard and alert (22.14). Section 32 gives the cases of the alerts.
 
 ### 5.34 Conformance suite: common tests
 
@@ -4184,12 +4237,12 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 
 | Id | Test | Pass criterion |
 |---|---|---|
-| SP-01 | The open of the store on an empty database | `NoSchema`. The message says that a start of `serve`, `import` or `copy-store` with a binary of schema number 3 makes the schema. It names no command. |
+| SP-01 | The open of the store on an empty database | `NoSchema`. The message says that a start of `serve`, `import` or `copy-store` with a binary of schema number 4 makes the schema. It names no command. |
 | SP-02 | A binary of schema number 4 on schema 3; N of 7 with K' of 3; N of 7 with K' of 7 | `SchemaOlder` with the numbers; the open works; `SchemaNewer`, and the schema work refuses with "outside the window" and the numbers |
 | SP-03 | Database encoding `SQL_ASCII` | The open gives `Encoding`. The schema work refuses with the key `storage.postgres.database`. Both messages say "database encoding is SQL_ASCII; Hune needs UTF8". |
-| SP-04 | The schema work on an empty database, two times | The first run writes the plan (from 0, to 3) and `created`. The second run writes the plan (from 3) and `current`. The application role reads `hune_schema` and has the four rights on the three other tables. The open works. |
+| SP-04 | The schema work on an empty database, two times | The first run writes the plan (from 0, to 4) and `created`. The second run writes the plan (from 4) and `current`. The application role reads `hune_schema`, has the four rights on the three other tables, and has the rights of 26.7 on the twelve tables of step 4. The open works. |
 | SP-05 | Two schema works at the same time on an empty database with a slow base; a session that holds the schema lock | Exactly one `created` and one `current`. With the held lock: a temporary error with SQLSTATE `55P03` after the lock timeout. After the release, the work ends. |
-| SP-06 | A step that fails (a division by zero in step 4) | A refusal that names step 4 and the SQLSTATE `22012`. The version stays 3 and the table of the step does not exist. The next run applies a good step 4. |
+| SP-06 | A step that fails (a division by zero in step 5) | A refusal that names step 5 and the SQLSTATE `22012`. The version stays 4 and the table of the step does not exist. The next run applies a good step 5. |
 | SP-07 | Direct inserts that break a `CHECK` (bad uid, bad etag, document of 4 MiB plus 1 byte, `delete` with a document, bad kind, message of 501 characters) | PostgreSQL refuses each one with SQLSTATE `23514`. A document of exactly 4 MiB works. |
 | SP-08 | Delete a folder with a dashboard | The foreign key gives `FolderNotEmpty`. A direct delete gives a SQLSTATE of class `23`. |
 | SP-09 | PostgreSQL down at start, then available | The open waits and tries again, not ready. It does not stop. Then it opens and the catalog loads. |
@@ -4203,10 +4256,10 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-17 | The open of `serve` with the owner role, a member of it, a member with `NOINHERIT`, and a superuser | `RoleRefused` with the message of 5.29, step 6, each time. The application role starts. A command that is not `serve` opens with the owner role. |
 | SP-18 | The open with a wrong password; with an absent database; with a wrong CA; on a node in recovery, then on a primary | Permanent errors three times; for the last case, the open waits and then starts |
 | SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load`, `poll` and `get` give an invalid entry with one error `not_permitted` that names the column. A write on the row gives `Conflict`. |
-| SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 3, no step, a valid LSN) and `created`. The version row is 3 and 3. The owner role owns the tables. The application role opens the store. |
-| SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 3 | The schema and the version row do not change. The grants run again. |
+| SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 4, no step, a valid LSN) and `created`. The version row is 4 and 3. The owner role owns the tables. The application role opens the store. |
+| SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 4 | The schema and the version row do not change. The grants run again. |
 | SP-22 | `older_store_with_rows_is_upgraded`: a store that the released SQL made, at schema 1 and at schema 2, with rows | The plan lists the steps. One `migrated` for each step. The rows keep their bytes. The catalog and the grants equal those of a new store. |
-| SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 and 2 and of step 3 |
+| SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 to 3 and of step 4 |
 | SP-24 | `newer_version_inside_the_window_is_current_without_grants`: an old binary on N of 4 with K' of 3 | `plan` and `current` (`binary` 3). The schema, the version row and the grants do not change. The old binary opens the store. A binary of schema 4 runs the grants. |
 | SP-25 | `outside_the_window_is_refused`: N of 5 with K' of 4 | The work refuses with the key `storage.postgres.database` and gives N, K' and M. The open gives `SchemaNewer`. The rows do not change. |
 | SP-26 | `partial_schema_is_refused`: tables with no `hune_schema`; `min_reader` null at N of 3; a missing table; a missing version row | Each case is a refusal that says "partial Hune schema". The work repairs nothing. |
@@ -4228,7 +4281,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-42 | `the_application_role_cannot_do_ddl`: `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE` and a write to `hune_schema` | Each statement fails with SQLSTATE `42501` |
 | SP-43 | `extension_objects_are_not_user_objects`: `citext` and `hstore` in the schema `public` | The work makes the schema. A second run finds it current. |
 | SP-44 | `grants_are_the_exact_list` | `PUBLIC` has no right on the schema. A foreign role loses its right on a table. The application role has exactly its list, and `hune_schema` is `SELECT` only. The default privileges and the column rights are gone. |
-| SP-45 | `the_dml_of_the_previous_schemas_runs_on_the_new_schemas`: the compat test | The DML fixtures of schema 2 and schema 3 run as the application role on schema 3, and on a schema 4 that an expand-only step made. They also run on schema 2. |
+| SP-45 | `the_dml_of_the_previous_schemas_runs_on_the_new_schemas`: the compat test | The DML fixtures of the schemas 2, 3 and 4 run as the application role on schema 4, and on a schema 5 that an expand-only step made (26.17). They also run on schema 2. |
 | SP-46 | `the_dml_run_fails_when_a_column_changes_its_type` | The compat run fails when a column changes its type |
 | SP-47 | `check_schema_lock_wait_is_temporary`: a DDL waits behind a long reader and the read of `check_schema` waits behind the DDL | A wait, not a refusal. The process does not stop. |
 | SP-48 | `open_lock_wait_is_temporary`: the same wait at the open | `Temporary` |
@@ -4249,7 +4302,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-63 | `p3_the_acl_of_the_database_is_the_exact_list` | The application role has `CONNECT` only. A foreign role has no right. `PUBLIC` has no `TEMPORARY` and no `CONNECT`. |
 | SP-64 | `p3_a_large_object_is_a_user_object` | A large object makes a database not empty, and it is foreign beside a Hune schema |
 | SP-65 | `p4_a_revoke_without_authority_does_not_pass`: the owner role is a member of the owner of the schema `public` without `INHERIT` | The start is refused and the work makes nothing |
-| SP-66 | `p5_a_second_start_runs_no_grant_on_the_tables` | The `xmin` and the ACL of the four tables stay the same. The application role keeps its list. |
+| SP-66 | `p5_a_second_start_runs_no_grant_on_the_tables` | The `xmin` and the ACL of the sixteen tables stay the same. The application role keeps its list. |
 | SP-67 | `p5b_a_right_that_a_peer_gave_is_given_again_by_the_owner` | After the start, the application role has exactly its list, and the owner role gave each right |
 | SP-68 | `p6_each_kind_of_foreign_object_is_refused_and_named` | Each kind makes an empty database not empty, and is refused beside a Hune schema. The message names it. |
 | SP-69 | `p6_a_hune_table_that_has_been_changed_is_refused`: a trigger, a rule, a policy, a row security flag, an extra column, a changed default | A refusal that names the change |
@@ -4257,7 +4310,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-71 | `p6_an_old_binary_inside_the_window_refuses_a_trigger_and_allows_a_newer_column` | The old binary allows the newer column, and it refuses a trigger, a rule and a policy |
 | SP-72 | `p6_an_extension_of_an_untrusted_role_makes_its_objects_foreign` | The extension and its objects are foreign. Only an extension of a superuser does not count. |
 | SP-73 | `p6_a_foreign_trigger_cannot_join_the_version_table_during_the_run`: a foreign role with `TRIGGER` on `hune_schema` | The trigger waits for the commit. It cannot run in the write of the version. |
-| SP-74 | `the_fingerprint_constants_match_real_databases` | Each constant of the fingerprints equals the fingerprint of a real database of schema 1, 2 and 3 |
+| SP-74 | `the_fingerprint_constants_match_real_databases` | Each constant of the fingerprints equals the fingerprint of a real database of schema 1, 2, 3 and 4 |
 | SP-75 | `p7_a_name_with_control_characters_is_escaped_in_the_message` | The message holds no line end and no escape sequence |
 | SP-76 | `p8_the_owner_session_and_the_pool_work_with_tls_and_channel_binding` | The start works with the right CA, and the sessions show TLS |
 | SP-77 | `p9_the_lock_wait_names_the_holder` | The temporary error names the pid and the role of the holder |
@@ -4282,10 +4335,10 @@ The unit tests of the crate `hune-store` check the lints and the DML fixtures: `
 3. Open the target; a volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner block of its file, as `serve` does. It makes the schema in an empty database and upgrades an older one. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. The checks of 5.29 follow.
 4. Read the folders and the current entries of the source. When one is invalid, print the list and stop with exit code 1. Nothing is written.
 5. Call `import_begin` on the target. When the target is not empty, stop with exit code 1.
-6. Copy the folders. Then copy the record of each uid: its versions from the lowest number to the highest, and its current document.
+6. Copy the folders. Then copy the record of each kind and uid (22.20). The record holds its versions from the lowest number to the highest, and its current document.
 7. Commit. A PostgreSQL target commits one transaction. A volume target has its files in place.
 8. Verify: read both stores again and compare each folder, each version (metadata and bytes) and each current document. A difference stops the command with exit code 1.
-9. Print the counts of folders, dashboards and versions. Exit with code 0.
+9. Print the counts of folders, dashboards, versions, alerts and alert versions (22.20). Exit with code 0.
 
 A dashboard without a folder stays without a folder in a PostgreSQL target: `folder_id` is null (5.24, item 7).
 
@@ -4299,7 +4352,7 @@ After a failure, a volume target can hold a partial copy. The message says so, a
 2. A PostgreSQL source reads in one transaction at `REPEATABLE READ` (5.27). The export is a consistent copy at one instant.
 3. A volume source is read without the lock, so `serve` can run. For each uid, the export lists the versions, reads them, reads the current file, then lists the versions again. When the two lists differ, it reads the uid again. After 3 attempts, it stops with exit code 1.
 4. The source can hold an invalid folder or an invalid current document. Then the export prints the list and stops with exit code 1 before it writes.
-5. The export writes the files through the volume backend (3.4, R4). It writes each folder with its canonical `_folder.json`, and each current document. It writes each version as `.history/<uid>/<n>.json` and `<n>.meta.json`, or as `<n>.meta.json` only for a version without bytes (5.11, rule 2). It writes no `.hune/`.
+5. The export writes the files through the volume backend (3.4, R4). It writes each folder with its canonical `_folder.json`, and each current document. It writes each version as `.history/<uid>/<n>.json` and `<n>.meta.json`, or as `<n>.meta.json` only for a version without bytes (5.11, rule 2). It writes no `.hune/`. It writes each alert and each alert version as 22.20 gives.
 6. It prints the counts and exits with code 0.
 
 The export format is the volume layout of 5.9 to 5.11. The directory is a valid volume root: `serve` can use it, and `hune import` reads it. The bytes of each file equal the stored bytes. The export of one document in the editor gives the canonical bytes of that document (section 10).
@@ -4309,7 +4362,7 @@ The export format is the volume layout of 5.9 to 5.11. The directory is a valid 
 `hune import -c <file> --from <dir>` reads a volume layout into the empty store of the configuration.
 
 1. Read `<dir>` with the rules of a read-only volume (5.10 to 5.12). The source takes no lock and follows no symbolic link.
-2. Check everything before any write. Each folder is valid. Each current document is valid with the uid of its file. Each metadata file is valid (5.11). The SHA-256 of each `<n>.json` equals its `etag`.
+2. Check everything before any write. Each folder is valid. Each current document is valid with the uid of its file. Each alert and each alert version passes the class S checks (22.5, 22.20). Each metadata file is valid (5.11). The SHA-256 of each `<n>.json` equals its `etag`.
 3. When a check fails, print all errors and stop with exit code 1. Nothing is written.
 4. Open the target. A PostgreSQL target runs the schema work of 5.28 with the owner block of the configuration, as `serve` does. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. Then it does the checks of 5.29. A volume target takes the lock.
 5. Call `import_begin`. When the target is not empty, stop with exit code 1.
@@ -4320,7 +4373,7 @@ The import keeps all versions, also when a uid has more than `history_keep` vers
 
 ### 5.40 `hune restore`
 
-`hune restore -c <file> --uid <uid> [--version <n>]` restores a deleted dashboard.
+`hune restore -c <file> --uid <uid> [--version <n>]` restores a deleted dashboard. `hune restore -c <file> --alert <uid> [--version <n>]` restores a deleted alert with the same steps (22.20).
 
 1. Read and check the file. Open the store. On a volume, the command takes the lock, so `serve` MUST be stopped. On PostgreSQL, the command restores data only. It never makes or changes the schema (5.29).
 2. When the uid has a current dashboard, stop with exit code 1: `the dashboard exists; restore a version in the editor`.
@@ -4334,27 +4387,27 @@ An error of 5.4 stops the command with exit code 1 and the error text. A dashboa
 
 | Backend | Backup | Restore |
 |---|---|---|
-| Both | `hune export -c <file> --to <dir>`, for example each day from a job. Keep `<dir>` with the other backups. | Stop the writers. Run `hune import -c <file> --from <dir>` into an empty store. |
+| Both | `hune export -c <file> --to <dir>`, for example each day from a job. Keep `<dir>` with the other backups. The export holds the alert documents, not the state of the alert module (22.21). | Stop the writers. Run `hune import -c <file> --from <dir>` into an empty store. |
 | Volume | A file copy of the root (for example `rsync -a`, a file system snapshot, or a git commit). Each write is a rename, so each file of a live copy is complete. Stop `serve` to get a copy of the whole root at one instant. | Stop `serve`. Copy the files back with the owner 65532 and the modes of 5.20. Start `serve`. |
-| PostgreSQL | The backups of CloudNativePG: base backup and WAL archive | The recovery of CloudNativePG into a new cluster. Then start `serve`, which does the schema work (5.28) and checks the window (5.29). |
+| PostgreSQL | The backups of CloudNativePG: base backup and WAL archive. They hold the documents and the state of the alert module (22.20). | The recovery of CloudNativePG into a new cluster. Then start `serve`, which does the schema work (5.28) and checks the window (5.29). |
 
 1. The operator schedules `hune export` each day, for example with a Kubernetes CronJob. Section 17 gives no CronJob manifest.
 2. CI runs a restore drill: export, import into the other backend, export again, byte equality (SC-44 and section 16).
 3. Each restore procedure is a manual step of the operator.
 4. Make a backup before a release that has a schema step. The release notes mark such a release with "schema step k". No step goes down, so the restore of this backup is the way back to the older schema.
-5. `hune restore` (5.40) restores a deleted dashboard only. It never restores a schema.
+5. `hune restore` (5.40) restores a deleted dashboard or a deleted alert only. It never restores a schema.
 
 ### 5.42 The stores of the process
 
 A file names one store or more. Each block `storage.volume "<id>"` is one volume store. The block `storage.postgres` is the PostgreSQL store. The type `Stores` of `hune-store` holds them behind the `Store` trait (5.3).
 
 1. The primary store is the store with `primary = true`. Exactly one store has it. It is the only store that accepts a write, and the only store that has history.
-2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `storage.read_only = true`, no store accepts a write and Hune publishes neither action.
+2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `alerting.enabled = true`, it also publishes the alert actions (27.2). With `storage.read_only = true`, no store accepts a write and Hune publishes neither action.
 3. The id of a volume store is its label. The id of the PostgreSQL store is `postgres`. A volume cannot have the label `postgres`.
 4. Each other store is read-only. A read-only volume takes no lock and writes no file (5.19). A read-only PostgreSQL store sends no write of a document to the database. The schema work of 5.28 still runs for it.
 5. A write whose target is in a read-only store returns `ReadOnly`. The target is the store of the folder or of the uid. A move needs the primary store for the dashboard and for the target folder.
 6. The content of the primary store shows at the root of the page. Each read-only store shows as one root folder. The `title` of the store is the name of this folder, and the folders of the store are below it.
-7. A folder id is unique across all stores. A dashboard uid is unique across all stores. The title of a read-only store is not the title of a folder of the primary store. A `create_folder` or a `rename_folder` with such a title returns `Exists`.
+7. A folder id is unique across all stores. A dashboard uid is unique across all stores. An alert uid is unique across all stores too, and the two kinds are two name spaces (22.9, 22.12). The title of a read-only store is not the title of a folder of the primary store. A `create_folder` or a `rename_folder` with such a title returns `Exists`.
 8. Only the primary store has history. `history` of a dashboard of a read-only store gives an empty list. `version` gives `VersionNotFound`. The API does not offer these calls for such a dashboard (6.17).
 9. Each store has its own period of poll. The poller wakes at the shortest period, and `Stores` polls a store when its period has passed.
 10. A command of the command line works on the primary store only.
@@ -4365,15 +4418,15 @@ A file names one store or more. Each block `storage.volume "<id>"` is one volume
 The start stops with exit code 1 in each of these cases. The message names the store, and the file or the ids, and the reason.
 
 1. A volume store breaks a rule of 5.21.
-2. A file of a volume cannot be read, or it breaks the format. This holds for a dashboard file, a folder file and a uid that is twice in the volume. This rule applies to the primary volume too.
-3. A read-only store has no dashboard. The primary store can be empty, so a person can create the first dashboard.
+2. A file of a volume cannot be read, or it breaks the format. This holds for a dashboard file, a folder file and a uid that is twice in the volume. With `alerting.enabled = true`, it also holds for an alert file (22.12). This rule applies to the primary volume too.
+3. A read-only store has no dashboard and no alert. The primary store can be empty, so a person can create the first dashboard.
 4. A folder id exists in two stores.
-5. A dashboard uid exists in two stores.
+5. A dashboard uid or an alert uid exists in two stores.
 6. A folder of the primary store has the title of a read-only store.
 7. A label, a path or a title that two stores share, and two paths where one holds the other (section 13).
 8. The file has no primary store and no `storage.read_only = true`, or it has two or more primary stores, or it has both (13.14, C10).
 
-A foreign entry in a volume stays a data error: Hune ignores it and writes `store.entry_ignored` (5.10). The PostgreSQL store keeps a row that is not valid as an invalid entry (5.8, rule 5). Hune writes one line `store.loaded` for each store, with its label, its folders, its dashboards and its invalid entries.
+A foreign entry in a volume stays a data error: Hune ignores it and writes `store.entry_ignored` (5.10). The PostgreSQL store keeps a row that is not valid as an invalid entry (5.8, rule 5). Hune writes one line `store.loaded` for each store, with its label, its folders, its dashboards, its alerts and its invalid entries.
 
 After the start, a folder id or a uid that a second store adds is not taken. The catalog keeps the entry of the store that holds the id, and Hune writes `store.rescan_rejected`.
 
@@ -4381,7 +4434,7 @@ After the start, a folder id or a uid that a second store adds is not taken. The
 
 At start, each file of a volume is valid (5.43). After the start, a person or a tool can change a file, for example with `git pull`.
 
-1. When a file becomes not valid, the catalog keeps the last valid state of the dashboard. A folder file follows the same rule.
+1. When a file becomes not valid, the catalog keeps the last valid state of the dashboard or of the alert. The leader runs the last valid state of an alert (22.12). A folder file follows the same rule.
 2. Hune writes the log line `store.rescan_rejected` one time for each change of the file. The line holds the store, the path and the reason. It stays in the log: the API never gives it.
 3. The API gives the member `stale` with the code `file_invalid` for this dashboard (section 6). The page shows a warning. Each subject that can read the dashboard sees the member.
 4. A file that is new and not valid has no last valid state. The catalog ignores it, and Hune writes the log line one time.
