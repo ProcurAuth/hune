@@ -46,6 +46,10 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - In the mode `authzen`, the action document has the types `alert` and `channel` and the actions `alert.read`, `alert.write`, `alert.control` and `channel.notify` (27.5). `alert.write` is in it only with a PostgreSQL primary store (27.2). A save needs `source.query` on each source and `channel.notify` on each channel of the alert, and refuses an answer for `source.query` with a ceiling (27.7). The options route has the types `alert` and `channel` (27.15). `GET /api/session` has the member `alerting` (30.18).
 - A link of a document can start with `./`. Such a link is relative to the root of Hune, so it works under each path prefix (4.23, rule 5). A text panel accepts the same links (9.19b).
 
+### Fixed
+
+- A write of a folder (create, rename or delete) removed the folders of each read-only store from the catalog until their next poll. The list of folders, the list of dashboards and the alerts page then did not show them for up to one poll interval. The catalog now keeps them.
+
 ## 0.6.2 - 2026-12-02
 
 This release fixes the findings of an audit of the interface of 0.6.1: accessibility, small screens, print, forced colours and the style sheets. The treemap also takes the look of the size map of ClickHouse Dash. The update needs no change of the configuration file and no change of a document.

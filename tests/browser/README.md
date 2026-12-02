@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B602 of section 16.10. It also runs B786 of 32.17. It uses the real `hune` binary and a real ClickHouse. The suite has 414 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B602 of section 16.10. It also runs the cases B700 to B794 of the alert pages (32.17). It uses the real `hune` binary and a real ClickHouse. The suite has 506 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
@@ -13,7 +13,8 @@ Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, o
 - For a run in Firefox (optional): Firefox at `/usr/bin/firefox-esr` (set `FIREFOX` to use another path). Firefox 153 ESR gives WebDriver BiDi, and no other file is needed. See "Run in Firefox".
 - Docker with the image `clickhouse/clickhouse-server:26.8.34.13` in the local cache. Set `DOCKER` to use another command.
 - For the cases B44, B45 and B135: the local image `postgres:18`. B135 mixes a PostgreSQL source and a ClickHouse source in one panel.
-- For the cases B26, B573 and B786: the local image `postgres:18`. The server of these cases has a PostgreSQL store and the alert module on.
+- For the cases B26, B573 and B700 to B794: the local image `postgres:18`. The servers of these cases have a PostgreSQL store and the alert module on.
+- For the cases B700, B711, B713, B714, B720, B754, B767, B773 and B774: the tools of ProcurAuth (see below). These cases use the server `alertsaz` in the mode `authzen`. Without the tools, the runner reports them as `skip`.
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
 - For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
 - For the cases B510 to B515: the image of the line `prometheus` of `tests/images.lock` in the local cache. A Prometheus source needs no feature of the build.
@@ -69,14 +70,14 @@ Build the binary of the copy again after each change in `web/` or in the Rust co
 1. It starts a ClickHouse container with the name `hune-test-browser-ch-<pid>`. The port is bound to 127.0.0.1. The seed data come from `tests/fixtures/clickhouse/init.sql`.
 2. It makes one volume for each server under `target/browser/`. The folder `transit` holds the dashboard `nodes`. A volume holds no file that is not valid, because the start stops for such a file.
 3. It writes a configuration from `hune print-reference --format hcl --profile local`. It sets the ports, the volume, the ClickHouse URL and the password file. It removes the `tls` block. It adds the source `zdown`, which is always down.
-4. It starts two servers: one with a primary volume and one with no primary store. When the run selects B26, B573 or B786, it also starts the server `prefix` behind the strip proxy (see below). Each server sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
+4. It starts two servers: one with a primary volume and one with no primary store. When the run selects B26, B573 or B786, it also starts the server `prefix` behind the strip proxy (see below). When the run selects an alert case, it also starts the alert servers (see "The alert cases"). Each server sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
 5. It starts one Chrome and drives it with the DevTools protocol. Each case has its own browser context.
 6. It runs the cases. A case fails on a console error, an uncaught exception or a CSP violation, unless the case provokes it on purpose.
 7. It stops the servers with SIGTERM, removes the container and kills Chrome. This also happens when a case fails or when you press Ctrl+C.
 
 The cases B26, B573 and B786 test Hune under two path prefixes at the same time (6.1, 6.25, 12.6a). Hune has no key for a prefix. The module `lib/prefix.mjs` starts these parts:
 
-- A disposable PostgreSQL 18 with the name `hune-test-browser-pg-<pid>-prefix`. Its port is bound to 127.0.0.1. It has the owner role and the application role of 5.25, and an empty database `hune`.
+- The PostgreSQL 18 of the stores (`lib/store_pg.mjs`), with the name `hune-test-browser-pg-<pid>-store`. Its port is bound to 127.0.0.1. It has the owner role and the application role of 5.25. The server `prefix` gets the empty database `hune_prefix`.
 - A server with this database as the primary store, the seed volume as a read-only store, and the alert module on (C90). `alerting.public_url` names the proxy and `/hune`.
 - The strip proxy of `lib/strip_proxy.mjs`: a small `node:http` server. It removes the prefix `/hune/` or `/grafana/` and sends the rest of the request to the server, with the header `Host` unchanged. The address with the prefix and no final `/` gets 301. Another path gets 404, and the proxy writes it to its log `outside`.
 
@@ -85,6 +86,19 @@ The server `prefix` of a case is the view under `/hune/`, and the server `grafan
 - B26: the list, a dashboard, the panel editor and the alerts page under each prefix. A create under `/grafana/` gives the relative `Location` and shows in the list under `/hune/`.
 - B573: the history of the page under `/hune/`. The case opens the panel view, the panel editor, the history and the settings. It uses the brand link, the selector, "Back", "Forward" and a reload of each address. A dashboard link `./d/<uid>` stays under each prefix. The page "This address does not exist." at depth 3 loads its style sheet and its icons.
 - B786: the alerts page, the builder of a new alert, Settings > Channels, "Back", "Forward" and a reload under each prefix.
+
+## The alert cases
+
+The cases B700 to B794 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
+
+- `lib/fake_channels.mjs`: the fake receivers of the four channels. One `node:http` server gets the types `portal` and `webhook` (`plain_http = true`). One `node:https` server gets `telegram` and `discord`, with the synthetic certificate of `crates/hune-source/tests/fixtures/tls/`. `alerting.ca_file` names its CA. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`.
+- `lib/alert_fixture.mjs`: the alerts of the fixture in the folders `api`, `db`, `ingest` and `web`. Their values come from the ClickHouse table `analytics.alert_metric`, so a case changes a state with one insert (`setValues`). The two volume alerts are the files of `tests/fixtures/alerts/browser/reports/`.
+- `lib/alerts.mjs`: the alert servers, the seed and the API helper of the alert routes. The server `alerts` has a PostgreSQL primary store, the seed volume as a read-only store and `alerting.min_interval = "5s"`. The server `alertsro` has `storage.read_only = true` and `alerting.postgres` (B794). The server `alertsaz` is in the mode `authzen`, with the policy `alertPolicy`.
+- `lib/alert_h.mjs`: the page helpers. They read the hooks of 32.16 (`data-chart`, `data-spans`, `data-runs`), the notices and the tooltips.
+- `lib/a11y_scan.mjs`: the scan of B779 and B780 in the browser. It checks the names, the ids, the references, the header cells, the contrast, the size of the targets and the focus rings. The repository has no copy of axe-core, so B780 runs this scan in its place.
+- `lib/tcp_proxy.mjs`: the proxy of B776. It cuts the connections of one server to PostgreSQL.
+
+The runner seeds the server `alerts` before the first case: the folders, the alerts and the states of the fixture. The states are `Firing`, `Error`, `Disabled`, in breach, back to normal, silenced, and a failed run with `keep_state`. The runs are real, so a case checks a text with a time by its form. A case that changes a state makes alerts of its own in a folder of its own and removes them at its end.
 
 The cases B28 to B35 test the entry redirect of the list page (9.7). Each case starts a server with its own volume. The volumes hold 0, 1 (in a folder or not) or 2 or more dashboards. Other cases use one item that is not valid, a lost access (an injected `403`), or a search text `q`. B35 tests the mode `authzen` with the subjects `solo`, `nobody` and `reader`.
 
@@ -193,6 +207,8 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `lib/authzen.mjs` | The mode `authzen` of B23: keys, tokens, the policy of `fake-pdp`, and its start and stop. |
 | `lib/strip_proxy.mjs` | The strip proxy of B26, B573 and B786: it removes each prefix of a list and sends the rest of the request to one Hune (12.6a). |
 | `lib/prefix.mjs` | The server `prefix`: its PostgreSQL store, its configuration with the alert module on, and the proxy under `/hune/` and `/grafana/`. |
+| `lib/store_pg.mjs` | The PostgreSQL 18 of the stores and of the alert state: one container, one database for each server. |
+| `lib/alerts.mjs`, `lib/alert_fixture.mjs`, `lib/alert_h.mjs`, `lib/fake_channels.mjs`, `lib/a11y_scan.mjs`, `lib/tcp_proxy.mjs` | The alert cases (see "The alert cases"). |
 | `lib/docs.mjs` | Builders of synthetic dashboard documents. |
 | `lib/preview_fixtures.mjs` | A fixture dashboard with one panel of each of the 19 queried types, on the seed table. |
 | `lib/preview_measure.mjs` | The measurement harness of the previews: probes, comparison by tolerance class, table. See "Measure the previews". |
@@ -238,6 +254,13 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/json_view.mjs` | The cases B240, B270 and B271: the JSON view of the edit mode, its colours and their contrast, the marks of the gutter, the revert, the full height at four sizes and the caps of the colour layer; the look of VS Code (the palettes, the selection, the scroll bar); the band of the caret line, the boxes of the brackets, the guides and the wavy line of an error |
 | `cases/editor_a.mjs`, `cases/editor_b.mjs` | The cases B16 to B22 and B230: the editor, conflict, history, import and export, delete, no editing, the id of a new folder. |
 | `cases/misc.mjs` | The cases B14 and B15: the scripted accessibility audit. |
+| `cases/alerts_page.mjs` | The cases B700 to B722, B787 and B793: the addresses, the header, the band, the filters, the group cards and the alert cards (30a.2 to 30a.7). |
+| `cases/alerts_actions.mjs` | The cases B714 and B723 to B728: Disable and Enable, the silences and the title row (30a.6 to 30a.8, 30a.17). |
+| `cases/alerts_workspace.mjs` | The cases B729 to B732 and B766 to B768: the chart of the workspace, the strip, the lane and the tab History (30a.8, 30a.16). |
+| `cases/alerts_builder.mjs`, `cases/alerts_builder2.mjs` | The cases B733 to B739, B741 to B765, B775, B783, B789, B790 and B792: the tab Builder (30a.9 to 30a.15). |
+| `cases/alerts_channels.mjs` | The cases B769 to B772: Settings > Channels and the page of a channel (30a.18). |
+| `cases/alerts_access.mjs` | The cases B754, B773, B774 and B794: the subjects of the mode `authzen` and the read-only deployment (30a.19). |
+| `cases/alerts_a11y.mjs` | The cases B776, B778 to B785, B788 and B791: PostgreSQL away, the widths, the themes, the keys, the scan, hostile texts and the errors of actions (30a.19 to 30a.21). |
 | `cases/authzen.mjs` | The case B23: the mode `authzen` with `fake-pdp`. |
 | `cases/shell.mjs` | The cases B49 to B54: the header bar, the theme button and the version line. |
 | `cases/zoom.mjs`, `cases/flash.mjs` | The case B55 (browser zoom), and the cases B58 and B59 (one stable render, fixed button sizes). |
