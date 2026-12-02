@@ -96,6 +96,8 @@ export function createWorkspace(S, hash) {
     }
     row.append(acts);
     top.append(row);
+    // A new alert has no state: its title row shows only for the question of a leave (30a.15).
+    top.hidden = isNew && ask === null;
     if (!isNew) {
       append(top, [lineNode(lineFor(it), "ws__rec"), escalationNode(S, it), marksNode(S, it, wordIncident(it))]);
     }
@@ -171,7 +173,7 @@ export function createWorkspace(S, hash) {
       return;
     }
     const body = el("div", { class: "ws-chart__body" });
-    const key = el("div", { class: "legend-row chartCore__legend", dataset: { testid: "alert-key" } });
+    const key = el("div", { class: "legend-row", dataset: { testid: "alert-key" } });
     chart = createChart(S.set, {
       testid: "alert-chart",
       lane: true,

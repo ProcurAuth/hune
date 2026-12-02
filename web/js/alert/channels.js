@@ -74,7 +74,7 @@ function warnings(S) {
 
 function warningList(list) {
   const ul = el("ul", { class: "chw" });
-  for (const w of list) ul.append(el("li", { class: `notice notice--${w.level === "info" ? "info" : w.level} callout chw__i` }, icon(w.level === "info" ? "info" : w.level === "error" ? "error" : "warning", 16), el("span", { class: "callout__text", text: w.text })));
+  for (const w of list) ul.append(el("li", { class: `callout${w.level === "info" ? "" : ` callout--${w.level}`} chw__i` }, icon(w.level === "info" ? "info" : w.level === "error" ? "error" : "warning", 16), el("span", { class: "callout__text", text: w.text })));
   return ul;
 }
 

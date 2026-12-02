@@ -419,7 +419,7 @@
 /* The list of the channels (a table, role table): one row for each channel. The column of the buttons has a fixed width, so the head and each row
    have the same columns. A narrow list (under the sum of the smallest columns) shows each row as a small card with the names of its cells. */
 .chl { container-type: inline-size; overflow: hidden; }
-.chl__head, .chl__row { display: grid; grid-template-columns: minmax(calc(var(--space-80) * 2 + var(--space-24)), 1.1fr) minmax(calc(var(--space-80) * 2), 1.3fr) minmax(calc(var(--space-80) * 2), 1fr) minmax(calc(var(--space-80) * 2), 1.2fr) minmax(calc(var(--space-80) * 2), 1fr) calc(var(--space-80) * 2 + var(--space-40)); align-items: center; column-gap: var(--space-16); padding: var(--space-8) var(--space-12); }
+.chl__head, .chl__row { display: grid; grid-template-columns: minmax(calc(var(--space-80) * 2 + var(--space-24)), 1.1fr) minmax(calc(var(--space-80) * 2), 1.3fr) minmax(calc(var(--space-80) * 2), 1.2fr) calc(var(--space-80) + var(--space-8)); align-items: center; column-gap: var(--space-16); padding: var(--space-8) var(--space-12); }
 .chl__head { padding-block: var(--space-6); border-bottom: 1px solid var(--border); border-left: 3px solid transparent; background: var(--thead-bg); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .chl__row { border-top: 1px solid var(--dt-divider); border-left: 3px solid transparent; font-size: var(--fs-sm); }
 .chl__head + .chl__row { border-top: 0; }
@@ -784,5 +784,9 @@
 .ws-tp[hidden], .ws-builder[hidden] { display: none; }
 .swmenu .menu__item[disabled] { color: var(--muted); }
 .ws-chart__head > .ws-facts { margin-left: auto; }
-/* The list of the channels has four columns: Channel, Used by, Last send and the actions. */
-.chl__head, .chl__row { grid-template-columns: minmax(calc(var(--space-80) * 2 + var(--space-24)), 1.1fr) minmax(calc(var(--space-80) * 2), 1.3fr) minmax(calc(var(--space-80) * 2), 1.2fr) calc(var(--space-80) + var(--space-8)); }
+/* The key under the chart of the workspace wraps on several lines on a narrow screen. */
+.ws-chart .legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); margin-top: var(--space-8); }
+.ws-chart .legend-row .chartCore__legendItem { display: inline-flex; align-items: center; gap: var(--space-6); font-size: var(--fs-sm); }
+.ws-chart .legend-row i.lg { display: inline-block; width: var(--icon-sm); height: var(--space-4); border-radius: var(--r-pill); }
+.ws-tab[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.ws__top[hidden] { display: none; }

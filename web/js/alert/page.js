@@ -244,6 +244,16 @@ function createPage(ctx) {
     if (attention) more.append(el("span", { class: "hmore__dot", "aria-hidden": "true" }));
     more.addEventListener("click", () => openMenu(more, [{ label: "Settings", icon: "settings", href: "alerts#channels", testid: "alerts-settings", onSelect: () => leaveTo("channels") }], { align: "end", gap: 8 }));
     header.setMore(more);
+    syncPlace();
+  }
+
+  // The h1 of each page names it for assistive technology. When the selector of the header is hidden or cuts the name, the h1 shows the name
+  // on the screen (9.6, 30a.8).
+  function syncPlace() {
+    const sel = document.querySelector("[data-testid='header-switcher']");
+    const text = sel && sel.querySelector(".selector__text");
+    const cut = !sel || sel.offsetParent === null || (text && text.scrollWidth > text.clientWidth + 1);
+    stack.classList.toggle("no-place", Boolean(cut));
   }
 
   /** The count of the channels whose last send failed, and of the names of `notify` that hune.hcl does not have (30a.3). */
@@ -396,6 +406,7 @@ function createPage(ctx) {
       showView();
       schedule();
       window.addEventListener("hashchange", onHash);
+      window.addEventListener("resize", syncPlace);
       document.documentElement.setAttribute("data-hune-view", "alerts");
     },
     api: {
@@ -410,6 +421,7 @@ function createPage(ctx) {
         destroyed = true;
         clearInterval(refreshTimer);
         window.removeEventListener("hashchange", onHash);
+        window.removeEventListener("resize", syncPlace);
         if (other) other.destroy();
         if (listView) listView.destroy();
         S.set.destroy();
