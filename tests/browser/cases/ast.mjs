@@ -1435,11 +1435,12 @@ async function runB176(t) {
 // B177
 
 /** What the tool row has: the hooks of 9.29 and the attributes of the text area. */
+// The text area can name more than one element in aria-describedby: the key list, and the error line of its form (a cycle of variables).
 async function toolRow(p) {
   return p.eval(`(() => {
     const has = (id) => !!document.querySelector('[data-testid="' + id + '"]');
     const i = document.querySelector('[data-testid="sql-input"]');
-    return { hooks: ["sql-format", "sql-unfold-all", "sql-undo-format", "sql-status", "sql-info", "sql-keys", "sql-folded", "sql-block"].map(has), describedby: !!document.getElementById(i.getAttribute("aria-describedby")), keyshortcuts: !!i.getAttribute("aria-keyshortcuts"), formatVisible: document.querySelector('[data-testid="sql-format"]').getBoundingClientRect().height > 0 };
+    return { hooks: ["sql-format", "sql-unfold-all", "sql-undo-format", "sql-status", "sql-info", "sql-keys", "sql-folded", "sql-block"].map(has), describedby: (() => { const ids = (i.getAttribute("aria-describedby") || "").split(" ").filter(Boolean); return ids.length > 0 && ids.every((id) => !!document.getElementById(id)); })(), keyshortcuts: !!i.getAttribute("aria-keyshortcuts"), formatVisible: document.querySelector('[data-testid="sql-format"]').getBoundingClientRect().height > 0 };
   })()`);
 }
 
