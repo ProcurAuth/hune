@@ -917,8 +917,8 @@ async fn sec_a_f7_the_list_of_silences_ends_a_page_at_the_bound_of_200_questions
     plan.extend((1..=3).map(|i| (format!("v{i}"), now + 3_600_000 + i)));
     for chunk in plan.chunks(crate::server::limits::MAX_INFLIGHT_PER_SUBJECT) {
         let mut set = tokio::task::JoinSet::new();
-        for (uid, end) in chunk.iter().cloned() {
-            let (addr, admin) = (h.addr, admin.clone());
+        for (uid, end) in chunk {
+            let (uid, end, addr, admin) = (uid.clone(), *end, h.addr, admin.clone());
             set.spawn(async move {
                 let headers = |key: &str| -> Vec<(String, String)> {
                     vec![
