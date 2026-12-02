@@ -523,8 +523,10 @@ export function alertCard(S, item) {
 // --- the group cards (30a.6) -------------------------------------------------------------------------------------------------------------------
 
 /** The spec of the merged chart of a group (30a.6). */
-function groupSpec(S, folder, items, answer, range) {
+function groupSpec(S, folder, items, full, range) {
   const byUid = Object.fromEntries(items.map((i) => [i.uid, i]));
+  // The chart draws the alerts that the filters show (30a.5 rule 5): the answer holds each alert of the folder.
+  const answer = { ...full, alerts: (full.alerts || []).filter((a) => Object.hasOwn(byUid, a.uid)) };
   const kind = groupChartKind(items);
   const made = groupSeries(answer, byUid, kind);
   const titles = (uids) => uids.map((u) => (byUid[u] ? byUid[u].title : u)).join(", ");
