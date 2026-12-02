@@ -4,7 +4,17 @@
 // B734 to B765 and B789 to B792 (lot L12) test the page.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as M from "../../web/js/alert/builder_model.js";
+
+test("the model is pure: no DOM, no storage and no request (the rule of static_rules.test.mjs, with the texts of the strings left out)", () => {
+  // The member `window` of a Resample (23.18) is a text of the model, so the check reads the code without its comments and its strings.
+  const raw = readFileSync(new URL("../../web/js/alert/builder_model.js", import.meta.url), "utf8");
+  const src = raw
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g, '""');
+  assert.ok(!/(?<![.\w])document\.|\b(window|navigator|localStorage|sessionStorage|HTMLElement|fetch|XMLHttpRequest)\b/.test(src));
+  for (const m of raw.matchAll(/^import .* from "([^"]*)";$/gm)) assert.ok(["../editor/query_ops.js", "../url_state.js", "../units.js"].includes(m[1]), m[1]);
+});
 
 const base = () => ({
   format_version: 1, uid: "api-errors", title: "API errors", enabled: true, unit: "percent", every: "1m",

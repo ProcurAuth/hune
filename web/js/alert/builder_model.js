@@ -371,7 +371,7 @@ const WORDS_TOP = {
   notify: "1 to 4 steps",
 };
 const WORDS_QUERY = { source: "a source", format: "Table or Time series", sql: "the query text", time_from: "a range", min_interval: "min interval (null for 1ms)", max_data_points: "the max points", ref: "a name" };
-const WORDS_EXPRESSION = { kind: "a type", input: "an input", function: "a function", mode: "Strict or Drop non-numeric", window: "a window", expression: "the Math text", steps: "1 to 3 levels", ref: "a name" };
+const WORDS_EXPRESSION = { kind: "a type", input: "an input", function: "a function", mode: "Strict or Drop non-numeric", "window": "a window", expression: "the Math text", steps: "1 to 3 levels", ref: "a name" };
 const WORDS_LEVEL = { severity: "a severity", is: "an operator", values: "a value" };
 const WORDS_STEP = { after: "a delay (0m for step 1)", channels: "1 to 8 channels" };
 
