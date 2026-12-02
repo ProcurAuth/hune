@@ -20,6 +20,7 @@ pub enum Code {
     CrossSiteRequest,
     NotFound,
     HistoryUnavailable,
+    AlertingDisabled,
     MethodNotAllowed,
     RequestTimeout,
     Conflict,
@@ -33,6 +34,7 @@ pub enum Code {
     StoredDocumentInvalid,
     NotRestorable,
     IdempotencyKeyReused,
+    InvalidSilence,
     InvalidTimeRange,
     VariableValueRefused,
     SqlInvalid,
@@ -48,10 +50,12 @@ pub enum Code {
     SourceAccessDenied,
     SourceMisconfigured,
     SourceBadResponse,
+    ChannelFailed,
     PdpUnavailable,
     ServerBusy,
     ServerStopping,
     StorageUnavailable,
+    AlertingUnavailable,
     SourceUnavailable,
     SourceBusy,
     QueryTimeout,
@@ -60,7 +64,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the table of 6.8.
-    pub const ALL: [Code; 47] = [
+    pub const ALL: [Code; 51] = [
         Code::BadRequest,
         Code::InvalidOptionsRequest,
         Code::Unauthenticated,
@@ -72,6 +76,7 @@ impl Code {
         Code::CrossSiteRequest,
         Code::NotFound,
         Code::HistoryUnavailable,
+        Code::AlertingDisabled,
         Code::MethodNotAllowed,
         Code::RequestTimeout,
         Code::Conflict,
@@ -85,6 +90,7 @@ impl Code {
         Code::StoredDocumentInvalid,
         Code::NotRestorable,
         Code::IdempotencyKeyReused,
+        Code::InvalidSilence,
         Code::InvalidTimeRange,
         Code::VariableValueRefused,
         Code::SqlInvalid,
@@ -100,10 +106,12 @@ impl Code {
         Code::SourceAccessDenied,
         Code::SourceMisconfigured,
         Code::SourceBadResponse,
+        Code::ChannelFailed,
         Code::PdpUnavailable,
         Code::ServerBusy,
         Code::ServerStopping,
         Code::StorageUnavailable,
+        Code::AlertingUnavailable,
         Code::SourceUnavailable,
         Code::SourceBusy,
         Code::QueryTimeout,
@@ -124,6 +132,7 @@ impl Code {
             Code::CrossSiteRequest => "cross_site_request",
             Code::NotFound => "not_found",
             Code::HistoryUnavailable => "history_unavailable",
+            Code::AlertingDisabled => "alerting_disabled",
             Code::MethodNotAllowed => "method_not_allowed",
             Code::RequestTimeout => "request_timeout",
             Code::Conflict => "conflict",
@@ -137,6 +146,7 @@ impl Code {
             Code::StoredDocumentInvalid => "stored_document_invalid",
             Code::NotRestorable => "not_restorable",
             Code::IdempotencyKeyReused => "idempotency_key_reused",
+            Code::InvalidSilence => "invalid_silence",
             Code::InvalidTimeRange => "invalid_time_range",
             Code::VariableValueRefused => "variable_value_refused",
             Code::SqlInvalid => "sql_invalid",
@@ -152,10 +162,12 @@ impl Code {
             Code::SourceAccessDenied => "source_access_denied",
             Code::SourceMisconfigured => "source_misconfigured",
             Code::SourceBadResponse => "source_bad_response",
+            Code::ChannelFailed => "channel_failed",
             Code::PdpUnavailable => "pdp_unavailable",
             Code::ServerBusy => "server_busy",
             Code::ServerStopping => "server_stopping",
             Code::StorageUnavailable => "storage_unavailable",
+            Code::AlertingUnavailable => "alerting_unavailable",
             Code::SourceUnavailable => "source_unavailable",
             Code::SourceBusy => "source_busy",
             Code::QueryTimeout => "query_timeout",
@@ -174,7 +186,7 @@ impl Code {
             | Code::ExportDisabled
             | Code::ReadOnlyStore
             | Code::CrossSiteRequest => 403,
-            Code::NotFound | Code::HistoryUnavailable => 404,
+            Code::NotFound | Code::HistoryUnavailable | Code::AlertingDisabled => 404,
             Code::MethodNotAllowed => 405,
             Code::RequestTimeout => 408,
             Code::Conflict | Code::AlreadyExists | Code::FolderNotEmpty | Code::DashboardChanged => 409,
@@ -185,6 +197,7 @@ impl Code {
             | Code::StoredDocumentInvalid
             | Code::NotRestorable
             | Code::IdempotencyKeyReused
+            | Code::InvalidSilence
             | Code::InvalidTimeRange
             | Code::VariableValueRefused
             | Code::SqlInvalid
@@ -197,11 +210,12 @@ impl Code {
             Code::PreconditionRequired => 428,
             Code::HeadersTooLarge => 431,
             Code::InternalError => 500,
-            Code::SourceAccessDenied | Code::SourceMisconfigured | Code::SourceBadResponse => 502,
+            Code::SourceAccessDenied | Code::SourceMisconfigured | Code::SourceBadResponse | Code::ChannelFailed => 502,
             Code::PdpUnavailable
             | Code::ServerBusy
             | Code::ServerStopping
             | Code::StorageUnavailable
+            | Code::AlertingUnavailable
             | Code::SourceUnavailable
             | Code::SourceBusy => 503,
             Code::QueryTimeout => 504,
@@ -218,6 +232,7 @@ impl Code {
                 | Code::ServerBusy
                 | Code::ServerStopping
                 | Code::StorageUnavailable
+                | Code::AlertingUnavailable
                 | Code::SourceUnavailable
                 | Code::SourceBusy
         )
@@ -257,6 +272,8 @@ impl Code {
             Code::AnnotationInvalid | Code::LookupInvalid => &["reason", "row"],
             Code::QueryError => &["source", "clickhouse_code", "query_id"],
             Code::PreconditionRequired => &["header"],
+            Code::InvalidSilence => &["reason"],
+            Code::ChannelFailed => &["channel", "reason", "status", "remote_code"],
             Code::SourceAccessDenied | Code::SourceBadResponse => &["source", "query_id"],
             Code::SourceMisconfigured | Code::SourceUnavailable | Code::SourceBusy => &["source"],
             Code::QueryTimeout => &["source", "query_id"],
@@ -277,7 +294,7 @@ impl Code {
     pub fn retry_after(self) -> Option<u32> {
         match self {
             Code::ServerBusy | Code::SourceBusy => Some(1),
-            Code::StorageUnavailable => Some(5),
+            Code::StorageUnavailable | Code::AlertingUnavailable => Some(5),
             _ => None,
         }
     }
@@ -304,6 +321,9 @@ pub struct ApiError {
     pub allow: Option<String>,
     /// A fixed word that is the whole body: `{"error": "<word>"}`. Only the refusal of 17.7a uses it.
     pub plain: Option<&'static str>,
+    /// The value of `Retry-After` in seconds when it is not the value of the code: the seconds that remain before
+    /// the next test of a channel (30.17).
+    pub retry_after: Option<u32>,
 }
 
 fn cut_message(message: String) -> String {
@@ -320,7 +340,14 @@ fn cut_message(message: String) -> String {
 impl ApiError {
     /// Makes an error with no extra member.
     pub fn new(code: Code, message: impl Into<String>) -> Self {
-        ApiError { code, message: cut_message(message.into()), extras: Vec::new(), allow: None, plain: None }
+        ApiError {
+            code,
+            message: cut_message(message.into()),
+            extras: Vec::new(),
+            allow: None,
+            plain: None,
+            retry_after: None,
+        }
     }
 
     /// Adds one extra member. Use the members of `Code::extra_members` only.
@@ -458,6 +485,7 @@ mod tests {
         ("cross_site_request", 403, false, &[]),
         ("not_found", 404, false, &[]),
         ("history_unavailable", 404, false, &[]),
+        ("alerting_disabled", 404, false, &[]),
         ("method_not_allowed", 405, false, &[]),
         ("request_timeout", 408, false, &[]),
         ("conflict", 409, false, &["current_etag", "current_version", "current_folder", "saved_at", "saved_by"]),
@@ -471,6 +499,7 @@ mod tests {
         ("stored_document_invalid", 422, false, &["errors"]),
         ("not_restorable", 422, false, &[]),
         ("idempotency_key_reused", 422, false, &[]),
+        ("invalid_silence", 422, false, &["reason"]),
         ("invalid_time_range", 422, false, &[]),
         ("variable_value_refused", 422, false, &["variable", "reason"]),
         ("sql_invalid", 422, false, &["line", "column"]),
@@ -486,10 +515,12 @@ mod tests {
         ("source_access_denied", 502, false, &["source", "query_id"]),
         ("source_misconfigured", 502, false, &["source"]),
         ("source_bad_response", 502, false, &["source", "query_id"]),
+        ("channel_failed", 502, false, &["channel", "reason", "status", "remote_code"]),
         ("pdp_unavailable", 503, true, &[]),
         ("server_busy", 503, true, &[]),
         ("server_stopping", 503, true, &[]),
         ("storage_unavailable", 503, true, &[]),
+        ("alerting_unavailable", 503, true, &[]),
         ("source_unavailable", 503, true, &["source"]),
         ("source_busy", 503, true, &["source"]),
         ("query_timeout", 504, false, &["source", "query_id"]),
@@ -573,6 +604,8 @@ mod tests {
         assert_eq!(Code::ServerBusy.retry_after(), Some(1));
         assert_eq!(Code::SourceBusy.retry_after(), Some(1));
         assert_eq!(Code::StorageUnavailable.retry_after(), Some(5));
+        // 30.19: `alerting_unavailable` has `Retry-After: 5`.
+        assert_eq!(Code::AlertingUnavailable.retry_after(), Some(5));
         assert_eq!(Code::NotFound.retry_after(), None);
         assert!(Code::ServerStopping.closes_connection());
         assert!(Code::RequestTimeout.closes_connection());

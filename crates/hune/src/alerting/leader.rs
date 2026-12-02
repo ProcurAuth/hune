@@ -95,7 +95,11 @@ pub async fn run(shared: Arc<Shared>) {
                 return;
             }
             match open_pool(&shared, &mut pause).await {
-                Some(pool) => Some(pool),
+                Some(pool) => {
+                    // The routes of the state read and write through this pool from now on (30.1 rule 6).
+                    shared.state.set_state_pool(pool.clone());
+                    Some(pool)
+                }
                 None => return,
             }
         }

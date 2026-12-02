@@ -22,7 +22,9 @@ pub enum Rule {
 pub fn rule_of(id: RouteId) -> Option<Rule> {
     Some(match id {
         RouteId::WellKnownActions => Rule::NoToken,
-        RouteId::Session | RouteId::PageList | RouteId::PageDashboard | RouteId::Static => Rule::TokenOnly,
+        RouteId::Session | RouteId::PageList | RouteId::PageDashboard | RouteId::PageAlerts | RouteId::Static => {
+            Rule::TokenOnly
+        }
         RouteId::FoldersList
         | RouteId::FolderCreate
         | RouteId::FolderRename
@@ -42,6 +44,30 @@ pub fn rule_of(id: RouteId) -> Option<Rule> {
         | RouteId::SourcesList
         | RouteId::SourcePreview
         | RouteId::WellKnownResources => Rule::Questions,
+        // The routes of 30.3: the questions of 27.8. Each one has a line here (27.1 rule 5).
+        RouteId::AlertsList
+        | RouteId::AlertCreate
+        | RouteId::AlertValidate
+        | RouteId::AlertDryRun
+        | RouteId::AlertGet
+        | RouteId::AlertSave
+        | RouteId::AlertDelete
+        | RouteId::AlertHistory
+        | RouteId::AlertVersion
+        | RouteId::AlertRestore
+        | RouteId::AlertMove
+        | RouteId::AlertControl
+        | RouteId::AlertValues
+        | RouteId::AlertRuns
+        | RouteId::FolderValues
+        | RouteId::IncidentsList
+        | RouteId::IncidentGet
+        | RouteId::SilencesList
+        | RouteId::SilenceCreate
+        | RouteId::SilenceCancel
+        | RouteId::ChannelsList
+        | RouteId::ChannelSends
+        | RouteId::ChannelTest => Rule::Questions,
     })
 }
 

@@ -80,6 +80,40 @@ pub struct PepInputs {
     /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks, the `kafka` blocks, the `prometheus` blocks,
     /// the `mysql` blocks and then the `redis` blocks, each in the order of the file.
     pub sources: Vec<SourceInfo>,
+    /// The alert module, `None` with `alerting.enabled = false`: the document is then the document of 11.18, byte for
+    /// byte (27.2).
+    pub alerting: Option<AlertingInputs>,
+}
+
+/// What the action document needs of the alert module (27.2, 27.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlertingInputs {
+    /// True when the PostgreSQL store is the primary store: the action `alert.write` is published only then (27.2).
+    pub alert_writable: bool,
+    /// The `channel` blocks, in the order of the file.
+    pub channels: Vec<ChannelInfo>,
+}
+
+/// One `channel` block, as far as the action document needs it (27.5): the name and the label. The type of a channel
+/// never goes to the PDP (27.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelInfo {
+    /// The label of the block: the channel name.
+    pub name: String,
+    /// The key `label` of the block.
+    pub label: String,
+}
+
+/// The texts of the alert part of the action document (27.5).
+mod alert_texts {
+    pub const FOLDER: &str = "One folder of dashboards and alerts, by its id.";
+    pub const ALERT: &str = "One alert, by its uid.";
+    pub const CHANNEL: &str = "One notification channel of the configuration, by the name of its block.";
+    pub const SOURCE_QUERY: &str = "Run SQL that is not saved on this source. Save dashboards whose SQL uses this source, and alerts whose queries use this source.";
+    pub const READ: &str = "List and open alerts. Read their versions, stored values, run log, incidents and silences. It gives no result of a send.";
+    pub const WRITE: &str = "Create, change, move, restore and delete alerts. Check a draft. Run a draft once, with source.query on each of its sources.";
+    pub const CONTROL: &str = "Enable and disable an alert. Create and cancel the silences of an alert, or of a folder. It gives no right to change an alert.";
+    pub const NOTIFY: &str = "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message.";
 }
 
 impl PepInputs {
@@ -106,6 +140,17 @@ impl PepInputs {
             history: config.server.history,
             export: config.server.export,
             writable: config.storage.primary().is_some(),
+            alerting: match &config.alerting {
+                crate::config::AlertingConfig::Disabled => None,
+                crate::config::AlertingConfig::Enabled(a) => Some(AlertingInputs {
+                    alert_writable: matches!(config.storage.primary(), Some(crate::config::PrimaryRef::Postgres(_))),
+                    channels: a
+                        .channels
+                        .iter()
+                        .map(|c| ChannelInfo { name: c.name.clone(), label: c.label.clone() })
+                        .collect(),
+                }),
+            },
             sources: crate::server::source_blocks::blocks(config)
                 .into_iter()
                 .map(|b| SourceInfo {
@@ -169,12 +214,20 @@ impl PepInputs {
         Ok(config)
     }
 
-    /// The action document of 11.18.
+    /// The action document of 11.18, with the changes of 27.5 when the alert module is on.
     pub fn build_document(&self) -> Result<ActionDocument, Vec<procurauth_core::finding::Finding>> {
+        let folder_text =
+            if self.alerting.is_some() { alert_texts::FOLDER } else { "One folder of dashboards, by its id." };
         let mut builder = ActionDocumentBuilder::new(self.audience.clone())
-            .resource_type("folder", "service", "One folder of dashboards, by its id.")
+            .resource_type("folder", "service", folder_text)
             .resource_type("dashboard", "folder", "One dashboard, by its uid.")
-            .resource_type("source", "service", "One data source of the configuration, by the id of its block.")
+            .resource_type("source", "service", "One data source of the configuration, by the id of its block.");
+        if self.alerting.is_some() {
+            builder = builder
+                .resource_type("alert", "folder", alert_texts::ALERT)
+                .resource_type("channel", "service", alert_texts::CHANNEL);
+        }
+        builder = builder
             .action(
                 "dashboard.read",
                 &["service", "folder", "dashboard"],
@@ -208,9 +261,25 @@ impl PepInputs {
                 .action(
                     "source.query",
                     &["service", "source"],
-                    "Run SQL that is not saved on this source, and save dashboards whose SQL uses this source.",
+                    if self.alerting.is_some() {
+                        alert_texts::SOURCE_QUERY
+                    } else {
+                        "Run SQL that is not saved on this source, and save dashboards whose SQL uses this source."
+                    },
                     &["max_rows", "max_duration"],
                 );
+        }
+        // 27.5: the alert actions after the last action of 11.18, in this order. They declare no limit. `alert.write`
+        // only with a PostgreSQL primary store (27.2).
+        if let Some(alerting) = &self.alerting {
+            let alert_types: &[&str] = &["service", "folder", "alert"];
+            builder = builder.action("alert.read", alert_types, alert_texts::READ, &[]);
+            if alerting.alert_writable {
+                builder = builder.action("alert.write", alert_types, alert_texts::WRITE, &[]);
+            }
+            builder = builder
+                .action("alert.control", alert_types, alert_texts::CONTROL, &[])
+                .action("channel.notify", &["service", "channel"], alert_texts::NOTIFY, &[]);
         }
         let max_rows = self.sources.iter().map(|s| s.max_rows).max().unwrap_or(1).max(1);
         let max_seconds = self.sources.iter().map(|s| s.max_seconds).max().unwrap_or(1).max(1);
@@ -231,10 +300,21 @@ impl PepInputs {
                 1,
                 max_seconds,
             );
+        // The resources in byte order of the path: the channels (27.5), then the sources.
+        for channel in self.sorted_channels() {
+            builder = builder.resource(&format!("channel:{}", channel.name), Some(&channel.label));
+        }
         for source in self.sorted_sources() {
             builder = builder.resource(&format!("source:{}", source.id), Some(&source.label));
         }
         builder.build()
+    }
+
+    /// The channels in byte order of the name (27.5). Empty with the module off.
+    pub fn sorted_channels(&self) -> Vec<&ChannelInfo> {
+        let mut channels: Vec<&ChannelInfo> = self.alerting.iter().flat_map(|a| a.channels.iter()).collect();
+        channels.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
+        channels
     }
 
     /// The sources in byte order of the id (11.18).
@@ -269,19 +349,26 @@ impl PepInputs {
         }
         if let Err(findings) = self.build_document() {
             let sorted = self.sorted_sources();
+            let channels = self.sorted_channels();
             for f in findings {
                 let path = f.path.as_str().to_owned();
-                // The finding names the resource by its index, or by its path in the message.
+                // The finding names the resource by its index, or by its path in the message. The channels come
+                // before the sources in the list of resources.
                 let by_index =
                     path.strip_prefix("/resources/").and_then(|r| r.split('/').next()?.parse::<usize>().ok());
+                let channel = match by_index {
+                    Some(i) => channels.get(i).copied(),
+                    None => channels.iter().copied().find(|c| f.message.contains(&format!("\"channel:{}\"", c.name))),
+                };
                 let found = match by_index {
-                    Some(i) => sorted.get(i).copied(),
+                    Some(i) => i.checked_sub(channels.len()).and_then(|i| sorted.get(i).copied()),
                     None => sorted.iter().copied().find(|s| f.message.contains(&format!("\"source:{}\"", s.id))),
                 };
-                let key = found.map_or_else(
-                    || "access.identity.audience".to_owned(),
-                    |s| format!("{} \"{}\".label", s.kind.as_str(), s.id),
-                );
+                let key = match (channel, found) {
+                    (Some(c), _) => format!("channel \"{}\".label", c.name),
+                    (None, Some(s)) => format!("{} \"{}\".label", s.kind.as_str(), s.id),
+                    (None, None) => "access.identity.audience".to_owned(),
+                };
                 errors.push((
                     key,
                     format!("expected an action document that follows 5.2, 5.3 and 6.1, found {} at {path}", f.message),

@@ -48,6 +48,7 @@ fn inputs(audience: &str, sources: Vec<SourceInfo>) -> PepInputs {
         export: true,
         writable: true,
         sources,
+        alerting: None,
     }
 }
 

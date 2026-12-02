@@ -68,7 +68,11 @@ fn route_use(id: RouteId, download: bool) -> Option<&'static str> {
         | RouteId::WellKnownResources
         | RouteId::PageList
         | RouteId::PageDashboard
+        | RouteId::PageAlerts
         | RouteId::Static => None,
+        // The alert routes ask the questions of 27.8 in `server::alerts`: no dashboard action.
+        id if id.is_alert() => None,
+        _ => None,
     }
 }
 

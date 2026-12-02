@@ -205,6 +205,13 @@ pub struct AppState {
     services: OnceLock<Services>,
     open_connections: AtomicU64,
     alerting_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// The pool of the application role on the state database (26.1a, 30.1 rule 6). The routes of the state read and
+    /// write through it. It is the pool of the store `storage.postgres`, or the pool that the leader loop opens on
+    /// `alerting.postgres` after the schema work. `None` until then, and with the module off.
+    state_pool: OnceLock<hune_store::PgStore>,
+    /// The time of the first failed read of the state tables in the current row of failed reads (30.4, `since` of
+    /// `state_unavailable`). `None` after a read that worked.
+    state_failed_since: Mutex<Option<hune_core::time::UtcMillis>>,
 }
 
 impl AppState {
@@ -256,6 +263,8 @@ impl AppState {
             services: OnceLock::new(),
             open_connections: AtomicU64::new(0),
             alerting_task: Mutex::new(None),
+            state_pool: OnceLock::new(),
+            state_failed_since: Mutex::new(None),
         })
     }
 
@@ -274,6 +283,33 @@ impl AppState {
                 abort.abort();
             }
         }
+    }
+
+    /// Gives the pool of the state database to the routes of the state (26.1a, 30.1 rule 6). It does nothing when the
+    /// pool is set already.
+    pub fn set_state_pool(&self, pool: hune_store::PgStore) {
+        let _ = self.state_pool.set(pool);
+    }
+
+    /// The pool of the state database, or `None` while no pool is open.
+    pub fn state_pool(&self) -> Option<&hune_store::PgStore> {
+        self.state_pool.get()
+    }
+
+    /// Records the result of one read of the state tables, for the member `since` of `alerting` (30.4). A failure
+    /// keeps the time of the first failure of its row of failures.
+    pub fn note_state_read(&self, ok: bool, now: hune_core::time::UtcMillis) {
+        let mut since = self.state_failed_since.lock().unwrap_or_else(PoisonError::into_inner);
+        if ok {
+            *since = None;
+        } else if since.is_none() {
+            *since = Some(now);
+        }
+    }
+
+    /// The time of the first failed read of the state tables in the current row of failed reads.
+    pub fn state_failed_since(&self) -> Option<hune_core::time::UtcMillis> {
+        *self.state_failed_since.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Gives the services. It does nothing when they are set already.

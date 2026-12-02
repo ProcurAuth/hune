@@ -69,6 +69,8 @@ struct Session<'a> {
     list_filters_min_dashboards: u32,
     /// The block `geomap` (6.10): `null` without the block. The page checks the template again (9.19i).
     geomap: Option<SessionGeomap<'a>>,
+    /// The member `alerting` of 30.18: `{"enabled": false}` with the module off, else the keys and the parse limits.
+    alerting: crate::server::alerts::session::SessionAlerting,
     version: &'a str,
     build: &'a str,
     refresh_choices: &'a [&'a str],
@@ -116,6 +118,7 @@ pub async fn session(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
             attribution: &g.attribution,
             max_zoom: g.max_zoom,
         }),
+        alerting: crate::server::alerts::session::member(&ctx.state.config.alerting),
         version: build_info::VERSION,
         build: BUILD_HASH,
         refresh_choices: &REFRESH_CHOICES,

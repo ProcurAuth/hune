@@ -45,7 +45,7 @@ pub fn error_response(e: &ApiError) -> Response {
     {
         h.insert(ALLOW, v);
     }
-    if let Some(secs) = e.code.retry_after() {
+    if let Some(secs) = e.retry_after.or_else(|| e.code.retry_after()) {
         h.insert(RETRY_AFTER, HeaderValue::from(secs));
     }
     if e.code.closes_connection() {

@@ -5,6 +5,7 @@
 //! The command line calls `run_serve`, `build_runtime` and `run_health`.
 #![allow(dead_code)]
 
+pub(crate) mod alerts;
 pub mod build_info;
 mod conn;
 mod ctx;

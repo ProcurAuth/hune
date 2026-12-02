@@ -9,8 +9,8 @@ use hune_store::postgres::alert_state::{RetentionRule, StateError};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// `MAX_SILENCES_PER_HOUR` of 30.21: the silences of one alert or one folder in one hour.
-const MAX_SILENCES_PER_HOUR: u128 = 60;
+/// `MAX_SILENCES_PER_HOUR` of 30.21: the silences of one alert or one folder in one hour. The routes own the value.
+const MAX_SILENCES_PER_HOUR: u128 = crate::server::alerts::limits::MAX_SILENCES_PER_HOUR.unsigned_abs() as u128;
 /// The bound of the series rows of one alert, in units of `alerting.max_series` (26.2).
 const MAX_SERIES_ROWS_FACTOR: u128 = hune_core::alert::state::MAX_SERIES_ROWS_FACTOR as u128;
 

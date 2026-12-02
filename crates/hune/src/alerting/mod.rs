@@ -336,9 +336,23 @@ impl AlertConfig for ConfigChecks<'_> {
 
 /// Starts the module of a pod with `alerting.enabled = true`, at step 9 of 14.12 (26.18 rule 1). The function sends
 /// nothing on the network: the leader loop runs in a task, so the module never delays `/readyz` (26.16 rule 2).
-pub fn start(state: Arc<AppState>, stores: Stores, catalog: Arc<Catalog>) -> Result<(), String> {
+///
+/// `store_pool` is the store of `storage.postgres` when the file has the block. Its database is then the state
+/// database (26.1a rule 1), and its pool serves the routes of the state at once. Else the leader loop gives the pool
+/// of `alerting.postgres` to the routes after the schema work.
+pub fn start(
+    state: Arc<AppState>,
+    stores: Stores,
+    catalog: Arc<Catalog>,
+    store_pool: Option<hune_store::PgStore>,
+) -> Result<(), String> {
     let AlertingConfig::Enabled(keys) = &state.config.alerting else { return Ok(()) };
     let db = state_db(&state.config)?;
+    if db.block == StateBlock::Storage
+        && let Some(pool) = store_pool
+    {
+        state.set_state_pool(pool);
+    }
     let shared = Arc::new(Shared {
         keys: keys.clone(),
         state: state.clone(),
