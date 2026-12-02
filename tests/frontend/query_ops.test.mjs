@@ -44,11 +44,13 @@ const ONE_FRAME = WITH_QUERY.filter((type) => !changeType(three(), type).data.ex
 test("each type that draws one frame refuses a second query, and no other type refuses it", () => {
   assert.ok(ONE_FRAME.includes("treemap"));
   assert.ok(!ONE_FRAME.includes("status"), "a status panel takes several queries");
+  // A service graph draws one frame of edges and takes one more query, its nodes query (4.33k, rule 3).
   for (const type of WITH_QUERY) {
     const refusal = addRefusal({ ...one(), type }, false);
-    assert.equal(refusal !== "", ONE_FRAME.includes(type), `${type}: "${refusal}"`);
+    assert.equal(refusal !== "", ONE_FRAME.includes(type) && type !== "service_graph", `${type}: "${refusal}"`);
   }
   assert.equal(addRefusal({ ...one(), type: "treemap" }, false), "A treemap draws one query.");
+  assert.equal(addRefusal({ ...three(), type: "service_graph" }, false), "A service graph has two queries at most: the edges and the nodes.");
 });
 
 test("the question of a change of type lists the types that draw one frame", () => {

@@ -174,7 +174,7 @@ test("FE-79: the code tables are the tables of 10.3h: rows, order, labels, membe
     });
     assert.equal(table.rows.length, spec.length, `${type}: the number of rows`);
   }
-  assert.equal(total, 257, "the 18 tables have 257 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 5 rows of the service graph, F53; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51; the 6 rows of the 3-D chart, F55; the 5 rows of the status panel, F50)");
+  assert.equal(total, 259, "the 18 tables have 259 rows (the switch inspect of wave H; line width, fill opacity and grid lines of the bar chart, P03; the percent change and the text sizes of the stat, P11; the 14 rows of P10 and P14; the 13 rows of the gauge, P12; the 4 rows of the logs panel, F33; the 17 rows of the map, F37; the 8 rows of the treemap, F52; the 7 rows of the service graph, F53 and D183; the 19 rows of the calendar heatmap, F54; the 16 rows of the clock, F51; the 6 rows of the 3-D chart, F55; the 5 rows of the status panel, F50)");
 });
 
 test("FE-79: the controls of the clock form have unique names, and the two sizes and the two bold switches name their line", () => {
@@ -198,6 +198,7 @@ test("FE-79: each member of a new panel and each optional member has a row or an
     gauge: ["options.orientation", "options.show_threshold_labels", "options.show_threshold_markers", "options.neutral", "options.title_size", "options.value_size", "options.sizing", "options.min_width", "options.min_height"],
     logs: ["options.show_time", "options.wrap", "options.details", "options.order"],
     geomap: [],
+    service_graph: ["options.width_field", "options.fit_width"],
     clock: [],
     xyzchart: [],
   };

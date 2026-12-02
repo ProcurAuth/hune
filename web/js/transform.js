@@ -255,9 +255,11 @@ export function preparePanelFrames(panel, items, sourcePanel = null, choice = nu
   const owner = data.reuse ? sourcePanel : panel;
   const queries = visibleQueries(owner);
   const many = queries.length > 1;
+  // A service graph gives no prefix: its two frames have fixed roles, and its options name a field with no ref (9.22a, rule 5).
+  const prefix = many && panel.type !== "service_graph";
   const own = items.map(({ ref, frame }) => {
     const fields = wideOf(framesToFields(frame), queries.find((q) => q.ref === ref) || (owner.data && owner.data.query));
-    return { ref, fields: ref !== null ? tagFields(fields, ref, many) : fields };
+    return { ref, fields: ref !== null ? tagFields(fields, ref, prefix) : fields };
   });
   // The transforms of the source panel come first for a reuse panel, then its own (9.23). A list transform sees all frames of both.
   const all = [...(data.reuse && data.reuse.with_transforms ? sourcePanel.transforms : []), ...(panel.transforms || [])];

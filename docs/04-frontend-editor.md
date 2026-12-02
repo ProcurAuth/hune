@@ -3949,24 +3949,32 @@ The function gives one cell for each node that the page draws, in real numbers.
 | Cell | Look |
 |---|---|
 | A tile, a group that does not open | The fill `color-mix(in srgb, <colour> 22%, <surface>)`, an edge of 1 px of the same colour at 55 %, the corner radius `--r-sm` |
-| A group that opens | The fill at 7 % and the edge at 40 %. Under the pointer, the fill is at 14 %. |
+| A group that opens | The fill at 7 % and the edge at 40 %. Under the pointer, the fill is at 14 %. Its header is a strip across the group, of the height of the header, with the fill at 16 % and a line of 1 px at 40 % under it. |
+| A group that opens at the first level (a child of the root) | The edge at 55 %, and the strip of the header at 26 %. Thus the first level, the next level and the tiles read as three steps. |
 | "Others" | The surface with the hatch `--hatch` at 135 degrees, and the edge `--border-strong`. Its label is on a chip of the surface. |
 | The cell under the pointer, the cell of the cursor | The fill at 36 % and a ring of 2 px inside the cell, in the text colour at 88 % |
 | A cell with no label (rule 4) | A mark of 2 px of its colour on its left edge, so that it never reads as a part of its neighbour |
 
 4. The label of a cell starts at the top left. It has the last part of the path (the name), on two lines at most, in 12 px and the weight 600. Under the name, it has the size text and, for a group and "Others", the count of the tiles or of the members (`<n> tiles`, `<n> groups`). The form of the label follows the size of the cell, as in ClickHouse Dash (`labelMode`). The height is the header for a group that opens.
     - A tile under 64 px wide or 28 px high has no label and gets the mark of rule 3. When it is 12 px wide and 48 px high, its name turns and reads from the bottom.
-    - A tile under 82 by 38 px has the tiny form, and a tile under 140 by 52 px has the compact form. Both forms have one line of the name with an ellipsis, and the size.
+    - For a tile, the second item is the display text of its colour value (9.15, 9.17), for example `1.2 GiB · 85.0%`. A tile has this item when the colour field is not the size field.
+    - A tile under 82 by 38 px has the tiny form, and a tile under 140 by 52 px has the compact form. Both forms have one line of the name with an ellipsis, and the size. The compact form also has the colour value of a tile when it fits. The tiny form has no colour value.
+    - The colour value of a tile shows in the full form and in the compact form. After the build, the page measures each line. A value that does not fit whole does not show, so a value is never cut. The line then has the size only, and the card gives the value. A `null` colour value, and an empty display text, show no item.
     - The count shows on a cell of 220 by 70 px or more.
     - A group always shows its name. Under 40 px wide and 48 px high or more, its name turns. A group that opens shows its name and its size in its header, in two rows.
-    - "Others" always shows its name, its size and its count. They are on one line when the cell is 180 px wide and less than 38 px high. They have small type when the cell is under 150 px wide or 58 px high.
+    - "Others" always shows its name, its size and its count. They are on one line when the cell is 180 px wide and less than 38 px high. A cell under 29 px high also has one line: two lines and the inset of 3 px do not fit. ClickHouse Dash keeps two lines there and cuts the second one. They have small type when the cell is under 150 px wide or 58 px high.
 5. The text colour of each label is the token `text`. On the tint of rule 3 it has 4.5:1 or more for each colour at rest in both themes. Under the pointer and the cursor it has 4.5:1 or more for each named colour and each gradient of 9.16 in both themes. It also has 4.5:1 or more for each colour in the light theme. A hex colour near white in the dark theme gives 4.27:1 under the pointer, because of the 36 % of ClickHouse Dash. The test FE-112 checks these values.
 6. The colour of a tile comes from the colour field in the same row, with the field settings of that field (9.16). It is the colour of the tint of rule 3. The mode of a new panel is `thresholds` (9.14). A named colour has its light shade in the light theme (the table "Light fills" of 9.16). A hex colour is the same in both themes. A group has the colour token `--accent-fill`, as a database of ClickHouse Dash.
 7. The range of the continuous modes and of the percentage thresholds is the range of 9.16: `min` and `max` of the field, else the lowest and the highest value of all the fields of the kind `number` of the panel together. A colour mode without `min` and `max` can look flat when the size field has far larger values. The panel editor shows a hint (10.3h).
 8. A colour value that is `null` or `NaN` gives the colour of the base step with the mode `thresholds`. This is a rule of the treemap, as a tile always has a colour. With a continuous mode it gives the first colour of the gradient (9.16). The colour of a value mapping that has a colour wins over the mode (9.17). The mode `palette` gives one colour to all the tiles, because it is the colour of one field.
 9. The mode `fixed` gives one colour. The tiles then differ by their place, and the label and the card give the values.
 10. With `forced-colors`, the edges of the cells and the labels stay. A cell has no animation and no transition, so `prefers-reduced-motion` changes nothing.
-11. The footer under the map has the legend and the note. The legend names the "Others" of the first level: a hatched mark, the word `Others`, its count and its size. The note of rule 12 of section 1 is at the right. The footer shows only when it has one of them.
+11. The footer under the map has the legend and the note. The legend has the scale of the colours first, then "Others". The note of rule 12 of section 1 is at the right. The footer shows only when it has one of them.
+    - The scale. The legend has one item for each step of the thresholds of the colour field. This applies when the colour mode is `thresholds` and the thresholds have two steps or more. An item has a swatch and the text of the step. The swatch has the tint and the edge of a tile in the colour of the step (rule 3).
+    - The text of a step is the text of the legend of Grafana, as in 9.19c, section 9: `< <v>` for the base step, with the value of the next step, and `<v>+` for each other step. A value has the unit and the decimals of the field. With the mode `percentage`, a value is `<v>%`.
+    - A swatch has the colour of the theme, and a new theme gives it its new colour. With `forced-colors`, the swatch keeps its colour (`forced-color-adjust: none`) and its edge.
+    - The other colour modes give no scale: `fixed` and `palette` give one colour, and a continuous mode has a gradient that the card and the colour value of the tiles explain. A colour of a value mapping (9.17) is not in the scale.
+    - "Others". The legend names the "Others" of the first level: a hatched mark, the word `Others`, its count and its size.
 
 **4. The caps. The page fails closed.**
 
@@ -3996,7 +4004,7 @@ The function gives one cell for each node that the page draws, in real numbers.
 4. The keys `Enter` and `Space` open the menu of the cell of the cursor (rule 5 of section 5). `Escape` closes the menu and puts the focus back on the map. A second `Escape` closes the card.
 5. The cell of the cursor has the look of the cell under the pointer (rule 3 of section 3). Its ring of 2 px has the text colour, with 3:1 or more with the tint. The card shows at the top left corner of the cell, as for a focused cell of ClickHouse Dash. The focus ring of the map has 3:1 contrast (9.26).
 6. The text of the card goes to a hidden element with `aria-live="polite"` (`treemap-<id>-live`) at each move of the cursor.
-7. Colour is never the only sign. The card, the description and "View data" give the size of each tile.
+7. Colour is never the only sign. The card, the description and "View data" give the size of each tile. The label of a tile gives its colour value (section 3, rule 4), and the legend gives the steps of the scale.
 8. The notes of the caps and the note of rule 12 of section 1 have `role="note"`.
 
 **7. "View data".** The panel has the menu of a panel with data (9.11). The menu has "View", "View data" and "Inspect". "View data" shows the frame of the panel, after the transforms. It is the full text alternative of the picture (9.26). It shows the note of rule 12 of section 1 above the table.
@@ -4020,38 +4028,76 @@ The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applie
 
 **12. The test hooks (9.29).**
 
-1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each build. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the box of the map), `tiling` and `labels` (the labels that show). It holds `cells` (the cells), `others` (the cells of "Others") and `nodes`.
+1. The attribute `data-treemap` of `.panel__plot` holds a JSON text after each build. It holds `rows` (the rows that the page read), `tiles` and `groups` (the nodes of the tree), `levels` (the deepest level) and `skipped` (`{none, zero}`). It holds `w` and `h` (the box of the map), `tiling` and `labels` (the labels that show). It holds `cells` (the cells), `others` (the cells of "Others") and `nodes`. It holds `scale`: the texts of the items of the scale in the legend, in order.
    - `nodes` has `[path, x, y, w, h, kind, color]` for the first 2,000 cells in depth first order, with two decimals. `kind` is `tile`, `group` or `other`.
    - `color` is the CSS colour of the value of a tile, and the empty text for a group and "Others". The path of "Others" is the path of its parent and `/Others`.
    - `cut` is `true` when the page cut the list.
    - Above a cap the record has `tiles` 0, `cells` 0, `nodes` `[]` and `limit` with the message.
-2. The test ids are `treemap-<id>`, `treemap-<id>-tip` (the card), `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`. The map has the class `tm__map`, and a cell has the class `tm__node`.
+2. The test ids are `treemap-<id>`, `treemap-<id>-tip` (the card), `treemap-<id>-menu`, `treemap-<id>-note` (the message of a cap), `treemap-<id>-skip` (the note of rule 12), `treemap-<id>-desc` and `treemap-<id>-live`. The items of the scale have `treemap-<id>-scale`. The map has the class `tm__map`, and a cell has the class `tm__node`. The colour value of a tile has the class `tm__meta`.
 
 ### 9.19m Service graph (type `service_graph`)
 
-A service graph draws the edges of one frame as arrows between round nodes (4.33k). The pure module `graph_model.js` (9.2) holds the check of the frame, the values of the nodes, the layout, the keyboard map and the caps. It has no DOM access. The module `panels/service_graph.js` draws one SVG in a scroll region. The page uses no graph library and no canvas.
+A service graph draws the edges of the edges frame as arrows between round nodes (4.33k). A second query can give the nodes frame: the title, the group, the column and the value of each node (section 1a). The groups are boxes, and the columns can have titles (section 2a).
+
+The pure module `graph_model.js` (9.2) holds the check of the frames, the values of the nodes, the layout, the keyboard map and the caps. It has no DOM access. The module `panels/service_graph.js` draws one SVG in a scroll region. The page uses no graph library and no canvas.
 
 **1. The data.**
 
-1. The panel reads the frame of its one query (4.15a). The source field is the field that `source_field` names. With `null`, it is the first field whose name in lower case is `source`. A field whose display name in lower case is `source` also counts. The target field follows the same rule with `target`.
+1. The edges frame is the frame of the first query (`data.query`). The page reads the fields of each frame by the `ref` of the field (9.22a, rule 1). A hidden first query gives no edges frame, and the panel then gives the error of rule 2.
+   - The source field is the field that `source_field` names. With `null`, it is the first field whose name in lower case is `source`. A field whose display name in lower case is `source` also counts. The target field follows the same rule with `target`.
 2. A frame with no source field gives the error `The data has no source field: name it source, or choose the field in the options.` The target field gives the same error with `target`. A name of the options that no field has gives `No field has the name <name>.`
 3. The source field and the target field MUST be of the kind `text`. Another kind gives `The field <name> must be a text field. Its kind is <kind>.` A `color_field` of a kind other than `number` and `number_text` gives `The field <name> must be a number field. Its kind is <kind>.` Two names that find one field give `The source field and the target field are the same field: <name>.`
-4. The page counts the rows before it reads an id. Above `MAX_GRAPH_EDGES` it stops with the message of section 7. A frame with no row has the state `empty`.
+   - The field of `width_field` is a field of the edges frame. No such field gives `No field has the name <name>.` A kind other than `number` and `number_text` gives `The field <name> must be a number field. Its kind is <kind>.`
+4. The page counts the rows before it reads an id. Above `MAX_GRAPH_EDGES` it stops with the message of section 7. A panel whose frames have no row has the state `empty`. An edges frame with no row and a nodes frame with rows draws the nodes.
 5. Then the page reads the rows in the order of the frame, and it stops at the first row that fails. The row number counts from 1 in the frame that the panel gets after the transforms. The checks of a row come in this order:
    1. An id that is `null` or the empty text gives `Row <n>: the field <name> is empty.` An id is never trimmed, never lower-cased and never joined with another id. Two ids that differ by one character are two nodes.
    2. A row whose source equals its target gives `Row <n>: the edge <id> -> <id> goes from a node to itself.`
    3. A second row with the same source and target gives `Row <n>: the edge <a> -> <b> is a second edge. Row <m> has it.` The page finds the pair with a map of maps. The first key is the source, and the second key is the target. It never joins the two ids into one key.
    4. A `color_field` value that is not `null` and is not a finite number gives `Row <n>: the field <name> has the value <v>. It is not a number.` A `null` value is no value. A negative value is a number. A `number_text` value MUST match the number grammar of 7.7.
+   5. A `width_field` value that is not `null` and is not a finite number gives the same text. A value below 0 gives `Row <n>: the field <name> has the value <v>. A width needs a value of 0 or more.` A `null` value is no value.
 6. A text in a message that comes from the data is cut at 120 characters.
-7. After the rows, the page counts the distinct ids. Above `MAX_GRAPH_NODES` it stops with the message of section 7.
-8. The nodes are the distinct ids. An id is never an `id` attribute of the DOM. The page numbers the nodes from 0 in the picture order (section 2). It numbers the edges from 0 in the order of the frame. The DOM uses these numbers.
+7. After the rows, the page counts the distinct ids. Above `MAX_GRAPH_NODES` it stops with the message of section 7. With a nodes frame, the count of section 1a, rule 4 applies in its place.
+8. The nodes are the distinct ids, or the rows of the nodes frame (section 1a, rule 7). An id is never an `id` attribute of the DOM. The page numbers the nodes from 0 in the picture order (section 2). It numbers the edges from 0 in the order of the frame. The DOM uses these numbers.
 
-**2. The layout.** The layout is a pure function of the set of edges. A change of the order of the rows never moves a node. It uses no random value, no clock and no search that stops on a time limit.
+**1a. The nodes frame.** The nodes frame copies the nodes frame of the built-in Node Graph of Grafana. It is optional.
+
+1. The panel has a nodes frame when it has an extra query and that query is visible (4.15a, rule 3). The nodes frame is the frame of the extra query. A hidden nodes query gives no nodes frame, and the panel draws as with one query.
+2. The fields of the nodes frame have fixed names. The page compares the name of a field in lower case with each name of the list. It also compares the display name in lower case, as for `source` (section 1, rule 1). The list is closed:
+
+| Name | Kind | Rule | Grafana |
+|---|---|---|---|
+| `id` | `text` | Necessary. The id of the node. Each id of the edges frame names a row of this frame. | `id` |
+| `title` | `text` | The text under the node. `null` and the empty text: the id. | `title` |
+| `group` | `text` | The group of the node: the band of section 2a. `null` and the empty text: no group. | none |
+| `rank` | `number` or `number_text` | The column of the node: a whole number from 0 to 199 (`MAX_GRAPH_NODES` minus 1). When the field is present, each row MUST have a rank. | none (`fixedX` gives a place in px, and each node must give it) |
+| `rank_title` | `text` | The title of the column of the node. It needs the field `rank`. `null` and the empty text: no title. | none |
+| The display name of `color_field` | `number` or `number_text` | The value of the node (section 3). | none (`mainstat` and `color`) |
+
+3. The errors of the fields. The panel is in the state `error` (9.11) and draws nothing. The checks come in this order, and the first failure gives the message.
+   1. A field with another name gives `The nodes frame has the field <name>. Its fields can be id, title, group, rank, rank_title and <color field>.` With `color_field` = `null`, the list is `id, title, group, rank and rank_title`. Thus a wrong name never has no effect.
+   2. Two fields with one name give `The nodes frame has two fields <name>.`
+   3. No field `id` gives `The nodes frame has no field id.`
+   4. A field of another kind gives `The field <name> of the nodes frame must be a text field. Its kind is <kind>.` For `rank` and the colour field, the text says `a number field`.
+   5. A field `rank_title` with no field `rank` gives `The field rank_title of the nodes frame needs the field rank.`
+4. The page counts the rows of the nodes frame before it reads a value. Above `MAX_GRAPH_NODES` it stops with the message `Too many nodes: <n>. The limit is 200.` (section 7).
+5. The page reads the rows in the order of the frame, and it stops at the first row that fails. The row number counts from 1 in the nodes frame after the transforms. The checks of a row come in this order:
+   1. An id that is `null` or the empty text gives `Row <n> of the nodes: the field id is empty.` An id is never trimmed and never lower-cased.
+   2. A second row with the same id gives `Row <n> of the nodes: the node <id> is a second node. Row <m> has it.`
+   3. A rank that is `null` gives `Row <n> of the nodes: the field rank is empty.` A rank must be a whole number from 0 to 199. Another value gives `Row <n> of the nodes: the field rank has the value <v>. A rank is a whole number from 0 to 199.` The page never rounds a rank.
+   4. All the rows of one rank give the same title of the column. A row that gives another title gives `Row <n> of the nodes: the rank <r> has the title <a>. Row <m> gives it the title <b>.` The empty text and `null` are the same title: no title.
+   5. A value of the colour field that is not `null` and is not a finite number gives `Row <n> of the nodes: the field <name> has the value <v>. It is not a number.`
+6. Then the page reads the edges frame (section 1, rule 5). Each id of an edge MUST be the id of a row of the nodes frame. The page reads the edges in the order of the frame. The first edge that names another id gives this error: `Row <n>: the edge <a> -> <b> names the node <id>, and the nodes frame has no row for it.` The Node Graph of Grafana also refuses such an edge, and it then draws no node and no edge.
+7. With a nodes frame, the nodes are the rows of the nodes frame. A node with no edge shows, for example a backend with no traffic in the period.
+8. A text in a message that comes from the data is cut at 120 characters (section 1, rule 6).
+
+**2. The layout.** The layout is a pure function of the set of edges and of the nodes frame: the ids, the groups and the ranks. A change of the order of the rows never moves a node. It uses no random value, no clock and no search that stops on a time limit.
 
 1. The order of the ids is the order of the code units: the comparison `a < b` of JavaScript. All the sorts below start from this order.
-2. The components are the connected parts of the graph when the page ignores the direction. A component with more nodes comes first. Two components with the same number of nodes come in the order of their smallest ids. The page lays out each component alone.
+2. The components are the connected parts of the graph when the page ignores the direction. A node with no edge is a component of one node. With the field `group`, the page does not split the components, and the bands of section 2a hold the nodes. A component with more nodes comes first. Two components with the same number of nodes come in the order of their smallest ids. The page lays out each component alone.
 3. The page finds the back edges of a component with a depth-first search. The search starts from the nodes in the order of the ids. Each node visits its targets in the order of the ids. An edge to a node that is on the stack of the search is a back edge. The rank rule reads a back edge in the opposite direction. The picture draws it in its true direction.
 4. The rank of a node is the length of the longest path that ends at it. A node that no edge ends at has the rank 0. The path never uses a back edge in its true direction. Rank 0 is the left layer.
+   - With the field `rank`, the rank of a node is its value, and the search of rule 3 does not run. An edge toward a lower rank is a back edge. An edge between two nodes of one rank is drawn as section 4, rule 5 says.
+   - Then a rank can have no node. Its column stays empty, so the place of a column never depends on the data of another column.
 5. The order of the nodes in a layer starts as the order of the ids. Then the page runs `GRAPH_PASSES` = 24 passes. The passes 0, 2, 4 and so on go down, and the others go up.
    1. A down pass takes the layers from rank 1 to the last. For each node it computes a key: the mean place of its neighbours of a lower rank. The place of a node in its layer is `(index + 0.5) / size`.
    2. A node with no such neighbour keeps its own place as its key. Each edge counts once for each end, so two edges to one neighbour count two times. The sum takes the neighbours in the order of the ids.
@@ -4062,40 +4108,58 @@ A service graph draws the edges of one frame as arrows between round nodes (4.33
 8. An edge with a rank difference above 1 adds no node to the layout. The picture draws it as a curve that can pass behind a node of a middle layer.
 9. The cost. The rank rule takes a number of steps that is linear in the nodes and the edges. Each pass reads each neighbour list one time. So the layout reads at most `GRAPH_PASSES × 2 × MAX_GRAPH_EDGES` neighbours. No step has a cost of the square of the edges. The file `tests/frontend/vectors/FE-115-service-graph.json` holds the cases and their results.
 
+**2a. The groups and the columns.**
+
+1. With the field `group`, each distinct group is a band. A band is a box across the picture that holds the nodes of its group. The nodes with no group make one band with no box, and this band comes first. Then the bands come in the order of the code units of the group names.
+2. In a band, the nodes of one rank are a cell. The height `h` of a band is the largest count of nodes in one of its cells. The node of slot `i` in a cell of `k` nodes has `y = top + (i + (h - k) / 2) × 72`, as in section 2, rule 6. Here `top` is the start of the band.
+3. The passes of section 2, rule 5 run on all the bands together. The place of a node is `b + (index + 0.5) / size`. Here `b` is the number of its band from 0, and `size` is the count of its cell. A pass sorts the nodes of each cell, so a node never leaves its band. With one band, the rule is the rule of section 2.
+4. The first band starts at 0. The next band starts `GRAPH_BAND_GAP` = 112 px under the lowest slot of the band before it.
+5. The box of a band goes from 40 px above its first slot to 60 px under its lowest slot. It goes from 8 px after the left edge of the picture to 8 px before its right edge. Its look is the look of a group that opens in the treemap (9.19l). The fill is `--accent-fill` at 7 % on the panel, and the line of 1 px is `--accent-fill` at 40 %. The corner radius is `--r-sm`.
+6. The title of a box is the group name, at the top left of the box: 8 px inside its left edge, with the baseline 17 px under its top. It is in `--text`, at the size `--fs-sm`, with the weight 600. The page cuts it at 24 code points for each column of the picture, as it cuts an id (section 4, rule 3). The card of each node of the group has the full name.
+7. With the field `rank_title`, the picture has a head of `GRAPH_HEAD` = 28 px above the nodes. The title of a column is centred on the column, with its baseline 18 px under the top of the picture. It is in `--text`, at the size `--fs-sm`, with the weight 600. The page cuts it as it cuts an id. A column with no title has no text.
+8. The boxes and the titles are in a layer with `aria-hidden="true"`, and they take no event. The name and the card of each node give its group and the title of its column (sections 5 and 6).
+
 **3. The values and the colours.**
 
 1. The value of an edge is the value of its `color_field` in its row. With `color_field` = `null`, no edge has a value.
-2. The value of a node is the largest value of the edges that end at the node. A `null` value does not count. A node that no edge ends at has no value. A node whose edges have no value has no value.
+2. With a nodes frame that has the colour field, the value of a node is its cell in this field. A `null` cell is no value, also when the edges of the node have values. Else the value of a node is the largest value of the edges that end at the node. A `null` value does not count. A node that no edge ends at has no value. A node whose edges have no value has no value.
 3. The colour of a value is the colour of 9.16 for the field settings of `color_field`. The colour mode is `thresholds` when the settings give none (9.14). The range of a continuous mode and of the mode `percentage` follows 9.16. A mapping of 9.17 wins over the colour mode, as in 9.16. A mapping with `color` = `null` keeps the colour of the colour mode.
 4. A node or an edge with no value has the neutral colour: the token `--muted`. The circle of a node with no value has a dashed line (6 px dash, 3 px gap). So a person sees the state without the colour. A value never has the neutral colour.
 5. The display text of a value follows 9.15 and 9.17, with the `unit`, the `decimals` and the `mappings` of the field. The page uses no `no_value`: a node with no value shows no text. The label and the card of an edge ignore `no_value` too.
 
-**4. The picture.** The SVG is `layers × 176` px wide, and `height + 104` px high. Here `height` is the largest `y` of the layout. The picture has its natural size, with no zoom and no fit.
+**4. The picture.** The SVG is `layers × 176` px wide, and `head + top + height + 72` px high. This is the natural size of the picture. Here `height` is the largest `y` of the layout, and `top` is the pad above the first node centre. The `head` is 28 px with the column titles of section 2a, else 0.
 
 The pads are constants of the page:
 
 - `GRAPH_PAD_X` = 88 px on each side of the nodes.
-- `GRAPH_PAD_TOP` = 32 px above the first node centre.
+- `GRAPH_PAD_TOP` = 32 px above the first node centre. With the field `group`, the pad is `GRAPH_BAND_TOP` = 48 px, so the first box starts 8 px under the head.
 - `GRAPH_PAD_BOTTOM` = 72 px under the last node centre.
 
 1. The scroll region has `overflow: auto`. It is the body of the panel, and it holds the SVG. The region is not a tab stop. A focused node scrolls into view, so the keyboard scrolls the region.
 2. A node is a circle of radius 16 px. Its fill is `--panel`. Its line is 3 px wide and has the colour of its value (section 3).
-3. The text of a node is centred under its circle. The first line is the id, in `--text`, at the size `--fs-sm`. Its baseline is 36 px under the node centre. The page cuts an id of more than 24 code points to its first 23 code points and the character `…`. The full id is in the card and in the name of the node.
+3. The text of a node is centred under its circle. The first line is the title of the node, else its id, in `--text`, at the size `--fs-sm`. Its baseline is 36 px under the node centre. The page cuts a text of more than 24 code points to its first 23 code points and the character `…`. The full text is in the card and in the name of the node.
 4. The second line shows the display text of the value of the node, in `--muted`, at the size `--fs-sm`. Its baseline is 52 px under the node centre. A node with no value has no second line.
-5. An edge is a cubic curve with horizontal tangents. It leaves the circle of its source at the side that faces its target, and it ends at the circle of its target. The curve has a width of 1.5 px and the colour of the value of the edge (section 3).
+5. An edge is a cubic curve with horizontal tangents. It leaves the circle of its source at the side that faces its target, and it ends at the circle of its target. The curve has the colour of the value of the edge (section 3).
+   - An edge between two nodes of one rank leaves the right side of its source and ends at the right side of its target. Its two control points are 48 px to the right of the circles.
+   - The curve has a width of 1.5 px. With `width_field`, the width is `1.25 + 2.25 × sqrt(v / max)` px: the rule of the service map of ClickHouse Dash. Here `v` is the value of the edge, and `max` is the largest value of all the edges. A value that is `null` or 0, and a `max` of 0, give 1.25 px. The largest value gives 3.5 px.
+   - The page never changes a value to fit a width: the width is a function of the value, and the card gives the value.
 6. An arrowhead is a triangle at the target end of an edge. It is 8 px long and 6 px wide, and it has the colour of the edge. The curve ends at the base of the triangle, and the tip touches the circle.
 7. The label of an edge is the display text of `label_field`. It is centred on the point at the middle of the curve (the curve at `t` = 0.5), at the size `--fs-sm`, in `--text`. A line of 3 px in `--panel` is under the text, so the text stays readable over a line. The page cuts a label as it cuts an id. An edge with a `null` value in `label_field` has no label. The page never moves a label: two labels can overlap, and the card has all the values.
 8. A hover or a focus on a node dims the circles, the lines and the arrowheads that are not near, to the opacity 0.4. The text keeps the full opacity and 4.5:1 with the panel. The neighbours are the node, its edges and the nodes at the other end of these edges. A hover on an edge keeps that edge and its two nodes. The dim is immediate.
 9. The focus ring of a node is a circle of radius 21 px with a line of 2 px in `--primary`. It shows with `:focus-visible` and has the contrast 3:1 with the panel.
 10. With `forced-colors: active`, the lines, the arrowheads and the text use the system colour `CanvasText`, and the focus ring uses `Highlight`. The dashed circle keeps the state with no value.
 11. The picture holds the colours of both themes, and the style sheet picks the colours of the theme. A change of the theme needs no new draw. The colours of the named tokens depend on the theme (9.16).
+12. The size. With `fit_width` absent or `false`, the picture has its natural size, with no zoom and no fit. With `fit_width` = `true`, the picture takes the width of the region with the same proportions.
+    - The scale is the width of the region divided by the natural width. It is at most 1, so a small graph keeps its natural size. It is at least `GRAPH_MIN_SCALE` = 0.75. At 0.75 a node is 24 px wide, the smallest target of 9.26, and the text is 9 px high.
+    - Below 0.75 the picture keeps the scale 0.75, and the region scrolls.
+    - The style sheet makes the scale, so a new size of the panel needs no new draw. The cards and the focus follow the scale.
 
 **5. The card.** The card shows on a hover and on the focus of a node or an edge. There is no member to turn it off.
 
 1. The card of a pointer is placed 10 px to the right of the pointer and 10 px under it, inside the region. The card of a focus is placed 12 px to the right of the node, or of the middle of the edge, inside the region. The card of a pointer takes no event.
-2. The card of a node has one row for its id, in bold. If the node has a value, a row follows with the display name of `color_field` and the display text of the value. Then come the rows `In` and `Out` with the number of edges that end and start at the node.
+2. The card of a node has one row for its text (the title, else the id), in bold. A node with a title has the row `id` with its id. A node with a group has the row `group`, and a node with the title of a column has the row `column`. If the node has a value, a row follows with the display name of `color_field` and the display text of the value. Then come the rows `In` and `Out` with the number of edges that end and start at the node.
    - Then comes one row for each edge of the node. The edges that end at the node come first, then the edges that start at it. Each group keeps the order of the frame.
-   - The name of an edge row is the other id with the prefix `<-` or `->`. Its value is the display text of `color_field`, or empty.
+   - The name of an edge row is the text of the other node with the prefix `<-` or `->`. Its value is the display text of `color_field`, or empty.
 3. The card of an edge has one row for each field of its row. A row has the display name and the display text of the value (9.13, 9.15). A field with `hide_from.tooltip` has no row. A `null` value shows the text `null`.
 4. A card has `MAX_GRAPH_CARD_ROWS` = 32 rows at most. The line `<n> more` counts the rest.
 5. A click on a node, and the key Enter or Space on a node, pins the card of the node. A pinned card takes events, and it holds the links of the node. A second click, the same key or the key Escape closes it. A pinned card of a node that leaves the data closes at the next draw.
@@ -4105,10 +4169,10 @@ The pads are constants of the page:
 **6. The keyboard and the screen reader.**
 
 1. The region has `role="group"` and the name `<title>, graph with <n> nodes and <m> edges`. The words are `node` and `edge` for 1, and `nodes` and `edges` for other numbers. The layer of the edges is `aria-hidden="true"`. The SVG is not hidden, because it holds the node buttons. The region has no hidden description, because each node has a name.
-2. A node is `role="button"`, with `aria-expanded` for its pinned card. Its name is `<id>, <value text>, <i> in, <o> out`. A node with no value has the text `no value` in place of the value text. With `color_field` = `null`, the name has no value part.
+2. A node is `role="button"`, with `aria-expanded` for its pinned card. Its name is `<text>, <value text>, <i> in, <o> out`, where the text is the title, else the id. A node with a group has `, group <group>` after its text. A node with no value has the text `no value` in place of the value text. With `color_field` = `null`, the name has no value part.
 3. The nodes have one tab stop. The active node has `tabindex="0"`, and each other node has `tabindex="-1"`. The first active node is the first node in the picture order. A new draw keeps the active node when its id is still in the data.
 4. The keys of a focused node:
-   1. Up and Down: the previous and the next slot of the layer. They stop at the ends.
+   1. Up and Down: the previous and the next slot of the layer. With bands, the slots of a layer go across the bands in the order of `y`. They stop at the ends.
    2. Left: the neighbour with a lower rank and the highest rank among them, with the lowest slot among equal ranks. A neighbour is a node at the other end of any edge of the node, in any direction. Right is the same with a higher rank and the lowest rank.
    3. Home: the first node in the picture order. End: the last node.
    4. Enter and Space: pin or close the card. Escape: close the card, and keep the focus.
@@ -4121,14 +4185,14 @@ The pads are constants of the page:
 **7. The caps.**
 
 1. `MAX_GRAPH_EDGES` is 1,000 rows. The page counts the rows first. Above the cap the panel draws nothing. It shows the message `Too many edges: <n>. The limit is 1,000.` in the state `data-limit` (9.11). It reads no id.
-2. `MAX_GRAPH_NODES` is 200 distinct ids. The page counts them after the row checks, in one pass over at most 1,000 rows. Above the cap the panel draws nothing. It shows the message `Too many nodes: <n>. The limit is 200.` in the state `data-limit`.
+2. `MAX_GRAPH_NODES` is 200 distinct ids. The page counts them after the row checks, in one pass over at most 1,000 rows. With a nodes frame, the page counts the rows of the nodes frame first, before it reads a value (section 1a, rule 4). Above the cap the panel draws nothing. It shows the message `Too many nodes: <n>. The limit is 200.` in the state `data-limit`.
 3. The number `<n>` has the thousands separator of `en-US`. The message has `role="note"`. The frame has no "Retry", because a new query gives the same data. The cap on the nodes is the cap of the built-in Node Graph of Grafana.
 4. The caps are constants of the page (4.35). They are not keys of the configuration.
 5. The time budget. The layout of a graph with `MAX_GRAPH_NODES` nodes and `MAX_GRAPH_EDGES` edges takes 50 ms or less on the main thread. The front test FE-118 checks it. The draw of the same graph is one task of 200 ms or less (9.30). The browser case B484 checks it.
 
 **8. "View data".** The table of "View data" (9.11) is the frame of the panel, one row for each edge. It is the full text alternative of the picture. The menu of the panel has "View", "View data" and "Inspect".
 
-**9. The view mode.** The panel in `viewPanel` (9.8) has a larger region. The picture keeps its natural size, and the region scrolls when the picture is larger.
+**9. The view mode.** The panel in `viewPanel` (9.8) has a larger region. The picture keeps its natural size, or the scale of `fit_width` for the new width (section 4, rule 12). The region scrolls when the picture is larger.
 
 **10. The redraw.** The page draws the graph again after a new result and after a change of the options. A new draw keeps the active node, the pinned card and the scroll position of the region while the ids stay in the data.
 
@@ -4141,12 +4205,12 @@ The pads are constants of the page:
 | `color_field` | `null` |
 | `label_field` | `null` |
 
-The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applies, with the default steps (green, and red from 80).
+The new panel has no `width_field` and no `fit_width`, and it has one query. It has no colour in `fields`, so the mode `thresholds` of 9.14 applies, with the default steps (green, and red from 80).
 
 **12. The test hooks (9.29).**
 
-1. The attribute `data-graph` of `.panel__plot` holds a JSON text after each draw. It holds `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout) and `limit` (`null`, `edges` or `nodes`). It also holds `order`: the items `[index, rank, slot, x, y]` of the nodes in the picture order.
-2. The hooks `data-testid="graph-<id>"` (the region), `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"` and `"graph-<id>-note"` (the message of a cap).
+1. The attribute `data-graph` of `.panel__plot` holds a JSON text after each draw. It holds `nodes`, `edges`, `layers`, `components`, `ms` (the time of the layout) and `limit` (`null`, `edges` or `nodes`). It also holds `order`: the items `[index, rank, slot, x, y]` of the nodes in the picture order. It holds `bands`, the names of the boxes in order, and `titles`, the title of each column or the empty text. It holds `fit`, the value of `fit_width`.
+2. The hooks `data-testid="graph-<id>"` (the region), `"graph-<id>-node-<n>"`, `"graph-<id>-edge-<n>"`, `"graph-<id>-card"` and `"graph-<id>-note"` (the message of a cap). A box has the class `sg__band`, and the title of a column has the class `sg__column`.
 
 **13. The known differences from the plugin Novatec Service Dependency Graph.**
 
@@ -4154,6 +4218,7 @@ The new panel has no colour in `fields`, so the mode `thresholds` of 9.14 applie
 2. The plugin draws no arrowhead. The page draws one on each edge.
 3. The plugin shows the share of errors in a ring. The page shows the colour of the largest value of the edges that end at a node, with its text.
 4. The plugin has no cap. The page has the caps of section 7.
+5. The nodes frame (section 1a) copies the fields `id` and `title` of the nodes frame of the built-in Node Graph of Grafana. Grafana has no group and no column: its `fixedX` gives a place in px. Grafana reads `mainstat`, `color` and many other fields, and it ignores a field that it does not know. Hune reads one colour field for the edges and the nodes, and it refuses an unknown field. The width of an edge follows a value, as the field `thickness` of Grafana does, with the scale of ClickHouse Dash.
 
 ### 9.19n Calendar heatmap (type `calendar_heatmap`)
 
@@ -4653,10 +4718,13 @@ A panel with several visible queries (4.15a) gets one frame for each query that 
 | `timeseries`, `state_timeline`, `status_history`, `heatmap` | The join on time (rules 6 to 8). The result is one list with one time field. |
 | `table` | One frame at a time. A select under the table lists the refs of the frames. The first frame shows at first. |
 | `stat`, `status`, `bargauge`, `piechart`, `histogram`, `gauge` | The lists one after the other, in the order of the queries. There is no join and no padding: each field keeps its own rows. |
-| `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap`, `xyzchart` | No combination. These types have no extra query (4.15a, rule 7). A `reuse` panel of these types has a source with one query (4.15, rule 6). |
+| `service_graph` | The lists one after the other, as for `stat`. The panel reads the edges frame and the nodes frame by the `ref` of each field (9.19m, section 1a). A `reuse` panel of this type has a source with one query (4.15, rule 6). |
+| `barchart`, `xychart`, `logs`, `geomap`, `treemap`, `calendar_heatmap`, `xyzchart` | No combination. These types have no extra query (4.15a, rule 7). A `reuse` panel of these types has a source with one query (4.15, rule 6). |
 
 5. The prefix and the matcher. The `prefix` is set when the panel has two visible queries or more, also when a query failed or has no row. The display name of the field has the prefix first (9.13, step 1a). The matcher `query` (9.14) compares its value with the `ref` of the field. The joined time field has no `ref` and no `prefix`. The rule counts the visible queries and not the answers, so a name does not change when one query fails (9.8d).
    - The heatmap is the one exception to the names of 9.22. It drops the value-field prefix of a long frame (9.19e, section 1, rule 4). With two visible queries, the prefix is the ref, so the heatmap keeps the name `A count 8`.
+   - A `service_graph` gives no `prefix`. Its two frames have fixed roles. The options and the fixed names of the nodes frame name the fields without a ref (9.19m, section 1a). Thus the colour field has one name in both frames, and one override by name applies to both.
+   - The panel makes the display names of each of its frames alone, as for one query (9.13). Thus a name that is in both frames gets no counter.
 6. The join. It needs a time field in each frame. The first field of the kind `time` of a frame is its time field. A frame with no time field gives the error "The frame of query <ref> has no time column.", and the panel has the state `error`.
    - The page drops each row with a `null` time. It sorts the rows by time, up, with a stable sort.
    - When two rows of one frame have the same time, the last row wins.
@@ -5233,7 +5301,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,495 KB at most (1,530,880 bytes), before compression. The measure is 1,526,477 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,514 KB at most (1,550,336 bytes), before compression. The measure is 1,545,680 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -5399,10 +5467,15 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 | `api.js` | 207 | The member `retry_after` of an error, from the header `Retry-After` (30a.20) |
 | `panels/timeseries.js` | 145 | The option `regions` of the engine, which only the alert pages give (30a.8) |
 
-- The measure goes to 1,526,477 bytes, in 122 files, and the static closure goes to 822,939 bytes. The limit of the page is 1,495 KB (1,530,880 bytes), and the limit of the static closure is 808 KB (827,392 bytes).
 - `alert/page.js` and its static closure, with the chart engine, have 598,565 bytes in 38 files: the limit of 30a.20 is 1,000 KB. The modules of `alert/` have 207,996 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
 - The tab Builder (30a.9 to 30a.15) adds no byte to the page and to the static closure. `alert/workspace.js` loads `alert/builder.js` with `import()` only, and the editor modules load on demand.
 - `alert/builder.js` and its static closure have 915,053 bytes in 73 files. Of these, 755,121 bytes in 58 files are not in the closure of `alert/page.js`.
+- The changes of the service graph and of the treemap (D180 to D184) add 18,738 bytes to the page with their comments. They add 343 bytes to the static closure. The modules of the two types load with `import()`, so only two shared modules are in the closure.
+  - `graph_model.js` adds 10,137 bytes: the nodes frame, the bands, the forced ranks, the boxes and the width of an edge.
+  - `panels/service_graph.js` adds 5,085 bytes: the two frames, the boxes, the titles of the columns, the card rows, the widths and the scale of `fit_width`.
+  - `panels/treemap.js` adds 1,788 bytes and `treemap_model.js` 1,385 bytes: the scale, the colour value of a tile and the stronger header.
+  - `queries.js` adds 155 bytes and `transform.js` 188 bytes: a service graph collects its two frames and gives no prefix. These two modules are in the static closure.
+- The measure goes to 1,545,680 bytes, in 122 files, and the static closure goes to 823,747 bytes. The feature is complete. The limit of the page is 1,514 KB (1,550,336 bytes). The limit of the static closure is 809 KB (828,416 bytes).
 
 ## 10. Editor, history and conflicts
 
@@ -5711,12 +5784,12 @@ The rules of the queries:
 
 - "Add query" adds an item at the end of `extra_queries`. The new query has the source and the format of the selected query and an empty SQL line. Its ref is the first free ref in the list `A` to `Z`, then `AA` to `AZ`.
   - The button is not active at 8 queries, and its tooltip says "A panel has 8 queries at most.".
-  - It is not active for a panel that has `repeat` or is in a repeated section (4.15a, rule 8). It is not active for a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart`. The tooltip gives the reason in each case.
+  - It is not active for a panel that has `repeat` or is in a repeated section (4.15a, rule 8). It is not active for a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `calendar_heatmap` or `xyzchart`. It is not active for a `service_graph` that has two queries (4.33k, rule 3). Its tooltip then says "A service graph has two queries at most: the edges and the nodes.". The tooltip gives the reason in each case.
 - "Delete" removes the query. When the first query leaves, the first item of `extra_queries` becomes `data.query`, with the members of the panel (4.15a, rule 4). The editor removes `extra_queries` when the last extra query leaves. The last query of a panel cannot be deleted.
 - The eye writes `hide` = `true`, or removes the member. A panel with all queries hidden shows "No data" and the note "All the queries are hidden.".
 - A rename changes the `ref` and the matchers `query` that name it in this panel. When a matcher changes, the dialog `query-rename-dialog` lists them first, and the rename waits for the end of the entry. The editor never changes the panel that reuses this panel.
 - "Run" and `Ctrl+Enter` send one preview for each visible query (6.22). The previews start from the first query, with 6 at most at the same time. Each body holds the selected query as `data.query`, with the members of the panel, and no `ref` and no `hide`. The editor combines the answers as the page does (9.22a). An error of one query shows as a partial result (9.8d). An error with a line and a column marks the query that gave it: a click on the error selects its chip.
-- The types `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` and `xyzchart` draw one frame. The choice of one of them for a panel that has extra queries opens the dialog "Change to Bar chart?" (`type-change-dialog`). The title names the chosen type, for example "Change to 3-D chart?". It says that the extra queries leave the draft. The choice of "Reuse a panel" for a panel that has extra queries opens the same dialog. "Change" applies the change. "Cancel" does nothing.
+- The types `barchart`, `xychart`, `geomap`, `treemap`, `calendar_heatmap` and `xyzchart` draw one frame. The type `service_graph` keeps the extra queries out of a change of type too, so a new graph has one query. The choice of one of them for a panel that has extra queries opens the dialog "Change to Bar chart?" (`type-change-dialog`). The title names the chosen type, for example "Change to 3-D chart?". It says that the extra queries leave the draft. The choice of "Reuse a panel" for a panel that has extra queries opens the same dialog. "Change" applies the change. "Cancel" does nothing.
 - The group "Repeat options" is not active for a panel that has extra queries, and its tooltip says why (4.15a, rule 8).
 - The list of the source panels of "Reuse a panel" shows a source with extra queries with the note "<n> queries". For a panel of the type `barchart`, `xychart`, `geomap`, `treemap`, `service_graph`, `calendar_heatmap` or `xyzchart` the list has no such source (4.15, rule 6).
 - The tab "Panel" shows the number of queries and the number that are hidden.
@@ -6828,7 +6901,7 @@ The labels are the labels of the Treemap plugin 2.1.1.
 
 ##### service_graph (4.33k, 9.19m)
 
-Groups: Graph. The groups "Standard options", "Thresholds", "Colour", "Value mappings" and "Data links" show, because the field settings apply (4.33k, rule 4). The group "Standard options" gets "Display name". The members are necessary, so a control writes `null` for its first item and never removes a member.
+Groups: Graph. The groups "Standard options", "Thresholds", "Colour", "Value mappings" and "Data links" show, because the field settings apply (4.33k, rule 4). The group "Standard options" gets "Display name". The first four members are necessary, so their control writes `null` for its first item and never removes the member. The control of an optional member removes it for its first item.
 
 | Group | Label | Member | Control | Values or range | New | Shown when | Hook |
 |---|---|---|---|---|---|---|---|
@@ -6836,9 +6909,13 @@ Groups: Graph. The groups "Standard options", "Thresholds", "Colour", "Value map
 | Graph | Target field | `target_field` | Select of fields | `null` "Field named target", or a field name | `null` | always | `graph-target-field` |
 | Graph | Color field | `color_field` | Select of fields | `null` "No color field", or a field name | `null` | always | `graph-color-field` |
 | Graph | Label field | `label_field` | Select of fields | `null` "No edge label", or a field name | `null` | always | `graph-label-field` |
+| Graph | Width field | `width_field` | Select of fields | absent "No width field", or a field name | absent | always | `graph-width-field` |
+| Graph | Fit to width | `fit_width` | Switch | on: `true`; off: the member is absent | absent | always | `graph-fit-width` |
 | Standard options | Display name | `defaults.display_name` | Text | 1 to 256, or empty | absent | always | `opt-display-name` |
 
-The form has no row for the layout, the size or the direction, because the page has one fixed behaviour (9.19m). The row "Color field" has a hint about the largest value of the edges of a node. The rows "Source field" and "Target field" write nothing when the two names are equal. An error shows under the control (4.33k, rule 2). The select lists the names of the last result. A name of the draft that the result does not hold shows as "<name> (not in the data)".
+The form has no row for the layout or the direction, because the page has one fixed behaviour (9.19m). The nodes frame has no row: its fields have fixed names (9.19m, section 1a), and the second query of the tab "Query" gives it.
+
+The row "Color field" has the hint "A node has its value in the nodes query, else the largest value of its edges.". The row "Fit to width" has the hint "The picture takes the width of the panel, down to 75 %.". The rows "Source field" and "Target field" write nothing when the two names are equal. An error shows under the control (4.33k, rule 2). The select lists the names of the last result. A name of the draft that the result does not hold shows as "<name> (not in the data)".
 
 ##### calendar_heatmap (4.33l, 9.19n)
 

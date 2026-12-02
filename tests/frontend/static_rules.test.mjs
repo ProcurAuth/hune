@@ -110,7 +110,7 @@ test("only the editor loader imports with a template string (the 9.30 measure fo
   assert.deepEqual(offenders.map((f) => relative(WEB, f)), []);
 });
 
-test("relative imports resolve to files, and the dashboard page stays under 1495 KB (9.30)", () => {
+test("relative imports resolve to files, and the dashboard page stays under 1514 KB (9.30)", () => {
   const seen = new Map();
   // The alert pages have their own budget (9.30, 30a.20): main.js loads alert/page.js with import() on the route `alerts` only, and the test
   // below measures them. The dashboard page measure stops at the folder alert/.
@@ -127,17 +127,17 @@ test("relative imports resolve to files, and the dashboard page stays under 1495
   };
   for (const entry of ["main.js", "dashboard.js", "list.js", ...readdirSync(join(WEB, "js/panels")).map((n) => `panels/${n}`)]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,526,477 bytes
-  // (122 files), so the limit is 1,495 KB (1,530,880 bytes). A new feature raises the limit in a reviewed change. The alert pages raised it
+  // The page budget is a measured limit: the measure plus 4 KiB of room, rounded up to a whole KiB (9.30). The measure is 1,545,680 bytes
+  // (122 files), so the limit is 1,514 KB (1,550,336 bytes). A new feature raises the limit in a reviewed change. The alert pages raised it
   // by 1,190 bytes: the root row "Alerts" of the selector, the route `alerts` of main.js, `Retry-After` in api.js and the option
-  // `regions` of panels/timeseries.js (30a.20).
-  assert.ok(total < 1495 * 1024, `${total} bytes`);
+  // `regions` of panels/timeseries.js (30a.20). The service graph and the treemap (D180 to D184) raised it by 18,738 bytes.
+  assert.ok(total < 1514 * 1024, `${total} bytes`);
   assert.ok(![...seen.keys()].some((f) => f.includes("/editor/")), "the editor must load on demand only");
 });
 
-test("the static closure of main.js and dashboard.js stays under 808 KB, and it holds no module of a panel type that loads with import() (9.30, D114)", () => {
-  // Only the static imports count (`from` and a bare `import`). The closure is 822,939 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
-  // KiB: 808 KB (827,392 bytes). A static import of a panel module goes over the limit, because each panel module is larger than the room.
+test("the static closure of main.js and dashboard.js stays under 809 KB, and it holds no module of a panel type that loads with import() (9.30, D114)", () => {
+  // Only the static imports count (`from` and a bare `import`). The closure is 823,747 bytes (67 files). The limit is that measure plus 4 KiB, rounded up to a whole
+  // KiB: 809 KB (828,416 bytes). A static import of a panel module goes over the limit, because each panel module is larger than the room.
   const seen = new Map();
   const visit = (file) => {
     if (seen.has(file)) return;
@@ -147,7 +147,7 @@ test("the static closure of main.js and dashboard.js stays under 808 KB, and it 
   };
   for (const entry of ["main.js", "dashboard.js"]) visit(join(WEB, "js", entry));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  assert.ok(total < 808 * 1024, `${total} bytes`);
+  assert.ok(total < 809 * 1024, `${total} bytes`);
   const loaded = [...seen.keys()].map((f) => relative(join(WEB, "js"), f));
   for (const lazy of ["status", "clock", "treemap", "service_graph", "calendar_heatmap", "xyzchart"]) assert.ok(!loaded.includes(`panels/${lazy}.js`), `panels/${lazy}.js is in the static closure`);
   for (const lazy of ["status_model", "clock_model", "treemap_model", "treemap_layout", "graph_model", "calendar_model", "xyz_model", "preview/box", "preview/calendar_heatmap"]) {

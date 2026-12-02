@@ -7,6 +7,13 @@
 .sg__node, .sg__edge { --sg-c: var(--sg-dark); }
 html[data-theme="light"] .sg__node, html[data-theme="light"] .sg__edge { --sg-c: var(--sg-light); }
 
+/* The boxes of the groups and the titles of the columns (9.19m section 2a): the look of a group that opens in the treemap. They take no event. */
+.sg__bands { pointer-events: none; }
+.sg__band-box { fill: color-mix(in srgb, var(--accent-fill) 7%, var(--surface-panel)); stroke: color-mix(in srgb, var(--accent-fill) 40%, var(--surface-panel)); stroke-width: 1px; }
+.sg__band-title, .sg__column { fill: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* With fit_width the picture takes the width of the region, from 0.75 to 1 of its natural width (9.19m section 4, rule 12). */
+.sg--fit .sg__svg { width: 100%; height: auto; max-width: var(--sg-w); min-width: calc(var(--sg-w) * 0.75); }
+
 /* The edges: a curve, an arrowhead and an optional label. The wide path under the curve gives the pointer a target. */
 .sg__hit { fill: none; stroke: transparent; stroke-width: 12px; pointer-events: stroke; }
 .sg__line { fill: none; stroke: var(--sg-c, var(--muted)); stroke-width: 1.5px; pointer-events: none; }
@@ -42,7 +49,9 @@ html[data-theme="light"] .sg__node, html[data-theme="light"] .sg__edge { --sg-c:
 .sg__link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 @media (forced-colors: active) {
-  .sg__circle, .sg__line, .sg__hit { stroke: CanvasText; }
+  .sg__circle, .sg__line, .sg__hit, .sg__band-box { stroke: CanvasText; }
+  .sg__band-box { fill: Canvas; }
+  .sg__band-title, .sg__column { fill: CanvasText; }
   .sg__hit { stroke: transparent; }
   .sg__arrow, .sg__id, .sg__value, .sg__edge-label { fill: CanvasText; }
   .sg__edge-label { stroke: Canvas; }

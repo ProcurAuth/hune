@@ -23,6 +23,9 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - The driver reads the URI at start. Hune refuses the options that it sets itself, for example `appName`, `readPreference` and `retryReads`, and the scheme `mongodb+srv` (8b.4).
 - A MongoDB source accepts the login MONGODB-X509 with a client certificate in `tlsCertificateKeyFile`, and SCRAM-SHA-1 and PLAIN. The start checks the files of `tlsCAFile` and `tlsCertificateKeyFile` (13.13).
 - The option `tlsInsecure=true` of a URI gives the new warning W16 at each start (13.15). The check C49 refuses a URI timeout that differs from `connect_timeout` (13.14).
+- A treemap tile shows its colour value after its size, for example `1.2 GiB · 85.0%`, when the colour field is not the size field.
+- The header of an open treemap group is a filled strip. The strip and the edge of the first level are stronger, so three levels read at once.
+- "Add query" of a service graph adds the nodes query. A service graph has two queries at most.
 
 ### Added
 
@@ -48,6 +51,15 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - With `alerting.enabled = true`, the API has the routes of the alerts (30.3). They list, create, read, save, delete, move and control the alerts, and read and restore their versions. Other routes check a draft (`validate`) and run a draft one time (`dry-run`). They also read the stored values, the run log, the incidents, the silences and the channels, and send the test message of a channel. With `alerting.enabled = false`, each of these paths answers `404 alerting_disabled` before the token check (30.20). The page `/alerts` has its own preload list (30a.2).
 - In the mode `authzen`, the action document has the types `alert` and `channel` and the actions `alert.read`, `alert.write`, `alert.control` and `channel.notify` (27.5). `alert.write` is in it only with a PostgreSQL primary store (27.2). A save needs `source.query` on each source and `channel.notify` on each channel of the alert, and refuses an answer for `source.query` with a ceiling (27.7). The options route has the types `alert` and `channel` (27.15). `GET /api/session` has the member `alerting` (30.18).
 - A link of a document can start with `./`. Such a link is relative to the root of Hune, so it works under each path prefix (4.23, rule 5). A text panel accepts the same links (9.19b).
+- A service graph can have a second query: the nodes query (4.33k, 9.19m). Its frame has one row for each node, with the fields `id`, `title`, `group`, `rank`, `rank_title` and the colour field. `id` and `title` are the names of the nodes frame of the Node Graph of Grafana.
+  - A node shows its title under its circle, in place of its id.
+  - A node with no edge shows, and a node has its own value. Thus an idle backend is grey, and a down source can be red.
+  - The nodes of one group are in one box across the picture, for example the pods of one Kubernetes node.
+  - The field `rank` puts each node in a column, and the field `rank_title` gives the title of the column.
+  - An edge that names a node with no row is an error of the panel. A field with another name is an error too.
+- The optional member `width_field` of a service graph gives the width of an edge from a value: 1.25 to 3.5 px, as in the service map of ClickHouse Dash.
+- The optional member `fit_width` of a service graph scales the picture to the width of the panel, down to 75 % of its natural size.
+- The legend of a treemap shows the steps of the thresholds of its colour field, for example `< 70%`, `70%+` and `90%+`.
 
 ### Fixed
 

@@ -173,7 +173,8 @@ test("FE-112 render: Others of the first level is a hatched cell and has a legen
   assert.equal(other.querySelector(".tm__name").textContent, "Others");
   assert.equal(other.querySelector(".tm__meta").textContent, "5 tiles");
   const legend = r.root.querySelector(".tm__legend");
-  assert.deepEqual(legend.querySelectorAll(".tm__item span").map((s) => s.textContent), ["", "Others", "5 tiles · 5"]);
+  // The scale of the default thresholds comes first (9.19l, section 3, rule 11), then Others.
+  assert.deepEqual(legend.querySelectorAll(".tm__item span").map((s) => s.textContent), ["", "< 80", "", "80+", "", "Others", "5 tiles · 5"]);
   const footer = r.root.querySelector(".tm__footer");
   assert.equal(footer.hidden, false);
   assert.equal(footer.querySelector("[data-testid=\"treemap-3-skip\"]").textContent, "1 row has no size and 0 rows have the size 0. They are not drawn.");
