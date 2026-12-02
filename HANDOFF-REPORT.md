@@ -42,7 +42,7 @@ The workspace loads `alert/builder.js` with `import()` and calls `mountBuilder(h
 ## Tests
 
 1. New front tests in the pinned image `node:22-trixie-slim`: `alert_problem_places.test.mjs` (FE-209, file `vectors/FE-209-problem-places.json`), `alert_builder_model.test.mjs` and `alert_builder_shared.test.mjs`. Four new cases of the layout `cards` are in `query_area.test.mjs`.
-2. The full front suite: 3,113 tests, 3,112 pass, 1 skipped, 0 fail. On `alert-int` it had 3,072 tests.
+2. The full front suite: 3,113 tests, 3,112 pass, 1 skipped, 0 fail.
 3. The scan FE-132 reads the shared row parts now. The pure-layer check of the model is in its own test, because the member `window` of a Resample is a text of the model.
 4. I put four faults in the code by hand, and each one made a test fail. The faults were in the order of the page, the split of the ref space, the place of the uid and an empty text.
 5. The harness `tests/alert-builder/` (not shipped) mounts the builder with a fake API. `flow.mjs` runs 35 checks in Chromium: all pass. I examined screenshots in both themes at 1920, 1100, 768 and 390 px. No page scrolls horizontally.
