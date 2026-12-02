@@ -611,28 +611,39 @@ impl Harness {
                 }
             }
         }
-        let mut due: Vec<&OutboxRow> = self
+        // A row goes at its due time, or later when a row of its pair with a lower seq ended after that time
+        // (rule h of 25.9: no row of the pair with a lower seq is pending).
+        let mut due: Vec<(UtcMillis, &OutboxRow)> = self
             .store
             .rows
             .iter()
             .filter(|r| r.status == RowStatus::Pending)
             .filter(|r| {
-                // Rule h of 25.9: no row of the pair with a lower seq is pending.
                 !self.store.rows.iter().any(|x| {
                     x.incident == r.incident && x.channel == r.channel && x.seq < r.seq && x.status == RowStatus::Pending
                 })
             })
+            .map(|r| {
+                let free = self
+                    .store
+                    .rows
+                    .iter()
+                    .filter(|x| x.incident == r.incident && x.channel == r.channel && x.seq < r.seq)
+                    .filter_map(|x| x.finished_at)
+                    .max();
+                (free.map_or(r.due_at, |f| f.max(r.due_at)), r)
+            })
             .collect();
-        due.sort_by_key(|r| (r.due_at, std::cmp::Reverse(r.level.rank()), r.id));
-        if let Some(r) = due.first() {
-            consider(r.due_at, Some(r.id), None);
+        due.sort_by_key(|(t, r)| (*t, std::cmp::Reverse(r.level.rank()), r.id));
+        if let Some((t, r)) = due.first() {
+            consider(*t, Some(r.id), None);
         }
         best
     }
 
     /// Runs the dispatcher on each action at or before `limit`, in time order.
     pub fn dispatch(&mut self, limit: UtcMillis) {
-        for _ in 0..100_000 {
+        for _ in 0..20_000 {
             let Some((t, row, incident)) = self.next_action(limit) else { return };
             if let Some(id) = row {
                 self.send(id, t);

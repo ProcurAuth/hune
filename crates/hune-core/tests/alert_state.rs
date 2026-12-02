@@ -1133,3 +1133,63 @@ fn the_worst_series_of_no_item() {
     let items: Vec<ConditionItem> = Vec::new();
     assert!(hune_core::alert::state::worst_series(&items, None).is_none());
 }
+
+/// 25.8 rule 7 and 25.5 rule 6: an `opened` row that waits for a retry makes its pair reached. The close keeps
+/// the row, with its attempts, and makes a `recovered` row for the pair.
+#[test]
+fn a_row_in_retry_makes_its_pair_reached() {
+    let mut r = Runner::new(None);
+    r.h.fails.push(SendFail {
+        incident: "F1".into(),
+        channel: "chat".into(),
+        kind: RowKind::Opened,
+        class: "connect".into(),
+        retry: true,
+    });
+    r.h.run(at("12:00"), &decided(&r.h, &[("a", 31.0)]));
+    r.h.dispatch(at("12:00:59"));
+    let opened = r.h.store.rows[0].clone();
+    assert_eq!((opened.status, opened.attempts, opened.due_at), (RowStatus::Pending, 2, at("12:01:10")));
+    r.h.run(at("12:01"), &decided(&r.h, &[("a", 10.0)]));
+    r.h.store.invariants(KEYS.max_series);
+    let opened = r.h.store.rows[0].clone();
+    assert_eq!((opened.status, opened.attempts), (RowStatus::Pending, 2), "the close keeps a row in retry");
+    let recovered = r.h.store.rows.iter().find(|x| x.kind == RowKind::Recovered).expect("a recovered row");
+    assert_eq!((recovered.seq, recovered.due_at), (1, at("12:01:30")));
+    // Rule h of 25.9: the recovered row waits while the opened row is in retry. The opened row ends after its
+    // sixth attempt, at 12:09:10, and the recovered row then goes: the pair has no sent row.
+    r.h.dispatch(at("12:30"));
+    let recovered = r.h.store.rows.iter().find(|x| x.kind == RowKind::Recovered).unwrap();
+    assert_eq!((recovered.status, recovered.detail.as_deref()), (RowStatus::Suppressed, Some("never_opened")));
+    assert_eq!(recovered.finished_at, Some(at("12:09:10")));
+}
+
+/// 25.13 rule 5: a row of an `error` incident is `suppressed` when an active `uid` or `folder` silence covers the
+/// alert. A `series` silence never covers the incident member `run` (rule 4).
+#[test]
+fn a_silence_of_the_alert_suppresses_a_row_of_the_error_incident() {
+    let cases = [
+        (Some("v"), None, Some("host=a"), RowStatus::Sent, None),
+        (Some("v"), None, None, RowStatus::Suppressed, Some("silenced")),
+        (None, Some("apps"), None, RowStatus::Suppressed, Some("silenced")),
+        (None, Some("ops"), None, RowStatus::Sent, None),
+    ];
+    for (uid, folder, series, status, detail) in cases {
+        let mut r = Runner::new(None);
+        r.h.silences.push(Silence {
+            uid: uid.map(str::to_owned),
+            folder: folder.map(str::to_owned),
+            series_key: series.map(str::to_owned),
+            starts_at: at("12:00"),
+            ends_at: at("13:00"),
+            cancelled: false,
+        });
+        r.h.run(at("12:00"), &error_outcome(RunCode::Timeout, "A"));
+        r.h.dispatch(at("12:00:30"));
+        r.h.store.invariants(KEYS.max_series);
+        let opened = &r.h.store.rows[0];
+        assert_eq!((opened.status, opened.detail.as_deref()), (status, detail), "{uid:?} {folder:?} {series:?}");
+        let pair = &r.h.store.pairs[0];
+        assert_eq!(pair.repeat_from, Some(at("12:00:30")), "a suppressed row sets repeat_from");
+    }
+}
