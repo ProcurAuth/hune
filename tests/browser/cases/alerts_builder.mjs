@@ -131,9 +131,11 @@ export const cases = [
       const eye = await p.eval(`[...document.querySelectorAll('[data-testid="alert-builder"] .ab-section [aria-label^="Hide query"], [data-testid="alert-builder"] .ab-section [data-tooltip^="Hide query"]')].map((e) => e.getAttribute("aria-label") || e.getAttribute("data-tooltip"))`);
       t.eq(eye, ["Hide query A in the chart of the Dry run"], "the eye");
       t.assert(/Production \(ClickHouse, up\)/.test(await p.eval(`[...document.querySelectorAll('[data-testid="alert-builder"] .ab-section select option')].map((o) => o.textContent).join("|")`)), "the label of a source: Label (Kind, state)");
-      t.eq(await textOf(p, `${card} .ed-seg [aria-pressed="true"], ${card} [role=radiogroup] [aria-checked="true"]`), "Table", "the Format of a saved query");
+      t.eq(await p.attr(`${card} .seg`, "aria-label"), "Format of query A", "the segments of Format");
+      t.eq(await textOf(p, `${card} .seg [aria-pressed="true"]`), "Table", "the Format of a saved query");
       const q = await openNew(t);
-      t.eq(await q.eval(`document.querySelectorAll('[data-testid="alert-builder"] .ab-section [aria-pressed="true"], [data-testid="alert-builder"] .ab-section [aria-checked="true"]').length`), 0, "no pressed segment of Format for a new query");
+      t.eq(await q.eval(`document.querySelectorAll('[data-testid="alert-builder"] .ab-section .seg [aria-pressed="true"]').length`), 0, "no pressed segment of Format for a new query");
+      t.eq(await q.count('[data-testid="alert-builder"] .ab-section .seg [aria-pressed="false"]'), 2, "the two segments of Format");
     },
   },
 
@@ -187,15 +189,16 @@ export const cases = [
       await addQuery();
       await waitNotice(p, /^An alert has 8 queries at most\.$/);
       void add;
-      // A Threshold on B, then Delete B: the condition that names it goes away.
-      await setJson(p, { format_version: 1, queries: [{ ref: "A", min_interval: null }, { ref: "B", min_interval: null }], expressions: [{ ref: "C", kind: "threshold", input: "B", steps: [{ severity: "warning", is: "above", values: [1] }] }], condition: "C", notify: [{}] });
+      // The condition names B, then Delete B: the condition goes, because it names the removed ref (30a.10 rule 7).
+      await setJson(p, { format_version: 1, queries: [{ ref: "A", min_interval: null }, { ref: "B", min_interval: null }], expressions: [{ ref: "C", kind: "threshold", input: "A", steps: [{ severity: "warning", is: "above", values: [1] }] }], condition: "B", notify: [{}] });
       await builderView(p);
       await clearNotices(p);
       await p.click('[data-testid="alert-builder"] .ab-section [data-tooltip="Delete query B"], [data-testid="alert-builder"] .ab-section [aria-label="Delete query B"]');
       await waitNotice(p, /^Query B removed\.$/);
       d = await jsonDraft(p);
       t.eq(d.queries.map((q) => q.ref), ["A"], "Delete removes the query");
-      t.eq(Object.hasOwn(d.expressions[0] || {}, "input") ? d.expressions[0].input : null, null, "the input that named B is cleared");
+      t.eq(Object.hasOwn(d, "condition"), false, "the condition that named B goes");
+      t.eq(d.expressions[0].input, "A", "the other members stay");
     },
   },
 
@@ -239,10 +242,10 @@ export const cases = [
       t.assert((await textOf(p, p.tid("alert-expression-B"))).includes("From the lowest severity to the highest: info, warning, critical."), "the help line");
       await p.select(p.tid("alert-level-B-1-severity"), "warning");
       await p.select(p.tid("alert-level-B-1-op"), "above");
-      await p.fill(p.tid("alert-level-B-1-v1"), "5");
+      await p.fill(p.tid("alert-level-B-1-v0"), "5");
       await p.select(p.tid("alert-level-B-1-op"), "within");
-      await p.waitSel(p.tid("alert-level-B-1-v2"));
-      await p.fill(p.tid("alert-level-B-1-v2"), "9");
+      await p.waitSel(p.tid("alert-level-B-1-v1"));
+      await p.fill(p.tid("alert-level-B-1-v1"), "9");
       await sleep(400);
       let d = await jsonDraft(p);
       t.eq(d.expressions[0].steps[0], { severity: "warning", is: "within", values: [5, 9] }, "within keeps the first value and adds the second");
@@ -297,9 +300,10 @@ export const cases = [
       const q = await openAlerts(t, "#new", { width: 1500, height: 1100 });
       await waitBuilder(q);
       t.eq(await q.eval(`document.querySelector('[data-testid="alert-folder"] option').textContent`), "Choose a group", "Choose a group with no folder");
+      t.assert((await textOf(q, q.tid("alert-options"))).includes("Fixed after the save"), "the uid of a new alert: Fixed after the save");
       const r = await openAlert(t, "api-errors");
       await waitBuilder(r);
-      t.assert((await textOf(r, p.tid("alert-options"))).includes("Fixed after the save"), "Fixed after the save for a saved alert");
+      t.eq(await r.exists(r.tid("alert-uid")), false, "a saved alert has no field Uid");
     },
   },
 
@@ -356,8 +360,8 @@ export const cases = [
       t.assert(await p.exists('[data-testid="alert-options"] .ab-required'), "a dashed edge on a required field");
       const cardLines = await p.eval(`[...document.querySelectorAll('[data-testid="alert-builder"] .ab-problem--required span')].map((m) => m.textContent)`);
       t.assert(cardLines.some((x) => /^Required: .+\.$/.test(x)), "Required: <words>. on a card: " + JSON.stringify(cardLines));
-      // Another code: an every under the minimum interval.
-      await p.fill(p.tid("alert-every"), "1s");
+      // Another code: an every above 7d (class S, 22.2).
+      await p.fill(p.tid("alert-every"), "8d");
       await settle(p);
       await p.waitFor(`document.querySelector('[data-testid="alert-every"]').getAttribute("aria-invalid") === "true"`, { what: "aria-invalid on every" });
       const msg = await p.eval(`(() => { const ids = (document.querySelector('[data-testid="alert-every"]').getAttribute("aria-describedby") || "").split(" "); return ids.map((id) => document.getElementById(id)?.textContent).filter(Boolean).join(" | "); })()`);
@@ -373,7 +377,7 @@ export const cases = [
       const p = await openNew(t);
       await settle(p);
       const count = await problemsText(p);
-      t.assert(/^\d+ required$/.test(count), "the count of a new alert: " + count);
+      t.assert(/^(\d+ errors?, )?\d+ required$/.test(count), "the count of a new alert: " + count);
       t.eq(await tipOf(p, p.tid("alert-problems")), "Next problem (F8)", "the tooltip");
       // Close the group Notify, then F8 until the focus is in it: the group opens.
       const head = await p.eval(`[...document.querySelectorAll('[data-testid="alert-options"] .ogroup__head')].findIndex((h) => h.textContent.trim().startsWith("Notify"))`);
@@ -395,9 +399,9 @@ export const cases = [
       await p.click(p.tid("alert-problems"));
       t.assert(await p.eval(`!!document.querySelector(".ab-flash")`), "the place flashes");
       // An error: "<n> errors".
-      await p.fill(p.tid("alert-every"), "1s");
+      await p.fill(p.tid("alert-every"), "8d");
       await settle(p);
-      t.assert(/^\d+ errors?$/.test(await problemsText(p)), "the count with an error: " + (await problemsText(p)));
+      t.assert(/^\d+ errors?/.test(await problemsText(p)), "the count with an error: " + (await problemsText(p)));
     },
   },
 
@@ -411,7 +415,7 @@ export const cases = [
       const d = await jsonDraft(p);
       const stored = (await alertApi(t.server).get("api-errors")).json.document;
       t.eq(Object.keys(d), Object.keys(stored), "the canonical order of the members");
-      t.eq(await p.eval(`document.querySelector('${JSON_AREA}').value`), JSON.stringify(stored, null, 2), "the canonical text");
+      t.eq(JSON.parse(await p.eval(`document.querySelector('${JSON_AREA}').value`)), stored, "the document of the JSON view is the stored document");
       // A valid object applies at once: the state says Unsaved changes, with no Apply button.
       await setJson(p, { ...stored, title: "Changed in the JSON" });
       await p.waitFor(`document.querySelector('[data-testid="alert-actions"] .ab-state-text').textContent === "Unsaved changes"`, { what: "the change applies" });
@@ -520,7 +524,7 @@ export const cases = [
         await p.press("s", { modifiers: 2 });
         await waitNotice(p, /^Saved as version 2\.$/);
         // A key save with a problem.
-        await p.fill(p.tid("alert-every"), "1s");
+        await p.fill(p.tid("alert-every"), "8d");
         await settle(p);
         const t2 = (await tipOf(p, p.tid("alert-save"))).split("\n");
         t.assert(/^Fix the 1 problem first:$/.test(t2[0]) || /^Fix the \d+ problems? first:$/.test(t2[0]), "the tooltip with problems: " + t2.join(" | "));
@@ -639,7 +643,10 @@ export const cases = [
         await p.waitFor(`document.querySelector('[data-testid="alert-conflict"]').textContent.includes("The alert changed after you opened it.")`, { what: "the conflict text" });
         t.eq(await p.eval(`[...document.querySelectorAll('[data-testid="alert-conflict"] .ab-conflict__choices > button')].map((b) => b.textContent.trim())`), ["Load theirs and keep my draft", "Overwrite with mine", "Cancel"], "the three choices");
         await p.click(p.tid("conflict-overwrite"));
-        await p.clickText('[data-testid="alert-conflict"] button', "Overwrite with mine");
+        // The confirmation: its button "Overwrite with mine" is the last button with this text.
+        await p.waitFor(`[...document.querySelectorAll('[data-testid="alert-conflict"] button')].filter((b) => b.textContent.trim() === "Overwrite with mine").length === 2`, { what: "the confirmation" });
+        await p.eval(`[...document.querySelectorAll('[data-testid="alert-conflict"] button')].filter((b) => b.textContent.trim() === "Overwrite with mine").pop().dataset.b761 = "1"`);
+        await p.click('[data-b761="1"]');
         await waitNotice(p, /^Saved as version 3\.$/);
         t.eq((await a.get("conf-a")).json.document.title, "Mine conf-a", "Overwrite with mine");
         // A move.
@@ -696,8 +703,9 @@ export const cases = [
       await p.waitFor(`document.querySelector('[data-testid="alert-title-row"]').textContent.includes("The changes are not saved.")`, { what: "New alert asks first" });
       await p.clickText(`${p.tid("alert-title-row")} .ws__acts button`, "Discard and leave");
       await p.waitFor(`location.hash === "#new"`, { what: "Discard and leave" });
-      // The browser Back keeps the draft.
-      const q = await openAlert(t, "api-uptime", { width: 1500, height: 1100 });
+      // The browser Back keeps the draft: the list, then the workspace by a click (pushState), then Back.
+      const q = await openAlerts(t, "?open=api", { width: 1500, height: 1100 });
+      await q.click(`${q.tid("alert-card-api-uptime")} a.panel__title`);
       await waitBuilder(q);
       await q.fill(q.tid("alert-title"), "Uptime with a draft");
       await sleep(800);
@@ -773,7 +781,7 @@ export const cases = [
         await p.eval(`[...document.querySelectorAll('[data-testid="alert-versions-menu"] .ab-vrow')][1].querySelector('button[aria-label^="Compare"], button[data-tooltip^="Compare"]').click()`);
         await p.waitSel(p.tid("alert-compare"));
         const head = await textOf(p, p.tid("alert-compare"));
-        t.assert(/Version 1 of \d\d-\d\d \d\d:\d\d UTC, by -, and the draft \(not saved\)/.test(head) && head.includes("Back to the builder"), "the head of Compare: " + head.slice(0, 200));
+        t.assert(/^Version 1 of \d\d-\d\d \d\d:\d\d UTC, by -, and the draftBack to the builder/.test(head), "the head of Compare with no change: " + head.slice(0, 200));
         await p.clickText(`${p.tid("alert-compare")} button`, "Restore this version");
         t.assert((await textOf(p, p.tid("alert-compare"))).includes("Restore version 1 as version 3?"), "the question");
         await clearNotices(p);

@@ -71,10 +71,10 @@ export const cases = [
         newAlert: !!document.querySelector('[data-testid="alerts-new"]'),
         add: document.querySelectorAll('[data-testid$="-add"]').length,
         rename: document.querySelectorAll('[data-tooltip^="Rename the group"]').length,
-        control: document.querySelectorAll('[data-testid$="-control"]').length,
+        control: [...document.querySelectorAll('[data-testid$="-control"]')].map((e) => e.dataset.testid),
         silence: document.querySelectorAll('[data-testid$="-silence"]').length,
       })`);
-      t.eq(none, { newAlert: false, add: 0, rename: 0, control: 0, silence: 0 }, "no control");
+      t.eq(none, { newAlert: false, add: 0, rename: 0, control: [], silence: 0 }, "no control");
       t.assert((await p.count('[data-testid^="alert-card-"][data-state]')) >= 10, "the cards show");
       await p.goto(t.servers.alertsaz.url + "alerts#alert=api-latency");
       await waitBuilder(p);

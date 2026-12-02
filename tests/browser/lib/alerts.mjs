@@ -96,12 +96,14 @@ export function alertingText({ publicUrl, channels, dir, statePg = null }) {
 }
 
 /** The block `storage`: the PostgreSQL primary store, or `storage.read_only = true` with no PostgreSQL block; and the seed volume as a read-only store. */
-function storageText(pg, database, readOnly) {
+function storageText(pg, database, readOnly, history = true) {
   return (volume) => {
     const vol = ['  volume "main" {', '    title           = "Transit"', `    path            = ${JSON.stringify(volume)}`, '    rescan_interval = "1s"', "  }"];
     if (readOnly) return ["storage {", "  read_only = true", "", ...vol, "}"].join("\n");
     const c = pgConnectionLines(pg, database);
-    return ["storage {", "  postgres {", ...c.lines, "    primary             = true", "    history_keep        = 100", "", ...c.owner, "  }", "", ...vol, "}"].join("\n");
+    // With `server.history = false` the store keeps no earlier version and has no `history_keep` (C31).
+    const keep = history ? ["    history_keep        = 100"] : [];
+    return ["storage {", "  postgres {", ...c.lines, "    primary             = true", ...keep, "", ...c.owner, "  }", "", ...vol, "}"].join("\n");
   };
 }
 
@@ -127,7 +129,7 @@ export async function startAlertServer(ch, pg, channels, opts = {}) {
   const serverOpts = {
     serverLines: opts.serverLines || ["list_filters_min_dashboards = 0"],
     history: readOnly ? false : opts.history ?? true,
-    storageBlock: storageText(pg, database, readOnly),
+    storageBlock: storageText(pg, database, readOnly, opts.history ?? true),
     alertingBlock: alertingText({ publicUrl: opts.publicUrl || "http://hune.test", channels, dir, statePg }),
     prepare: (volume) => {
       if (opts.volumeAlerts !== false) addVolumeAlerts(volume);

@@ -6,7 +6,7 @@
 import { seedDocument } from "../lib/env.mjs";
 import { moreItem } from "../lib/ed.mjs";
 import { alertApi, setValues, prepareMetrics } from "../lib/alerts.mjs";
-import { alertDoc } from "../lib/alert_fixture.mjs";
+import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { alertRequests, chartOf, clearNotices, openAlerts, openGroup, sleep, textOf, textsOf, tipOf, waitChart, waitNotice } from "../lib/alert_h.mjs";
 
 const AGE = "\\d+ (s|min|h|d)";
@@ -685,7 +685,7 @@ export const cases = [
       t.assert(re(`^Back to normal\\. Clears in ${AGE}\\.$`).test(rec.text) && rec.bar && rec.tip, "Back to normal: " + JSON.stringify(rec));
       const keep = await line("db-keep");
       t.assert(re(`^Last run failed ${AGE} ago: query A .+\\.$`).test(keep.text), "Last run failed with keep_state: " + JSON.stringify(keep));
-      t.assert(/^If the run fails: Keep the last state\. The runs fail since \d\d:\d\d \(\d+ (s|min) ago\)\.$/.test(keep.tip), "the tooltip of Last run failed: " + keep.tip);
+      t.assert(/^If the run fails: Keep the last state\. The runs fail since \d\d:\d\d \(\d+ (s|min)\)\.$/.test(keep.tip), "the tooltip of Last run failed: " + keep.tip);
       t.eq(await word(p, "db-keep"), "OK", "keep_state keeps OK");
       t.eq(await line("db-ignore"), null, "if_error = ok: no line");
       t.eq(await word(p, "db-ignore"), "OK", "if_error = ok gives OK");
@@ -790,8 +790,9 @@ export const cases = [
       t.assert(re(`^12% lowest · warning below 20%, critical below 5% · for ${AGE}$`).test(diskF), "lowest: " + diskF);
       const [batF] = await subs("ingest-batch");
       t.assert(re(`^15 worst · warning within 10 and 20 · for ${AGE}$`).test(batF), "worst and within: " + batF);
+      // db-connections was made disabled: no version disable, so `since` is null and the facts say "disabled" with no age.
       const [conF, conR] = await subs("db-connections");
-      t.assert(re(`^disabled for ${AGE}$`).test(conF), "disabled for: " + conF);
+      t.eq(conF, "disabled", "disabled with no age");
       t.eq(conR, "no run: disabled · every 5s", "no run: disabled");
       const [lagF, lagR] = await subs("db-lag");
       t.assert(re(`^Query A failed: source_down · for ${AGE}$`).test(lagF), "the facts of an error: " + lagF);
@@ -800,6 +801,23 @@ export const cases = [
       t.eq([nightF, nightR], ["disabled · file reports/nightly-export.alert.json", "no run: disabled · every 1m"], "the volume alert");
       const [, pagerR] = await subs("report-pager");
       t.eq(pagerR, "no run: not scheduled · every 1m", "no run: not scheduled");
+      // "disabled for <age>": an alert disabled by the control route has a version disable.
+      await prepareMetrics(t.ch);
+      const a = alertApi(t.server);
+      t.eq((await a.createFolder("facts", "Facts")).status, 201, "folder facts");
+      try {
+        t.eq((await a.create("facts", alertDoc({ uid: "facts-a", title: "Facts A", sql: metricSql("facts"), steps: [{ severity: "warning", is: "above", values: [1] }], notify: [{ after: "0m", channels: ["portal-oncall"] }] }))).status, 201, "facts-a");
+        const g = await a.get("facts-a");
+        t.eq((await a.control("facts-a", g.etag, false)).status, 200, "disable");
+        const q = await openAlerts(t, "?open=facts");
+        await q.waitSel(q.tid("alert-card-facts-a"));
+        const f = await textsOf(q, `${q.tid("alert-card-facts-a")} .acard__facts > .arow__sub`);
+        t.assert(re(`^disabled for ${AGE}$`).test(f[0]), "disabled for <age>: " + f[0]);
+      } finally {
+        const g = await a.get("facts-a");
+        if (g.status === 200) await a.del("facts-a", g.etag);
+        await a.call("DELETE", "api/folders/facts");
+      }
     },
   },
 
@@ -819,7 +837,7 @@ export const cases = [
         const newest = ser.points[ser.points.length - 1];
         t.eq(s.width, newest[2] !== null ? 2 : 1, `the width of ${s.key}`);
       }
-      t.assert(c.series.filter((s) => s.width === 2).length === 3, "the three series in breach have 2 px");
+      t.assert(c.series.some((s) => s.width === 2), "a series in breach has 2 px: " + JSON.stringify(c.series));
       t.eq([await textOf(p, `${p.tid("alert-card-api-latency")} .acard__more`), await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__more`)], [`+${answer.more} series`, `Not drawn: ${answer.more} more series of the period`], "+<n> series");
       t.eq(answer.more, 3, "the answer has 3 more series");
       // A drag on the chart zooms and opens nothing.

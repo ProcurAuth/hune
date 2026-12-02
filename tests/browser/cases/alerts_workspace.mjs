@@ -32,9 +32,12 @@ export const cases = [
       t.eq(f[0], ["Highest now", "620 ms", "3 of 8 series in breach"], "Highest now");
       t.assert(f[1][0] === "Firing for" && re(`^${AGE}$`).test(f[1][1]) && /^since \d\d-\d\d \d\d:\d\d UTC$/.test(f[1][2]), "Firing for: " + JSON.stringify(f[1]));
       t.assert(f[2][0] === "Next run" && re(`^in ${AGE}$`).test(f[2][1]) && re(`^last run decided, ${AGE} ago, \\d+ ms$`).test(f[2][2]), "Next run: " + JSON.stringify(f[2]));
-      await p.goto(t.url("alerts#alert=api-uptime"));
+      await p.goto(t.url("alerts?case=b729#alert=db-disk"));
       await p.waitSel(".ws-facts .ws-fact");
-      t.eq((await facts(p))[0].slice(0, 2), ["Lowest now", "99.9%"], "Lowest now for below");
+      t.eq((await facts(p))[0].slice(0, 2), ["Lowest now", "12%"], "Lowest now for below");
+      await p.goto(t.url("alerts?case=b729#alert=api-uptime"));
+      await p.waitSel(".ws-facts .ws-fact");
+      t.eq((await facts(p))[0].slice(0, 2), ["Now", "99.9%"], "Now for one series");
       await p.goto(t.url("alerts#alert=db-lag"));
       await p.waitSel(".ws-facts .ws-fact");
       const e = await facts(p);
@@ -227,10 +230,12 @@ export const cases = [
       const inc = (await a.incidents("?uid=api-latency&open=true")).json.items[0];
       const detail = (await a.incident(inc.id)).json;
       const blocks = await p.eval(`[...document.querySelectorAll('[data-testid="alert-history"] .bmsg__i')].map((b) => ({ head: b.querySelector(".bmsg__h b").textContent, chans: [...b.querySelectorAll(".chip-ch code")].map((c) => c.textContent), text: b.querySelector(".bmsg__t")?.textContent ?? null }))`);
-      t.eq(blocks[0].head, "Step 1", "the block of step 1");
-      t.eq(blocks[0].chans, detail.messages.filter((m) => m.kind === "opened" && m.step === 1).map((m) => m.channel), "the channels of step 1");
-      t.eq(blocks[0].text, detail.messages.find((m) => m.kind === "opened" && m.step === 1).text, "the text of 28.3 as the incident read gives it");
-      t.assert(/^\[critical\] FIRING API latency p95 \(api-latency\)/.test(blocks[0].text), "the first line of the text: " + blocks[0].text.split("\n")[0]);
+      const steps = [...new Set(detail.messages.filter((m) => m.kind === "opened").map((m) => m.step))];
+      t.eq(blocks.filter((b) => /^Step \d$/.test(b.head)).map((b) => b.head).sort(), steps.map((k) => `Step ${k}`).sort(), "one block for each step of the opened rows");
+      const one = blocks.find((b) => b.head === "Step 1");
+      t.eq(one.chans.sort(), detail.messages.filter((m) => m.kind === "opened" && m.step === 1).map((m) => m.channel).sort(), "the channels of step 1");
+      t.eq(one.text, detail.messages.find((m) => m.kind === "opened" && m.step === 1).text, "the text of 28.3 as the incident read gives it");
+      t.assert(/^\[critical\] FIRING API latency p95 \(api-latency\)/.test(one.text), "the first line of the text: " + one.text.split("\n")[0]);
       t.assert(/^Step 2 goes to team-discord at \d\d:\d\d\.$/.test(await textOf(p, `${p.tid("alert-history")} .bmsg > .muted-note`)), "the next step");
       t.eq(await p.attr(`${p.tid("alert-history")} .bmsg`, "aria-live"), "polite", "the messages are a polite live region");
       // A closed incident of ingest-flap: the block Recovered and the event "Repeat sent" or "Step 1 sent".
@@ -244,9 +249,9 @@ export const cases = [
       // A failed delivery: billing-webhook answers 400 (a final status of 28.9), and the chip has its warning mark.
       await prepareMetrics(t.ch);
       await setValues(t.ch, [["msgf", "x", 1]]);
-      t.channels.fail("billing-webhook", 400, '{"error":{"code":"bad_request"}}');
       const cleanup = await scratchAlerts(t, "msgf", "Messages", [alertDoc({ uid: "msg-fail", title: "Message fail", sql: metricSql("msgf"), steps: [{ severity: "warning", is: "above", values: [10] }], notify: [{ after: "0m", channels: ["billing-webhook"] }] })]);
       try {
+        t.channels.fail("billing-webhook", 400, '{"error":{"code":"bad_request"}}');
         await a.waitItem("msg-fail", (i) => i.status && i.status.last_run);
         await setValues(t.ch, [["msgf", "x", 50]]);
         await a.waitItem("msg-fail", (i) => i.status && i.status.state === "firing");
@@ -256,7 +261,7 @@ export const cases = [
           if (Date.now() > end) throw new Error("no failed delivery");
           await sleep(1000);
         }
-        await p.goto(t.url("alerts#alert=msg-fail&tab=history"));
+        await p.goto(t.url("alerts?case=b767#alert=msg-fail&tab=history"));
         await p.waitSel(`${p.tid("alert-history")} .chip-ch--bad`);
         t.assert(await p.exists(`${p.tid("alert-history")} .chip-ch--bad svg.icon`), "the warning mark of a failed delivery");
         t.assert(/400/.test(await p.attr(`${p.tid("alert-history")} .chip-ch--bad`, "data-tooltip")), "the delivery text in the tooltip");

@@ -27,6 +27,17 @@ async function openView(t, p, [, path, ready, then]) {
   await sleep(400);
 }
 
+/**
+ * The targets under 24 px that the spec keeps for now, each with its cause (HANDOFF-REPORT.md, "Spec issues"). The list is closed: a new small
+ * target fails B779.
+ */
+const SMALL_TARGETS_KEPT = [
+  // The 20 cells of the strip of the last sends (30a.18) are 14 px wide and touch: the spec draws 20 cells in the card.
+  /^i\.chan-s--(sent|failed|none) 14x24 /,
+  // The warning mark of a channel chip whose last send failed (30a.12): 14 px, next to the remove button of the chip.
+  /^span\.ab-chip__warn 14x14 /,
+];
+
 export const cases = [
   {
     id: "B778",
@@ -71,7 +82,7 @@ export const cases = [
         await openView(t, p, v);
         const h = await p.eval(HSCROLL);
         if (h.doc > 0 || h.main > 0) bad.push(`${v[0]}: horizontal scroll ${JSON.stringify(h)}`);
-        const small = await p.eval(`${TARGETS}("#app-main")`);
+        const small = (await p.eval(`${TARGETS}("#app-main")`)).filter((x) => !SMALL_TARGETS_KEPT.some((r) => r.test(x)));
         if (small.length) bad.push(`${v[0]}: small targets ${small.slice(0, 6).join("; ")}`);
       }
       // A table scrolls inside its card.
@@ -112,16 +123,25 @@ export const cases = [
     async run(t) {
       const p = await openAlerts(t, "?open=api", { width: 1400, height: 1400 });
       await waitChart(p, "alert-card-api-latency-chart");
+      await waitChart(p, "alert-group-api-chart");
       await sleep(500);
+      // The image of each canvas of a chart: the engine draws again on the event "hune-theme" (panels/common.js).
+      const images = () => p.eval(`[...document.querySelectorAll('[data-testid="alert-card-api-latency-chart"] canvas, [data-testid="alert-group-api-chart"] canvas')].map((c) => c.toDataURL().length + ":" + c.toDataURL().slice(-64))`);
       const labels = [];
+      let changes = 0;
       for (let i = 0; i < 3; i++) {
         labels.push(await p.attr(p.tid("theme-toggle"), "aria-label"));
-        const draws = (await chartOf(p, "alert-card-api-latency-chart")).draws;
+        const before = await images();
         const theme = await p.attr("html", "data-theme");
         await p.click(p.tid("theme-toggle"));
-        await sleep(600);
-        if ((await p.attr("html", "data-theme")) !== theme) t.assert((await chartOf(p, "alert-card-api-latency-chart")).draws > draws, "the chart draws again after a change of the theme");
+        await sleep(800);
+        if ((await p.attr("html", "data-theme")) !== theme) {
+          changes += 1;
+          const after = await images();
+          t.assert(before.length > 0 && after.every((x, j) => x !== before[j]), "each chart draws again after a change of the theme");
+        }
       }
+      t.assert(changes >= 1, "the button changes the theme");
       t.eq(labels.map((l) => l.replace(/^Theme: /, "").split(/[ .]/)[0]).sort(), ["Dark", "Light", "System"], "System, Dark and Light: " + JSON.stringify(labels));
       const colours = async () => p.eval(`(() => { const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(); const lvl = getComputedStyle(document.querySelector('[data-testid="alert-card-api-latency"] .lvl--critical')).color; return { lvl, red: v("--viz-red") }; })()`);
       const c = await colours();
@@ -195,9 +215,12 @@ export const cases = [
     timeout: 120000,
     async run(t) {
       const a = alertApi(t.server);
-      const note = "<img src=x onerror=alert(1)> <b>x</b> note";
+      // A note cannot hold "<" (rule 9 of 7.37): the server refuses it, so the note of the case holds "&" and quotes only.
+      const refused = await a.silence({ uid: "db-hostile", start_ms: Date.now(), end_ms: Date.now() + 600000, note: "<b>x</b>" });
+      t.eq(refused.status, 400, "a note with markup is refused");
+      const note = `x" onmouseover="alert(1)" & 'y' note`;
       const s = await a.silence({ uid: "db-hostile", start_ms: Date.now(), end_ms: Date.now() + 600000, note });
-      t.eq(s.status, 201, "a silence with a hostile note");
+      t.eq(s.status, 201, "a silence with quotes and an ampersand in the note");
       try {
         const p = await openAlerts(t, "?open=db", { width: 1400, height: 1100 });
         await p.waitSel(p.tid("inc-db-hostile-firing"));

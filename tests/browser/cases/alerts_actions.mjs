@@ -60,6 +60,7 @@ export const cases = [
       const az = t.servers.alertsaz;
       const cleanupAz = await scratchAlerts(t, "grpaz", "Group AZ", [scratch("grp-z1", "Zone one", "grp"), scratch("grp-z2", "Zone two", "grp")], { server: az, headers: () => t.authz.headers("author") });
       const q = await t.page();
+      t.allow(q, /Failed to load resource: the server responded with a status of 403/);
       await q.setHeaders(t.authz.headers("author"));
       await q.goto(az.url + "alerts");
       await q.waitSel(q.tid("alert-group-grpaz-control"));
@@ -331,7 +332,8 @@ export const cases = [
       const cleanup = await scratchAlerts(t, "ttl", "Title row", [scratch("ttl-a", "Title A", "ttl")]);
       const a = alertApi(t.server);
       try {
-        await p.goto(t.url("alerts#alert=ttl-a"));
+        // A new document: the list of the page holds the alert of the case.
+        await p.goto(t.url("alerts?case=b728#alert=ttl-a"));
         await waitBuilder(p);
         await p.fill(p.tid("alert-title"), "Title A changed");
         await p.waitFor(`document.querySelector('[data-testid="alert-actions"] [role=status]').textContent === "Unsaved changes"`, { what: "Unsaved changes" });

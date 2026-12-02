@@ -10,26 +10,81 @@
       "ref": "A",
       "source": "prod",
       "format": "table",
-      "sql": ["SELECT host, value FROM analytics.alert_metric"],
+      "sql": [
+        "SELECT host, value FROM analytics.alert_metric"
+      ],
       "time_from": "now-5m",
       "min_interval": null,
       "max_data_points": 1
     }
   ],
   "expressions": [
-    { "ref": "B", "kind": "reduce", "input": "A", "function": "median", "mode": "strict" },
-    { "ref": "C", "kind": "math", "expression": "$Z + 1" },
+    {
+      "ref": "B",
+      "kind": "reduce",
+      "input": "A",
+      "function": "median",
+      "mode": "strict"
+    },
+    {
+      "ref": "C",
+      "kind": "math",
+      "expression": "$Z + 1"
+    },
     {
       "ref": "D",
       "kind": "threshold",
       "input": "A",
       "steps": [
-        { "severity": "critical", "is": "above", "values": [10] },
-        { "severity": "warning", "is": "below", "values": [20] },
-        { "severity": "info", "is": "above", "values": [30] }
+        {
+          "severity": "critical",
+          "is": "above",
+          "values": [
+            10
+          ]
+        },
+        {
+          "severity": "info",
+          "is": "above",
+          "values": [
+            30
+          ]
+        },
+        {
+          "severity": "warning",
+          "is": "above",
+          "values": [
+            20
+          ]
+        }
       ]
     },
-    { "ref": "E", "kind": "math", "expression": "$A * 2" }
+    {
+      "ref": "E",
+      "kind": "math",
+      "expression": "$A * 2"
+    },
+    {
+      "ref": "F",
+      "kind": "threshold",
+      "input": "A",
+      "steps": [
+        {
+          "severity": "warning",
+          "is": "above",
+          "values": [
+            1
+          ]
+        },
+        {
+          "severity": "critical",
+          "is": "below",
+          "values": [
+            0
+          ]
+        }
+      ]
+    }
   ],
   "condition": "B",
   "fire_after": null,
@@ -37,7 +92,18 @@
   "if_no_data": "error",
   "if_error": "error",
   "notify": [
-    { "after": "5m", "channels": ["portal-oncall", "portal-oncall"] },
-    { "after": "1m", "channels": ["ops-telegram"] }
+    {
+      "after": "5m",
+      "channels": [
+        "portal-oncall",
+        "portal-oncall"
+      ]
+    },
+    {
+      "after": "1m",
+      "channels": [
+        "ops-telegram"
+      ]
+    }
   ]
 }

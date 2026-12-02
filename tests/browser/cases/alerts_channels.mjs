@@ -30,9 +30,9 @@ export const cases = [
       // A group whose critical alert notifies only a channel that failed: the error line, one line for the group.
       await prepareMetrics(t.ch);
       await setValues(t.ch, [["covf", "x", 50]]);
-      t.channels.fail("billing-webhook", 400);
       const cleanup = await scratchAlerts(t, "cov", "Coverage", [alertDoc({ uid: "cov-a", title: "Coverage A", sql: metricSql("covf"), steps: [{ severity: "critical", is: "above", values: [10] }], notify: [{ after: "0m", channels: ["billing-webhook"] }] })]);
       try {
+        t.channels.fail("billing-webhook", 400);
         const a = alertApi(t.server);
         await a.waitItem("cov-a", (i) => i.status && i.status.state === "firing");
         const end = Date.now() + 60000;
@@ -70,7 +70,10 @@ export const cases = [
       t.assert(/^Delivered, \d+ (s|min) ago$/.test(by["ops-telegram"].last), "Delivered: " + by["ops-telegram"].last);
       // No token, URL, host, chat id, group or key of the configuration in the DOM.
       const html = await p.eval("document.documentElement.outerHTML");
-      for (const [what, secret] of Object.entries({ ...SECRETS, http: t.channels.http, https: t.channels.https, port: t.channels.http.split(":").pop() })) t.assert(!html.includes(secret), `the DOM holds no ${what}`);
+      // The id of the portal group is "oncall", a part of the channel name portal-oncall: the check looks for it as a member.
+      const { group, ...secrets } = SECRETS;
+      t.assert(!html.includes(`"${group}"`) && !html.includes(`group=${group}`), "the DOM holds no group of a portal");
+      for (const [what, secret] of Object.entries({ ...secrets, http: t.channels.http, https: t.channels.https, port: t.channels.http.split(":").pop() })) t.assert(!html.includes(secret), `the DOM holds no ${what}`);
       t.assert(!/<b>Discord<\/b><\/span>/.test(html.replace(/&lt;/g, "<").replace(/&gt;/g, ">")) || !(await p.exists(".chl b + b")), "no element from a label");
       t.eq(await p.count(`${p.tid("channels-page")} .chl__sub b`), 0, "no element from a label");
     },
@@ -129,6 +132,7 @@ export const cases = [
       // A failed test (after the spacing of the tests).
       await sleep(11000);
       t.channels.fail("billing-webhook", 400);
+      t.allow(p, /Failed to load resource: the server responded with a status of 502/);
       try {
         await p.click(p.tid("channel-test"));
         await p.waitFor(`/^(Test failed at \\d\\d:\\d\\d:\\d\\d: .+\\.|Wait \\d+ s before the next test\\.)$/.test(document.querySelector(".chan-test")?.textContent || "")`, { what: "Test failed", timeout: 20000 });
