@@ -8,7 +8,8 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 
 ### Removed (breaking)
 
-- `BREAKING:` The key `server.base_path` and the check C96. Hune serves each route from the root `/`, and the proxy removes the path prefix (6.1, 12.6a). One Hune can thus have two or more prefixes at the same time, for example `/hune/` and `/grafana/`. A file with the key stops the start with `server.base_path: unknown attribute`. Before the update, remove the key from the file. Then add `/` at the end of the URL of `proxy_pass` in each nginx `location` of Hune, so that nginx removes the prefix.
+- `BREAKING:` The key `server.base_path` and the check C96. Hune serves each route from the root `/`, and the proxy removes the path prefix (6.1, 12.6a). One Hune can thus have two or more prefixes at the same time, for example `/hune/` and `/grafana/`. A file with the key stops the start with `server.base_path: unknown attribute`.
+- To update, remove the key from the file. Add `/` at the end of the URL of `proxy_pass` in each nginx `location` of Hune, so that nginx removes the prefix. Change the proxy and the binary in the same step. The old binary needs the prefix in the path, and the new binary needs the path without it. Stop the old instances before the new instances start. In the mode `authzen`, the edge reads the action document at `/.well-known/procurauth/actions` of Hune, with no prefix.
 
 ### Changed (breaking)
 
