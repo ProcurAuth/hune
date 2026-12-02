@@ -5497,7 +5497,7 @@ This section continues section 12 for the alert module. It gives the assets, the
 
 1. An alert is data and not code. The validator reads a closed JSON document (22.1). The only grammar is the one line of Math, with constant limits (23.16).
 2. A frame of a source is untrusted data. A text column becomes a label only through 23.9 and 23.10. A label set becomes a series key only through 24.6: 512 bytes at most, and no character that 24.6 rule 4 refuses.
-3. Source data reaches a channel only as a data text of the fixed form of 28.3, with the escape of the type. It is never a URL, a header, a target, a mention or markup.
+3. Source data reaches a channel only as a data text of the fixed form of 28.3, with the escape of the type. Hune never makes it a URL, a header, a target, a mention or markup. Telegram can still show a URL or an `@name` of a key as a link: 28.6 rule 4 and T174 accept this residual risk.
 4. A run fails closed. A run that cannot decide is an `error` run or a `no_data` run (24.5), and the mandatory options decide (24.7). A budget gives a run error and never a cut (23.23).
 5. The access checks run at a save, a dry run, a control and a read (27.7). A run asks the PDP nothing, and the identity of a run is the service.
 6. A channel is configuration of the operator. An author names a channel and nothing more.
