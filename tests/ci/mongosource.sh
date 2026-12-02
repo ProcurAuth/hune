@@ -249,7 +249,7 @@ run_tests() {
     return "$rt_rc"
 }
 
-# case_report SERVERLOG NOSERVERLOG : print the state of MS01 to MS18. Sets CASE_FAILED and CASE_PASSED.
+# case_report SERVERLOG NOSERVERLOG : print the state of MS01 to MS21. Sets CASE_FAILED and CASE_PASSED.
 case_report() {
     cr_log=$1
     cr_nolog=$2
