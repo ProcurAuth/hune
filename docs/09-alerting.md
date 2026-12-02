@@ -2089,6 +2089,7 @@ The page, the alert cards, the legend of a group and the workspace show one stat
 11. Step `k` is the last escalation step whose due time passed (25.10). Its state is `skipped (silenced)` when each of its rows is `suppressed` with `silenced`, else `sent`. The line never tells the result of a send, because `alert.read` does not cover it (27.11). So `sent` tells that the step was due and no silence stopped it, as `steps[].state` of 30.4.
 12. The line is `Step <k> of <n> <state> <age> ago`, where `<age>` is the time since the due time of step `k`. When a step `k+1` exists, the line can add `; a silence stops step <k+1>`. It adds it when a silence that covers the incident is active at the due time of step `k+1` (`stopped_by_silence` of 30.4). Else the line adds `; next in <time>`. The line ends with `.`.
 13. Examples: `Step 2 of 3 sent 4 min ago; next in 26 min.` and `Step 1 of 2 sent 9 min ago; a silence stops step 2.`
+14. The list item of 30.4 gives `ref` but not its place, so the page takes the place from the code. `not_finite`, `bad_series_key`, `series_key_too_long` and `duplicate_series` give the condition. `label_join_ambiguous` gives an expression, and each other code gives a query.
 
 The reason for the order of the state lines: a run that fails with `keep_state` can hide a series that should clear or fire. So line 2 comes before lines 3 and 4.
 
@@ -4470,7 +4471,7 @@ Each member of `status` reads a column of 26.3 or a rule of 24.10, as the table 
 
 | Member of `escalation` | Rule |
 |---|---|
-| `steps` | One item for each step of `notify`, in order: `step` (from 1), `due_at`, `state` and `channels`. `due_at` is the due time of the `opened` rows of the step (25.10). |
+| `steps` | One item for each step of `notify`, in order: `step` (from 1), `due_at`, `state` and `channels`. `due_at` is the due time of the `opened` rows of the step (25.10). A step with no `opened` row has `opened_at` plus its `after` plus `alerting.group_window`. The `after` is 0 when the stored document is not valid. |
 | `steps[].state` | `later`: `due_at` is after the time of the answer. `skipped`: else, when each row of the step is `suppressed` with the reason `silenced` (25.13). `sent`: else. The page says "sent" from `due_at`. |
 | `steps[].channels` | One item for each channel of the step: `name` and `notified`. `notified` is `true` when the step is not `later` and the row of the pair is not `suppressed`. It does not tell the result of a send, which needs `channel.notify` (27.11). |
 | `next_step`, `next_due_at` | The first step in the state `later`, and its `due_at`. Both are `null` when no step is `later`. |
@@ -4773,12 +4774,12 @@ The three routes take a permit of `MAX_INFLIGHT_CHART_READS`. No free permit giv
 | Member | Rule |
 |---|---|
 | `members` | At most `MAX_INCIDENT_MEMBERS` members. The members that did not leave come first, the highest level first, then the key in byte order. Then come the members that left, the newest `left_at` first. Each has `key` (24.6, or `run`), `level` (25.7), `value` (the last value, `null` for `run`), `joined_at`, `left_at` and `leave_reason` (25.6: `recovered`, `disabled` or `deleted`). |
-| `transitions` | The transitions of 25.15 of the kinds `incident_open`, `incident_close`, `join`, `leave`, `level_rise` and `level_fall`: the newest `MAX_INCIDENT_TRANSITIONS`, oldest first. Each has `at`, `kind`, `key`, `level` and `detail`. `transitions_total` counts them. |
+| `transitions` | The transitions of 25.15 of the kinds `incident_open`, `incident_close`, `join`, `leave`, `level_rise` and `level_fall`: the newest `MAX_INCIDENT_TRANSITIONS`, oldest first. Each has `at`, `kind`, `key`, `level` and `detail`. `level` is the new level for `level_rise` and `level_fall`, and `null` for the other kinds. `detail` is the leave reason for `leave`, and `null` for the other kinds. `transitions_total` counts them. |
 | `messages` | The outbox rows of the incident (26.13): the newest `MAX_INCIDENT_MESSAGES` by `created_at`, oldest first, then by channel and `seq`. `messages_total` counts each row. |
 | `messages[]` | `kind` (`opened`, `raised`, `repeat` or `recovered`, 25.10), `seq` (25.9), `step` (25.8), `channel`, `level` (25.7), `state`, `reason` and `created_at`. `state` is `pending`, `done`, `suppressed` or `cancelled`: `done` tells that the attempts ended, not their result. `reason` is the `detail` of 26.13 for `suppressed` and `cancelled`, else `null`. |
 | `messages[].text` | The frozen text of the row (28.3). `alert.read` covers it (27.11). `null` before the first attempt. |
 | `messages[].delivery` | The result of the send (27.11), only for a reader with `channel.notify` on the channel, else `null`. `result` is `sent` or `failed`, or `null` for a row that waits or that Hune did not send. Then `attempts`, `first_attempt_at`, `last_attempt_at`, `due_at` (the next attempt of a waiting row) and the values of 28.9 rules 6 to 8: `class`, `status`, `remote_code`, `targets` and the delivery text `detail`. |
-| `next_step` | The first step in the state `later` (30.4), with `step`, `due_at`, `channels` and `stopped_by_silence`. `null` when no step is `later`. |
+| `next_step` | The first step in the state `later` (30.4), with `step`, `due_at`, `channels` and `stopped_by_silence`. `null` when no step is `later`, and for a closed incident. |
 
 - The questions of `channel.notify` are display questions, one for each distinct channel of the incident (27.11). A `false` answer hides the delivery of the rows of that channel, and changes no status and no text. A pair is one incident and one channel (25.9), so the messages of one channel are the messages of its pair.
 - `{id}` is the text form of the incident id of 26.3. A text that does not have this form gives `404 not_found`, with the unknown-id rule of 27.13.
@@ -4825,6 +4826,8 @@ Hune counts the silences of the scope and inserts the row in one transaction. Th
 `GET /api/silences` lists the silences, with the parameters `uid`, `folder`, `state`, `limit` and `after` (30.13). `uid` selects the silences that cover the alert: its own silences, and the silences of its folder when the alert shows (27.14). For another uid, `uid` selects its own silences only. `folder` selects the silences of this folder only, and a request with both gives `400 bad_request`. `state` is `pending`, `active` or `ended`. The list holds the silences that the display filter of 27.14 keeps.
 
 `DELETE /api/silences/{id}` cancels a silence. It has no body. The silence ends at the time of the request, and the answer is `200` with `{"id": "...", "state": "ended", "cancelled_at": "...", "cancelled_by": "user:bob"}`. A silence that already ended gives `200` with its state and changes nothing. An unknown id follows 27.13. Hune reads the row by key before the decision, to find its scope (27.13).
+
+The catalog can hold no node for the scope of a silence, for example for a deleted alert. The cancel then gives the answer of an unknown id (27.13).
 
 Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `413 payload_too_large`, `415 unsupported_media_type`, `422 invalid_silence`, `422 invalid_time_range`, `503 pdp_unavailable`, `503 alerting_unavailable`.
 
@@ -5822,7 +5825,7 @@ AL-A27 and AL-X20 use a second configuration: `storage.read_only = true`, the vo
 |---|---|
 | AL-A01 | `GET /api/alerts` (30.4): the parameters `folder`, `state`, `channel`, `q`, `limit` and `after`; each member of `status` from its column of 26.3, with `next_run_at`, `last_run.failing_since` and `worst` from `worst_key`, `worst_value` and `worst_level`; `folders` with a visible folder that holds no alert, with `access.rename`; `status.incidents` with `members_open`, `members` and `escalation`, also with two open incidents; `since` = `null` for the disabled volume alert; a repeated parameter gives `400 bad_request`. |
 | AL-A02 | `POST /api/alerts` (30.5): `201` with `ETag` and `Location`; the warnings of 23.7; the uids `validate` and `dry-run` give `422 invalid_document` with `not_permitted` at `/uid`; `folder` = `null` gives `400`; a uid that a store holds, deleted or not, gives `409 already_exists`; a dashboard with the same uid is no conflict. |
-| AL-A03 | Idempotency (6.6, 30.2) on a create, a save, a restore, a move and a control. The same key with the same body gives one version and the same answer. The same key with another body gives `422 idempotency_key_reused`. An absent necessary header gives `428 precondition_required`. |
+| AL-A03 | Idempotency (6.6, 30.2) on a create, a save, a restore, a move and a control. The same key with the same body gives one version and the same answer. The same key with another body on the same uid gives `422 idempotency_key_reused`. The store keeps the key for each uid (26.3), so the same key on another uid makes a second alert. An absent necessary header gives `428 precondition_required`. |
 | AL-A04 | `GET /api/alerts/{uid}` (30.6): the document in canonical order, `access`, `read_only`, `store` and `status`. A stored row that no reader can read gives `422 stored_document_invalid`. `HEAD` gives the headers of `GET` and no body. |
 | AL-A05 | `PUT /api/alerts/{uid}` (30.7): one version and a new etag; `noop` for the same bytes; `uid_mismatch`; `409 conflict` for an old `If-Match`, and for a folder that changed after the decision. |
 | AL-A06 | `DELETE /api/alerts/{uid}` (30.7): a `delete` version, then each route of the uid answers as for an unknown uid (27.13). A repeated delete follows 6.6. |
