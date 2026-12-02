@@ -43,10 +43,15 @@ fn connection(env: &PgEnv, database: &str) -> PostgresConnection {
 
 /// A PostgreSQL primary store, and the module on: the state database is the database of the store (26.1a rule 1).
 fn primary(env: &PgEnv, database: &str) -> impl FnOnce(&mut Config) {
+    primary_polling(env, database, Duration::from_millis(200))
+}
+
+/// [`primary`] with a poll interval of the catalog (13.10): a long interval gives an instance whose catalog lags.
+fn primary_polling(env: &PgEnv, database: &str, poll_interval: Duration) -> impl FnOnce(&mut Config) {
     let pg = PostgresConfig {
         title: None,
         primary: true,
-        poll_interval: Duration::from_millis(200),
+        poll_interval,
         history_keep: Some(100),
         connection: connection(env, database),
     };
@@ -749,4 +754,73 @@ async fn al_x01_to_x07_al_a12_the_questions_and_the_dry_run() {
     write(&h, "POST", "/api/alerts/validate", None, &json!({"folder": FOLDER, "document": doc("v", "V", true)}), tok)
         .await;
     assert_eq!(pdp.requests() - before, 2);
+}
+
+/// The subject of the setup of a test: the PDP answers `true` to each of its questions.
+const ADMIN: &str = "user:admin";
+
+/// The rules of a PDP that answers `true` to [`ADMIN`] and asks `rules` for each other subject.
+fn admin_or(rules: impl Fn(&Q) -> Ans + Send + Sync + 'static) -> impl Fn(&Q) -> Ans + Send + Sync + 'static {
+    move |q| if q.sub == ADMIN { Ans::yes() } else { rules(q) }
+}
+
+/// A server in the mode `authzen` on a PostgreSQL primary store.
+async fn authzen_primary(env: &PgEnv, database: &str, pdp: &Pdp) -> Harness {
+    let edit = primary(env, database);
+    let url = pdp.url();
+    Harness::start(move |c| {
+        edit(c);
+        authzen(c, &url, Duration::ZERO);
+    })
+    .await
+}
+
+/// Creates the alert `uid` in the folder `ops` and gives its etag.
+async fn create(h: &Harness, uid: &str, document: Value, token: Option<&str>) -> String {
+    let r = write(h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": document}), token).await;
+    assert_eq!(r.status, 201, "{uid}: {}", r.text());
+    r.json()["etag"].as_str().unwrap().to_owned()
+}
+
+/// SEC-A F1, 22.18 rule 1, 30.9, 27.10: the control route builds the new version from the stored bytes, not from the
+/// catalog of its instance. An instance whose catalog lags gets a control with the `If-Match` of the newest version.
+/// The new version holds the channels of that version, and never the channels of an older version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f1_a_control_on_a_lagging_instance_builds_on_the_stored_version() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f1");
+    // The poll of 5 minutes: the catalog of this instance sees only its own writes.
+    let lagging = Harness::start(primary_polling(&env, &db, Duration::from_secs(300))).await;
+    folder(&lagging, FOLDER, None).await;
+    let etag1 = create(&lagging, "x", doc("x", "X", true), None).await;
+    let other = Harness::start(primary(&env, &db)).await;
+    let mut v2 = doc("x", "X", true);
+    v2["notify"][0]["channels"] = json!(["mail"]);
+    let saved = write(&other, "PUT", "/api/alerts/x", Some(&etag1), &json!({"document": v2}), None).await;
+    assert_eq!(saved.status, 200, "{}", saved.text());
+    let etag2 = saved.json()["etag"].as_str().unwrap().to_owned();
+    assert_eq!(read(&lagging, "/api/alerts/x", None).await.json()["etag"], etag1.as_str(), "the catalog lags");
+    // The control with the etag of version 2 makes version 3 from version 2.
+    let key = "0f1e2d3c-4b5a-4968-8776-00000000f101";
+    let body = json!({"enabled": false});
+    let off = write_with_key(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None, key).await;
+    assert_eq!(off.status, 200, "{}", off.text());
+    assert_eq!((off.json()["version"].as_u64(), off.json()["noop"].as_bool()), (Some(3), Some(false)));
+    let v3 = read(&other, "/api/alerts/x/history/3", None).await.json();
+    assert_eq!(v3["kind"], "disable");
+    assert_eq!(v3["document"]["notify"][0]["channels"], json!(["mail"]), "{v3}");
+    assert_eq!(v3["document"]["enabled"], false);
+    // A replay of the key gives the answer of the write (6.6).
+    let replay = write_with_key(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None, key).await;
+    assert_eq!(replay.status, 200, "{}", replay.text());
+    assert_eq!(replay.header("idempotent-replayed"), Some("true"));
+    assert_eq!(replay.json()["version"], 3);
+    // An old `If-Match` gives `409 conflict`, also for a control that changes nothing.
+    let stale = write(&lagging, "POST", "/api/alerts/x/control", Some(&etag2), &body, None).await;
+    assert_eq!((stale.status, stale.code()), (409, "conflict".to_owned()), "{}", stale.text());
+    let stale = write(&lagging, "POST", "/api/alerts/x/control", Some(&etag1), &json!({"enabled": true}), None).await;
+    assert_eq!((stale.status, stale.code()), (409, "conflict".to_owned()), "{}", stale.text());
+    let hist = read(&other, "/api/alerts/x/history", None).await.json();
+    assert_eq!(hist["items"].as_array().unwrap().len(), 3, "{hist}");
 }
