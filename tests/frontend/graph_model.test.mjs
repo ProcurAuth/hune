@@ -25,12 +25,12 @@ function read(fields, o = O) {
 
 test("FE-116: the default names are source and target, in lower case, by the name or the display name", () => {
   const f = [text("n", ["x"]), text("Source", ["a"]), text("TARGET", ["b"])];
-  assert.deepEqual(graphFields(f, names(f), O), { source: 1, target: 2, color: -1, label: -1 });
+  assert.deepEqual(graphFields(f, names(f), O), { source: 1, target: 2, color: -1, label: -1, width: -1 });
   const display = [text("a", ["a"]), text("b", ["b"])];
-  assert.deepEqual(graphFields(display, ["source", "Target"], O), { source: 0, target: 1, color: -1, label: -1 });
+  assert.deepEqual(graphFields(display, ["source", "Target"], O), { source: 0, target: 1, color: -1, label: -1, width: -1 });
   const chosen = [text("caller", ["a"]), text("callee", ["b"]), num("errors", [1]), text("calls", ["1"])];
   const o = { source_field: "caller", target_field: "callee", color_field: "errors", label_field: "calls" };
-  assert.deepEqual(graphFields(chosen, names(chosen), o), { source: 0, target: 1, color: 2, label: 3 });
+  assert.deepEqual(graphFields(chosen, names(chosen), o), { source: 0, target: 1, color: 2, label: 3, width: -1 });
 });
 
 test("FE-116: each error of the fields has its exact text", () => {

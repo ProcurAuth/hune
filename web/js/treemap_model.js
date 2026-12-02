@@ -2,6 +2,7 @@
 // the fit of the labels, the text and the place of the card, and the keys. The groups, the fit and the card are a port of the size map of
 // ClickHouse Dash (`app_explorer_treemap.js`). Pure module: no DOM access. `treemap_layout.js` places the cells. `panels/treemap.js` draws.
 import { fieldColorValue, fillOf, resolveFill } from "./colors.js";
+import { stepText } from "./timeline_model.js";
 
 // The caps of 4.35 (9.19l, section 4). They are constants of the page, not keys of the configuration.
 export const MAX_TREEMAP_ROWS = 5000;
@@ -198,6 +199,17 @@ export function tileFill(shown, config, dark, slot = 0) {
   if (mode === "palette") return resolveFill(fieldColorValue(config, NaN, { seriesIndex: slot, dark }), dark);
   const steps = config && config.thresholds && config.thresholds.steps;
   return steps && steps.length ? resolveFill(steps[0].color, dark) : resolveFill("text", dark);
+}
+
+/**
+ * The items of the scale in the legend (9.19l, section 3, rule 11): `{ text, color }` for each step of the thresholds of the colour field,
+ * with the texts of the Grafana legend (`< 70%`, `70%+`). Another colour mode, or fewer than two steps, gives no item.
+ */
+export function scaleItems(config) {
+  const mode = config && config.color ? config.color.mode : "thresholds";
+  const steps = config && config.thresholds ? config.thresholds.steps : null;
+  if (mode !== "thresholds" || !steps || steps.length < 2) return [];
+  return steps.map((st, i) => ({ text: stepText(config, i), color: st.color }));
 }
 
 // ---- the groups of "Others" (materializeTreemap of ClickHouse Dash) ------------------------------------------------------------------

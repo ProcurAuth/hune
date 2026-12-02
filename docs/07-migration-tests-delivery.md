@@ -1627,7 +1627,7 @@ The treemap (F52) adds these tests to the groups of the table:
 
 The service graph (F53) adds these tests to the groups of the table:
 
-- `hune-core`: `crates/hune-core/tests/document_service_graph.rs` has 10 tests (4.33k). They cover the canonical order, each necessary member and the member of another type. They also cover the range of a name, the equal names, the format `time_series` and the one nodes query. They cover the optional members `width_field` and `fit_width`. They cover the reuse of a source with several queries, the style members and a type name with one more letter.
+- `hune-core`: `crates/hune-core/tests/document_service_graph.rs` has 11 tests (4.33k). They cover the canonical order, each necessary member and the member of another type. They also cover the range of a name, the equal names, the format `time_series` and the one nodes query. They cover the optional members `width_field` and `fit_width`. They cover the reuse of a source with several queries, the style members and a type name with one more letter.
 - `hune-grafana`: `crates/hune-grafana/tests/service_graph.rs` has 12 tests (I63).
 - Front end: FE-115 to FE-119 in `tests/frontend/graph_layout.test.mjs`, `graph_model.test.mjs`, `graph_caps.test.mjs`, `graph_cost.test.mjs`, `graph_keys.test.mjs`, `graph_panel.test.mjs` and `graph_editor.test.mjs` (16.10a). FE-133 in `tests/frontend/graph_nodes.test.mjs` covers the nodes frame, the bands, the columns, the width of an edge and `fit_width`.
 - Browser: the cases B480 to B489, and B603 to B606 for the nodes frame, the bands, the width and the fit.

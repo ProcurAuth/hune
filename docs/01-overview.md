@@ -321,7 +321,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D181 | With a nodes frame, the nodes are its rows: a node with no edge shows, and a node has its own value. An edge that names a node with no row is an error, as in Grafana. The colour field has one name in both frames, so one override colours both. | 9.19m, 9.22a |
 | D182 | The field `group` gives one band for each group: a box across the picture around the nodes of the group. The field `rank` gives the column of each node, a whole number from 0 to 199 that each node gives, as `fixedX` of Grafana. The field `rank_title` gives the title of the column. | 9.19m |
 | D183 | The optional members `width_field` and `fit_width` join format 3 with no new version. The width of an edge is the rule of the service map of ClickHouse Dash, 1.25 to 3.5 px. `fit_width` scales the picture to the width of the panel, from 0.75 to 1, so a node stays a target of 24 px. | 4.33k, 9.19m, 4.42 |
-| D184 | The legend of a treemap gives the steps of the thresholds of its colour field, with the texts of the Grafana legend. A tile gives the display text of its colour value after its size. The header of an open group is a filled strip, and the first level is stronger. | 9.19l |
+| D184 | The legend of a treemap gives the steps of the thresholds of its colour field, with the texts of the Grafana legend. A tile gives the display text of its colour value after its size. The header of an open group is a filled strip, and the strip and the edge of the first level are stronger. | 9.19l |
 
 ## 3. Architecture
 

@@ -67,7 +67,7 @@ export function addRefusal(panel, repeats) {
   if (panel.type === "barchart" || panel.type === "xychart") return "A bar chart and an XY chart draw one query.";
   if (panel.type === "geomap") return "A map draws one query.";
   if (panel.type === "logs") return "A logs panel draws one query.";
-  if (panel.type === "service_graph") return "A service graph draws one query.";
+  if (panel.type === "service_graph" && queriesOf(panel).length > 1) return "A service graph has two queries at most: the edges and the nodes.";
   if (panel.type === "treemap") return "A treemap draws one query.";
   if (panel.type === "calendar_heatmap") return "A calendar draws one query.";
   if (panel.type === "xyzchart") return "A 3-D chart draws one query.";

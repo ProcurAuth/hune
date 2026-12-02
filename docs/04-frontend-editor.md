@@ -3916,7 +3916,7 @@ The function gives one cell for each node that the page draws, in real numbers.
 |---|---|
 | A tile, a group that does not open | The fill `color-mix(in srgb, <colour> 22%, <surface>)`, an edge of 1 px of the same colour at 55 %, the corner radius `--r-sm` |
 | A group that opens | The fill at 7 % and the edge at 40 %. Under the pointer, the fill is at 14 %. Its header is a strip across the group, of the height of the header, with the fill at 16 % and a line of 1 px at 40 % under it. |
-| A group that opens at the first level (a child of the root) | The edge at 55 %, and the strip of the header at 26 %. The name in the header has the weight 700. Thus the first level, the next level and the tiles read as three steps. |
+| A group that opens at the first level (a child of the root) | The edge at 55 %, and the strip of the header at 26 %. Thus the first level, the next level and the tiles read as three steps. |
 | "Others" | The surface with the hatch `--hatch` at 135 degrees, and the edge `--border-strong`. Its label is on a chip of the surface. |
 | The cell under the pointer, the cell of the cursor | The fill at 36 % and a ring of 2 px inside the cell, in the text colour at 88 % |
 | A cell with no label (rule 4) | A mark of 2 px of its colour on its left edge, so that it never reads as a part of its neighbour |
@@ -4106,7 +4106,7 @@ The pads are constants of the page:
 3. The text of a node is centred under its circle. The first line is the title of the node, else its id, in `--text`, at the size `--fs-sm`. Its baseline is 36 px under the node centre. The page cuts a text of more than 24 code points to its first 23 code points and the character `…`. The full text is in the card and in the name of the node.
 4. The second line shows the display text of the value of the node, in `--muted`, at the size `--fs-sm`. Its baseline is 52 px under the node centre. A node with no value has no second line.
 5. An edge is a cubic curve with horizontal tangents. It leaves the circle of its source at the side that faces its target, and it ends at the circle of its target. The curve has the colour of the value of the edge (section 3).
-   - An edge between two nodes of one rank leaves the right side of its source and ends at the right side of its target. Its two control points are 48 px to the right of the column.
+   - An edge between two nodes of one rank leaves the right side of its source and ends at the right side of its target. Its two control points are 48 px to the right of the circles.
    - The curve has a width of 1.5 px. With `width_field`, the width is `1.25 + 2.25 × sqrt(v / max)` px: the rule of the service map of ClickHouse Dash. Here `v` is the value of the edge, and `max` is the largest value of all the edges. A value that is `null` or 0, and a `max` of 0, give 1.25 px. The largest value gives 3.5 px.
    - The page never changes a value to fit a width: the width is a function of the value, and the card gives the value.
 6. An arrowhead is a triangle at the target end of an edge. It is 8 px long and 6 px wide, and it has the colour of the edge. The curve ends at the base of the triangle, and the tip touches the circle.

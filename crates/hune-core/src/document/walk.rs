@@ -1133,8 +1133,8 @@ fn query_with_extras(
 }
 
 /// Reads the member `extra_queries` (4.15a): 1 to `MAX_QUERIES_PER_PANEL` minus 1 items. A `barchart`, an
-/// `xychart`, a `logs`, a `geomap`, a `treemap`, a `service_graph`, a `calendar_heatmap` and an `xyzchart` have
-/// none. `first_ref` is the ref of `data.query`.
+/// `xychart`, a `logs`, a `geomap`, a `treemap`, a `calendar_heatmap` and an `xyzchart` have none. A
+/// `service_graph` has one at most: its nodes query (4.33k, rule 3). `first_ref` is the ref of `data.query`.
 fn extra_queries(
     cx: &mut Ctx,
     f: &Field<'_>,
@@ -1152,12 +1152,15 @@ fn extra_queries(
                 | PanelType::Logs
                 | PanelType::Geomap
                 | PanelType::Treemap
-                | PanelType::ServiceGraph
                 | PanelType::CalendarHeatmap
                 | PanelType::Xyzchart
         )
     ) {
         f.fail(cx, ErrorCode::NotPermitted, "is not permitted in a panel that draws one frame only (4.15a, rule 7)");
+        ok = false;
+    }
+    if panel_type == Some(PanelType::ServiceGraph) && items.len() > 1 {
+        f.fail(cx, ErrorCode::OutOfRange, "must have 1 item in a service_graph: the nodes query (4.33k, rule 3)");
         ok = false;
     }
     let mut seen: Vec<String> = vec![first_ref.to_owned()];
@@ -1170,6 +1173,7 @@ fn extra_queries(
         // The format `logs` is for a logs panel only, and a logs panel has no extra query (4.33f).
         if let Some(q) = &read {
             super::logs::check_logs_format(cx, &format!("{}/format", item.ptr()), q.format, panel_type);
+            super::service_graph::check_format(cx, &format!("{}/format", item.ptr()), q.format, panel_type);
         }
         match read {
             Some(q) if !seen.contains(&q.query_ref) => {

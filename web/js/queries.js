@@ -158,14 +158,15 @@ export function joinByTime(lists) {
 
 /**
  * The fields of the panel from the lists of fields of its frames (9.22a, rule 4). `lists` is [{ ref, fields }] in the order of the queries.
- * `choice` is the ref that a table shows. One list is the result. A table takes one list. A joined type joins. A value type collects.
+ * `choice` is the ref that a table shows. One list is the result. A table takes one list. A joined type joins. A value type and a service graph collect.
  * A type that draws one frame (`barchart`, `xychart`) takes the first list.
  */
 export function combine(type, lists, choice = null) {
   if (lists.length < 2) return lists.length ? lists[0].fields : [];
   if (JOINED.has(type)) return joinByTime(lists);
   if (type === "table") return (lists.find((l) => l.ref === choice) || lists[0]).fields;
-  if (type === "stat" || type === "bargauge" || type === "piechart" || type === "histogram" || type === "gauge" || type === "status") return lists.flatMap((l) => l.fields);
+  // A service graph reads its edges frame and its nodes frame by the ref of each field (9.19m section 1a).
+  if (type === "stat" || type === "bargauge" || type === "piechart" || type === "histogram" || type === "gauge" || type === "status" || type === "service_graph") return lists.flatMap((l) => l.fields);
   return lists[0].fields;
 }
 
