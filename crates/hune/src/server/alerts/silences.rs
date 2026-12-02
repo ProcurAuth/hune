@@ -8,6 +8,7 @@ use super::gate::{self, Others, Target};
 use super::incidents::{RowCursor, is_uuid_text, next_cursor, pick_rows};
 use super::limits::{MAX_ACTIVE_SILENCES, MAX_ROWS_EXAMINED, MAX_SILENCES_PER_HOUR};
 use super::session::MAX_NOTE_CHARS;
+use super::visibility::{Oracle, Seen};
 use crate::config::LogLevel;
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::{ApiError, Code};
@@ -223,11 +224,18 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         Some(_) => return Err(ApiError::bad_request("The query parameter state is pending, active or ended.")),
     };
     let services = common::services(&ctx)?;
-    let uid_folder = uid
-        .and_then(|u| Uid::parse(u).ok())
-        .and_then(|u| common::entry(services, &u))
-        .map(|e| e.folder().as_str().to_owned());
     let pool = common::state_pool(&ctx)?;
+    // `uid` selects the silences of the folder of the alert only when the alert shows (27.14). For an alert that the
+    // subject cannot see, they would tell that the alert exists and its folder (27.13): the uid then selects its own
+    // silences only, which the filter hides.
+    let uid_folder = match uid.and_then(|u| Uid::parse(u).ok()).and_then(|u| common::entry(services, &u)) {
+        Some(entry) => {
+            let id = entry.uid().as_str();
+            let mut oracle = Oracle::new(&ctx, services, &[id]).await?;
+            (oracle.seen(id, &[]).await? == Seen::Yes).then(|| entry.folder().as_str().to_owned())
+        }
+        None => None,
+    };
     let now = common::now();
     let query = SilenceQuery {
         uid: uid.map(str::to_owned),

@@ -860,3 +860,33 @@ async fn sec_a_f3_an_undeclared_source_or_channel_gives_422_and_no_prepass_misma
     }
     assert!(!h.events().iter().any(|e| e == "access.prepass_mismatch"), "{:?}", h.events());
 }
+
+/// SEC-A F5, 27.13, 27.14: `GET /api/silences?uid=<u>` selects the silences of the folder of u only when the subject
+/// can see u. For an alert that the subject cannot see, the answer is the answer of a uid that does not exist.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn sec_a_f5_the_silences_of_a_hidden_alert_tell_nothing() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_a_f5");
+    let pdp = Pdp::start(admin_or(super::alert_api::grants(vec![("alert.read", "folder:ops/alert:y")]))).await;
+    let h = authzen_primary(&env, &db, &pdp).await;
+    let admin = token(ADMIN);
+    let a = Some(admin.as_str());
+    folder(&h, FOLDER, a).await;
+    create(&h, "x", doc("x", "X", false), a).await;
+    create(&h, "y", doc("y", "Y", false), a).await;
+    let now = crate::server::handlers::support::now().as_millis();
+    let body = json!({"folder": FOLDER, "start_ms": now, "end_ms": now + 3_600_000, "note": "Folder work"});
+    let r = write(&h, "POST", "/api/silences", None, &body, a).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let eve = token("user:eve");
+    let hidden = read(&h, "/api/silences?uid=x", Some(&eve)).await;
+    let unknown = read(&h, "/api/silences?uid=zz", Some(&eve)).await;
+    assert_eq!((hidden.status, unknown.status), (200, 200), "{}", hidden.text());
+    assert_eq!(hidden.json(), unknown.json());
+    assert_eq!(hidden.json()["items"], json!([]));
+    // The reader of y sees the silence of the folder that covers y (27.11).
+    let seen = read(&h, "/api/silences?uid=y", Some(&eve)).await.json();
+    assert_eq!(seen["items"].as_array().unwrap().len(), 1, "{seen}");
+    assert_eq!(seen["items"][0]["folder"], FOLDER);
+}
