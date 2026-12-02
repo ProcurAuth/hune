@@ -90,8 +90,10 @@ Hune gives each operation a node of this tree. The service id is `access.identit
 ```text
 service
 ├── folder     the id of a folder
-│   └── dashboard   the uid of a dashboard
-└── source     the id of a clickhouse, postgres, mongodb, kafka, prometheus, mysql or redis block
+│   ├── dashboard   the uid of a dashboard
+│   └── alert       the uid of an alert (with the alert module)
+├── source     the id of a clickhouse, postgres, mongodb, kafka, prometheus, mysql or redis block
+└── channel    the name of a channel block (with the alert module)
 ```
 
 Each block of the kinds `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis` is a node `source`. The access layer does not tell the kinds apart. The PDP never gets the kind of a source. A rule of the PDP names the source id. The page gets the kind from `GET /api/sources`.
@@ -104,6 +106,8 @@ A grant on `folder:_root` covers each dashboard without a folder, now and later.
 
 Hune builds each chain from its own catalog. It never uses a value of the request.
 
+With `alerting.enabled = true`, an alert is a node below its folder, and each `channel` block is a node below the service. A grant of an alert action on a folder covers each alert of the folder, now and later. An alert always has a folder, so the node `_root` has no alert. A grant of a dashboard action gives no alert action.
+
 ## The actions
 
 | Action | Resource types | Ceilings | What it permits |
@@ -113,8 +117,14 @@ Hune builds each chain from its own catalog. It never uses a value of the reques
 | `dashboard.export` | service, folder, dashboard | none | Download the file of the current document of a dashboard. Published only when `server.export` is `true`. |
 | `dashboard.write` | service, folder, dashboard | none | Create, change, move, restore and delete dashboards. Change folders. |
 | `source.query` | service, source | `max_rows`, `max_duration` | Run a query that is not saved. Save a dashboard whose query uses the source. |
+| `alert.read` | service, folder, alert | none | List and open alerts. Read their versions, stored values, run log, incidents and silences. Not the result of a send. |
+| `alert.write` | service, folder, alert | none | Create, change, move, restore and delete alerts. Check a draft. Run a draft once, with `source.query` on each of its sources. |
+| `alert.control` | service, folder, alert | none | Enable and disable an alert. Create and cancel the silences of an alert or of a folder. |
+| `channel.notify` | service, channel | none | Name the channel in an alert. Read the results of its sends. Send its test message. |
 
 When a store is the primary store, Hune publishes `dashboard.read`, `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
+
+With `alerting.enabled = true`, the PostgreSQL store is the primary store. Hune then also publishes the types `alert` and `channel`, the four alert actions and one resource for each `channel` block. The alert actions have no ceiling.
 
 The two keys `server.history` and `server.export` are the ceiling of the two new actions, also in the mode `open`. When a key is `false`, Hune refuses the route (`403 history_disabled` or `403 export_disabled`). It asks no question.
 
@@ -143,8 +153,10 @@ Two facts need care.
 - For a `redis` source, `source.query` gives each read that the ACL user of the source permits (section 8f.14 of the specification). The user has read commands only, on the key patterns of the block. The grammar of the query has no member that writes.
 - A grant of `source.query` gives no write on a `redis` source. The user cannot write, and Hune sends only the commands of section 8f.5.
 - A grant of `source.query` on a `redis` source gives the value of each listed key that the list `redact` does not name. Hune filters no key by person. Use `redact`, or one `redis` block for each set of keys that needs another rule (section 11.36r of the specification).
+- `alert.read` gives the series keys and the values of an alert, whatever the subject can read on its sources. They are copies of source data (section 27.11 of the specification).
+- A save of an alert asks `source.query` and `channel.notify`, but a run asks the PDP nothing. A change of a grant thus has no effect on an alert that is saved. Disable or delete the alert to stop it.
 
-Give each author the same ceilings on `dashboard.read` as on `source.query`. The saved SQL runs later with the ceilings of each viewer.
+Give each author the same ceilings on `dashboard.read` as on `source.query`. The saved SQL runs later with the ceilings of each viewer. Give `source.query` with no ceiling to the authors of alerts. A ceiling refuses the save of an alert, because a run has no viewer.
 
 ## The questions of each route
 
@@ -160,6 +172,9 @@ Section 11.21 of the specification has the complete table. The questions are the
 - `validate_only=true` asks the use question only.
 - The pages, the static files and `GET /api/session` need a token and ask nothing.
 - The action document needs no token and asks nothing.
+- A create, a save or a restore of an alert asks `source.query` on each source and `channel.notify` on each channel of the document, then `alert.write`.
+- A dry run asks `source.query` on each source, then `alert.write`. A check of a draft asks `alert.write` only.
+- The control route and the silences ask `alert.control`. The sends and the test of a channel ask `channel.notify`.
 
 Hune asks the other permissions first, in one request to the PDP. A `false` answer gives `403 forbidden`, and Hune does not ask the use.
 
@@ -176,7 +191,7 @@ The questions of a write route also never use a kept answer. Thus on a write rou
 
 The `403` for an unknown uid equals the `403` for a uid that exists: the same status, headers and body. The member `action` of the body is the action of the use of the route. It does not name the question that the PDP refused. To find that question, read the log line `access.decision`.
 
-A create of a uid that exists asks `dashboard.read` on that dashboard. A `false` answer gives `403`. A `true` answer gives `409 already_exists`.
+A create of a uid that exists asks `dashboard.read` on that dashboard. A `false` answer gives `403`. A `true` answer gives `409 already_exists`. An unknown alert uid, incident id or silence id follows the same rules, with `alert.read` on the service (section 27.13 of the specification).
 
 ## The ceilings
 
@@ -207,7 +222,7 @@ The page shows each person the items that the person can use. The server checks 
 - Each folder and each dashboard carries the flag `access.write`. The list of folders carries `access.create`.
 - `GET /api/sources` lists the sources with `true` for `source.query`. Each item has the member `kind`: `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis`. It holds no host, no URL, no broker, no user, no topic, no group, no tenant, no key pattern and no secret.
 
-One page of dashboards asks 200 questions at most. A page can hold fewer items than `limit`. Only `next: null` marks the end.
+One page of dashboards asks 200 questions at most. A page can hold fewer items than `limit`. Only `next: null` marks the end. The lists of alerts, incidents and silences follow `alert.read`. The list of channels keeps the channels with `true` for `channel.notify` (section 27.14 of the specification).
 
 ## The options route
 
@@ -215,8 +230,8 @@ One page of dashboards asks 200 questions at most. A page can hold fewer items t
 
 | Parameter | Rule |
 |---|---|
-| `type` | Necessary: `folder`, `source` or `dashboard`. |
-| `parent` | Necessary for `dashboard`: `folder%3A<id>`, or `folder%3A_root` for the dashboards without a folder. Absent for the other types. |
+| `type` | Necessary: `folder`, `source`, `dashboard`, and with the alert module `alert` or `channel`. |
+| `parent` | Necessary for `dashboard`: `folder%3A<id>`, or `folder%3A_root` for the dashboards without a folder. Necessary for `alert`: `folder%3A<id>`. Absent for the other types. |
 | `q` | Optional search text of 256 bytes at most. It matches a substring of the id or of the label. |
 | `limit` | Optional, from 1. A value above 50 gives 50. |
 | `after` | The value `next` of the previous answer. |
@@ -251,7 +266,7 @@ Hune sets `plain_retries = 1` in the PEP. No key of the file changes this value.
 
 Thus the PEP starts three requests at most for one question or one batch of questions. After a timeout that follows the first byte of the request, the PEP does not send the question again. An HTTP status other than 200 and a body that is not valid also get no new request. When the last request fails, the answer is `503 pdp_unavailable`. The PEP also reads the metadata of the PDP at its first question, and again at the first question after 3600 s. This read gets one more request after a lost connection or a request that does not leave Hune.
 
-A kept answer still applies until its `cache_ttl` ends. The action document, the pages and `GET /api/session` still answer during an outage. `/readyz` does not change, because a restart cannot repair the PDP. Hune does not contact the PDP at start.
+A kept answer still applies until its `cache_ttl` ends. The action document, the pages and `GET /api/session` still answer during an outage. `/readyz` does not change, because a restart cannot repair the PDP. Hune does not contact the PDP at start. An outage of the PDP has no effect on the runs and the sends of the alerts.
 
 ## The link to the PDP
 
@@ -272,11 +287,11 @@ A call cannot stop early. When the client leaves, the call ends and gives back i
 | `access.pdp_failed` | No answer in time, a connection error, a bad status or no permit. |
 | `access.pdp_credential_refused` | The PDP answers 401 or 403. |
 | `access.pdp_invalid_answer` | A 200 answer is not valid. |
-| `access.ceiling_unenforceable` | A `true` answer has a ceiling that the action does not list. |
+| `access.ceiling_unenforceable` | A `true` answer has a ceiling that the action does not list, or a ceiling of `source.query` at the save of an alert. |
 | `access.ceiling_refused` | A query is above a ceiling. |
 | `access.options` | A request to the options route. |
 | `access.no_rule` | A route has no line in the access table. |
-| `access.prepass_mismatch` | A create or a save names a source that the first read of the document did not find, so Hune asked no question for it. Hune gives 500 and writes nothing. |
+| `access.prepass_mismatch` | A create or a save names a source, or an alert names a channel, that the first read of the document did not find. Hune asked no question for it, so it gives 500 and writes nothing. |
 
 The metrics `hune_pdp_requests_total`, `hune_pdp_duration_seconds`, `hune_pdp_questions_total`, `hune_pdp_cache_hits_total` and `hune_pdp_pool_in_use` describe the PDP traffic. No log line holds a token or the credential of the PDP.
 
@@ -289,3 +304,4 @@ The metrics `hune_pdp_requests_total`, `hune_pdp_duration_seconds`, `hune_pdp_qu
 5. Run `hune check-config`.
 6. Read the action document at `/.well-known/procurauth/actions` through the edge.
 7. Run the series U of `docs/CONFORMANCE.md` after each change of the access code.
+8. With `alerting.enabled = true`, give `channel.notify` only to the authors who may send through each channel.
