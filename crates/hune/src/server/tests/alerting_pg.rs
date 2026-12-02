@@ -985,3 +985,79 @@ async fn the_leader_calls_the_dispatcher_each_tick_through_the_queue_and_its_err
     .await;
     task.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p17_a_stored_invalid_entry_is_not_scheduled_and_keeps_its_state() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p17");
+    let fake = fake_cpu(cell(95.0)).await;
+    let h = primary_pod(&env, &db, &fake).await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    create_alert(&h, &alert_json("cpu-s", true, "ops")).await;
+    let open = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NOT NULL";
+    eventually("an open incident", Duration::from_secs(10), || async { number(&env, &db, open) == 1 }).await;
+    // A document that fails a class S check, written with SQL (26.11 rule 13).
+    env.admin(&db, &format!("UPDATE hune_alerts SET document = '{{\"format_version\": 1}}', etag = '{}'", "b".repeat(64)));
+    eventually("the invalid entry", Duration::from_secs(10), || async {
+        get(h.ops, "/metrics").await.text().contains("hune_alert_alerts{state=\"invalid\"} 1\n")
+    })
+    .await;
+    let runs = number(&env, &db, "SELECT count(*) FROM hune_alert_run_log");
+    let transitions = number(&env, &db, "SELECT count(*) FROM hune_alert_transitions");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_run_log"), runs, "no run and no record");
+    assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_transitions"), transitions);
+    assert_eq!(number(&env, &db, open), 1, "the open incident stays");
+    assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_series"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn al_p12_the_slots_bound_the_runs_and_a_long_run_never_overlaps_the_next_one() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("al_p12");
+    let fake = Fake::start(healthy(move |rec: &Rec| -> Vec<Step> {
+        let mut steps = vec![Step::Sleep(Duration::from_millis(1_500))];
+        steps.extend(ok(rec, "[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",1]\n"));
+        steps
+    }))
+    .await;
+    let pg = store_config(&env, &db);
+    let h = start_with_fake(&fake, |_| {}, |c| {
+        primary_config(c, pg);
+        if let AlertingConfig::Enabled(a) = &mut c.alerting {
+            a.max_concurrent_evaluations = 3;
+        }
+    })
+    .await;
+    wait_leader(&h, Duration::from_secs(10)).await;
+    for i in 0..10 {
+        create_alert(&h, &alert_json(&format!("slot-{i}"), true, "ops")).await;
+    }
+    let mut highest = 0i64;
+    for _ in 0..40 {
+        let text = get(h.ops, "/metrics").await.text();
+        let n: i64 = text
+            .lines()
+            .find_map(|l| l.strip_prefix("hune_alert_runs_in_flight "))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        highest = highest.max(n);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(highest >= 1 && highest <= 3, "runs in flight: {highest}");
+    eventually("two runs of one alert", Duration::from_secs(20), || async {
+        number(&env, &db, "SELECT count(*) FROM hune_alert_run_log WHERE uid = 'slot-0'") >= 2
+    })
+    .await;
+    // A run of 1.5 s with `every` = 1s: the next run starts at the first time of the grid after the end, never inside
+    // the run before it (26.11 rules 4 and 6).
+    let gaps = env.query(
+        &db,
+        "SELECT min(d) FROM (SELECT (extract(epoch FROM run_at - lag(run_at) OVER (PARTITION BY uid ORDER BY run_at)) * 1000)::bigint \
+         AS d FROM hune_alert_run_log) g WHERE d IS NOT NULL",
+    );
+    let gap: i64 = gaps.parse().unwrap();
+    assert!(gap >= 1_500, "a run starts {gap} ms after the start of the run before it");
+}
