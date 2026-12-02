@@ -1,0 +1,648 @@
+{
+ "id": "FE-200",
+ "prom_texts": {
+  "cols": [
+   {
+    "name": "Time",
+    "kind": "time",
+    "values": [
+     1794211200,
+     1794211200,
+     1794211215,
+     1794211215
+    ]
+   },
+   {
+    "name": "instance",
+    "kind": "text",
+    "values": [
+     "a:9100",
+     "b:9100",
+     "a:9100",
+     "b:9100"
+    ]
+   },
+   {
+    "name": "job",
+    "kind": "text",
+    "values": [
+     "api",
+     "api",
+     "api",
+     "api"
+    ]
+   },
+   {
+    "name": "Value",
+    "kind": "number",
+    "values": [
+     1,
+     "nan",
+     "inf",
+     null
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "Time",
+    "labels": null,
+    "values": [
+     1794211200000,
+     1794211215000
+    ]
+   },
+   {
+    "name": "Value",
+    "labels": {
+     "instance": "a:9100",
+     "job": "api"
+    },
+    "values": [
+     1,
+     "inf"
+    ]
+   },
+   {
+    "name": "Value",
+    "labels": {
+     "instance": "b:9100",
+     "job": "api"
+    },
+    "values": [
+     "nan",
+     null
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {
+     "instance": "a:9100",
+     "job": "api"
+    },
+    "points": [
+     [
+      1794211200000,
+      1
+     ],
+     [
+      1794211215000,
+      "inf"
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "instance": "b:9100",
+     "job": "api"
+    },
+    "points": [
+     [
+      1794211200000,
+      "nan"
+     ]
+    ]
+   }
+  ]
+ },
+ "no_label_column": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     60,
+     0,
+     120
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     2,
+     1,
+     3
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     0,
+     60000,
+     120000
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {},
+    "values": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {},
+    "points": [
+     [
+      0,
+      1
+     ],
+     [
+      60000,
+      2
+     ],
+     [
+      120000,
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ "empty_label_value": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0,
+     0,
+     60
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     null,
+     "x",
+     ""
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1,
+     2,
+     3
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     0,
+     60000
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {
+     "host": ""
+    },
+    "values": [
+     1,
+     3
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {
+     "host": "x"
+    },
+    "values": [
+     2,
+     null
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {},
+    "points": [
+     [
+      0,
+      1
+     ],
+     [
+      60000,
+      3
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "host": "x"
+    },
+    "points": [
+     [
+      0,
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ "number_text_values": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0,
+     60
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number_text",
+    "values": [
+     "9007199254740993",
+     "0.1"
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     0,
+     60000
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {},
+    "values": [
+     9007199254740992,
+     0.1
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {},
+    "points": [
+     [
+      0,
+      9007199254740992
+     ],
+     [
+      60000,
+      0.1
+     ]
+    ]
+   }
+  ]
+ },
+ "last_row_null": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0,
+     0
+    ]
+   },
+   {
+    "name": "k",
+    "kind": "text",
+    "values": [
+     "x",
+     "x"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     5,
+     null
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {
+     "k": "x"
+    },
+    "values": [
+     null
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {
+     "k": "x"
+    },
+    "points": []
+   }
+  ]
+ },
+ "utf16_order": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0,
+     0
+    ]
+   },
+   {
+    "name": "k",
+    "kind": "text",
+    "values": [
+     "\uff61",
+     "\ud83d\ude00"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {
+     "k": "\ud83d\ude00"
+    },
+    "values": [
+     2
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {
+     "k": "\uff61"
+    },
+    "values": [
+     1
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {
+     "k": "\ud83d\ude00"
+    },
+    "points": [
+     [
+      0,
+      2
+     ]
+    ]
+   },
+   {
+    "labels": {
+     "k": "\uff61"
+    },
+    "points": [
+     [
+      0,
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ "time_fraction": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     1794211200.125
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "wide": [
+   {
+    "name": "t",
+    "labels": null,
+    "values": [
+     1794211200125
+    ]
+   },
+   {
+    "name": "v",
+    "labels": {},
+    "values": [
+     1
+    ]
+   }
+  ],
+  "series": [
+   {
+    "labels": {},
+    "points": [
+     [
+      1794211200125,
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ "two_value_columns": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "h"
+    ]
+   },
+   {
+    "name": "a",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "b",
+    "kind": "number",
+    "values": [
+     2
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "bool_value": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "h"
+    ]
+   },
+   {
+    "name": "ok",
+    "kind": "bool",
+    "values": [
+     true
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "second_time_column": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "t2",
+    "kind": "time",
+    "values": [
+     60
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "no_time_column": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "h"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "text_only": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "h"
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "duplicate_label_name": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a"
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "b"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "no_row": {
+  "cols": [],
+  "series": []
+ }
+}

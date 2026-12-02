@@ -1,0 +1,283 @@
+{
+ "id": "FE-201",
+ "labels_and_value": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1.5,
+     "nan"
+    ]
+   }
+  ],
+  "numbers": [
+   {
+    "labels": {
+     "host": "a"
+    },
+    "value": 1.5
+   },
+   {
+    "labels": {
+     "host": "b"
+    },
+    "value": "nan"
+   }
+  ]
+ },
+ "time_column_ignored": {
+  "cols": [
+   {
+    "name": "t",
+    "kind": "time",
+    "values": [
+     0,
+     0
+    ]
+   },
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a",
+     "b"
+    ]
+   },
+   {
+    "name": "lag",
+    "kind": "number_text",
+    "values": [
+     "12",
+     null
+    ]
+   }
+  ],
+  "numbers": [
+   {
+    "labels": {
+     "host": "a"
+    },
+    "value": 12
+   },
+   {
+    "labels": {
+     "host": "b"
+    },
+    "value": null
+   }
+  ]
+ },
+ "no_label_column": {
+  "cols": [
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     7
+    ]
+   }
+  ],
+  "numbers": [
+   {
+    "labels": {},
+    "value": 7
+   }
+  ]
+ },
+ "two_rows_no_label": {
+  "cols": [
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     7,
+     8
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "duplicate_label_set": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a",
+     "a"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "null_and_empty_label": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     null,
+     ""
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "empty_label_dropped": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a",
+     ""
+    ]
+   },
+   {
+    "name": "dc",
+    "kind": "text",
+    "values": [
+     "x",
+     "y"
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1,
+     2
+    ]
+   }
+  ],
+  "numbers": [
+   {
+    "labels": {
+     "dc": "x",
+     "host": "a"
+    },
+    "value": 1
+   },
+   {
+    "labels": {
+     "dc": "y"
+    },
+    "value": 2
+   }
+  ]
+ },
+ "two_number_columns": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a"
+    ]
+   },
+   {
+    "name": "a",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   },
+   {
+    "name": "b",
+    "kind": "number_text",
+    "values": [
+     "2"
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "bool_column": {
+  "cols": [
+   {
+    "name": "host",
+    "kind": "text",
+    "values": [
+     "a"
+    ]
+   },
+   {
+    "name": "ok",
+    "kind": "bool",
+    "values": [
+     true
+    ]
+   },
+   {
+    "name": "v",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "kafka_lag_by_group": {
+  "cols": [
+   {
+    "name": "group",
+    "kind": "text",
+    "values": [
+     "g1"
+    ]
+   },
+   {
+    "name": "lag",
+    "kind": "number_text",
+    "values": [
+     "12"
+    ]
+   },
+   {
+    "name": "partitions",
+    "kind": "number",
+    "values": [
+     3
+    ]
+   },
+   {
+    "name": "uncommitted",
+    "kind": "number",
+    "values": [
+     1
+    ]
+   }
+  ],
+  "code": "bad_frame"
+ },
+ "no_row": {
+  "cols": [],
+  "numbers": []
+ }
+}
