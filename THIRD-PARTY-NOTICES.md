@@ -299,7 +299,7 @@ vendored copy.
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | phf | 0.13.1 | MIT |
 | phf_shared | 0.13.1 | MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | pkcs8 | 0.10.2 | Apache-2.0 OR MIT |
 | postgres-protocol | 0.6.12 | MIT OR Apache-2.0 |
 | postgres-types | 0.2.14 | MIT OR Apache-2.0 |
