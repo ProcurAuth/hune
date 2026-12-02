@@ -171,6 +171,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | incident member | One row of `hune_alert_members` of an incident: a series of a `firing` incident, or the incident member `run` of an `error` incident (25.3). An open member has not left (25.6). The text says "the incident member `run`", so that it is not a JSON member (4.2). |
 | escalation step | One item of `notify`: a delay `after` and 1 to 8 channels. Escalation step `k` is the item `k`, from 1 (25.8). |
 | channel | One destination of messages: a block `channel "<name>"` of `hune.hcl` (section 28). |
+| channel with TLS | A channel of the type `telegram`, `discord` or `email`, or of the type `portal` or `webhook` with `plain_http = false` (28.2 rule 2). Only these channels read `alerting.ca_file`. |
 | pair | One incident and one channel. Hune removes duplicate messages for each pair (25.9). |
 | reached pair | A pair whose `opened` row went out: the row ended `sent` or `failed`, or it waits for a retry (25.8 rule 7). |
 | row | One message in the outbox (26.13). |
