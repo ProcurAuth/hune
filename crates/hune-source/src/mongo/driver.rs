@@ -277,7 +277,13 @@ pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
 
 /// A file of the URI must still hold the bytes that the start read and checked (13.2 rule 4: the file is read one
 /// time). A file that changed gives an error, so the trust roots and the identity never change in silence.
+///
+/// The check follows the read of the start (13.6): it refuses a symbolic link as the last part of the path and a
+/// path that is not a regular file, and it compares the device and the inode before and after the open. It reads one
+/// byte more than the bytes of the start, at most 1 MiB and 1 byte (13.13): a longer file changed.
 fn check_file(path: &Path, expected: Option<&[u8]>, what: &str) -> Result<(), MongoError> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
     let fault = |m: String| MongoError {
         class: MongoErrorClass::Tls,
         code: None,
@@ -287,11 +293,23 @@ fn check_file(path: &Path, expected: Option<&[u8]>, what: &str) -> Result<(), Mo
     let Some(expected) = expected.filter(|e| !e.is_empty()) else {
         return Err(fault(format!("The bytes of the {what} are not known.")));
     };
-    match std::fs::read(path) {
-        Ok(bytes) if bytes == expected => Ok(()),
-        Ok(_) => Err(fault(format!("The {what} changed after the start."))),
-        Err(_) => Err(fault(format!("The {what} cannot be read."))),
+    let cannot_read = || fault(format!("The {what} cannot be read."));
+    let before = std::fs::symlink_metadata(path).map_err(|_| cannot_read())?;
+    if before.file_type().is_symlink() {
+        return Err(fault(format!("The {what} is a symbolic link.")));
     }
+    if !before.is_file() {
+        return Err(fault(format!("The {what} is not a regular file.")));
+    }
+    let file = std::fs::File::open(path).map_err(|_| cannot_read())?;
+    let after = file.metadata().map_err(|_| cannot_read())?;
+    if !after.is_file() || after.dev() != before.dev() || after.ino() != before.ino() {
+        return Err(fault(format!("The {what} changed after the start.")));
+    }
+    let limit = u64::try_from(expected.len()).unwrap_or(u64::MAX).saturating_add(1);
+    let mut bytes = Vec::with_capacity(expected.len().saturating_add(1));
+    file.take(limit).read_to_end(&mut bytes).map_err(|_| cannot_read())?;
+    if bytes == expected { Ok(()) } else { Err(fault(format!("The {what} changed after the start."))) }
 }
 
 /// Builds the options of the driver for a connection (8b.4, 8b.9): the URI, parsed by the parser of the start, and the
@@ -1018,6 +1036,38 @@ mod tests {
                 assert!(e.contains(":<hidden>@h/") && e.is_ascii(), "{e}");
             }
         }
+    }
+
+    #[test]
+    fn the_check_of_a_file_at_a_connection_refuses_a_link_and_reads_one_byte_more_than_the_start() {
+        // I-3 of the security review C: the check read the whole file and followed a symbolic link, as the read of 13.6
+        // does not.
+        let dir = std::env::temp_dir().join(format!("hune-mongo-check-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ca.pem");
+        std::fs::write(&file, b"PEM").unwrap();
+        let message = |r: Result<(), MongoError>| r.map_err(|e| e.message);
+        assert_eq!(message(check_file(&file, Some(b"PEM"), "CA file")), Ok(()));
+        let link = dir.join("link.pem");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert_eq!(message(check_file(&link, Some(b"PEM"), "CA file")), Err("The CA file is a symbolic link.".into()));
+        assert_eq!(
+            message(check_file(&dir, Some(b"PEM"), "CA file")),
+            Err("The CA file is not a regular file.".into())
+        );
+        // A sparse file of 64 GiB: the check reads 4 bytes of it, and the bytes differ.
+        let big = std::fs::File::create(dir.join("big.pem")).unwrap();
+        big.set_len(64 << 30).unwrap();
+        assert_eq!(
+            message(check_file(&dir.join("big.pem"), Some(b"PEM"), "CA file")),
+            Err("The CA file changed after the start.".into())
+        );
+        std::fs::write(&file, b"PEMx").unwrap();
+        assert_eq!(
+            message(check_file(&file, Some(b"PEM"), "CA file")),
+            Err("The CA file changed after the start.".into())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
