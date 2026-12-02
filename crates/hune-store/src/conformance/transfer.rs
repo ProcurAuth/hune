@@ -311,11 +311,20 @@ pub async fn al_t16_import_checks_each_alert_version(a: &impl Backend, b: &impl 
     export_to_dir(&src.store, &dir).await.expect("export");
     // Version 2 of a1 gets bytes that fail a class S check, with a metadata file that matches them.
     let bad = super::alerts::alert_text("a1", "Bad", true).replacen("\"every\": \"1m\"", "\"every\": \"0s\"", 1);
-    let vdir = dir.join(".history-alert/a1");
-    std::fs::write(vdir.join("2.alert.json"), &bad).expect("write");
-    let m = std::fs::read_to_string(vdir.join("2.meta.json")).expect("meta");
-    let old = Etag::of(alert("a1", "First alert again").bytes()).to_hex();
-    std::fs::write(vdir.join("2.meta.json"), m.replace(&old, &Etag::of(bad.as_bytes()).to_hex())).expect("write meta");
+    let m = crate::types::VersionMeta {
+        uid: uid("a1"),
+        version: 2,
+        kind: VersionKind::Save,
+        folder: fid("f"),
+        etag: Some(Etag::of(bad.as_bytes())),
+        saved_at: meta(101).saved_at,
+        saved_by: Subject::parse("alice").expect("subject"),
+        message: crate::types::Message::default(),
+        save_id: None,
+        size: None,
+    };
+    let layout = crate::volume::testing::VolumeHooks::new(&dir, crate::volume::Faults::new());
+    layout.inject_alert_version(&m, Some(bad.as_bytes())).expect("write the bad version");
     let dst = b.new_store(100).await;
     let e = import_from_dir(&dir, &dst.store).await.expect_err("AL-T16: an invalid alert version");
     assert!(

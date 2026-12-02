@@ -70,6 +70,11 @@ impl VolumeHooks {
         std::fs::rename(&tmp, dir.join(format!("{uid}.alert.json")))
     }
 
+    /// Removes the alert file `<folder>/<uid>.alert.json`, as `git pull` does.
+    pub fn remove_alert(&self, folder: &FolderId, uid: &Uid) -> std::io::Result<()> {
+        std::fs::remove_file(self.root.join(folder.as_str()).join(format!("{uid}.alert.json")))
+    }
+
     /// Writes one alert version into `.history-alert/<uid>/`, with its bytes when it has some (22.10).
     pub fn inject_alert_version(&self, meta: &VersionMeta, bytes: Option<&[u8]>) -> std::io::Result<()> {
         let dir = self.root.join(HISTORY_ALERT_DIR).join(meta.uid.as_str());

@@ -600,8 +600,8 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""), "{err}");
         assert!(out.ends_with("alerts: 1\nalert_versions: 1\n"), "{out}");
         assert!(c.join(".history-alert/al-one/1.meta.json").exists());
-        // Only the PostgreSQL store writes alerts: a volume gives ReadOnly (22.11, 22.20 item 7).
-        std::fs::remove_file(a.join("transit/al-one.alert.json")).unwrap();
+        // Only the PostgreSQL store writes alerts: a volume gives ReadOnly, before it looks at the alert (22.11, 22.20
+        // item 7).
         let (code, out, err) = run_text(&["restore", "-c", cfg_a.to_str().unwrap(), "--alert", "al-one"]);
         assert_eq!((code, out.as_str()), (1, ""), "{err}");
         assert!(err.contains("read-only store"), "{err}");

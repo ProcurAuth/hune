@@ -448,8 +448,8 @@ pub async fn al_t09_the_scan_rules_of_alert_files(b: &impl Backend) {
         "AL-T09 scan rules"
     );
     // A change of an alert file is an outside change: the poll writes `alert.changed`.
-    std::fs::remove_file(h.root().join("f/big.alert.json")).expect("remove");
-    std::fs::remove_file(h.root().join("g/two.alert.json")).expect("remove");
+    h.remove_alert(&fid("f"), &uid("big")).expect("remove");
+    h.remove_alert(&fid("g"), &uid("two")).expect("remove");
     let one = alert("one", "One");
     h.write_alert(&fid("f"), &uid("one"), one.bytes()).expect("write");
     let AnyStore::Volume(v) = s else { panic!("a volume") };
