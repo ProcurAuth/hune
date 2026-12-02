@@ -87,7 +87,7 @@ On the head of the branch, in the builder image:
 | `cargo clippy --workspace --all-targets --locked -D warnings`, and `-p hune-store --features conformance` | clean |
 | `cargo test --workspace --locked` | 192 test binaries, 4,679 passed, 0 failed, 270 ignored |
 | `cargo test -p hune-store --features conformance --locked` | 181 passed, 0 failed, 180 ignored (PostgreSQL) |
-| `tests/ci/all.sh --only policy` with the policy words | see the reply of the lot |
+| `tests/ci/all.sh --only policy` with the policy words | 42 checks, all ok |
 
 ## Spec issues
 
