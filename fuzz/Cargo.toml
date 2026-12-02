@@ -159,3 +159,10 @@ path = "fuzz_targets/lookup_join.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "alert_math"
+path = "fuzz_targets/alert_math.rs"
+test = false
+doc = false
+bench = false

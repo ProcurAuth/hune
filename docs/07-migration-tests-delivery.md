@@ -3276,7 +3276,7 @@ Fuzz tests run from M7. `tests/images.lock` has no image with a nightly toolchai
 `rust:nightly-trixie` does not exist (2026-11-22). Thus the `nightly` job prints a note and runs no fuzz target. A person
 runs the targets with `tests/ci/fuzz.sh` or `tests/ci/nightly.sh --local`, on a host with the nightly toolchain.
 
-The targets of `fuzz/` are `lexer`, `lexer_pg`, `lexer_my`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse`, `kafka_wire_decode`, `promql_lex`, `prom_answer_decode`, `redis_query_parse`, `mysql_wire_decode` and `redis_resp_decode`. Each target
+The targets of `fuzz/` are `lexer`, `lexer_pg`, `lexer_my`, `expand`, `document_parse`, `hcl_config`, `grafana_import`, `frame_decode`, `mongo_bson_decode`, `kafka_query_parse`, `kafka_wire_decode`, `promql_lex`, `prom_answer_decode`, `redis_query_parse`, `mysql_wire_decode`, `redis_resp_decode` and `alert_math`. Each target
 runs 10 minutes, with a corpus from the fixtures. A crash fails the job, and its input becomes a regression test.
 
 The target `kafka_query_parse` gives random texts to the parser, the grammar and the save checks of the Kafka query language (7.39 to 7.47). The target `kafka_wire_decode` gives random bytes to the decoders of the answers of 8c.5 and to the record batch decoder of 8c.6, with the codecs. Neither target may panic, allocate above the caps of 8c.7, or loop.
@@ -3287,6 +3287,8 @@ The target `lexer_pg` reads the lexer and the statement check of the dialect `po
 byte of `expand` selects the dialect `postgres`. With bit 3 clear, the dialect is `clickhouse`.
 
 The target `lexer_my` reads the lexer and the statement check of the dialect `mysql` (7.61, 7.65). Bit 6 of the flags byte of `expand` selects the dialect `mysql`, and bit 6 wins over bit 3. Bit 4 opens the `custom` variables (F41). The target `mysql_wire_decode` gives random bytes to the decoders of 8e.17: the handshake, the OK and ERR packets, the column definitions and the rows. It may not panic, allocate above the caps of 8e.7, or loop.
+
+The target `alert_math` gives random texts to the Math parser of an alert (23.16). It evaluates each tree on random refs (23.15). It may not panic or loop, and a tree stays in the limits of 23.23 (AL-F01 of 32.12).
 
 The front-end tool `ast_fuzz.mjs` (16.10a) tests the tree of the query editor. It runs in Node. A person runs it by hand: the job `nightly` does not run it yet. It is not a target of `fuzz/`. A crash or a property that fails fails the job, and its text becomes a vector of `tests/fixtures/ast/`.
 

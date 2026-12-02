@@ -1,0 +1,2 @@
+B
+is_nan($B) + 2 * is_inf($B) + 4 * is_number($B) + 8 * is_null($B)
