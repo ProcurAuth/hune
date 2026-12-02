@@ -8,7 +8,8 @@ import { saveTextFile } from "../export_file.js";
 const head = () => el("thead", { class: "visually-hidden" }, el("tr", {}, ...["Old line", "New line", "Change", "Text"].map((t) => el("th", { scope: "col", text: t }))));
 
 // Builds the diff view. `a` and `b` are { text, name } (the file name of the download when the diff is too large).
-export function renderDiff(a, b, { title = null } = {}) {
+// `same` is the text when the two texts are equal: "There is no change.", or the text of the alert builder (30a.21).
+export function renderDiff(a, b, { title = null, same = "There is no change." } = {}) {
   const result = diffLines(a.text, b.text);
   const root = el("div", { class: "diff", dataset: { testid: "diff-view" } });
   let added = 0;
@@ -26,7 +27,7 @@ export function renderDiff(a, b, { title = null } = {}) {
     return { el: root, result };
   }
   if (!result.hunks.length) {
-    root.append(el("p", { class: "diff__empty", text: "There is no change." }));
+    root.append(el("p", { class: "diff__empty", text: same }));
     return { el: root, result };
   }
   for (const hunk of result.hunks) {

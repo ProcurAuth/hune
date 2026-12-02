@@ -1,39 +1,49 @@
 // The draft in localStorage (10.8). Every access is in a try block: a failure never stops the page.
+// A dashboard draft has the key `hune.draft.v1.<uid>`. An alert draft has the prefix ALERT_DRAFT_PREFIX (30a.15): the alert builder gives it
+// as the last argument, and the rules of 10.8 stay the same.
 
-import { draftKey, readRecord, resumeNotice } from "./draft.js";
+import { DRAFT_PREFIX, draftKey, readRecord, resumeNotice } from "./draft.js";
 import { absoluteTime, notify } from "../ui.js";
 
-export function readStored(uid) {
+/** The key prefix of an alert draft (30a.15): `hune.alert-draft.v1.<uid>`, and `hune.alert-draft.v1.new` for a new alert. */
+export const ALERT_DRAFT_PREFIX = "hune.alert-draft.v1.";
+
+const keyOf = (uid, prefix) => (prefix === DRAFT_PREFIX ? draftKey(uid) : `${prefix}${uid}`);
+
+export function readStored(uid, prefix = DRAFT_PREFIX) {
   try {
-    return window.localStorage.getItem(draftKey(uid));
+    return window.localStorage.getItem(keyOf(uid, prefix));
   } catch (error) {
     return null;
   }
 }
 
 // Returns true when the draft is kept.
-export function writeStored(uid, record) {
+export function writeStored(uid, record, prefix = DRAFT_PREFIX) {
   try {
-    window.localStorage.setItem(draftKey(uid), JSON.stringify(record));
+    window.localStorage.setItem(keyOf(uid, prefix), JSON.stringify(record));
     return true;
   } catch (error) {
     return false;
   }
 }
 
-export function removeStored(uid) {
+export function removeStored(uid, prefix = DRAFT_PREFIX) {
   try {
-    window.localStorage.removeItem(draftKey(uid));
+    window.localStorage.removeItem(keyOf(uid, prefix));
   } catch (error) {
     // Nothing to remove.
   }
 }
 
+/** The key of a stored draft with the prefix `prefix`, for the `storage` event of another tab. */
+export const storedKey = (uid, prefix = DRAFT_PREFIX) => keyOf(uid, prefix);
+
 // The key of the draft of this uid, for the `storage` event of another tab.
 export { draftKey };
 
 // The notice of a draft that the page removes (10.8). A draft of an older format has its own text: the people save or discard a draft before an upgrade.
-function discardedNotice(reason) {
+export function discardedNotice(reason) {
   if (reason === "subject") return;
   const text = reason === "format" ? "A draft of an older format was removed. Save or discard your drafts before an upgrade." : "A draft that is not valid was removed.";
   notify({ level: "warning", key: "draft-removed", text });

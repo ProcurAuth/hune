@@ -10,8 +10,8 @@ import { prettyJson } from "./json_check.js";
 import { announceSaved, sendSave } from "./save.js";
 import { conflictKind, draftFileName } from "./save_logic.js";
 
-// Shows the draft as text in a read-only side panel that stays until the page closes (choice 1).
-function showDraftPanel(text) {
+// Shows the draft as text in a read-only side panel that stays until the page closes (choice 1). The alert builder uses it too (30a.15).
+export function showDraftPanel(text) {
   const existing = document.querySelector("[data-testid=draft-panel]");
   if (existing) existing.remove();
   const area = el("textarea", { class: "jsontext jsontext--panel", readOnly: true, "aria-label": "My draft", rows: 18 });
