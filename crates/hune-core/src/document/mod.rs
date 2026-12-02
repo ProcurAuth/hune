@@ -33,8 +33,8 @@ use crate::etag::Etag;
 use crate::ids::Uid;
 use crate::limits::MAX_DOCUMENT_BYTES;
 
-pub(crate) use canonical::number_text;
 pub use calendar_heatmap::{CalendarCalc, CalendarHeatmapOptions, CalendarRange, WeekStart};
+pub(crate) use canonical::number_text;
 pub use clock::{
     CLOCK_FIRST_YEAR, CLOCK_LAST_YEAR, CLOCK_MAX_SIZE, CLOCK_TOKENS, ClockCountUnit, ClockMode, ClockOptions,
     ClockPatternFault, ClockTick, ClockZoneFormat, check_clock_pattern, is_clock_target, is_whole_placeholder,

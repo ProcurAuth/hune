@@ -181,12 +181,7 @@ pub fn format_time_utc(ms: f64) -> Option<String> {
     let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
     let in_day = seconds.rem_euclid(86_400);
     let year = if year <= 0 { 1 - year } else { year };
-    Some(format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        in_day / 3600,
-        in_day % 3600 / 60,
-        in_day % 60
-    ))
+    Some(format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}", in_day / 3600, in_day % 3600 / 60, in_day % 60))
 }
 
 /// The text of a date unit in a message (28.11, rule 5). The page has no text for a time outside the range of a
@@ -551,7 +546,8 @@ fn js_log(x: f64) -> f64 {
 /// `Math.log10` of JavaScript: the logarithm to base 10 of fdlibm.
 #[allow(clippy::excessive_precision)]
 fn js_log10(x: f64) -> f64 {
-    const IVLN10: f64 = 4.34294481903251816668e-01;
+    // 1 / ln(10): the constant `ivln10` of fdlibm, 0x3FDBCB7B1526E50E.
+    const IVLN10: f64 = std::f64::consts::LOG10_E;
     const LOG10_2HI: f64 = 3.01029995663611771306e-01;
     const LOG10_2LO: f64 = 3.69423907715893078616e-13;
     let mut x = x;
@@ -617,6 +613,13 @@ mod tests {
         assert_eq!(js_log(1.0), 0.0);
         assert_eq!(js_log(f64::INFINITY), f64::INFINITY);
         assert_eq!(js_log10(5e-324), -323.3062153431158);
+    }
+
+    #[test]
+    fn auto_decimals_uses_the_math_log_of_the_engines() {
+        // `autoDecimals` of the page on Node 22. With the `log` of the C library, the copy gives 14 and 19.
+        assert_eq!(auto_decimals(9.999999999999967e-12), 13);
+        assert_eq!(auto_decimals(9.999999999999954e-18), 20);
     }
 
     #[test]

@@ -382,11 +382,7 @@ pub fn numbers_ref(frame: &Frame, budget: &Budget) -> Result<Vec<NumbersItem>, F
 
 /// The first column of the kind `time` (9.22, rule 1; T2).
 fn time_column(frame: &Frame) -> Result<usize, FrameFault> {
-    frame
-        .columns
-        .iter()
-        .position(|c| c.kind == Kind::Time)
-        .ok_or(FrameFault::BadFrame(FrameRule::NoTimeColumn))
+    frame.columns.iter().position(|c| c.kind == Kind::Time).ok_or(FrameFault::BadFrame(FrameRule::NoTimeColumn))
 }
 
 /// The columns of the kind `text`, in column order (9.22, rule 2; T3; B2).
@@ -488,8 +484,11 @@ mod tests {
     use crate::frame::{FrameBuilder, FrameStats};
 
     fn frame(names: &[&str], types: &[&str], rows: &[&str]) -> Frame {
-        let mut b = FrameBuilder::new(names.iter().map(|s| (*s).to_owned()).collect(), types.iter().map(|s| (*s).to_owned()).collect())
-            .unwrap();
+        let mut b = FrameBuilder::new(
+            names.iter().map(|s| (*s).to_owned()).collect(),
+            types.iter().map(|s| (*s).to_owned()).collect(),
+        )
+        .unwrap();
         for r in rows {
             b.push_row(r).unwrap();
         }
@@ -505,7 +504,11 @@ mod tests {
     #[test]
     fn the_series_budget_holds_the_count_that_equals_the_key() {
         // AL-G42 and AL-G47: 3 label sets with max_series = 2 is a fault, 2 label sets is not.
-        let three = frame(&["t", "host", "v"], &["DateTime", "String", "Float64"], &[r#"[0,"a",1]"#, r#"[0,"b",2]"#, r#"[0,"c",3]"#]);
+        let three = frame(
+            &["t", "host", "v"],
+            &["DateTime", "String", "Float64"],
+            &[r#"[0,"a",1]"#, r#"[0,"b",2]"#, r#"[0,"c",3]"#],
+        );
         assert_eq!(series_ref(&three, &budget(2, 1000, 0)), Err(FrameFault::TooManySeries));
         let two = frame(&["t", "host", "v"], &["DateTime", "String", "Float64"], &[r#"[0,"a",1]"#, r#"[0,"b",2]"#]);
         assert_eq!(series_ref(&two, &budget(2, 1000, 0)).unwrap().len(), 2);
@@ -554,8 +557,12 @@ mod tests {
 
     #[test]
     fn a_label_set_has_its_labels_in_byte_order_and_no_empty_value() {
-        let set = LabelSet::from_pairs([("host".into(), "x".into()), ("Host".into(), "y".into()), ("dc".into(), String::new())])
-            .unwrap();
+        let set = LabelSet::from_pairs([
+            ("host".into(), "x".into()),
+            ("Host".into(), "y".into()),
+            ("dc".into(), String::new()),
+        ])
+        .unwrap();
         assert_eq!(set.labels(), [("Host".to_owned(), "y".to_owned()), ("host".to_owned(), "x".to_owned())]);
         assert_eq!(set.get("host"), Some("x"));
         assert_eq!(set.get("dc"), None);
@@ -566,7 +573,8 @@ mod tests {
     #[test]
     fn a_cell_with_a_wrong_form_is_bad_frame() {
         // `push_cells` does not check the cells: a builder bug would give such a cell.
-        let mut b = FrameBuilder::new(vec!["t".into(), "v".into()], vec!["DateTime".into(), "Decimal(10, 2)".into()]).unwrap();
+        let mut b =
+            FrameBuilder::new(vec!["t".into(), "v".into()], vec!["DateTime".into(), "Decimal(10, 2)".into()]).unwrap();
         b.push_cells([Some("0"), Some("1e5")]).unwrap();
         let f = b.finish("q".into(), FrameStats::default());
         assert_eq!(series_ref(&f, &BIG), Err(FrameFault::BadFrame(FrameRule::BadCell)));
