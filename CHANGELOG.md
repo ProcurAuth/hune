@@ -4,6 +4,56 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.6.2 - 2026-12-02
+
+This release fixes the findings of an audit of the interface of 0.6.1: accessibility, small screens, print, forced colours and the style sheets. The treemap also takes the look of the size map of ClickHouse Dash. The update needs no change of the configuration file and no change of a document.
+
+### Changed
+
+- The treemap panel has the look and the behaviour of the size map of ClickHouse Dash (9.19l). Each cell is a tint of its colour with the text colour on it and an edge of the same hue. A group that opens is a pale frame with a header that gives its name and its size.
+- In the treemap, the nodes under 1 % of the total go to one hatched cell "Others" in each group. This cell gives the exact sum and the count of its members. A legend under the map names the "Others" of the first level. A panel of 5,000 tiles thus shows a few labelled cells, not thousands of thin tiles.
+- The label of a treemap cell gives the name on two lines at most, the size and the count of the tiles of a group. The label takes a smaller form in a small cell, and the name turns in a tall narrow cell. A cell with no label has a mark on its left edge.
+- The layout of the treemap is the layout of ClickHouse Dash. The value `squarify` makes cells near a square, the gap is 2 px and the header of a group is 26 px. A group that is too small to open is one cell. The options of the panel and the document format do not change.
+- The card of a treemap cell follows the pointer in the window. It gives the path, the size, the share of the total and the count of a group. The cell under the pointer and the cell of the cursor get a stronger tint and a ring of 2 px. The key `Space` also opens the menu of the links of a tile.
+- The note of the rows that have no size is under the map, at the right of the legend.
+- These details of the page look different after the fixes of the audit:
+  - The time of a clock with the automatic size is about 7 % smaller. It stays on one line in its box.
+  - A value inside the end of a horizontal bar is black or white: the colour with the better contrast on the bar.
+  - In a table legend under the plot, a long name ends with an ellipsis, so the value columns stay in view. A long tag of a card and a cut label of a variable also end with an ellipsis.
+  - From 481 to 768 px, a placed variable keeps the height of its rows. It does not stretch to the height of the panel beside it.
+  - The tooltip of the range button starts with the range. The sort control and the tag filter of the list page have a tooltip when they show their icon only. The buttons of a table cell have a tooltip.
+  - In the dark theme, the text of a destructive button is white too: 4.8:1 in place of 3.9:1. The icon of the error badge of a panel is white.
+- These details of the editor look different:
+  - More fields show the red edge of an invalid field when they have a fault. They are a threshold step, the fields of "Position", the rename of a section and the title of a dialog. They are also a range of a value mapping or of a filter, a rename of "Organize fields" and a kind of operand.
+  - The buttons of a query chip are 24 px high, so the chip is 2 px higher. At 600 px or less, the hint and the error of a section rename are under the field.
+  - The status line of the query has no key hint. The JSON view says "Back to dashboard", and "Copy" of the conflict screen has the glyph `copy`. "Query options" has no native tooltip.
+
+### Fixed
+
+- The colour of a treemap tile was the only sign of the value of the colour field when this field was not the size field. The card now gives this value (9.26).
+- The text of a treemap label had the black or the white of the best contrast on a full fill. The text now has the text colour on a tint, with 4.5:1 or more on each colour at rest in both themes.
+- With forced colours, the treemap kept its canvas colours and showed no edge between the tiles. The cells now keep their edges.
+- A tooltip was part of the accessible name of its button, so a screen reader read the name twice. The tooltip is now out of the name.
+- `Escape` did not hide a tooltip, and a tap on a touch screen left a tooltip on the page. `Escape` now hides it, and only a pointer that can hover shows it on hover.
+- `Tab` in an open menu moved the focus to the top of the page. It now moves the focus to the control after the button of the menu.
+- The menu button of a panel did not show on a touch screen, because its rule lost the cascade. It now shows at all times there.
+- In a forced colour mode, a control that is checked, on, pressed, chosen or selected looked like the state off. It now has a mark in the colour `Highlight`. The swatches of the legends and the bars of a bar gauge keep their colours.
+- The time of a clock wrapped into two lines at each width, because the page measured it with a canvas. A hidden span of the clock now measures it with the font of the line.
+- The name of a plot kept the text `${variable}` of its title. It now has the title after the replacement of the variables, and a change of a variable renames it.
+- On a phone, the value columns of a table legend were out of view with no scroll.
+- The list page: the names of the sort control and of the tag filter now hold their visible text. A right-to-left title now shows its start. The headings have no gap in their levels, and a long tag no longer scrolls the page sideways.
+- The empty place of the header was an empty landmark. The pages of a refused dashboard, a lost session and a server that does not answer had no heading and no page title.
+- A panel that waits for data and the refresh button while it runs now have `aria-busy`. The count of a collapsed section has a space before it in its name.
+- The tab row of the settings view collapsed on the tab "JSON". It now keeps its height, with no vertical scroll.
+- The focus fell to the top of the page after a move, a copy or a delete of a panel. It also fell after the delete of a section and the removal of a threshold step. It now goes to the next control.
+- About 14 error lines of the editor were not linked to their control. Each one now has `aria-describedby` and `aria-invalid`.
+- The tabs of the panel editor, the settings and the save drawer now control tab panels. The eye of a query keeps its name, and `aria-pressed` gives its state. "Query options" names its note. The groups of the options have headings.
+- The conflict screen names the hint of each choice. The title of "New dashboard" and of "New folder" has `aria-required`. The import dialog opens with the focus on the file.
+- A long title with no space ran out of a dialog and of the save drawer. It now wraps.
+- In print, the skip link, the card menus and the folder menus showed, and the tags of the list had pale text. They now print as the light theme.
+- On a touch screen, a tap on a treemap tile showed no card. The card now shows and stays until the next tap.
+- The style sheets name the scale tokens where a literal had the same value, and the dead classes and tokens are removed. The page looks the same.
+
 ## 0.6.1 - 2026-12-01
 
 ### Changed

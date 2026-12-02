@@ -463,7 +463,7 @@ mod tests {
     fn version_prints_one_line() {
         let (code, out, err) = run_text(&["version"]);
         assert_eq!((code, err.as_str()), (0, ""));
-        assert!(out.starts_with("hune 0.6.1 "), "{out}");
+        assert!(out.starts_with("hune 0.6.2 "), "{out}");
         assert_eq!(out.lines().count(), 1);
     }
 
