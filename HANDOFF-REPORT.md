@@ -37,7 +37,18 @@ The change of the editor closure is `panel_editor.js` -6,525 bytes, `query_area.
 
 ## Tests
 
-RESULTS
+1. New file `tests/frontend/query_area.test.mjs`, 12 tests, all pass.
+   - Five tests check the functions of a list, with one ref space of queries and expressions.
+   - One test checks that each function of a panel equals a function of a list through `withItems`.
+   - Six tests check the host interface on the fake DOM: the layout, the places of the nodes, the source select and the changes through `apply`. They also check the chips, "Add query", Name with `rename`, and `mark`.
+   - I put four faults in the code by hand, and each one made a test fail. The faults were in the selection after a delete, the eye, `setSourceAt` and the redraw after a rename.
+2. The front suite in the pinned image `node:22-trixie-slim@sha256:68c7…`: 3,072 tests, 3,071 pass, 1 skipped, 0 fail. Before the lot: 3,060 tests, with 1 timing fail of the parse of 262,144 bytes while a build ran on the host.
+3. The lot ran the browser cases that open the panel editor, 62 cases, with a debug binary of this branch. The list follows.
+   - `B14 B16 B17 B23 B50 B54 B55 B56 B57 B59 B66 B67 B71-B73 B77-B79 B83 B90 B98 B99 B105 B106 B116 B131 B136 B147 B151-B153 B170-B177 B186 B200-B210 B272 B386 B413 B456 B464 B467 B470 B486 B490 B507 B530`
+   - Before the lot: 58 of 62 pass. B59, B73, B90 and B272 fail with `net::ERR_NETWORK_CHANGED`, a network event of the host.
+   - After the lot: 60 of 62 pass. B106 and B153 fail with the same `net::ERR_NETWORK_CHANGED`. A second run of B106 and B153 passes. Thus all 62 cases pass with the lot, and no case changes.
+4. Not run: B44, B47, B414, B510, B511, B513, B515 and B570 to B572. They open the panel editor, but each one needs a second container (PostgreSQL, MongoDB, Redpanda or Prometheus), and the lot starts one container only.
+5. POLICY
 
 ## Spec issues
 
