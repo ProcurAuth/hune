@@ -8,10 +8,10 @@
 //! | Check | Rule |
 //! |---|---|
 //! | M0 | The version is a version number. `hello` gives `maxWireVersion` and a `maxBsonObjectSize` of at least 16,777,216. |
-//! | M1 | One user, with the `user` and the `db` equal to the keys `user` and `auth_database`. |
+//! | M1 | One user, in the database of the login of the URI, with the user name of the URI when it has one. |
 //! | M2 | Each role is `read` on a database of `D`. Each database of `D` has this role. |
 //! | M3 | Each privilege has a `db` of `D`, no cluster resource and no `anyResource`. Each action is in [`READ_ACTIONS`]. |
-//! | M4 | In the mode `replica_set`: the set name and each announced member match the block. |
+//! | M4 | The set name of `replicaSet`, and each announced member is a host of the URI (no check with `directConnection`). |
 //!
 //! The advice checks A1 and A2 read `listCollections` for each database of `D`. They run only when
 //! all mandatory checks passed, and they never change the state.
@@ -21,7 +21,7 @@
 
 use std::time::Duration;
 
-use crate::config::{MongoHost, MongoSourceConfig, MongoTopology};
+use crate::config::{MongoHost, MongoSourceConfig, MongoUri};
 use crate::mongo::erased::ErasedClient;
 use crate::mongo::errors::{self, Group};
 use crate::mongo::iface::{AuthInfo, MongoError, PrivilegeResource, ServerInfo};
@@ -191,14 +191,16 @@ pub fn check_m0(info: &ServerInfo) -> Result<VersionNumber, Failure> {
     Ok(version)
 }
 
-/// M1: one user, with the `user` and the `db` equal to the keys `user` and `auth_database`.
+/// M1: one user, in the database of the login of the URI (`auth_source`). When the URI gives a user name, the user has
+/// this name. With MONGODB-X509 and no user name, the server takes the user from the subject of the client certificate,
+/// so M1 checks the database only (8b.12).
 ///
 /// # Errors
 ///
-/// The list has no user, more than one user, or a user that differs from the keys.
-pub fn check_m1(auth: &AuthInfo, user: &str, auth_database: &str) -> Result<(), Failure> {
+/// The list has no user, more than one user, or a user that differs from the URI.
+pub fn check_m1(auth: &AuthInfo, user: Option<&str>, auth_source: &str) -> Result<(), Failure> {
     match auth.users.as_slice() {
-        [u] if u.user == user && u.db == auth_database => Ok(()),
+        [u] if user.is_none_or(|name| u.user == name) && u.db == auth_source => Ok(()),
         [] => Err(fail_text(Check::M1, "the connection has no authenticated user")),
         users => {
             let names: Vec<String> = users.iter().map(|u| format!("{}@{}", u.user, u.db)).collect();
@@ -267,27 +269,31 @@ pub fn check_m3(auth: &AuthInfo, databases: &[String]) -> Result<(), Failure> {
     if names.is_empty() { Ok(()) } else { Err(fail(Check::M3, &names)) }
 }
 
-/// Makes the text `host:port` of a member of the block.
+/// Makes the text `host:port` of a host of the URI.
 fn member_text(h: &MongoHost) -> String {
     format!("{}:{}", h.host, h.port)
 }
 
-/// M4: in the mode `replica_set`, `setName` equals `replica_set`, and each address that the server
-/// announces is in the key `hosts`. In the mode `direct` there is no check.
+/// M4 (8b.12): when the URI has `replicaSet`, `setName` equals it. When `hello` has a `setName` and the URI has no
+/// `directConnection=true`, each address that the server announces is a host of the URI. In each other case, no check.
 ///
-/// The comparison of a host name ignores the case. An IPv6 address of the announcement may have
-/// brackets: the comparison removes them.
+/// The comparison of a host name ignores the case. An IPv6 address of the announcement may have brackets: the
+/// comparison removes them.
 ///
 /// # Errors
 ///
-/// The set name differs, or the server announces an address that the block does not list.
-pub fn check_m4(info: &ServerInfo, topology: &MongoTopology) -> Result<(), Failure> {
-    let MongoTopology::ReplicaSet { hosts, replica_set } = topology else { return Ok(()) };
-    if info.set_name.as_deref() != Some(replica_set.as_str()) {
+/// The set name differs, or the server announces an address that the URI does not list.
+pub fn check_m4(info: &ServerInfo, uri: &MongoUri) -> Result<(), Failure> {
+    if let Some(replica_set) = &uri.replica_set
+        && info.set_name.as_deref() != Some(replica_set.as_str())
+    {
         let found = info.set_name.as_deref().unwrap_or("none");
         return Err(fail(Check::M4, &[format!("set name {found}")]));
     }
-    let listed: Vec<String> = hosts.iter().map(|h| member_text(h).to_ascii_lowercase()).collect();
+    if info.set_name.is_none() || uri.direct_connection {
+        return Ok(());
+    }
+    let listed: Vec<String> = uri.hosts.iter().map(|h| member_text(h).to_ascii_lowercase()).collect();
     let unlisted: Vec<String> = info
         .hosts
         .iter()
@@ -300,10 +306,10 @@ pub fn check_m4(info: &ServerInfo, topology: &MongoTopology) -> Result<(), Failu
 /// Runs M0 to M4 in order. Gives the version, and the first failure when there is one.
 pub fn check_all(info: &ServerInfo, auth: &AuthInfo, config: &MongoSourceConfig) -> Result<VersionNumber, Failure> {
     let version = check_m0(info)?;
-    check_m1(auth, &config.user, &config.auth_database)?;
+    check_m1(auth, config.uri.user.as_deref(), &config.uri.auth_source)?;
     check_m2(auth, &config.databases)?;
     check_m3(auth, &config.databases)?;
-    check_m4(info, &config.topology)?;
+    check_m4(info, &config.uri)?;
     Ok(version)
 }
 
@@ -496,25 +502,20 @@ pub(crate) async fn run_probe(client: &dyn ErasedClient, config: &MongoSourceCon
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::MongoTlsMode;
     use crate::mongo::iface::{AuthRole, AuthUser, MongoErrorClass, Privilege};
     use hune_core::ids::SourceId;
     use hune_core::mongo::ReadPreference;
 
-    fn config(topology: MongoTopology) -> MongoSourceConfig {
+    fn config(uri: MongoUri) -> MongoSourceConfig {
         MongoSourceConfig {
             id: SourceId::parse("events").unwrap(),
             label: "Events".to_owned(),
-            topology,
-            user: "hune_ro".to_owned(),
-            password: "p".to_owned(),
-            auth_database: "admin".to_owned(),
+            uri,
+            tls_ca_pem: None,
+            tls_certificate_key_pem: None,
             databases: vec!["analytics".to_owned()],
             collections: vec!["node_load".to_owned(), "node_events".to_owned()],
             read_preference: ReadPreference::Primary,
-            tls_mode: MongoTlsMode::Disable,
-            tls: None,
-            tls_ca_file: None,
             connect_timeout: Duration::from_secs(5),
             max_execution_time: Duration::from_secs(60),
             max_result_rows: 100,
@@ -526,15 +527,18 @@ mod tests {
         }
     }
 
-    fn direct() -> MongoTopology {
-        MongoTopology::Direct { host: "h".to_owned(), port: 27017 }
+    /// A URI with one host and `directConnection=true`, and the user `hune_ro` of `admin`.
+    fn direct() -> MongoUri {
+        crate::mongo::test_uri("mongodb://hune_ro:p@h:27017/?directConnection=true")
     }
 
-    fn replica(hosts: &[(&str, u16)], name: &str) -> MongoTopology {
-        MongoTopology::ReplicaSet {
-            hosts: hosts.iter().map(|(h, p)| MongoHost { host: (*h).to_owned(), port: *p }).collect(),
-            replica_set: name.to_owned(),
-        }
+    /// A URI with these hosts, `replicaSet` and no `directConnection`.
+    fn replica(hosts: &[(&str, u16)], name: &str) -> MongoUri {
+        let mut uri = crate::mongo::test_uri("mongodb://hune_ro:p@m/?replicaSet=x");
+        uri.hosts = hosts.iter().map(|(h, p)| MongoHost { host: (*h).to_owned(), port: *p }).collect();
+        uri.direct_connection = false;
+        uri.replica_set = Some(name.to_owned());
+        uri
     }
 
     fn info() -> ServerInfo {
@@ -618,21 +622,39 @@ mod tests {
     // ---- M1 ----
 
     #[test]
-    fn ms11_m1_wants_one_user_equal_to_the_keys() {
-        assert!(check_m1(&good_auth(), "hune_ro", "admin").is_ok());
-        let f = failure_of(check_m1(&AuthInfo::default(), "hune_ro", "admin"));
+    fn ms11_m1_wants_one_user_equal_to_the_uri() {
+        assert!(check_m1(&good_auth(), Some("hune_ro"), "admin").is_ok());
+        let f = failure_of(check_m1(&AuthInfo::default(), Some("hune_ro"), "admin"));
         assert_eq!(f.check, Check::M1);
         let mut a = good_auth();
         a.users[0].db = "analytics".to_owned();
-        let f = failure_of(check_m1(&a, "hune_ro", "admin"));
+        let f = failure_of(check_m1(&a, Some("hune_ro"), "admin"));
         assert_eq!(f.detail, "M1: hune_ro@analytics");
         let mut a = good_auth();
         a.users[0].user = "root".to_owned();
-        assert_eq!(failure_of(check_m1(&a, "hune_ro", "admin")).detail, "M1: root@admin");
+        assert_eq!(failure_of(check_m1(&a, Some("hune_ro"), "admin")).detail, "M1: root@admin");
         let mut a = good_auth();
         a.users.push(AuthUser { user: "other".to_owned(), db: "admin".to_owned() });
-        let f = failure_of(check_m1(&a, "hune_ro", "admin"));
+        let f = failure_of(check_m1(&a, Some("hune_ro"), "admin"));
         assert_eq!(f.detail, "M1: hune_ro@admin, other@admin");
+    }
+
+    #[test]
+    fn ms11_m1_with_x509_and_no_user_name_checks_the_database_only() {
+        // The server takes the user from the subject of the certificate (8b.12).
+        let mut a = good_auth();
+        a.users[0] = AuthUser { user: "CN=hune-x509,O=hune-test-client".to_owned(), db: "$external".to_owned() };
+        assert!(check_m1(&a, None, "$external").is_ok());
+        // The same user in another database, or two users, still fail.
+        assert_eq!(failure_of(check_m1(&a, None, "admin")).detail, "M1: CN=hune-x509,O=hune-test-client@$external");
+        a.users.push(AuthUser { user: "other".to_owned(), db: "$external".to_owned() });
+        assert_eq!(failure_of(check_m1(&a, None, "$external")).check, Check::M1);
+        assert_eq!(failure_of(check_m1(&AuthInfo::default(), None, "$external")).check, Check::M1);
+        // A user name in the URI must match the subject.
+        let mut a = good_auth();
+        a.users[0] = AuthUser { user: "CN=hune-x509".to_owned(), db: "$external".to_owned() };
+        assert!(check_m1(&a, Some("CN=hune-x509"), "$external").is_ok());
+        assert!(check_m1(&a, Some("CN=other"), "$external").is_err());
     }
 
     // ---- M2 ----
@@ -781,6 +803,10 @@ mod tests {
         i.set_name = Some("other".to_owned());
         i.hosts = vec!["stranger:27017".to_owned()];
         assert!(check_m4(&i, &direct()).is_ok());
+        // A direct connection with `replicaSet` still checks the name: the driver connects to that set only.
+        let mut named = direct();
+        named.replica_set = Some("rs0".to_owned());
+        assert_eq!(failure_of(check_m4(&i, &named)).detail, "M4: set name other");
         let t = replica(&[("m1", 27017), ("m2", 27017)], "rs0");
         // The set name differs.
         let f = failure_of(check_m4(&i, &t));
@@ -806,8 +832,25 @@ mod tests {
         let mut v6 = info();
         v6.set_name = Some("rs0".to_owned());
         v6.hosts = vec!["[::1]:27017".to_owned()];
-        // The block has no brackets (13.12b) and the announcement has: `::1:27017` is not `[::1]:27017`.
+        // The URI facts have no brackets and the announcement has: `::1:27017` is not `[::1]:27017`.
         assert!(check_m4(&v6, &t6).is_ok());
+    }
+
+    #[test]
+    fn m4_without_replica_set_checks_the_members_of_a_discovered_set() {
+        // One seed host, no `directConnection`, no `replicaSet`: the driver discovers the set and connects to each
+        // announced member, so each member must be a host of the URI.
+        let mut uri = direct();
+        uri.direct_connection = false;
+        let mut i = info();
+        assert!(check_m4(&i, &uri).is_ok(), "a server that is not a member of a set has no check");
+        i.set_name = Some("rs0".to_owned());
+        i.hosts = vec!["h:27017".to_owned()];
+        assert!(check_m4(&i, &uri).is_ok());
+        i.hosts.push("other:27017".to_owned());
+        assert_eq!(failure_of(check_m4(&i, &uri)).detail, "M4: other:27017");
+        uri.direct_connection = true;
+        assert!(check_m4(&i, &uri).is_ok(), "a direct connection follows no announced member");
     }
 
     #[test]

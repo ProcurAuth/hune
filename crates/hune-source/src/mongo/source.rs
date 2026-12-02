@@ -174,8 +174,12 @@ impl MongoSource {
         connector: Option<MongoConnector>,
         deadline: Option<Duration>,
     ) -> Result<MongoSource, SourceSetupError> {
-        check(!config.user.is_empty(), "user: the value is empty")?;
-        check(!config.auth_database.is_empty(), "auth_database: the value is empty")?;
+        check(!config.uri.hosts.is_empty(), "uri: the URI has no host")?;
+        check(
+            config.uri.user.is_some() || config.uri.mechanism == crate::config::MongoMechanism::X509,
+            "uri: the URI has no login",
+        )?;
+        check(!config.uri.auth_source.is_empty(), "uri: the URI has no database of the login")?;
         check(!config.databases.is_empty(), "databases: the list is empty")?;
         check(!config.collections.is_empty(), "collections: the list is empty")?;
         check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
@@ -561,7 +565,7 @@ mod tests {
     use hune_core::mongo::{MongoQuery, MongoValue, QueryBody, ReadPreference};
 
     use super::*;
-    use crate::config::{MongoHost, MongoTlsMode, MongoTopology};
+    use crate::config::MongoHost;
     use crate::mongo::fake::{FakeMongo, Reply};
     use crate::mongo::iface::{AuthRole, AuthUser, MongoError, MongoErrorClass, Privilege, PrivilegeResource};
     use crate::{AnySource, LogComment, QueryKind, QueueWait, SubjectId, Uuid};
@@ -570,16 +574,12 @@ mod tests {
         MongoSourceConfig {
             id: SourceId::parse("events").unwrap(),
             label: "Events".to_owned(),
-            topology: MongoTopology::Direct { host: "h".to_owned(), port: 27017 },
-            user: "hune_ro".to_owned(),
-            password: "secret-password".to_owned(),
-            auth_database: "admin".to_owned(),
+            uri: crate::mongo::test_uri("mongodb://hune_ro:secret-password@h:27017/?directConnection=true"),
+            tls_ca_pem: None,
+            tls_certificate_key_pem: None,
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            tls_mode: MongoTlsMode::Disable,
-            tls: None,
-            tls_ca_file: None,
             connect_timeout: Duration::from_secs(5),
             max_execution_time: Duration::from_secs(60),
             max_result_rows: 100,
@@ -673,8 +673,10 @@ mod tests {
     #[test]
     fn a_value_out_of_range_is_a_setup_error() {
         type Edit = fn(&mut MongoSourceConfig);
-        let cases: [(Edit, &str); 11] = [
-            (|c| c.user.clear(), "user"),
+        let cases: [(Edit, &str); 13] = [
+            (|c| c.uri.hosts.clear(), "uri: the URI has no host"),
+            (|c| c.uri.user = None, "uri: the URI has no login"),
+            (|c| c.uri.auth_source.clear(), "uri: the URI has no database"),
             (|c| c.databases.clear(), "databases"),
             (|c| c.collections.clear(), "collections"),
             (|c| c.max_concurrent = 0, "max_concurrent"),
@@ -719,7 +721,7 @@ mod tests {
         assert_eq!(fake.command_names(), ["hello", "buildInfo", "connectionStatus", "listCollections"]);
         // The options of the connect come from the block, and the password does not reach a log.
         let o = fake.last_connect_options().unwrap();
-        assert_eq!((o.user.as_str(), o.auth_database.as_str()), ("hune_ro", "admin"));
+        assert_eq!((o.uri.user.as_deref(), o.uri.auth_source.as_str()), (Some("hune_ro"), "admin"));
         assert!(!format!("{o:?}").contains("secret-password"));
         assert_eq!(*s.watch_state().borrow(), SourceState::Up);
     }
@@ -766,13 +768,10 @@ mod tests {
     #[tokio::test]
     async fn the_replica_set_checks_m4() {
         let mut c = config();
-        c.topology = MongoTopology::ReplicaSet {
-            hosts: vec![
-                MongoHost { host: "m1".to_owned(), port: 27017 },
-                MongoHost { host: "m2".to_owned(), port: 27017 },
-            ],
-            replica_set: "rs0".to_owned(),
-        };
+        c.uri.hosts =
+            vec![MongoHost { host: "m1".to_owned(), port: 27017 }, MongoHost { host: "m2".to_owned(), port: 27017 }];
+        c.uri.direct_connection = false;
+        c.uri.replica_set = Some("rs0".to_owned());
         let (s, _) = with_fake(c.clone());
         assert_eq!(s.probe().await.state, SourceState::Up);
         let (s, fake) = with_fake(c.clone());

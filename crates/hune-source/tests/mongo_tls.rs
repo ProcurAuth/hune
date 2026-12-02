@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The trust of the MongoDB driver (8b.4, case MS10): the CA file of the block is the only trust root.
+//! The trust of the MongoDB driver (8b.4, case MS10): the file of `tlsCAFile` of the URI is the only trust root.
 //!
 //! The tests need no MongoDB server. A server that only speaks TLS stands in: it accepts a connection, ends the
 //! handshake with a test certificate, and closes. The driver then fails with a TLS error or, when the handshake
@@ -8,8 +8,8 @@
 //! How the driver loads its roots (the crate `mongodb` 3.10.0, read in `~/.cargo/registry`):
 //! `src/runtime/tls_rustls.rs`, function `make_rustls_config`. When `ca_file_path` is set, the store holds the
 //! certificates of this file and nothing else. The roots of the crate `webpki-roots` load only in the branch where
-//! `ca_file_path` is `None`. The driver module of Hune never builds options with `ca_file_path` unset (it refuses
-//! a `verify-full` block with no CA file), and the test below shows that a certificate of another CA fails.
+//! `ca_file_path` is `None`, that is a URI with TLS and no `tlsCAFile` (8b.4). The test below shows that a
+//! certificate of another CA fails.
 #![cfg(feature = "mongo-driver")]
 
 use std::path::PathBuf;
@@ -19,8 +19,7 @@ use std::time::Duration;
 use hune_core::ids::SourceId;
 use hune_core::mongo::ReadPreference;
 use hune_source::{
-    CERTIFICATE_CODE_NAME, ConnectOptions, MongoClient, MongoDriver, MongoErrorClass, MongoSourceConfig, MongoTlsMode,
-    MongoTopology, SourceTls,
+    CERTIFICATE_CODE_NAME, ConnectOptions, MongoClient, MongoDriver, MongoErrorClass, MongoSourceConfig, parse_mongo_uri,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use tokio::net::TcpListener;
@@ -73,19 +72,16 @@ fn ca_file(name: &str, bytes: &[u8]) -> PathBuf {
 
 fn options(host: &str, port: u16, ca: &[u8], name: &str) -> ConnectOptions {
     let path = ca_file(name, ca);
+    let text = format!("mongodb://u:p@{host}:{port}/?directConnection=true&tls=true&tlsCAFile={}", path.display());
     let config = MongoSourceConfig {
         id: SourceId::parse("tls").unwrap(),
         label: "Test".to_owned(),
-        topology: MongoTopology::Direct { host: host.to_owned(), port },
-        user: "u".to_owned(),
-        password: "p".to_owned(),
-        auth_database: "admin".to_owned(),
+        uri: parse_mongo_uri(&text).unwrap(),
+        tls_ca_pem: Some(ca.to_vec()),
+        tls_certificate_key_pem: None,
         databases: vec!["d".to_owned()],
         collections: vec!["c".to_owned()],
         read_preference: ReadPreference::Primary,
-        tls_mode: MongoTlsMode::VerifyFull,
-        tls: Some(SourceTls { ca_pem: ca.to_vec(), server_name: String::new() }),
-        tls_ca_file: Some(path),
         connect_timeout: Duration::from_secs(3),
         max_execution_time: Duration::from_secs(30),
         max_result_rows: 100,
@@ -118,12 +114,26 @@ async fn ms10_the_right_ca_passes_the_handshake() {
 }
 
 /// MS10: the name check. The certificate holds `clickhouse-test` and `127.0.0.1`. A connection to `localhost` has a
-/// name that the certificate lacks, so it fails, with the right CA.
+/// name that the certificate lacks, so it fails, with the right CA, and the message names the subjectAltName.
 #[tokio::test]
 async fn ms10_a_name_that_the_certificate_lacks_fails_the_check() {
     let port = tls_stub().await;
     let e = MongoDriver::connect(options("localhost", port, CA, "ca2.pem")).await.map(|_| ()).unwrap_err();
     assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
+    assert!(e.message.contains("subjectAltName"), "{e:?}");
+}
+
+/// W16, MS21: `tlsInsecure=true` turns off the check of the certificate and of the name. The handshake with a
+/// certificate of another CA and another name passes, and the error comes from the protocol after it.
+#[tokio::test]
+async fn ms21_tls_insecure_turns_off_the_check_of_the_certificate() {
+    let port = tls_stub().await;
+    let mut o = options("localhost", port, OTHER_CA, "ca4.pem");
+    let text = format!("{}&tlsInsecure=true", o.uri.expose());
+    o.uri = parse_mongo_uri(&text).unwrap();
+    assert_eq!(o.uri.tls_insecure, Some("tlsInsecure"));
+    let e = MongoDriver::connect(o).await.map(|_| ()).unwrap_err();
+    assert_ne!(e.class, MongoErrorClass::Tls, "{e:?}");
 }
 
 /// MS10: the CA file is the one that the start read. A file that changed gives the same refusal, and no
@@ -132,11 +142,11 @@ async fn ms10_a_name_that_the_certificate_lacks_fails_the_check() {
 async fn ms10_a_ca_file_that_changed_is_refused_before_any_connection() {
     let port = tls_stub().await;
     let mut o = options("127.0.0.1", port, CA, "ca3.pem");
-    std::fs::write(o.tls_ca_file.as_ref().unwrap(), OTHER_CA).unwrap();
+    std::fs::write(o.uri.tls_ca_file.as_ref().unwrap(), OTHER_CA).unwrap();
     let e = MongoDriver::connect(o.clone()).await.map(|_| ()).unwrap_err();
     assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)), "{e:?}");
-    // No file: the same.
-    o.tls_ca_file = None;
+    // No bytes of the start: the same.
+    o.tls_ca_pem = None;
     let e = MongoDriver::connect(o).await.map(|_| ()).unwrap_err();
     assert_eq!(e.class, MongoErrorClass::Tls);
 }

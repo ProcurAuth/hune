@@ -6,14 +6,15 @@
 //!
 //! # What the module does
 //!
-//! - [`MongoDriver::connect`] builds the options of the driver in code, from the typed block. It never
-//!   builds a connection string, so a value of a key cannot add an option (8b.4). The topology `direct` sets
-//!   one host and the option `direct_connection`. The topology `replica_set` sets the hosts. It does not
-//!   set the set name: the probe compares the name that `hello` gives with the key (check M4). The module sets `appName`, no compressor, no retry of reads or writes, the pool limits of 8b.9
-//!   and the login with SCRAM-SHA-256 on `auth_database`. It makes no SRV lookup.
-//! - TLS. The mode `verify-full` gives the driver the CA file of the block and nothing else: the driver
-//!   then loads no other root, and it checks the host name of the address (see [`tls_options`]). The mode
-//!   `disable` gives no TLS. A CA file whose bytes differ from the bytes that the start read is refused.
+//! - [`parse_uri`] runs the parser of the driver on the URI of a block at start (8b.4, 13.13) and gives the facts that
+//!   Hune reads: the hosts, the topology, TLS, the files and the login. It refuses `mongodb+srv`, each option of the
+//!   refused list of `uri.rs`, the mechanisms that Hune does not support and a URI with no login. Each message shows the
+//!   URI with its secret parts hidden.
+//! - [`MongoDriver::connect`] parses the same text with the same parser and adds the options that Hune sets: `appName`,
+//!   no retry of reads or writes, the pool limits of 8b.9, the two timeouts of `connect_timeout` and the read preference
+//!   of the block. Hune never builds a connection string. The build makes no SRV lookup.
+//! - TLS comes from the URI. A file of `tlsCAFile` or `tlsCertificateKeyFile` whose bytes differ from the bytes that the
+//!   start read is refused, so the trust roots and the client identity never change in silence.
 //! - Each read goes through the wire guard of `guard.rs` before the encode. The module builds the
 //!   command document from the typed [`MongoCommand`] of the request. It never takes a document from
 //!   another place. The calls `run_raw_command` and `run_raw_cursor_command` are used here and nowhere else
@@ -56,14 +57,14 @@ use mongodb::event::EventHandler;
 use mongodb::event::cmap::CmapEvent;
 use mongodb::event::sdam::SdamEvent;
 use mongodb::options::{
-    AuthMechanism, ClientOptions, Credential, ReadPreference as DriverReadPreference, SelectionCriteria, ServerAddress,
-    Tls, TlsOptions,
+    AuthMechanism, ClientOptions, ReadPreference as DriverReadPreference, SelectionCriteria, ServerAddress, Tls,
 };
 use mongodb::raw_batch_cursor::{RawBatch, RawBatchCursor};
 
-use crate::config::{MongoTlsMode, MongoTopology};
+use crate::config::{MongoHost, MongoMechanism, MongoUri};
 use crate::mongo::attrib::APP_NAME;
 use crate::mongo::guard;
+use crate::mongo::uri;
 use crate::mongo::iface::{
     AuthInfo, AuthRole, AuthUser, Batch, CERTIFICATE_CODE_NAME, ConnectOptions, CursorHandle, MongoClient, MongoError,
     MongoErrorClass, Privilege, PrivilegeResource, ReadRequest, ServerInfo,
@@ -125,91 +126,182 @@ fn criteria(rp: ReadPreference) -> SelectionCriteria {
     SelectionCriteria::ReadPreference(driver_read_preference(rp))
 }
 
-/// Makes the TLS options of the driver. With `verify-full`, the CA file is the only source of trust
-/// roots: the driver loads the roots of `webpki-roots` only when `ca_file_path` is `None`
-/// (`src/runtime/tls_rustls.rs` of the crate `mongodb` 3.10.0, function `make_rustls_config`). The
-/// options never allow an invalid certificate and set no client certificate.
+/// The message of a fault of the driver, with no secret of the URI text (13.13).
+fn driver_message(error: &Error, text: &str) -> String {
+    let message = match &*error.kind {
+        ErrorKind::InvalidArgument { message, .. } => message.clone(),
+        _ => error.to_string(),
+    };
+    uri::scrub(&message, text)
+}
+
+/// Runs the parser of the driver on a URI text (8b.4). The scheme `mongodb` needs no lookup, so the future of the
+/// parser ends at its first poll, with no runtime. A future that does not end at once is an error: it would be a lookup.
+fn driver_parse(text: &str) -> Result<ClientOptions, String> {
+    let future = std::future::IntoFuture::into_future(ClientOptions::parse(text));
+    let mut future = std::pin::pin!(future);
+    match std::future::Future::poll(future.as_mut(), &mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(Ok(options)) => Ok(options),
+        std::task::Poll::Ready(Err(e)) => Err(driver_message(&e, text)),
+        std::task::Poll::Pending => Err("the parser of the driver waits for a lookup".to_owned()),
+    }
+}
+
+/// The text of a URI in an error: its hidden form in double quotes (13.20).
+fn shown(text: &str) -> String {
+    format!("\"{}\"", uri::hide_secrets(text).replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Parses the URI of a block with the parser of the driver and gives its facts (8b.4, 13.13). This is the check of the
+/// start: the parser of [`MongoDriver::connect`] reads the same text and gives the same options.
+///
+/// The checks run in this order: the scheme, the parser of the driver, the options that Hune refuses, the mechanism,
+/// the login, and the absolute paths. The check of a secret in the file (13.13, check 1) is the work of the caller,
+/// because only the caller knows the form of the key. Each message shows the URI with its secret parts hidden.
 ///
 /// # Errors
 ///
-/// The mode has no CA file, or the file differs from the bytes that the start read.
-pub(crate) fn tls_options(options: &ConnectOptions) -> Result<Option<Tls>, MongoError> {
-    let cert_fault = |m: &str| MongoError {
+/// The text of the error, without the key path.
+pub fn parse_uri(text: &str) -> Result<MongoUri, String> {
+    if text.starts_with("mongodb+srv://") {
+        return Err(format!(
+            "expected the scheme mongodb, found the scheme mongodb+srv in {}: this build has no resolver of DNS SRV records (8b.4)",
+            shown(text)
+        ));
+    }
+    let options = driver_parse(text).map_err(|message| {
+        format!("expected a MongoDB connection string that the driver accepts, found {}: {message}", shown(text))
+    })?;
+    if let Some((name, reason)) = uri::refused_option(text) {
+        return Err(format!("expected a URI with no option `{name}`, found {}: {reason}", shown(text)));
+    }
+    let credential = options.credential.as_ref();
+    let mechanism = match credential.and_then(|c| c.mechanism.as_ref()) {
+        None => MongoMechanism::Negotiated,
+        Some(AuthMechanism::ScramSha1) => MongoMechanism::ScramSha1,
+        Some(AuthMechanism::ScramSha256) => MongoMechanism::ScramSha256,
+        Some(AuthMechanism::MongoDbX509) => MongoMechanism::X509,
+        Some(AuthMechanism::Plain) => MongoMechanism::Plain,
+        Some(other) => {
+            let reason = if *other == AuthMechanism::MongoDbOidc {
+                "the driver reads its token from a file or a host that the configuration does not name"
+            } else {
+                "no supported server has it"
+            };
+            return Err(format!(
+                "expected a URI with the login SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 or PLAIN, found the mechanism {} in {}: {reason} (8b.4)",
+                other.as_str(),
+                shown(text)
+            ));
+        }
+    };
+    let user = credential.and_then(|c| c.username.clone());
+    if user.is_none() && mechanism != MongoMechanism::X509 {
+        return Err(format!(
+            "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found {}",
+            shown(text)
+        ));
+    }
+    let tls_options = match &options.tls {
+        Some(Tls::Enabled(o)) => Some(o),
+        _ => None,
+    };
+    let tls_ca_file = tls_options.and_then(|o| o.ca_file_path.clone());
+    let tls_certificate_key_file = tls_options.and_then(|o| o.cert_key_file_path.clone());
+    for (name, path) in [("tlsCAFile", &tls_ca_file), ("tlsCertificateKeyFile", &tls_certificate_key_file)] {
+        if let Some(path) = path
+            && !path.is_absolute()
+        {
+            return Err(format!("expected an absolute path in the option `{name}`, found {}", shown(text)));
+        }
+    }
+    if mechanism == MongoMechanism::X509 && tls_certificate_key_file.is_none() {
+        return Err(format!(
+            "expected the option `tlsCertificateKeyFile` with the login MONGODB-X509, found {}",
+            shown(text)
+        ));
+    }
+    let mut hosts = Vec::new();
+    for address in &options.hosts {
+        hosts.push(match address {
+            ServerAddress::Tcp { host, port } => MongoHost { host: host.clone(), port: port.unwrap_or(27017) },
+            ServerAddress::Unix { path } if path.is_absolute() => {
+                MongoHost { host: path.display().to_string(), port: 0 }
+            }
+            _ => return Err(format!("expected an absolute path of a Unix socket, found {}", shown(text))),
+        });
+    }
+    let insecure = tls_options.is_some_and(|o| o.allow_invalid_certificates == Some(true));
+    let tls_insecure = insecure.then(|| {
+        let by_insecure = uri::options(text)
+            .iter()
+            .any(|o| uri::is_option(o.key, "tlsInsecure") && o.value.is_some_and(|v| v == "true"));
+        if by_insecure { "tlsInsecure" } else { "tlsAllowInvalidCertificates" }
+    });
+    let mut parsed = MongoUri::with_text(text.to_owned());
+    parsed.hosts = hosts;
+    parsed.direct_connection = options.direct_connection == Some(true);
+    parsed.replica_set.clone_from(&options.repl_set_name);
+    parsed.load_balanced = options.load_balanced == Some(true);
+    parsed.tls = tls_options.is_some();
+    parsed.tls_insecure = tls_insecure;
+    parsed.tls_ca_file = tls_ca_file;
+    parsed.tls_certificate_key_file = tls_certificate_key_file;
+    parsed.mechanism = mechanism;
+    parsed.user = user;
+    // The parser of the driver gives the default of 8b.4 when the URI has no `authSource`.
+    parsed.auth_source = credential.and_then(|c| c.source.clone()).unwrap_or_else(|| "admin".to_owned());
+    parsed.connect_timeout = options.connect_timeout;
+    parsed.server_selection_timeout = options.server_selection_timeout;
+    Ok(parsed)
+}
+
+/// A file of the URI must still hold the bytes that the start read and checked (13.2 rule 4: the file is read one
+/// time). A file that changed gives an error, so the trust roots and the identity never change in silence.
+fn check_file(path: &Path, expected: Option<&[u8]>, what: &str) -> Result<(), MongoError> {
+    let fault = |m: String| MongoError {
         class: MongoErrorClass::Tls,
         code: None,
         code_name: Some(CERTIFICATE_CODE_NAME.to_owned()),
-        message: m.to_owned(),
+        message: m,
     };
-    match options.tls_mode {
-        MongoTlsMode::Disable => Ok(Some(Tls::Disabled)),
-        MongoTlsMode::VerifyFull => {
-            let (Some(tls), Some(path)) = (&options.tls, &options.tls_ca_file) else {
-                return Err(cert_fault("The block has no CA file."));
-            };
-            check_ca_file(path, &tls.ca_pem).map_err(|m| cert_fault(&m))?;
-            let tls_options =
-                TlsOptions::builder().ca_file_path(path.clone()).allow_invalid_certificates(false).build();
-            Ok(Some(Tls::Enabled(tls_options)))
-        }
-    }
-}
-
-/// The CA file must still hold the bytes that the start read and checked (13.2 rule 4: the file is
-/// read one time). A file that changed gives an error, so the trust roots never change in silence.
-fn check_ca_file(path: &Path, expected: &[u8]) -> Result<(), String> {
-    if expected.is_empty() {
-        return Err("The bytes of the CA file are not known.".to_owned());
-    }
+    let Some(expected) = expected.filter(|e| !e.is_empty()) else {
+        return Err(fault(format!("The bytes of the {what} are not known.")));
+    };
     match std::fs::read(path) {
         Ok(bytes) if bytes == expected => Ok(()),
-        Ok(_) => Err("The CA file changed after the start.".to_owned()),
-        Err(_) => Err("The CA file cannot be read.".to_owned()),
+        Ok(_) => Err(fault(format!("The {what} changed after the start."))),
+        Err(_) => Err(fault(format!("The {what} cannot be read."))),
     }
 }
 
-/// Builds the options of the driver from the options of the connection (8b.4, 8b.9).
+/// Builds the options of the driver for a connection (8b.4, 8b.9): the URI, parsed by the parser of the start, and the
+/// options that Hune sets.
 ///
 /// # Errors
 ///
-/// The TLS options are not valid (see [`tls_options`]).
+/// A file of the URI changed after the start, or the URI does not parse (the start refuses such a URI).
 pub(crate) fn client_options(options: &ConnectOptions) -> Result<ClientOptions, MongoError> {
-    let mut opts = ClientOptions::builder()
-        .hosts(match &options.topology {
-            MongoTopology::Direct { host, port } => vec![address(host, *port)],
-            MongoTopology::ReplicaSet { hosts, .. } => hosts.iter().map(|h| address(&h.host, h.port)).collect(),
-        })
-        .app_name(APP_NAME.to_owned())
-        .connect_timeout(options.connect_timeout)
-        .server_selection_timeout(options.connect_timeout)
-        .max_pool_size(options.max_pool_size.max(1))
-        .min_pool_size(0_u32)
-        .max_idle_time(MAX_IDLE)
-        .retry_reads(false)
-        .retry_writes(false)
-        .max_adaptive_retries(0_u32)
-        .selection_criteria(criteria(options.read_preference))
-        .credential(
-            Credential::builder()
-                .username(options.user.clone())
-                .password(options.password.clone())
-                .source(options.auth_database.clone())
-                .mechanism(AuthMechanism::ScramSha256)
-                .build(),
-        )
-        .build();
-    match &options.topology {
-        MongoTopology::Direct { .. } => opts.direct_connection = Some(true),
-        // The set name stays out of the options of the driver. A driver that holds the name drops a member of
-        // another set in silence, and the source then shows a timeout only. The probe reads the name from
-        // `hello` and compares it with the key (check M4), so the operator gets the reason.
-        MongoTopology::ReplicaSet { .. } => {}
+    let uri = &options.uri;
+    if let Some(path) = &uri.tls_ca_file {
+        check_file(path, options.tls_ca_pem.as_deref(), "CA file")?;
     }
-    opts.tls = tls_options(options)?;
+    if let Some(path) = &uri.tls_certificate_key_file {
+        check_file(path, options.tls_certificate_key_pem.as_deref(), "key file of the client")?;
+    }
+    let mut opts = driver_parse(uri.expose())
+        .map_err(|_| MongoError::new(MongoErrorClass::Guard, "The URI does not parse at the connection."))?;
+    opts.app_name = Some(APP_NAME.to_owned());
+    opts.connect_timeout = Some(options.connect_timeout);
+    opts.server_selection_timeout = Some(options.connect_timeout);
+    opts.max_pool_size = Some(options.max_pool_size.max(1));
+    opts.min_pool_size = Some(0);
+    opts.max_idle_time = Some(MAX_IDLE);
+    opts.retry_reads = Some(false);
+    opts.retry_writes = Some(false);
+    opts.max_adaptive_retries = Some(0);
+    opts.selection_criteria = Some(criteria(options.read_preference));
     Ok(opts)
-}
-
-fn address(host: &str, port: u16) -> ServerAddress {
-    ServerAddress::Tcp { host: host.to_owned(), port: Some(port) }
 }
 
 // ---- errors ----
@@ -218,11 +310,17 @@ fn address(host: &str, port: u16) -> ServerAddress {
 fn io_error(io: &std::io::Error) -> MongoError {
     let tls = io.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>());
     match tls {
-        Some(rustls::Error::InvalidCertificate(_)) => MongoError {
+        Some(rustls::Error::InvalidCertificate(reason)) => MongoError {
             class: MongoErrorClass::Tls,
             code: None,
             code_name: Some(CERTIFICATE_CODE_NAME.to_owned()),
-            message: "The certificate of the server failed the check.".to_owned(),
+            message: match reason {
+                // `rustls` reads a host name only in the subjectAltName (8b.4).
+                rustls::CertificateError::NotValidForName | rustls::CertificateError::NotValidForNameContext { .. } => {
+                    "The certificate of the server does not hold the host name in its subjectAltName.".to_owned()
+                }
+                _ => "The certificate of the server failed the check.".to_owned(),
+            },
         },
         Some(_) => MongoError::new(MongoErrorClass::Tls, "The TLS handshake failed."),
         None => MongoError::new(MongoErrorClass::Network, "The link to the server failed."),
@@ -744,17 +842,16 @@ mod tests {
     use hune_core::mongo::command::ReadPreference;
 
     use super::*;
-    use crate::config::{MongoHost, SourceTls};
 
-    fn options(topology: MongoTopology) -> ConnectOptions {
+    /// The URI of the operator of the owner decision of 2026-12-02 (8b.4).
+    const OPERATOR: &str = "mongodb://db-1.example:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/ca.pem&tlsCertificateKeyFile=/run/secrets/client.pem&tlsInsecure=true&directConnection=true&serverSelectionTimeoutMS=5000";
+
+    fn options(text: &str) -> ConnectOptions {
+        let uri = parse_uri(text).unwrap();
         ConnectOptions {
-            topology,
-            user: "hune_ro".to_owned(),
-            password: "pw-marker-not-logged".to_owned(),
-            auth_database: "admin".to_owned(),
-            tls_mode: MongoTlsMode::Disable,
-            tls: None,
-            tls_ca_file: None,
+            uri,
+            tls_ca_pem: None,
+            tls_certificate_key_pem: None,
             databases: vec!["analytics".to_owned()],
             collections: vec!["node_load".to_owned()],
             max_pool_size: 5,
@@ -763,77 +860,192 @@ mod tests {
         }
     }
 
-    fn direct() -> MongoTopology {
-        MongoTopology::Direct { host: "db.example".to_owned(), port: 27017 }
+    fn refused(text: &str) -> String {
+        parse_uri(text).unwrap_err()
     }
 
     #[test]
-    fn options_of_a_direct_block_are_built_in_code() {
-        let o = client_options(&options(direct())).unwrap();
+    fn the_uri_of_the_operator_gives_its_facts() {
+        let u = parse_uri(OPERATOR).unwrap();
+        assert_eq!(u.hosts, vec![MongoHost { host: "db-1.example".to_owned(), port: 27017 }]);
+        assert!(u.direct_connection && u.tls && !u.load_balanced);
+        assert_eq!(u.replica_set, None);
+        assert_eq!(u.tls_insecure, Some("tlsInsecure"));
+        assert_eq!(u.tls_ca_file.as_deref(), Some(Path::new("/run/secrets/ca.pem")));
+        assert_eq!(u.tls_certificate_key_file.as_deref(), Some(Path::new("/run/secrets/client.pem")));
+        assert_eq!(u.mechanism, MongoMechanism::X509);
+        assert_eq!((u.user.as_deref(), u.auth_source.as_str()), (None, "$external"));
+        assert_eq!(u.server_selection_timeout, Some(Duration::from_secs(5)));
+        assert_eq!(u.connect_timeout, None);
+        assert_eq!(u.expose(), OPERATOR);
+        assert_eq!(u.hidden(), OPERATOR, "the URI holds no secret");
+    }
+
+    #[test]
+    fn a_scram_uri_gives_the_user_and_the_default_database_of_the_login() {
+        let u = parse_uri("mongodb://hune_ro:pw-marker@a.example,b.example:27018/?replicaSet=rs0&tls=true").unwrap();
+        assert_eq!(
+            u.hosts,
+            vec![
+                MongoHost { host: "a.example".to_owned(), port: 27017 },
+                MongoHost { host: "b.example".to_owned(), port: 27018 }
+            ]
+        );
+        assert_eq!((u.replica_set.as_deref(), u.direct_connection), (Some("rs0"), false));
+        assert_eq!((u.mechanism, u.user.as_deref(), u.auth_source.as_str()), (MongoMechanism::Negotiated, Some("hune_ro"), "admin"));
+        assert_eq!((u.tls, u.tls_insecure, u.tls_ca_file.as_deref()), (true, None, None));
+        assert!(!format!("{u:?}").contains("pw-marker"));
+        // The database of the path is the default of the database of the login (8b.4).
+        let u = parse_uri("mongodb://u:p@h/analytics?authMechanism=SCRAM-SHA-256").unwrap();
+        assert_eq!((u.mechanism, u.auth_source.as_str()), (MongoMechanism::ScramSha256, "analytics"));
+        let u = parse_uri("mongodb://u:p@h/?authMechanism=SCRAM-SHA-1&authSource=other").unwrap();
+        assert_eq!((u.mechanism, u.auth_source.as_str()), (MongoMechanism::ScramSha1, "other"));
+        let u = parse_uri("mongodb://u:p@h/?authMechanism=PLAIN").unwrap();
+        assert_eq!((u.mechanism, u.auth_source.as_str(), u.tls), (MongoMechanism::Plain, "$external", false));
+        let u = parse_uri("mongodb://u:p@h/?tlsAllowInvalidCertificates=true").unwrap();
+        assert_eq!((u.tls, u.tls_insecure), (true, Some("tlsAllowInvalidCertificates")));
+        let u = parse_uri("mongodb://u:p@h/?tlsInsecure=false").unwrap();
+        assert_eq!((u.tls, u.tls_insecure), (true, None));
+        let u = parse_uri("mongodb://u:p@%2Ftmp%2Fmongodb-27017.sock/?loadBalanced=false").unwrap();
+        assert_eq!(u.hosts, vec![MongoHost { host: "/tmp/mongodb-27017.sock".to_owned(), port: 0 }]);
+        assert!(u.hosts[0].is_socket());
+    }
+
+    #[test]
+    fn the_scheme_mongodb_srv_stops_the_start() {
+        let e = refused("mongodb+srv://u:pw-marker@cluster.example/?tls=true");
+        assert!(e.starts_with("expected the scheme mongodb, found the scheme mongodb+srv in \"mongodb+srv://u:<hidden>@cluster.example/?tls=true\""), "{e}");
+        assert!(!e.contains("pw-marker"));
+    }
+
+    #[test]
+    fn a_uri_that_the_driver_refuses_gives_the_message_of_the_driver() {
+        for (text, part) in [
+            ("hune:pw-marker@h", "connection string contains no scheme"),
+            ("postgres://h/", "unsupported connection string scheme: postgres"),
+            ("mongodb://u:pw-marker@h/?bogusOption=1", "bogusoption is an invalid option"),
+            ("mongodb://u:pw-marker@h/?socketTimeoutMS=5", "socketTimeoutMS"),
+            ("mongodb://u:pw-marker@a,b/?directConnection=true", "direct"),
+            ("mongodb://u:pw-marker@h/?tlsInsecure=true&tlsAllowInvalidCertificates=true", "cannot set both"),
+            ("mongodb://u:pw-marker@h/?tls=false&tlsCAFile=/ca.pem", "tlsCAFile"),
+            ("mongodb://u:pw-marker@h/?tlsAllowInvalidHostnames=true", "tlsallowinvalidhostnames is an invalid option"),
+            ("mongodb://u:pw-marker@h/?compressors=zstd", "compressors is an invalid option"),
+            ("mongodb://u:pw-marker@h/?tlsCertificateKeyFilePassword=pw-marker", "cert-key-password"),
+            ("mongodb://u:pw-marker@h/?authMechanism=GSSAPI", "GSSAPI"),
+            ("mongodb://u:pw-marker@h/?authMechanism=MONGODB-AWS", "MONGODB-AWS"),
+            ("mongodb://u:pw-marker@h/?srvMaxHosts=2", "srvMaxHosts"),
+            ("mongodb://u:pw-marker@h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile=/k.pem", "A password cannot be specified"),
+            ("mongodb://u@h/?authMechanism=MONGODB-X509&authSource=admin&tlsCertificateKeyFile=/k.pem", "$external"),
+            ("mongodb://u:pw-marker@h:99999/", "port"),
+        ] {
+            // A message never quotes a password: each test URI has the same long one. A short password can match a
+            // part of a word of the message, and `uri::scrub` hides it there too.
+            let e = refused(text);
+            assert!(e.starts_with("expected a MongoDB connection string that the driver accepts, found \""), "{text}: {e}");
+            assert!(e.contains(part), "{text}: {e}");
+            assert!(!e.contains("pw-marker"), "{text}: {e}");
+        }
+    }
+
+    #[test]
+    fn each_refused_option_names_the_option_and_its_reason() {
+        for (name, reason) in uri::REFUSED_OPTIONS {
+            let value = match name {
+                "readPreference" => "primary",
+                "readPreferenceTags" => "dc:ny&readPreference=secondary",
+                "maxStalenessSeconds" => "120&readPreference=secondary",
+                "readConcernLevel" => "majority",
+                "w" => "majority",
+                "journal" | "retryReads" | "retryWrites" | "enableOverloadRetargeting" => "true",
+                "uuidRepresentation" => "javaLegacy",
+                "authMechanismProperties" => "SERVICE_NAME:x",
+                "appName" => "other",
+                _ => "100",
+            };
+            let text = format!("mongodb://u:pw-marker@h/?{name}={value}");
+            let e = refused(&text);
+            assert_eq!(e, format!("expected a URI with no option `{name}`, found \"{}\": {reason}", uri::hide_secrets(&text)), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_mechanisms_that_hune_does_not_support_stop_the_start() {
+        let e = refused("mongodb://h/?authMechanism=MONGODB-OIDC");
+        assert!(e.contains("found the mechanism MONGODB-OIDC") && e.contains("does not name"), "{e}");
+        let e = refused("mongodb://u:p@h/?authMechanism=MONGODB-CR");
+        assert!(e.contains("found the mechanism MONGODB-CR") && e.contains("no supported server"), "{e}");
+    }
+
+    #[test]
+    fn a_uri_needs_a_login_and_x509_needs_a_key_file() {
+        let e = refused("mongodb://h:27017/?tls=true");
+        assert_eq!(e, "expected a URI with a login: a user name, or authMechanism=MONGODB-X509, found \"mongodb://h:27017/?tls=true\"");
+        let e = refused("mongodb://h/?authMechanism=MONGODB-X509&tls=true");
+        assert!(e.starts_with("expected the option `tlsCertificateKeyFile` with the login MONGODB-X509"), "{e}");
+    }
+
+    #[test]
+    fn the_paths_of_the_files_are_absolute() {
+        let e = refused("mongodb://u:p@h/?tlsCAFile=ca.pem");
+        assert!(e.starts_with("expected an absolute path in the option `tlsCAFile`"), "{e}");
+        let e = refused("mongodb://u:p@h/?tlsCertificateKeyFile=./client.pem");
+        assert!(e.starts_with("expected an absolute path in the option `tlsCertificateKeyFile`"), "{e}");
+    }
+
+    #[test]
+    fn the_options_of_the_driver_are_those_of_the_uri_with_the_options_of_hune() {
+        let o = client_options(&options(
+            "mongodb://hune_ro:pw-marker@db.example:27017/?directConnection=true&heartbeatFrequencyMS=2000&serverSelectionTimeoutMS=3000",
+        ))
+        .unwrap();
         assert_eq!(o.hosts, vec![ServerAddress::Tcp { host: "db.example".to_owned(), port: Some(27017) }]);
         assert_eq!(o.direct_connection, Some(true));
-        assert_eq!(o.repl_set_name, None);
+        assert_eq!(o.heartbeat_freq, Some(Duration::from_secs(2)), "an option of the URI stays");
         assert_eq!(o.app_name.as_deref(), Some("hune"));
-        assert_eq!(o.retry_reads, Some(false));
-        assert_eq!(o.retry_writes, Some(false));
-        assert_eq!(o.max_pool_size, Some(5));
-        assert_eq!(o.min_pool_size, Some(0));
-        assert_eq!(o.max_idle_time, Some(Duration::from_secs(60)));
-        assert_eq!(o.connect_timeout, Some(Duration::from_secs(3)));
-        assert_eq!(o.server_selection_timeout, Some(Duration::from_secs(3)));
-        assert_eq!(o.tls, Some(Tls::Disabled));
+        assert_eq!((o.retry_reads, o.retry_writes, o.max_adaptive_retries), (Some(false), Some(false), Some(0)));
+        assert_eq!((o.max_pool_size, o.min_pool_size, o.max_idle_time), (Some(5), Some(0), Some(Duration::from_secs(60))));
+        assert_eq!((o.connect_timeout, o.server_selection_timeout), (Some(Duration::from_secs(3)), Some(Duration::from_secs(3))));
+        assert_eq!(o.tls, None, "no TLS option: no TLS");
         assert_eq!(
             o.selection_criteria,
             Some(SelectionCriteria::ReadPreference(DriverReadPreference::SecondaryPreferred { options: None }))
         );
-        let c = o.credential.unwrap();
-        assert_eq!(c.mechanism, Some(AuthMechanism::ScramSha256));
-        assert_eq!(c.source.as_deref(), Some("admin"));
-        assert_eq!(c.username.as_deref(), Some("hune_ro"));
-        // The options never hold a connection string or a SRV name.
+        let c = o.credential.as_ref().unwrap();
+        assert_eq!((c.mechanism.clone(), c.source.as_deref(), c.username.as_deref()), (None, Some("admin"), Some("hune_ro")));
+        // The build has no compressor: the field does not exist (8b.4).
         assert!(o.srv_service_name.is_none() && o.srv_max_hosts.is_none());
+        assert!(!format!("{:?}", o.credential).contains("pw-marker"), "the Debug of the credential hides the password");
+        // A replica set keeps its name: the driver connects to that set only (8b.15).
+        let o = client_options(&options("mongodb://u:p@a:1,b:2/?replicaSet=rs0")).unwrap();
+        assert_eq!((o.hosts.len(), o.repl_set_name.as_deref(), o.direct_connection), (2, Some("rs0"), None));
     }
 
     #[test]
-    fn options_of_a_replica_set_list_the_members_and_leave_the_set_name_to_the_probe() {
-        let topology = MongoTopology::ReplicaSet {
-            hosts: vec![
-                MongoHost { host: "a.example".to_owned(), port: 27017 },
-                MongoHost { host: "b.example".to_owned(), port: 27018 },
-            ],
-            replica_set: "rs0".to_owned(),
-        };
-        let o = client_options(&options(topology)).unwrap();
-        assert_eq!(o.hosts.len(), 2);
-        // The probe checks the set name (M4). The driver gets no name, so a member of another set gives the
-        // reason `M4` and not a timeout.
-        assert_eq!(o.repl_set_name, None);
-        assert_ne!(o.direct_connection, Some(true));
-    }
-
-    #[test]
-    fn the_password_stays_out_of_the_debug_text_of_the_client() {
-        let o = options(direct());
-        assert!(!format!("{o:?}").contains("pw-marker-not-logged"));
-        // The options of the driver keep the password in the credential only, and `Debug` of it hides it.
-        let built = client_options(&o).unwrap();
-        assert!(!format!("{:?}", built.credential).contains("pw-marker-not-logged"));
-    }
-
-    #[test]
-    fn verify_full_never_runs_without_a_ca_file() {
-        // A mode with no CA file is refused: the driver would then use the roots of the Mozilla list. The
-        // tests of `tests/mongo_tls.rs` run the CA file, the changed file and the other CA with a TLS server.
-        let mut o = options(direct());
-        o.tls_mode = MongoTlsMode::VerifyFull;
-        let e = tls_options(&o).unwrap_err();
+    fn a_file_of_the_uri_must_keep_the_bytes_of_the_start() {
+        let dir = std::env::temp_dir().join(format!("hune-mongo-uri-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ca = dir.join("ca.pem");
+        std::fs::write(&ca, b"first").unwrap();
+        let text = format!("mongodb://u:p@h/?tlsCAFile={}", ca.display());
+        let mut o = options(&text);
+        let e = client_options(&o).unwrap_err();
         assert_eq!((e.class, e.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)));
-        o.tls = Some(SourceTls { ca_pem: b"x".to_vec(), server_name: String::new() });
-        assert!(tls_options(&o).is_err(), "the bytes need a path");
-        o.tls_ca_file = Some("/nonexistent/ca.pem".into());
-        assert!(tls_options(&o).is_err(), "an unreadable file is refused");
-        o.tls_mode = MongoTlsMode::Disable;
-        assert_eq!(tls_options(&o).unwrap(), Some(Tls::Disabled));
+        assert_eq!(e.message, "The bytes of the CA file are not known.");
+        o.tls_ca_pem = Some(b"first".to_vec());
+        assert!(client_options(&o).is_ok());
+        std::fs::write(&ca, b"second").unwrap();
+        assert_eq!(client_options(&o).unwrap_err().message, "The CA file changed after the start.");
+        std::fs::remove_file(&ca).unwrap();
+        assert_eq!(client_options(&o).unwrap_err().message, "The CA file cannot be read.");
+        let key = dir.join("client.pem");
+        std::fs::write(&key, b"key").unwrap();
+        let text = format!("mongodb://h/?authMechanism=MONGODB-X509&tlsCertificateKeyFile={}", key.display());
+        let mut o = options(&text);
+        o.tls_certificate_key_pem = Some(b"other".to_vec());
+        assert_eq!(client_options(&o).unwrap_err().message, "The key file of the client changed after the start.");
+        o.tls_certificate_key_pem = Some(b"key".to_vec());
+        assert!(client_options(&o).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn raw(doc: &bson::Document) -> Vec<u8> {
@@ -975,6 +1187,15 @@ mod tests {
         ));
         let m = map_error(&tls, &shared);
         assert_eq!((m.class, m.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)));
+        assert_eq!(m.message, "The certificate of the server failed the check.");
+        // A certificate with the name in its Common Name only: `rustls` finds no name (8b.4, MS21).
+        let name = Error::from(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            rustls::Error::InvalidCertificate(rustls::CertificateError::NotValidForName),
+        ));
+        let m = map_error(&name, &shared);
+        assert_eq!((m.class, m.code_name.as_deref()), (MongoErrorClass::Tls, Some(CERTIFICATE_CODE_NAME)));
+        assert_eq!(m.message, "The certificate of the server does not hold the host name in its subjectAltName.");
         let alert = Error::from(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             rustls::Error::AlertReceived(rustls::AlertDescription::HandshakeFailure),

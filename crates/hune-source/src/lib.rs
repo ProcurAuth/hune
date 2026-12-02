@@ -55,7 +55,7 @@ pub use budget::{KeptMemory, MemoryReservation, ResultMemoryBudget};
 pub use clickhouse::{ClickHouseSource, OLDEST_SUPPORTED_VERSION, PROBE_INTERVAL, parse_version};
 pub use config::{
     ClickHouseSourceConfig, KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode,
-    MongoHost, MongoSourceConfig, MongoTlsMode, MongoTopology, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode,
+    MongoHost, MongoMechanism, MongoSourceConfig, MongoUri, MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode,
     PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader, PromSourceConfig, RedisAccountCheck,
     RedisSourceConfig, RedisTlsMode, SourceTls,
 };
@@ -81,7 +81,8 @@ pub use mongo::{
     Privilege, PrivilegeResource, ReadOp, ReadRequest, Reply as FakeMongoReply, ServerInfo,
 };
 #[cfg(feature = "mongo-driver")]
-pub use mongo::{MongoDriver, decode_document as decode_mongo_document};
+pub use mongo::{MongoDriver, decode_document as decode_mongo_document, parse_uri as parse_mongo_uri};
+pub use mongo::uri as mongo_uri;
 pub use mysql::{
     FakeAnswer as FakeMySqlAnswer, FakeColumn as FakeMySqlColumn, FakeMySql, FakeRule as FakeMySqlRule,
     FakeScript as FakeMySqlScript, FakeSeen as FakeMySqlSeen, FakeValue as FakeMySqlValue, MySqlSource,

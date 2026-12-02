@@ -26,9 +26,8 @@ use hune_core::mongo::{
 };
 use hune_core::sql::{RequestValues, check_time_range, compute_interval, resolve_values};
 use hune_source::{
-    EffectiveLimits, LogComment, LogKind, MongoDriver, MongoHost, MongoSource, MongoSourceConfig, MongoTlsMode,
-    MongoTopology, PreparedQuery, QueryCtx, QueryKind, QueueWait, ResultMemoryBudget, SourceError, SourceTls,
-    SubjectId, Uuid,
+    EffectiveLimits, LogComment, LogKind, MongoDriver, MongoSource, MongoSourceConfig, PreparedQuery, QueryCtx,
+    QueryKind, QueueWait, ResultMemoryBudget, SourceError, SubjectId, Uuid, parse_mongo_uri,
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -83,25 +82,72 @@ pub fn collections() -> Vec<String> {
         .collect()
 }
 
-/// The settings of a block for the user `user`. `topology` is the server, or a proxy.
-pub fn config_for(user: &str, password: &str, topology: MongoTopology, tls: bool) -> MongoSourceConfig {
-    let ca = ca_file();
+/// Where a test block connects: the hosts and the options of the topology of its URI (8b.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Topology {
+    /// One host with `directConnection=true`.
+    Direct { host: String, port: u16 },
+    /// The members of a set with `replicaSet` and no `directConnection`.
+    ReplicaSet { hosts: Vec<(String, u16)>, replica_set: String },
+}
+
+/// The parts of the URI of a test block. The tests build each URI here: the program never builds one (8b.4).
+#[derive(Debug, Clone)]
+pub struct UriParts {
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub topology: Topology,
+    /// The path of `tlsCAFile`, or `None` for a URI with no TLS.
+    pub ca_file: Option<String>,
+    /// The other options, as `name=value` items.
+    pub extra: Vec<String>,
+}
+
+fn host_text(host: &str, port: u16) -> String {
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
+}
+
+impl UriParts {
+    /// The text of the URI. The test names and passwords hold no character that needs a percent sign.
+    pub fn text(&self) -> String {
+        let user_info = match (&self.user, &self.password) {
+            (Some(u), Some(p)) => format!("{u}:{p}@"),
+            (Some(u), None) => format!("{u}@"),
+            _ => String::new(),
+        };
+        let (hosts, mut options) = match &self.topology {
+            Topology::Direct { host, port } => (host_text(host, *port), vec!["directConnection=true".to_owned()]),
+            Topology::ReplicaSet { hosts, replica_set } => (
+                hosts.iter().map(|(h, p)| host_text(h, *p)).collect::<Vec<_>>().join(","),
+                vec![format!("replicaSet={replica_set}")],
+            ),
+        };
+        if self.user.is_some() && !self.extra.iter().any(|e| e.starts_with("authSource=")) {
+            options.push(format!("authSource={}", env("HUNE_TEST_MGS_AUTH_DATABASE")));
+        }
+        if let Some(ca) = &self.ca_file {
+            options.push("tls=true".to_owned());
+            options.push(format!("tlsCAFile={ca}"));
+        }
+        options.extend(self.extra.iter().cloned());
+        format!("mongodb://{user_info}{hosts}/?{}", options.join("&"))
+    }
+}
+
+/// The settings of a block for a URI text. The parser of the driver reads it, as at the start of Hune, and the files of
+/// `tlsCAFile` and `tlsCertificateKeyFile` are read here, as the start reads them (8b.4).
+pub fn config_with_uri(text: &str) -> MongoSourceConfig {
+    let uri = parse_mongo_uri(text).unwrap_or_else(|e| panic!("the test URI is not valid: {e}"));
+    let read = |p: &std::path::Path| std::fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     MongoSourceConfig {
         id: SourceId::parse("mgs").expect("id"),
         label: "Test".to_owned(),
-        topology,
-        user: user.to_owned(),
-        password: password.to_owned(),
-        auth_database: env("HUNE_TEST_MGS_AUTH_DATABASE"),
+        tls_ca_pem: uri.tls_ca_file.as_deref().map(read),
+        tls_certificate_key_pem: uri.tls_certificate_key_file.as_deref().map(read),
+        uri,
         databases: vec![database()],
         collections: collections(),
         read_preference: ReadPreference::Primary,
-        tls_mode: if tls { MongoTlsMode::VerifyFull } else { MongoTlsMode::Disable },
-        tls: tls.then(|| SourceTls {
-            ca_pem: std::fs::read(&ca).unwrap_or_else(|e| panic!("{ca}: {e}")),
-            server_name: String::new(),
-        }),
-        tls_ca_file: tls.then(|| PathBuf::from(&ca)),
         connect_timeout: Duration::from_secs(5),
         max_execution_time: Duration::from_secs(30),
         max_result_rows: 1_000_000,
@@ -113,13 +159,45 @@ pub fn config_for(user: &str, password: &str, topology: MongoTopology, tls: bool
     }
 }
 
-pub fn direct(host: &str, port: u16) -> MongoTopology {
-    MongoTopology::Direct { host: host.to_owned(), port }
+/// The parts of the URI of the user `user` on a server or a proxy, with the test CA when `tls` is true.
+pub fn parts_for(user: &str, password: &str, topology: Topology, tls: bool) -> UriParts {
+    UriParts {
+        user: Some(user.to_owned()),
+        password: Some(password.to_owned()),
+        topology,
+        ca_file: tls.then(ca_file),
+        extra: Vec::new(),
+    }
+}
+
+/// The settings of a block for the user `user`. `topology` is the server, or a proxy.
+pub fn config_for(user: &str, password: &str, topology: Topology, tls: bool) -> MongoSourceConfig {
+    config_with_uri(&parts_for(user, password, topology, tls).text())
+}
+
+/// The same block with another URI: the other settings stay.
+pub fn with_uri(config: MongoSourceConfig, parts: &UriParts) -> MongoSourceConfig {
+    let fresh = config_with_uri(&parts.text());
+    MongoSourceConfig { uri: fresh.uri, tls_ca_pem: fresh.tls_ca_pem, tls_certificate_key_pem: fresh.tls_certificate_key_pem, ..config }
+}
+
+/// The parts of the URI of the user `hune_ro` on the main server.
+pub fn ro_parts() -> UriParts {
+    parts_for(&env("HUNE_TEST_MGS_RO_USER"), &env("HUNE_TEST_MGS_RO_PASSWORD"), direct(&host(), port()), true)
+}
+
+/// The block of the user `hune_ro` with another topology, for example a proxy.
+pub fn ro_config_at(topology: Topology) -> MongoSourceConfig {
+    config_with_uri(&UriParts { topology, ..ro_parts() }.text())
+}
+
+pub fn direct(host: &str, port: u16) -> Topology {
+    Topology::Direct { host: host.to_owned(), port }
 }
 
 /// The settings of the user `hune_ro` on the main server.
 pub fn ro_config() -> MongoSourceConfig {
-    config_for(&env("HUNE_TEST_MGS_RO_USER"), &env("HUNE_TEST_MGS_RO_PASSWORD"), direct(&host(), port()), true)
+    config_with_uri(&ro_parts().text())
 }
 
 pub fn make_source(config: MongoSourceConfig) -> MongoSource {
@@ -298,9 +376,9 @@ pub fn body_is_aggregate(q: &MongoQuery) -> bool {
 
 // ---- replica set ----
 
-pub fn rs_topology(hosts: &[(&str, u16)], name: &str) -> MongoTopology {
-    MongoTopology::ReplicaSet {
-        hosts: hosts.iter().map(|(h, p)| MongoHost { host: (*h).to_owned(), port: *p }).collect(),
+pub fn rs_topology(hosts: &[(&str, u16)], name: &str) -> Topology {
+    Topology::ReplicaSet {
+        hosts: hosts.iter().map(|(h, p)| ((*h).to_owned(), *p)).collect(),
         replica_set: name.to_owned(),
     }
 }
@@ -608,7 +686,7 @@ impl Proxy {
         self.addr.port()
     }
 
-    pub fn topology(&self) -> MongoTopology {
+    pub fn topology(&self) -> Topology {
         direct("localhost", self.port())
     }
 

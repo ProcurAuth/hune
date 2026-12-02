@@ -26,7 +26,7 @@ use hune_core::mongo::{
     ReadPreference,
 };
 
-use crate::config::{MongoSourceConfig, MongoTopology};
+use crate::config::MongoSourceConfig;
 use crate::mongo::erased::MongoConnector;
 use crate::mongo::guard;
 use crate::mongo::iface::{
@@ -182,16 +182,19 @@ impl FakeMongo {
         }
     }
 
-    /// Makes a fake with the account of 8b.13 for a block: one user equal to the keys, the role `read`
-    /// on each database, the privileges of that role, and each collection of the key in each database.
-    /// For a replica set it announces the members of the block. The wire guard uses the lists of the
-    /// block.
+    /// Makes a fake with the account of 8b.13 for a block: one user equal to the user of the URI (a subject of a
+    /// certificate for MONGODB-X509 with no user name), in the database of the login, the role `read` on each database,
+    /// the privileges of that role, and each collection of the key in each database. For a URI with `replicaSet` it
+    /// announces the hosts of the URI. The wire guard uses the lists of the block.
     pub fn for_config(config: &MongoSourceConfig) -> FakeMongo {
         let fake = FakeMongo::new();
         {
             let mut s = fake.lock();
             s.auth = Ok(AuthInfo {
-                users: vec![AuthUser { user: config.user.clone(), db: config.auth_database.clone() }],
+                users: vec![AuthUser {
+                    user: config.uri.user.clone().unwrap_or_else(|| "CN=hune-fake".to_owned()),
+                    db: config.uri.auth_source.clone(),
+                }],
                 roles: config.databases.iter().map(|db| AuthRole { role: "read".to_owned(), db: db.clone() }).collect(),
                 privileges: config
                     .databases
@@ -205,10 +208,10 @@ impl FakeMongo {
             for db in &config.databases {
                 s.collections.insert(db.clone(), Ok(config.collections.clone()));
             }
-            if let MongoTopology::ReplicaSet { hosts, replica_set } = &config.topology {
+            if let Some(replica_set) = &config.uri.replica_set {
                 let mut info = default_info();
                 info.set_name = Some(replica_set.clone());
-                info.hosts = hosts.iter().map(|h| format!("{}:{}", h.host, h.port)).collect();
+                info.hosts = config.uri.hosts.iter().map(|h| format!("{}:{}", h.host, h.port)).collect();
                 s.info = Ok(info);
             }
             s.guard_lists = Some((config.databases.clone(), config.collections.clone()));
@@ -479,7 +482,6 @@ impl MongoClient for FakeMongo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::MongoTlsMode;
     use crate::mongo::iface::ReadOp;
     use hune_core::ids::SourceId;
 
@@ -487,16 +489,12 @@ mod tests {
         MongoSourceConfig {
             id: SourceId::parse("events").unwrap(),
             label: "Events".to_owned(),
-            topology: MongoTopology::Direct { host: "h".to_owned(), port: 27017 },
-            user: "hune_ro".to_owned(),
-            password: "secret-password".to_owned(),
-            auth_database: "admin".to_owned(),
+            uri: crate::mongo::test_uri("mongodb://hune_ro:secret-password@h:27017/?directConnection=true"),
+            tls_ca_pem: None,
+            tls_certificate_key_pem: None,
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            tls_mode: MongoTlsMode::Disable,
-            tls: None,
-            tls_ca_file: None,
             connect_timeout: Duration::from_secs(5),
             max_execution_time: Duration::from_secs(60),
             max_result_rows: 100,
@@ -612,7 +610,7 @@ mod tests {
         fake.fail_every_connect(None);
         assert!(connector.connect(options).await.is_ok());
         assert_eq!(fake.connects(), 5);
-        assert_eq!(fake.last_connect_options().unwrap().user, "hune_ro");
+        assert_eq!(fake.last_connect_options().unwrap().uri.user.as_deref(), Some("hune_ro"));
         // The client of the trait makes a fake of its own.
         let own = FakeMongo::connect(ConnectOptions::from_config(&config())).await.unwrap();
         assert_eq!(own.connects(), 1);
@@ -620,15 +618,14 @@ mod tests {
     }
 
     #[test]
-    fn the_replica_set_account_announces_the_members_of_the_block() {
+    fn the_replica_set_account_announces_the_members_of_the_uri() {
         let mut c = config();
-        c.topology = MongoTopology::ReplicaSet {
-            hosts: vec![
-                crate::config::MongoHost { host: "m1".to_owned(), port: 27017 },
-                crate::config::MongoHost { host: "m2".to_owned(), port: 27018 },
-            ],
-            replica_set: "rs0".to_owned(),
-        };
+        c.uri.hosts = vec![
+            crate::config::MongoHost { host: "m1".to_owned(), port: 27017 },
+            crate::config::MongoHost { host: "m2".to_owned(), port: 27018 },
+        ];
+        c.uri.direct_connection = false;
+        c.uri.replica_set = Some("rs0".to_owned());
         let fake = FakeMongo::for_config(&c);
         let info = fake.lock().info.clone().unwrap();
         assert_eq!(info.set_name.as_deref(), Some("rs0"));

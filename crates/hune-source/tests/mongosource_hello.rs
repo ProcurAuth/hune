@@ -27,7 +27,7 @@ use std::time::Duration;
 use bson::RawDocument;
 use hune_core::ids::SourceId;
 use hune_core::mongo::ReadPreference;
-use hune_source::{ConnectOptions, MongoClient, MongoDriver, MongoSourceConfig, MongoTlsMode, MongoTopology};
+use hune_source::{ConnectOptions, MongoClient, MongoDriver, MongoSourceConfig, parse_mongo_uri};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
@@ -131,16 +131,12 @@ fn config(port: u16) -> MongoSourceConfig {
     MongoSourceConfig {
         id: SourceId::parse("hello").unwrap(),
         label: "Test".to_owned(),
-        topology: MongoTopology::Direct { host: "127.0.0.1".to_owned(), port },
-        user: "u".to_owned(),
-        password: "p".to_owned(),
-        auth_database: "admin".to_owned(),
+        uri: parse_mongo_uri(&format!("mongodb://u:p@127.0.0.1:{port}/?directConnection=true")).unwrap(),
+        tls_ca_pem: None,
+        tls_certificate_key_pem: None,
         databases: vec!["d".to_owned()],
         collections: vec!["c".to_owned()],
         read_preference: ReadPreference::Primary,
-        tls_mode: MongoTlsMode::Disable,
-        tls: None,
-        tls_ca_file: None,
         connect_timeout: Duration::from_secs(1),
         max_execution_time: Duration::from_secs(30),
         max_result_rows: 100,
@@ -222,8 +218,7 @@ fn hello_with_platform_variables_sends_none() {
 async fn child_container_hello() {
     let Some(names) = child_variables() else { return };
     let proxy = mgs::Proxy::start(mgs::port()).await;
-    let mut config = mgs::ro_config();
-    config.topology = proxy.topology();
+    let config = mgs::ro_config_at(proxy.topology());
     let source = mgs::make_source(config);
     let probe = source.probe().await;
     assert_eq!(probe.state, hune_source::SourceState::Up, "{probe:?}");
