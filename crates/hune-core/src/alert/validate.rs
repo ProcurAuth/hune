@@ -285,6 +285,9 @@ fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut
 struct Facts {
     /// The queries, then the expressions: the ref order (23.2).
     items: Vec<RefItem>,
+    /// `true` when the arrays `queries` and `expressions` both read. Else the ref order is not complete, and the rules
+    /// X1 to X7 do not run: a ref of an array that did not read would give a second error for one fault.
+    refs_read: [bool; 2],
     /// The member `condition`, when it matched the ref grammar (M15).
     condition: Option<String>,
     /// The escalation steps of `notify`, when the array read.
@@ -458,6 +461,7 @@ fn ref_text(cx: &mut Ctx, f: &Field<'_>) -> Option<String> {
 /// The member `queries`: 1 to 8 queries with the profile "alert" (23.3, M1).
 fn queries(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<QueryData>> {
     let items = f.items(cx, 1, MAX_ALERT_QUERIES, ErrorCode::OutOfRange)?;
+    facts.refs_read[0] = true;
     let mut out = Vec::with_capacity(items.len());
     let mut ok = true;
     for item in &items {
@@ -474,6 +478,7 @@ fn queries(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<QueryDa
 /// The member `expressions`: 0 to 16 expressions (23.13, M8).
 fn expressions(cx: &mut Ctx, f: &Field<'_>, facts: &mut Facts) -> Option<Vec<Expression>> {
     let items = f.items(cx, 0, MAX_ALERT_EXPRESSIONS, ErrorCode::OutOfRange)?;
+    facts.refs_read[1] = true;
     let mut out = Vec::with_capacity(items.len());
     let mut ok = true;
     for item in &items {
@@ -734,6 +739,14 @@ fn channels(cx: &mut Ctx, f: &Field<'_>, names: &mut Vec<(usize, String)>) -> Op
 /// The rules X1 to X7 of 23.22 in this order, then the rules of `notify` (22.2). Each rule walks the items in ref
 /// order.
 fn cross(cx: &mut Ctx, facts: &Facts) {
+    if facts.refs_read == [true, true] {
+        ref_rules(cx, facts);
+    }
+    notify_rules(cx, &facts.notify);
+}
+
+/// The rules X1 to X7 of 23.22, on a complete ref order.
+fn ref_rules(cx: &mut Ctx, facts: &Facts) {
     let items = &facts.items;
     // The first item of each ref, in ref order (23.2, rule 6). A later item with the same ref is refused by X1.
     let first_of = |name: &str| items.iter().position(|it| it.name.as_deref() == Some(name));
@@ -889,8 +902,6 @@ fn cross(cx: &mut Ctx, facts: &Facts) {
             );
         }
     }
-
-    notify_rules(cx, &facts.notify);
 }
 
 /// The rules C1 to C4 of 23.19 on the levels that passed their member checks. The level under a level is the
