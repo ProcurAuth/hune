@@ -136,17 +136,19 @@ export const cases = [
     async run(t) {
       const p = await openNew(t);
       t.eq(await textOf(p, `${p.tid("alert-group-evaluation")} .field__hint`), "5s to 7d", "Every says '<min interval> to 7d'");
-      const seg = (testid) => p.eval(`[...document.querySelectorAll('[data-testid="${testid}"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`);
+      // The segments of None and After are beside the field of the duration, which has the test id.
+      const seg = (testid) => p.eval(`[...document.querySelector('[data-testid="${testid}"]').closest(".ab-none").querySelectorAll(".seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`);
+      const segClick = (testid, label) => p.eval(`[...document.querySelector('[data-testid="${testid}"]').closest(".ab-none").querySelectorAll(".seg button")].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
       t.eq(await seg("alert-fire-after"), [["None", "false"], ["After", "false"]], "Fire after with no pressed segment");
       t.eq(await seg("alert-keep-firing"), [["None", "false"], ["For", "false"]], "Keep firing for with no pressed segment");
-      await p.clickText(`${p.tid("alert-fire-after")} button`, "None");
+      await segClick("alert-fire-after", "None");
       await sleep(300);
       let d = await jsonDraft(p);
       t.eq(d.fire_after, null, "None writes null");
       await builderView(p);
-      t.eq(await p.eval(`document.querySelector('[data-testid="alert-fire-after"]').closest(".ab-none").querySelector("input").disabled`), true, "the field is not active with None");
-      await p.clickText(`${p.tid("alert-fire-after")} button`, "After");
-      await p.fill(`${p.tid("alert-group-evaluation")} .ab-none input`, "3m");
+      t.eq(await p.eval(`document.querySelector('[data-testid="alert-fire-after"]').disabled`), true, "the field is not active with None");
+      await segClick("alert-fire-after", "After");
+      await p.fill(p.tid("alert-fire-after"), "3m");
       await sleep(400);
       d = await jsonDraft(p);
       t.eq(d.fire_after, "3m", "After writes the duration");

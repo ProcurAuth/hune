@@ -433,8 +433,8 @@ export const cases = [
       // A member two times: the page says it.
       await setJson(p, '{"title": "a", "title": "b"}');
       await p.waitFor(`/member title is given 2 times/.test(document.querySelector(".ab-json__status")?.textContent || "")`, { what: "member <name> is given 2 times" });
-      await p.waitSel(".jarea .jt-err");
-      t.assert(await p.exists(".jarea .jt-err"), "the wavy line of the error in the JSON area");
+      await p.waitSel(".jframe .jarea__mark--error");
+      t.eq(await p.attr(".jframe .jarea__mark--error", "data-line"), "1", "the gutter marks the line of the error");
     },
   },
 

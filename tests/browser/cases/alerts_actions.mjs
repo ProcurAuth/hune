@@ -65,7 +65,7 @@ export const cases = [
       await q.goto(az.url + "alerts");
       await q.waitSel(q.tid("alert-group-grpaz-control"));
       await q.idle();
-      await waitChart(q, "alert-group-grpaz-chart");
+      await sleep(1500);
       // fake-pdp starts again with the new policy: a read of the page in that window gets 503 pdp_unavailable (27.16).
       t.allow(q, /Failed to load resource: the server responded with a status of 503/);
       await t.authz.usePolicy((doc) => {
