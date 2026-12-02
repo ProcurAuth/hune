@@ -42,15 +42,15 @@ fn entry<'a>(loaded: &'a LoadedConfig, key: &str) -> &'a EffectiveEntry {
 fn the_example_file_loads_and_the_typed_structure_holds_the_owner_block() {
     let fx = Fx::new();
     let pg = fx.load(&fx.distributed()).unwrap().config.storage.postgres.unwrap();
-    assert_eq!(pg.schema_lock_timeout, Duration::from_secs(60));
-    assert_eq!(pg.owner.host, "hune-pg-rw");
-    assert_eq!(pg.owner.port, 5432);
+    assert_eq!(pg.connection.schema_lock_timeout, Duration::from_secs(60));
+    assert_eq!(pg.connection.owner.host, "hune-pg-rw");
+    assert_eq!(pg.connection.owner.port, 5432);
     // The line end of the file is not part of the value (13.5).
-    assert_eq!(pg.owner.user, "hune_owner");
-    assert_eq!(pg.owner.password.expose(), "ownerpass");
-    assert_eq!(pg.owner.statement_timeout, Duration::from_secs(120));
+    assert_eq!(pg.connection.owner.user, "hune_owner");
+    assert_eq!(pg.connection.owner.password.expose(), "ownerpass");
+    assert_eq!(pg.connection.owner.statement_timeout, Duration::from_secs(120));
     // The debug output never shows the secret.
-    assert!(!format!("{:?}", pg.owner).contains("ownerpass"));
+    assert!(!format!("{:?}", pg.connection.owner).contains("ownerpass"));
 }
 
 #[test]
@@ -139,11 +139,11 @@ fn the_ends_of_the_ranges_of_the_new_keys_load() {
             &format!("      statement_timeout = \"{statement}\"\n"),
         );
         let pg = fx.load(&text).unwrap_or_else(|e| panic!("{lock}: {e:#?}")).config.storage.postgres.unwrap();
-        assert_eq!(pg.schema_lock_timeout, Duration::from_secs(lock.trim_end_matches('s').parse().unwrap()));
+        assert_eq!(pg.connection.schema_lock_timeout, Duration::from_secs(lock.trim_end_matches('s').parse().unwrap()));
     }
     for port in ["1", "65535"] {
         let text = owner_with(&fx, OWNER_PORT_LINE, &format!("      port              = {port}\n"));
-        assert_eq!(fx.load(&text).unwrap().config.storage.postgres.unwrap().owner.port, port.parse::<u16>().unwrap());
+        assert_eq!(fx.load(&text).unwrap().config.storage.postgres.unwrap().connection.owner.port, port.parse::<u16>().unwrap());
     }
 }
 
@@ -204,12 +204,12 @@ fn the_owner_user_takes_the_value_the_variable_or_the_file() {
     let text = owner_with(&fx, OWNER_USER_LINE, "      user              = \"hune_owner\"\n");
     let loaded = fx.load(&text).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.user").source, "file");
-    assert_eq!(loaded.config.storage.postgres.unwrap().owner.user, "hune_owner");
+    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.user, "hune_owner");
     // The variable that the file names, and no other variable.
     let text = owner_with(&fx, OWNER_USER_LINE, "      user_env          = \"OWNER_ROLE\"\n");
     let loaded = fx.load_env(&text, &[("OWNER_ROLE", "role_from_env")]).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.user").source, "env:OWNER_ROLE");
-    assert_eq!(loaded.config.storage.postgres.unwrap().owner.user, "role_from_env");
+    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.user, "role_from_env");
     // The file: the value is the content without the last line end.
     let loaded = fx.load(&fx.distributed()).unwrap();
     assert_eq!(
@@ -246,7 +246,7 @@ fn the_owner_password_takes_the_variable() {
     let loaded = fx.load_env(&text, &[("OWNER_PW", "from-the-variable")]).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.password").source, "env:OWNER_PW");
     assert_eq!(entry(&loaded, "storage.postgres.owner.password").value, "<hidden>");
-    assert_eq!(loaded.config.storage.postgres.unwrap().owner.password.expose(), "from-the-variable");
+    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.password.expose(), "from-the-variable");
 }
 
 #[test]
@@ -397,8 +397,8 @@ fn the_store_commands_read_the_owner_block_and_nothing_outside_the_block_storage
         // The files of the owner block are in the block `storage`: the mode reads them.
         let loaded = fx.load_mode_of(&fx.distributed(), mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
         let pg = loaded.config.storage.postgres.unwrap();
-        assert_eq!(pg.owner.user, "hune_owner", "{mode:?}");
-        assert_eq!(pg.owner.password.expose(), "ownerpass", "{mode:?}");
+        assert_eq!(pg.connection.owner.user, "hune_owner", "{mode:?}");
+        assert_eq!(pg.connection.owner.password.expose(), "ownerpass", "{mode:?}");
         // A file of the owner block that does not exist stops the mode, with the key.
         let missing = fx.distributed().replace(&fx.path("pg-owner-pw"), &fx.path("missing/pg-owner-pw"));
         let errors = fx.load_mode_of(&missing, mode).err().unwrap();

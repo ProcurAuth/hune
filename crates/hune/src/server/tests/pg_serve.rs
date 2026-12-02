@@ -8,7 +8,9 @@
 use super::api::{JSON, doc_text, etag_of, key, post_body, put};
 use super::harness::*;
 use super::pg_env::{ALL_ROWS, PgEnv, Role, legacy_rows};
-use crate::config::{Config, PostgresConfig, PostgresOwnerConfig, Secret, SslMode, StorageConfig, TlsConfig};
+use crate::config::{
+    Config, PostgresConfig, PostgresConnection, PostgresOwnerConfig, Secret, SslMode, StorageConfig, TlsConfig,
+};
 use crate::log::Logger;
 use crate::server::lifecycle::{self, Running};
 use crate::server::startup::{self, pg_options};
@@ -29,29 +31,31 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
     PostgresConfig {
         title: None,
         primary: true,
-        host: env.host.clone(),
-        port: env.port,
-        database: database.to_owned(),
-        user: user.to_owned(),
-        password: Secret::new(password.to_owned()),
-        sslmode: if tls { SslMode::VerifyFull } else { SslMode::Disable },
-        tls: tls.then(|| TlsConfig {
-            ca_file: env.ca_file.clone(),
-            ca_pem: std::fs::read(&env.ca_file).unwrap(),
-            server_name: env.server_name.clone(),
-        }),
-        max_connections: 4,
-        connect_timeout: Duration::from_secs(2),
-        statement_timeout: Duration::from_secs(10),
         poll_interval: Duration::from_millis(200),
         history_keep: Some(100),
-        schema_lock_timeout: Duration::from_secs(2),
-        owner: PostgresOwnerConfig {
+        connection: PostgresConnection {
             host: env.host.clone(),
             port: env.port,
-            user: owner_user.to_owned(),
-            password: Secret::new(owner_password.to_owned()),
+            database: database.to_owned(),
+            user: user.to_owned(),
+            password: Secret::new(password.to_owned()),
+            sslmode: if tls { SslMode::VerifyFull } else { SslMode::Disable },
+            tls: tls.then(|| TlsConfig {
+                ca_file: env.ca_file.clone(),
+                ca_pem: std::fs::read(&env.ca_file).unwrap(),
+                server_name: env.server_name.clone(),
+            }),
+            max_connections: 4,
+            connect_timeout: Duration::from_secs(2),
             statement_timeout: Duration::from_secs(10),
+            schema_lock_timeout: Duration::from_secs(2),
+            owner: PostgresOwnerConfig {
+                host: env.host.clone(),
+                port: env.port,
+                user: owner_user.to_owned(),
+                password: Secret::new(owner_password.to_owned()),
+                statement_timeout: Duration::from_secs(10),
+            },
         },
     }
 }
@@ -103,25 +107,27 @@ fn sample(sslmode: SslMode, tls: Option<TlsConfig>) -> PostgresConfig {
     PostgresConfig {
         title: None,
         primary: true,
-        host: "pg.example.internal".to_owned(),
-        port: 5433,
-        database: "hune_db".to_owned(),
-        user: "hune_app".to_owned(),
-        password: Secret::new("s3cret".to_owned()),
-        sslmode,
-        tls,
-        max_connections: 7,
-        connect_timeout: Duration::from_secs(3),
-        statement_timeout: Duration::from_secs(11),
         poll_interval: Duration::from_secs(4),
         history_keep: Some(42),
-        schema_lock_timeout: Duration::from_secs(60),
-        owner: PostgresOwnerConfig {
+        connection: PostgresConnection {
             host: "pg.example.internal".to_owned(),
             port: 5433,
-            user: "hune_owner".to_owned(),
-            password: Secret::new("0wner-s3cret".to_owned()),
-            statement_timeout: Duration::from_secs(120),
+            database: "hune_db".to_owned(),
+            user: "hune_app".to_owned(),
+            password: Secret::new("s3cret".to_owned()),
+            sslmode,
+            tls,
+            max_connections: 7,
+            connect_timeout: Duration::from_secs(3),
+            statement_timeout: Duration::from_secs(11),
+            schema_lock_timeout: Duration::from_secs(60),
+            owner: PostgresOwnerConfig {
+                host: "pg.example.internal".to_owned(),
+                port: 5433,
+                user: "hune_owner".to_owned(),
+                password: Secret::new("0wner-s3cret".to_owned()),
+                statement_timeout: Duration::from_secs(120),
+            },
         },
     }
 }
@@ -178,16 +184,16 @@ fn pg_options_ignore_the_tls_block_with_sslmode_disable() {
 
 #[test]
 fn owner_options_map_each_key_without_a_change() {
-    let o = startup::owner_options(&sample(SslMode::Disable, None));
+    let o = startup::owner_options(&sample(SslMode::Disable, None).connection);
     assert_eq!((o.host.as_str(), o.port, o.user.as_str()), ("pg.example.internal", 5433, "hune_owner"));
     assert_eq!(o.password.as_deref(), Some("0wner-s3cret"));
     assert_eq!(o.statement_timeout, Duration::from_secs(120));
     assert_eq!(o.lock_timeout, Duration::from_secs(60));
     // The owner block has its own host and port: the owner connection never uses the pool address.
     let mut pg = sample(SslMode::Disable, None);
-    pg.owner.host = "pg-direct.example.internal".to_owned();
-    pg.owner.port = 5432;
-    let o = startup::owner_options(&pg);
+    pg.connection.owner.host = "pg-direct.example.internal".to_owned();
+    pg.connection.owner.port = 5432;
+    let o = startup::owner_options(&pg.connection);
     assert_eq!((o.host.as_str(), o.port), ("pg-direct.example.internal", 5432));
     assert_eq!(pg_options(&pg, false).unwrap().host, "pg.example.internal");
     // The debug text hides the password.
@@ -422,8 +428,8 @@ async fn pg_serve_waits_while_a_foreign_session_holds_the_schema_lock() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_lock");
     let mut pg = pg_config(&env, &db, Role::App, false);
-    pg.schema_lock_timeout = Duration::from_secs(1);
-    pg.connect_timeout = Duration::from_millis(300);
+    pg.connection.schema_lock_timeout = Duration::from_secs(1);
+    pg.connection.connect_timeout = Duration::from_millis(300);
     let holder = env.hold_schema_lock(&db);
     let logger = Logger::memory(crate::config::LogLevel::Debug);
     let (config, ops) = config_with_ops(pg);
@@ -464,8 +470,8 @@ async fn pg_serve_waits_for_the_owner_connection() {
     let db = env.fresh_database("serve_owner_wait");
     let port = free_port();
     let mut pg = pg_config(&env, &db, Role::App, false);
-    pg.owner.port = port;
-    pg.connect_timeout = Duration::from_millis(300);
+    pg.connection.owner.port = port;
+    pg.connection.connect_timeout = Duration::from_millis(300);
     let logger = Logger::memory(crate::config::LogLevel::Debug);
     let (config, ops) = config_with_ops(pg);
     let task: JoinHandle<Result<Running, lifecycle::StartError>> =
@@ -538,7 +544,7 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     let empty = env.fresh_database("serve_perm");
     // A wrong password of the application role: the schema work passes, the open fails with the class 28.
     let mut wrong = pg_config(&env, &empty, Role::App, false);
-    wrong.password = Secret::new("not-the-password".to_owned());
+    wrong.connection.password = Secret::new("not-the-password".to_owned());
     let (result, logger) = try_start(wrong).await;
     let e = result.err().expect("wrong password");
     assert!(e.error.starts_with("storage.postgres: cannot connect to "), "{}", e.error);
@@ -548,7 +554,7 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     assert_eq!(schema_events(&logger), ["store.schema.plan", "store.schema.created"]);
     // A wrong password of the owner role: SQLSTATE class 28 is a refusal that names the owner user.
     let mut wrong_owner = pg_config(&env, &empty, Role::App, false);
-    wrong_owner.owner.password = Secret::new("not-the-owner-password".to_owned());
+    wrong_owner.connection.owner.password = Secret::new("not-the-owner-password".to_owned());
     let (result, logger) = try_start(wrong_owner).await;
     let e = result.err().expect("wrong owner password");
     assert!(e.error.starts_with("storage.postgres.owner.user: the server refused the owner role"), "{}", e.error);
@@ -564,7 +570,7 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     // A CA that did not sign the certificate.
     let mut bad_ca = pg_config(&env, &empty, Role::App, true);
     let wrong_ca = std::env::var("HUNE_PGW_WRONG_CA_FILE").expect("HUNE_PGW_WRONG_CA_FILE");
-    bad_ca.tls.as_mut().unwrap().ca_pem = std::fs::read(wrong_ca).unwrap();
+    bad_ca.connection.tls.as_mut().unwrap().ca_pem = std::fs::read(wrong_ca).unwrap();
     let (result, logger) = try_start(bad_ca).await;
     result.err().expect("the certificate check fails");
     let events = events_of(&logger);
@@ -677,7 +683,7 @@ async fn pg_a_running_server_survives_a_lock_on_the_version_table_longer_than_it
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_vlock");
     let mut pg = pg_config(&env, &db, Role::App, false);
-    pg.statement_timeout = Duration::from_secs(1);
+    pg.connection.statement_timeout = Duration::from_secs(1);
     let (task, logger, ops, tx) = run_pg(pg).await;
     let holder = env.hold_schema_table_exclusive(&db);
     // 3 times the statement timeout: at least two checks of the poll run into it.
@@ -742,8 +748,8 @@ async fn pg_serve_waits_for_postgres_and_logs_one_sync_failed() {
     // Nothing listens on the port that the configuration names.
     let port = free_port();
     let mut pg = pg_config(&env, &db, Role::App, false);
-    pg.port = port;
-    pg.connect_timeout = Duration::from_millis(300);
+    pg.connection.port = port;
+    pg.connection.connect_timeout = Duration::from_millis(300);
     let logger = Logger::memory(crate::config::LogLevel::Debug);
     let config = Arc::new(config_for(pg));
     let task: JoinHandle<Result<Running, lifecycle::StartError>> =

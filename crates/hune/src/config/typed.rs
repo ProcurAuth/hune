@@ -238,34 +238,12 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         });
     }
     let postgres = if checked.has_block("storage.postgres") {
-        let sslmode = match r.text("storage.postgres.sslmode")?.as_str() {
-            "verify-full" => SslMode::VerifyFull,
-            "disable" => SslMode::Disable,
-            _ => return Err(internal("storage.postgres.sslmode", "an sslmode was expected")),
-        };
         Some(PostgresConfig {
             title: r.opt_text("storage.postgres.title")?,
             primary: r.opt_boolean("storage.postgres.primary")?.unwrap_or(false),
-            host: r.text("storage.postgres.host")?,
-            port: r.int16("storage.postgres.port")?,
-            database: r.text("storage.postgres.database")?,
-            user: r.text("storage.postgres.user")?,
-            password: r.secret("storage.postgres.password")?,
-            sslmode,
-            tls: r.tls("storage.postgres.tls", stage)?,
-            max_connections: r.int32("storage.postgres.max_connections")?,
-            connect_timeout: r.duration("storage.postgres.connect_timeout")?,
-            statement_timeout: r.duration("storage.postgres.statement_timeout")?,
             poll_interval: r.duration("storage.postgres.poll_interval")?,
             history_keep: r.opt_int32("storage.postgres.history_keep")?,
-            schema_lock_timeout: r.duration("storage.postgres.schema_lock_timeout")?,
-            owner: PostgresOwnerConfig {
-                host: r.text("storage.postgres.owner.host")?,
-                port: r.int16("storage.postgres.owner.port")?,
-                user: r.text("storage.postgres.owner.user")?,
-                password: r.secret("storage.postgres.owner.password")?,
-                statement_timeout: r.duration("storage.postgres.owner.statement_timeout")?,
-            },
+            connection: postgres_connection(&r, "storage.postgres", stage)?,
         })
     } else {
         None
@@ -721,6 +699,37 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
     })
 }
 
+/// Build the connection keys of the block `block`: `storage.postgres` (13.10) or `alerting.postgres` (29.4a). The two
+/// blocks have the same keys. The reader is on the top.
+fn postgres_connection(r: &Reader<'_>, block: &str, stage: &Stage2) -> Result<PostgresConnection, ConfigError> {
+    let key = |name: &str| format!("{block}.{name}");
+    let sslmode = match r.text(&key("sslmode"))?.as_str() {
+        "verify-full" => SslMode::VerifyFull,
+        "disable" => SslMode::Disable,
+        _ => return Err(internal(&key("sslmode"), "an sslmode was expected")),
+    };
+    Ok(PostgresConnection {
+        host: r.text(&key("host"))?,
+        port: r.int16(&key("port"))?,
+        database: r.text(&key("database"))?,
+        user: r.text(&key("user"))?,
+        password: r.secret(&key("password"))?,
+        sslmode,
+        tls: r.tls(&key("tls"), stage)?,
+        max_connections: r.int32(&key("max_connections"))?,
+        connect_timeout: r.duration(&key("connect_timeout"))?,
+        statement_timeout: r.duration(&key("statement_timeout"))?,
+        schema_lock_timeout: r.duration(&key("schema_lock_timeout"))?,
+        owner: PostgresOwnerConfig {
+            host: r.text(&key("owner.host"))?,
+            port: r.int16(&key("owner.port"))?,
+            user: r.text(&key("owner.user"))?,
+            password: r.secret(&key("owner.password"))?,
+            statement_timeout: r.duration(&key("owner.statement_timeout"))?,
+        },
+    })
+}
+
 /// Build the block `alerting` and the `channel` blocks (section 29). The reader is on the top.
 fn alerting_config(
     r: &Reader<'_>,
@@ -793,6 +802,11 @@ fn alerting_config(
         public_url: r.text("alerting.public_url")?,
         ca_file: r.opt("alerting.ca_file").map(|_| r.path("alerting.ca_file")).transpose()?,
         ca_pem: r.opt("alerting.ca_file").map(|_| r.ca_pem("alerting.ca_file", stage)).transpose()?.flatten(),
+        postgres: if checked.has_block("alerting.postgres") {
+            Some(postgres_connection(r, "alerting.postgres", stage)?)
+        } else {
+            None
+        },
         channels,
     }))
 }

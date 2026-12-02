@@ -753,15 +753,22 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
                 }
             }
             // 29.12: a command other than `serve`, `check-config` and `print-config` does not read the CA file of the
-            // channels.
-            "alerting.ca_file" if mode != ReadMode::All => {}
-            path if path != "alerting.ca_file" && (path.starts_with("alerting.") || path.starts_with("channel.")) => {
+            // channels, and does not read the CA file of the state database.
+            "alerting.ca_file" | "alerting.postgres.tls.ca_file" if mode != ReadMode::All => {}
+            // The other keys of `alerting.postgres` have the checks of the same keys of `storage.postgres` (29.7): the
+            // engine checks the host and the server name, and the arm of the CA files reads the CA file.
+            path if (path.starts_with("alerting.")
+                && path != "alerting.ca_file"
+                && !path.starts_with("alerting.postgres."))
+                || path.starts_with("channel.") =>
+            {
                 if let Some(message) = check_alerting_key(key, &mut stage) {
                     fail(message);
                 }
             }
             "telemetry.ca_file"
             | "alerting.ca_file"
+            | "alerting.postgres.tls.ca_file"
             | "access.pdp.ca_file"
             | "storage.postgres.tls.ca_file"
             | "clickhouse.tls.ca_file"

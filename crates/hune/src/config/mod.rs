@@ -137,8 +137,20 @@ pub struct AlertingEnabled {
     pub ca_file: Option<PathBuf>,
     /// The bytes of the CA file, read and checked at stage 2. `None` with a partial read mode.
     pub ca_pem: Option<Vec<u8>>,
+    /// The block `alerting.postgres` (29.4a): the state database of a file with no block `storage.postgres` (26.1a).
+    /// `Some` exactly when the file has no block `storage.postgres` (C101).
+    pub postgres: Option<PostgresConnection>,
     /// The `channel` blocks, in file order.
     pub channels: Vec<ChannelConfig>,
+}
+
+impl Config {
+    /// The connection of the state database of the alerts (26.1a): the block `storage.postgres` when the file has it,
+    /// else the block `alerting.postgres`. `None` when `alerting.enabled = false`.
+    pub fn state_database(&self) -> Option<&PostgresConnection> {
+        let AlertingConfig::Enabled(alerting) = &self.alerting else { return None };
+        self.storage.postgres.as_ref().map(|pg| &pg.connection).or(alerting.postgres.as_ref())
+    }
 }
 
 /// A block `channel "<name>"` (29.5).
@@ -376,7 +388,7 @@ pub struct VolumeConfig {
     pub history_keep: Option<u32>,
 }
 
-/// The value of `storage.postgres.sslmode`.
+/// The value of `storage.postgres.sslmode` and of `alerting.postgres.sslmode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SslMode {
     /// Check the certificate and the name.
@@ -385,13 +397,25 @@ pub enum SslMode {
     Disable,
 }
 
-/// The block `storage.postgres` (13.10).
+/// The block `storage.postgres` (13.10): the keys of the store and the connection keys.
 #[derive(Debug, Clone)]
 pub struct PostgresConfig {
     /// The name of the root folder in the page. `None` for the primary store.
     pub title: Option<String>,
     /// True for the primary store.
     pub primary: bool,
+    /// The period of the poll of the catalog.
+    pub poll_interval: Duration,
+    /// The versions kept for each dashboard. `Some` for the primary store only.
+    pub history_keep: Option<u32>,
+    /// The connection keys of the block.
+    pub connection: PostgresConnection,
+}
+
+/// The connection keys of a Hune database: the block `storage.postgres` without the keys of a store (13.10), or the
+/// block `alerting.postgres` (29.4a). The two blocks have the same keys, with the same types, ranges and checks.
+#[derive(Debug, Clone)]
+pub struct PostgresConnection {
     /// The host.
     pub host: String,
     /// The port.
@@ -412,18 +436,14 @@ pub struct PostgresConfig {
     pub connect_timeout: Duration,
     /// The longest statement.
     pub statement_timeout: Duration,
-    /// The period of the poll of the catalog.
-    pub poll_interval: Duration,
-    /// The versions kept for each dashboard. `Some` for the primary store only.
-    pub history_keep: Option<u32>,
     /// The longest wait for the schema lock and for each lock of the schema work.
     pub schema_lock_timeout: Duration,
-    /// The owner role and its direct connection, for the schema work at start.
+    /// The owner role and its direct connection, for the schema work.
     pub owner: PostgresOwnerConfig,
 }
 
-/// The block `storage.postgres.owner` (13.10). The database name and the TLS settings of the owner
-/// connection are those of `PostgresConfig`.
+/// The block `owner` of `storage.postgres` (13.10) or of `alerting.postgres` (29.4a). The database name and the TLS
+/// settings of the owner connection are those of its `PostgresConnection`.
 #[derive(Debug, Clone)]
 pub struct PostgresOwnerConfig {
     /// The host of the primary server. A direct connection, never a pooler.
@@ -609,8 +629,9 @@ impl ReadMode {
     }
 
     /// True when stage 2 checks the value of this key. It never checks a value that the mode
-    /// did not read. Each mode checks the values of the block `alerting` and of the `channel` blocks that it read
-    /// (29.12); only the mode `All` reads the CA file of the channels.
+    /// did not read. Each mode checks the values of the block `alerting`, of its block `postgres` and of the `channel`
+    /// blocks that it read (29.12). Only the mode `All` reads the CA file of the channels and the CA file of the block
+    /// `alerting.postgres`.
     fn checks_key(self, key: &hclconf::ResolvedKey) -> bool {
         key.is_read()
             && match self {
@@ -695,8 +716,9 @@ fn defaulted_keys() -> [(&'static str, String, &'static str); 8] {
     ]
 }
 const DEFAULT_SOURCE: &str = "default";
-/// The derived line of `print-config` that shows the schema number of the binary (13.20). It is not a key.
-const SCHEMA_VERSION_KEY: &str = "storage.postgres.schema_version";
+/// The blocks of a Hune database. `print-config` gives each one the derived line `<block>.schema_version` with the
+/// schema number of the binary (13.20, 29.10). The line is not a key.
+const DATABASE_BLOCKS: [&str; 2] = ["storage.postgres", "alerting.postgres"];
 
 fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<EffectiveEntry> {
     let mut entries = effective_of_keys(checked, stage);
@@ -725,19 +747,23 @@ fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
             },
         );
     }
-    // The derived line of 13.20: the schema number of this binary, after the last key of the block `storage.postgres`.
-    // It is not a key: the file cannot set it. No line is made for a file without a PostgreSQL store.
-    if let Some(at) = entries.iter().rposition(|e| e.key.starts_with("storage.postgres.")) {
-        let number = hune_store::SCHEMA_VERSION.to_string();
-        entries.insert(
-            at + 1,
-            EffectiveEntry {
-                key: SCHEMA_VERSION_KEY.to_string(),
-                value: number.clone(),
-                json: number,
-                source: "derived".to_string(),
-            },
-        );
+    // The derived line of 13.20 and 29.10: the schema number of this binary, after the last key of the block
+    // `storage.postgres` and after the last key of the block `alerting.postgres`. It is not a key: the file cannot set
+    // it. No line is made for a block that the file does not have.
+    for block in DATABASE_BLOCKS {
+        let prefix = format!("{block}.");
+        if let Some(at) = entries.iter().rposition(|e| e.key.starts_with(&prefix)) {
+            let number = hune_store::SCHEMA_VERSION.to_string();
+            entries.insert(
+                at + 1,
+                EffectiveEntry {
+                    key: format!("{block}.schema_version"),
+                    value: number.clone(),
+                    json: number,
+                    source: "derived".to_string(),
+                },
+            );
+        }
     }
     entries
 }
