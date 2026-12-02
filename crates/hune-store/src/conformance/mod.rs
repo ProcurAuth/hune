@@ -7,6 +7,7 @@
 //! is the one test that compares bytes with the fixture file. It does so only when the core
 //! writes the canonical form of the fixture.
 
+pub mod alerts;
 pub mod common;
 pub mod formats;
 pub mod pg;

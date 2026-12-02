@@ -484,7 +484,7 @@ DELETE FROM hune_dashboards WHERE uid = $1
 
 -- @stmt A19
 -- @param text:a1
--- @param i64:1
+-- @param i64:2
 -- @set
 -- @param text:a2
 -- @param i64:2

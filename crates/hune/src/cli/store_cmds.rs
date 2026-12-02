@@ -9,6 +9,9 @@
 //! `import` and `copy-store` (for its target) run the schema work of 5.28 one time before they open a
 //! PostgreSQL store. They write its events on the standard output as JSON lines, before the report.
 //! `export`, `restore` and `copy-store` (for its source) never change the schema.
+//!
+//! The commands carry the dashboards and the alerts with their versions, whatever the value of `alerting.enabled`,
+//! and never the state of the alert module (22.20). `restore --alert` restores a deleted alert.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -18,8 +21,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use hune_core::ids::Uid;
 use hune_store::{
-    AnyStore, ImportReport, Message, PgStore, Store, StoreError, Subject, TransferError, UtcMillis, VolumeOptions,
-    VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir, prepare_schema,
+    AnyStore, DocKey, DocKind, ImportReport, Message, PgStore, Store, StoreError, Subject, TransferError, UtcMillis,
+    VolumeOptions, VolumeStore, WriteMeta, copy_store, export_to_dir, import_from_dir, prepare_schema,
 };
 
 use super::{EXIT_CONFIG, EXIT_OK};
@@ -36,8 +39,8 @@ pub enum StoreCommand {
     Import { config: PathBuf, from: PathBuf },
     /// `hune copy-store --from <file> --to <file>` (5.37).
     CopyStore { from: PathBuf, to: PathBuf },
-    /// `hune restore -c <file> --uid <uid> [--version <n>]` (5.40).
-    Restore { config: PathBuf, uid: String, version: Option<u64> },
+    /// `hune restore -c <file> --uid <uid> [--version <n>]` (5.40), or `--alert <uid>` for an alert (22.20 item 7).
+    Restore { config: PathBuf, kind: DocKind, uid: String, version: Option<u64> },
 }
 
 /// The names of the commands of this module.
@@ -112,7 +115,8 @@ pub fn parse(name: &str, rest: &[OsString]) -> Result<StoreCommand, String> {
             StoreCommand::CopyStore { from: need(name, &m, "from")?.into(), to: need(name, &m, "to")?.into() }
         }
         "restore" => {
-            let m = parse_named(name, rest, &[("config", Value), ("uid", Value), ("version", Value)])?;
+            let m =
+                parse_named(name, rest, &[("config", Value), ("uid", Value), ("alert", Value), ("version", Value)])?;
             let version = match m.get("version").and_then(Clone::clone) {
                 None => None,
                 Some(v) => match v.parse::<u64>() {
@@ -120,7 +124,14 @@ pub fn parse(name: &str, rest: &[OsString]) -> Result<StoreCommand, String> {
                     _ => return Err(format!("{name}: --version must be a whole number from 1; value {v:?}")),
                 },
             };
-            StoreCommand::Restore { config: need(name, &m, "config")?.into(), uid: need(name, &m, "uid")?, version }
+            // The command line gives exactly one of `--uid` and `--alert` (22.20 item 7).
+            let (kind, uid) = match (m.contains_key("uid"), m.contains_key("alert")) {
+                (true, false) => (DocKind::Dashboard, need(name, &m, "uid")?),
+                (false, true) => (DocKind::Alert, need(name, &m, "alert")?),
+                (true, true) => return Err(format!("{name}: give --uid or --alert, not both")),
+                (false, false) => return Err(format!("{name}: the option --uid or --alert is necessary")),
+            };
+            StoreCommand::Restore { config: need(name, &m, "config")?.into(), kind, uid, version }
         }
         other => return Err(format!("unknown command {other:?}")),
     })
@@ -208,10 +219,13 @@ fn now() -> UtcMillis {
     UtcMillis::from_millis(ms)
 }
 
+/// Prints the counts of 5.37 item 9 and of 22.20 item 9.
 fn print_report(out: &mut dyn Write, r: &ImportReport) {
     let _ = writeln!(out, "folders: {}", r.folders);
     let _ = writeln!(out, "dashboards: {}", r.dashboards);
     let _ = writeln!(out, "versions: {}", r.versions);
+    let _ = writeln!(out, "alerts: {}", r.alerts);
+    let _ = writeln!(out, "alert_versions: {}", r.alert_versions);
 }
 
 fn fail(err: &mut dyn Write, message: impl std::fmt::Display) -> u8 {
@@ -282,40 +296,49 @@ async fn run_async(cmd: StoreCommand, env: &CapturedEnvironment, out: &mut dyn W
                 Err(e) => transfer_failed(err, &e),
             }
         }
-        StoreCommand::Restore { config, uid, version } => {
+        StoreCommand::Restore { config, kind, uid, version } => {
             let Some(loaded) = load(&config, env, err) else { return EXIT_CONFIG };
-            restore(&loaded, &config, &uid, version, out, err).await
+            restore(&loaded, &config, kind, &uid, version, out, err).await
         }
     }
 }
 
-/// `hune restore` (5.40).
+/// `hune restore` (5.40) of a dashboard, or of an alert (22.20 item 7).
 async fn restore(
     loaded: &config::LoadedConfig,
     config_path: &Path,
+    kind: DocKind,
     uid_text: &str,
     version: Option<u64>,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
     let uid = match Uid::parse(uid_text) {
-        Ok(u) => u,
+        Ok(u) => DocKey { kind, uid: u },
+        Err(e) if kind == DocKind::Alert => return fail(err, format!("--alert: {e}")),
         Err(e) => return fail(err, format!("--uid: {e}")),
     };
     let store = match open(&loaded.config.storage, false, config_path).await {
         Ok(s) => s,
         Err(e) => return fail(err, e),
     };
+    // Only the PostgreSQL store writes alerts: a volume gives `ReadOnly` for an alert (22.11, 22.20 item 7).
+    if kind == DocKind::Alert && matches!(store, AnyStore::Volume(_)) {
+        return fail(err, StoreError::ReadOnly);
+    }
     match store.get(&uid).await {
         Err(StoreError::NotFound) => {}
         Err(StoreError::Unavailable(e)) => return fail(err, format!("the store does not answer: {e}")),
+        Ok(_) | Err(_) if kind == DocKind::Alert => {
+            return fail(err, "the alert exists; restore a version in the page");
+        }
         Ok(_) | Err(_) => return fail(err, "the dashboard exists; restore a version in the editor"),
     }
     let number = match version {
         Some(n) => n,
         None => match highest_version_with_document(&store, &uid).await {
             Ok(Some(n)) => n,
-            Ok(None) => return fail(err, format!("the dashboard {uid} has no version with a document")),
+            Ok(None) => return fail(err, format!("the {kind} {} has no version with a document", uid.uid)),
             Err(e) => return fail(err, e),
         },
     };
@@ -332,7 +355,7 @@ async fn restore(
 }
 
 /// Finds the highest version of the uid that has a document (5.40, item 3).
-async fn highest_version_with_document(store: &AnyStore, uid: &Uid) -> Result<Option<u64>, StoreError> {
+async fn highest_version_with_document(store: &AnyStore, uid: &DocKey) -> Result<Option<u64>, StoreError> {
     let mut before = None;
     loop {
         let page = store.history(uid, before, hune_store::MAX_HISTORY_PAGE).await?;
@@ -421,11 +444,20 @@ mod tests {
         );
         assert_eq!(
             p("restore", &["-c", "/a", "--uid", "x", "--version", "7"]),
-            Ok(StoreCommand::Restore { config: "/a".into(), uid: "x".into(), version: Some(7) })
+            Ok(StoreCommand::Restore {
+                config: "/a".into(),
+                kind: DocKind::Dashboard,
+                uid: "x".into(),
+                version: Some(7)
+            })
         );
         assert_eq!(
             p("restore", &["-c", "/a", "--uid", "x"]),
-            Ok(StoreCommand::Restore { config: "/a".into(), uid: "x".into(), version: None })
+            Ok(StoreCommand::Restore { config: "/a".into(), kind: DocKind::Dashboard, uid: "x".into(), version: None })
+        );
+        assert_eq!(
+            p("restore", &["-c", "/a", "--alert", "x", "--version", "2"]),
+            Ok(StoreCommand::Restore { config: "/a".into(), kind: DocKind::Alert, uid: "x".into(), version: Some(2) })
         );
     }
 
@@ -447,6 +479,10 @@ mod tests {
             ("restore", &["-c", "/a", "--uid", "x", "--version", "0"]),
             ("restore", &["-c", "/a", "--uid", "x", "--version", "x"]),
             ("restore", &["-c", "/a", "--uid", "x", "--version", "01"]),
+            // Exactly one of --uid and --alert (22.20 item 7).
+            ("restore", &["-c", "/a", "--uid", "x", "--alert", "x"]),
+            ("restore", &["-c", "/a", "--version", "2"]),
+            ("restore", &["-c", "/a", "--alert", ""]),
         ];
         for (name, list) in cases {
             assert!(parse(name, &args(list)).is_err(), "{name} {list:?}");

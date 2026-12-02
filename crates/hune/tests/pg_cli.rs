@@ -458,7 +458,7 @@ fn pg_import_into_an_empty_database_makes_the_schema() {
     );
     assert_eq!((events[1]["from"].as_i64(), events[1]["to"].as_i64()), (Some(0), Some(3)));
     assert!(events[1]["ts"].as_str().unwrap().ends_with('Z'));
-    assert_eq!(report_of(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\n");
+    assert_eq!(report_of(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\nalerts: 0\nalert_versions: 0\n");
     env.admin(&db, FOUR_TABLES);
     assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "3,3");
     // The target is not empty now: the second import stops with 1, and the schema work reports `current`.
@@ -786,14 +786,14 @@ fn pg_copy_store_volume_to_postgres_to_volume_is_byte_equal() {
     // Volume to PostgreSQL: the target is empty and has no schema, so the copy makes it (the events come first).
     let out = copy(&cfg_a, &pg);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert_eq!(report_of(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\n");
+    assert_eq!(report_of(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\nalerts: 0\nalert_versions: 0\n");
     assert_eq!(names(&events_of_command(&out.stdout)), ["store.schema.plan", "store.schema.created"]);
     // PostgreSQL to a second volume.
     let c = empty_volume(&d, "c");
     let cfg_c = volume_config(&d, "c.hcl", &c);
     let out = copy(&pg, &cfg_c);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\n");
+    assert_eq!(text(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\nalerts: 0\nalert_versions: 0\n");
     let (before, after) = (tree(&a), tree(&c));
     assert_eq!(
         before.keys().collect::<Vec<_>>(),
@@ -841,7 +841,7 @@ fn pg_export_import_and_restore() {
     let export_dir = d.join("exported");
     let out = run_path("export", &pg1, &["--to", export_dir.to_str().unwrap()]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert_eq!(text(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\n");
+    assert_eq!(text(&out.stdout), "folders: 2\ndashboards: 2\nversions: 0\nalerts: 0\nalert_versions: 0\n");
     assert_same_tree(&want, &tree(&export_dir), "export");
     // Import into the empty store of a second database, and into a store that is not empty.
     let db2 = env.fresh_database("exim2");
