@@ -595,9 +595,9 @@ impl LockSession {
 
 // ------------------------------------------------------------------ one transaction
 
-/// The most rows of one statement of a batch of [`StateTx::apply`]. One statement of a batch holds the rows of one
-/// table, so a run of `MAX_SERIES_ROWS_FACTOR` x 10,000 series sends some tens of statements, and each one stays short
-/// under the `statement_timeout` of the lock session (5.23).
+/// `WRITE_BATCH_ROWS` (26.2): the most rows of one statement of a batch of [`StateTx::apply`]. One statement of a
+/// batch holds the rows of one table, so a run of `MAX_SERIES_ROWS_FACTOR` x 10,000 series sends some tens of
+/// statements, and each one stays short under the `statement_timeout` of the lock session (5.23).
 const WRITE_BATCH_ROWS: usize = 1_000;
 
 /// The key of the row of a write that [`StateTx::apply`] sends in a batch. Each variant is one kind of write.

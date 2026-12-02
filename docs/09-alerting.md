@@ -2430,6 +2430,7 @@ These values are constants, not keys. The budgets of a run are keys (29.4).
 | `MAX_SERIES_ROWS_FACTOR` | 4 | The bound of the series rows of one alert, in units of `alerting.max_series` (25.2 rule 9) |
 | `MAX_SERIES_KEY_BYTES` | 512 | The most bytes of one series key (24.6) |
 | `WRITE_RETRY` | 1 | The repeats of a state transaction that fails on a session that stays usable (26.12) |
+| `WRITE_BATCH_ROWS` | 1,000 rows | The most rows of one statement of a state transaction. The rows of one table that follow each other in the writes go in one statement (26.12). |
 | `RETENTION_PERIOD` | 60 s | The period of the retention task (26.9) |
 | `RETENTION_BATCH_ROWS` | 1,000 rows | The rows of one delete batch of a rule of 26.9, except the incidents |
 | `RETENTION_BATCH_INCIDENTS` | 100 incidents | The closed incidents of one delete batch, with their child rows |
@@ -2873,7 +2874,7 @@ One pod runs the alerts at one time. The leader is the pod that holds a session 
 
 ### 26.12 The write of one run
 
-The run ends first (24.1). Then one transaction at the level `READ COMMITTED` on the lock session holds all its writes, in the order of the steps below. The transaction holds no network call.
+The run ends first (24.1). Then one transaction at the level `READ COMMITTED` on the lock session holds all its writes, in the order of the steps below. The transaction holds no network call. The rows of one table that follow each other in this order go in one statement, with `WRITE_BATCH_ROWS` rows at most (26.2).
 
 1. `BEGIN`, then the fence statement (26.10 rule 11). Read the run row, the series rows of the alert, its open incidents (by `open_key`), their members and their pairs.
 2. Series: apply the machine of 25.2 and 25.3 to each series and to the incident member `run`, in byte order of the keys. Write the rows of `hune_alert_series`.
