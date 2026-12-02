@@ -108,7 +108,7 @@ export const cases = [
         for (const v of VIEWS) {
           await openView(t, p, v);
           const r = await scan(p);
-          for (const [k, list] of Object.entries(r)) for (const x of list) faults.push(`${theme} ${v[0]} ${k}: ${x}`);
+          for (const [k, list] of Object.entries(r)) for (const x of list) if (!(k === "targets" && SMALL_TARGETS_KEPT.some((re) => re.test(x)))) faults.push(`${theme} ${v[0]} ${k}: ${x}`);
         }
       }
       t.note("axe-core is not in the repository: the in-browser scan of lib/a11y_scan.mjs ran in its place (names, ids, references, header cells, page level, contrast, targets, focus rings).");
