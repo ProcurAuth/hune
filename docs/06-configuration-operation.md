@@ -115,8 +115,7 @@ These keys accept the indirection:
 | `clickhouse "<id>".password` | E, F | yes |
 | `postgres "<id>".user` | V, E, F | no |
 | `postgres "<id>".password` | E, F | yes |
-| `mongodb "<id>".user` | V, E, F | no |
-| `mongodb "<id>".password` | E, F | yes |
+| `mongodb "<id>".uri` | V, E, F | no; a value in the file holds no secret (13.13) |
 | `kafka "<id>".user` | V, E, F | no |
 | `kafka "<id>".password` | E, F | yes |
 | `prometheus "<id>".user` | V, E, F | no |
@@ -135,6 +134,8 @@ These keys accept the indirection:
 | `channel "<name>".password` | E, F | yes |
 
 Each other key accepts only the form V.
+
+The key `mongodb "<id>".uri` is not a secret, but its value can hold one: a password, or an option of a credential. 13.13 refuses such a value in the file, and `print-config`, the start log and each error hide the secret parts (13.20).
 
 ### 13.6 Paths
 
@@ -169,7 +170,6 @@ Each other key accepts only the form V.
 | `redis "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
 | `clickhouse "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
-| `mongodb "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `prometheus "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
 | `mysql "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
@@ -380,25 +380,16 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12b Key table: mongodb
 
-The block `mongodb "<id>"` declares one MongoDB server or one replica set for panel queries (section 8b). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. The keys `host` and `port` apply to the topology `direct`, and the keys `hosts` and `replica_set` apply to the topology `replica_set`. No key sets a connection string, a mechanism, a read concern or a write concern, and no key permits the scheme `mongodb+srv`.
+The block `mongodb "<id>"` declares one MongoDB deployment for panel queries (section 8b): a server, a replica set, `mongos` hosts or a load balancer. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. The key `uri` is the only key of the connection: it gives the hosts, TLS and the login (8b.4). No other key sets a host, a mechanism, a read concern or a write concern.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
 | `mongodb "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Events"` |
-| `mongodb "<id>".topology` | `"direct"` or `"replica_set"`. `direct`: one host, no discovery. `replica_set`: the complete list of the members (8b.4). | no | V | always | never | `"direct"` |
-| `mongodb "<id>".host` | A DNS name of 1 to 253 bytes, or an IP address. No Unix socket path. The one host that Hune connects to (8b.4). | no | V | `topology = "direct"` | `topology = "replica_set"` | `"hune-mongo-ro"` |
-| `mongodb "<id>".port` | Integer, 1 to 65535. | no | V | `topology = "direct"` | `topology = "replica_set"` | `27017` |
-| `mongodb "<id>".hosts` | List of 2 to 7 texts. Each text has 1 to 262 bytes, with no blank and no control character, and has the form `host:port`. The members of the replica set, all of them (8b.4). | no | V | `topology = "replica_set"` | `topology = "direct"` | `["mongo-0:27017", "mongo-1:27017", "mongo-2:27017"]` |
-| `mongodb "<id>".replica_set` | Text that matches `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`. The name of the replica set. | no | V | `topology = "replica_set"` | `topology = "direct"` | `"rs0"` |
-| `mongodb "<id>".user` | Text of 1 to 128 bytes, no control character. The read-only user of 8b.13. | no | V, E, F | always | never | `user_file = "/run/secrets/mongodb-events/username"` |
-| `mongodb "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/mongodb-events/password"` |
-| `mongodb "<id>".auth_database` | Text that matches `^[A-Za-z0-9_-]{1,63}$`. The database that holds the user. | no | V | always | never | `"admin"` |
+| `mongodb "<id>".uri` | A MongoDB connection string of 1 to 4096 bytes, with no blank and no control character. The parser of the driver reads it at start, and the rules of 13.13 apply (8b.4). A value in the file holds no password and no option of a credential. | no | V, E, F | always | never | `uri_file = "/run/secrets/mongodb-events/uri"` |
 | `mongodb "<id>".databases` | List of 1 to 8 texts. Each text matches `^[A-Za-z0-9_-]{1,63}$`, and is not `admin`, `local` or `config`. The databases that a query can read (7.33). | no | V | always | never | `["analytics"]` |
 | `mongodb "<id>".collections` | List of 1 to 64 texts. Each text matches `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$` and does not start with `system.`. The collections that a query can name (7.33). | no | V | always | never | `["node_load", "node_events"]` |
-| `mongodb "<id>".read_preference` | `"primary"`, `"primaryPreferred"`, `"secondary"`, `"secondaryPreferred"` or `"nearest"`. The read preference of each command (8b.5). | no | V | always | never | `"secondaryPreferred"` |
-| `mongodb "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
-| `mongodb "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mongodb-events-ca/ca.crt"` |
-| `mongodb "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and server selection (8b.4). | no | V | always | never | `"5s"` |
+| `mongodb "<id>".read_preference` | `"primary"`, `"primaryPreferred"`, `"secondary"`, `"secondaryPreferred"` or `"nearest"`. The read preference of each command (8b.5). The URI cannot set it (8b.4). | no | V | always | never | `"secondaryPreferred"` |
+| `mongodb "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI have this value or are absent (C28). | no | V | always | never | `"5s"` |
 | `mongodb "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8b). | no | V | always | never | `"1m"` |
 | `mongodb "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
 | `mongodb "<id>".max_result_bytes` | Size, 1048576 to 1073741824. | no | V | always | never | `33554432` |
@@ -407,23 +398,17 @@ The block `mongodb "<id>"` declares one MongoDB server or one replica set for pa
 | `mongodb "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `mongodb "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the eight keys of 13.2, rule 7, have a default value. The keys `read_preference`, `collections` and `topology` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mongodb` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
+Only the eight keys of 13.2, rule 7, have a default value. The keys `uri`, `read_preference` and `collections` have no default. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `mongodb` block, so `print-reference` writes none. The generated reference gets its rows for this block from the key table in the code, as for the other blocks.
 
 An example block, with the keys in the order of the table:
 
 ```hcl
 mongodb "events" {
   label                      = "Events"
-  topology                   = "direct"
-  host                       = "hune-mongo-ro"
-  port                       = 27017
-  user_file                  = "/run/secrets/mongodb-events/username"
-  password_file              = "/run/secrets/mongodb-events/password"
-  auth_database              = "admin"
+  uri_file                   = "/run/secrets/mongodb-events/uri"
   databases                  = ["analytics"]
   collections                = ["node_load", "node_events"]
   read_preference            = "secondaryPreferred"
-  tls_mode                   = "verify-full"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -432,14 +417,24 @@ mongodb "events" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/mongodb-events-ca/ca.crt"
-  }
 }
 ```
 
-This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of the server MUST hold the name `hune-mongo-ro` (8b.4).
+The file `/run/secrets/mongodb-events/uri` holds one line with the password of the user:
+
+```text
+mongodb://hune_ro:<password>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt
+```
+
+This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of the server MUST hold the name `hune-mongo-ro` in its subjectAltName (8b.4).
+
+A second example has a client certificate and the login MONGODB-X509. The URI holds no password, so the file can hold it as a value. With `connect_timeout = "5s"`, the option `serverSelectionTimeoutMS=5000` passes the check C28:
+
+```hcl
+  uri = "mongodb://mongo-1.example.org:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt&tlsCertificateKeyFile=/run/secrets/mongodb-events/client.pem&directConnection=true&serverSelectionTimeoutMS=5000"
+```
+
+When the certificate of the server has its name only in the Common Name, the name check fails (8b.4). The option `tlsInsecure=true` then lets the link start, with no check of the certificate. The block then gives the warning W16 at each start.
 
 ### 13.12c Key table: geomap
 
@@ -739,7 +734,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 | Value | Check |
 |---|---|
-| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, `mongodb "<id>".tls.ca_file`, `kafka "<id>".tls.ca_file`, `prometheus "<id>".tls.ca_file`, `mysql "<id>".tls.ca_file`, `redis "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
+| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, the file of the option `tlsCAFile` of `mongodb "<id>".uri`, `kafka "<id>".tls.ca_file`, `prometheus "<id>".tls.ca_file`, `mysql "<id>".tls.ca_file`, `redis "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
 | The label of a `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` or `redis` block | `^[a-z0-9][a-z0-9-]{0,39}$`. |
@@ -747,8 +742,9 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `postgres "<id>".host` | A DNS name or an IP address. A text that starts with `/` is refused, so no key can name a Unix socket. |
 | `mysql "<id>".database` | `^[A-Za-z0-9_]{1,64}$`. A bad text gives `expected a text that matches ^[A-Za-z0-9_]{1,64}$, found "x"`. |
 | `mysql "<id>".host` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket or a connection string. |
-| `mongodb "<id>".host`, and each item of `mongodb "<id>".hosts` | A DNS name or an IP address. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused, so no key can name a Unix socket, a connection string or the scheme `mongodb+srv`. An item of `hosts` is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. A port with a leading zero is refused. |
-| `mongodb "<id>".hosts`, `databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. A host name is compared without regard to case. Two items of `hosts` are equal when their hosts are equal and their ports are equal. Two IP addresses are equal when they have the same value. |
+| `mongodb "<id>".uri` | These checks run in this order, and the first failure stops them. (1) A value in the file holds no secret: no password after a `:` in the user information, and no option `tlsCertificateKeyFilePassword`, `proxyPassword` or `authMechanismProperties`. The error is ``expected a URI with no secret in clear text; give it with `uri_file` or `uri_env`, found a password in the user information (value hidden)``, with the name of the option for an option. (2) The parser of the driver accepts the URI (8b.4). The error is ``expected a MongoDB connection string that the driver accepts, found "<URI>": <message of the driver>``. (3) The scheme is `mongodb`. (4) No option of the refused list of 8b.4. The error is ``expected a URI with no option `appName`, found "<URI>": Hune sets the name of the application (8b.11)``. (5) The mechanism is not MONGODB-OIDC or MONGODB-CR. (6) A login: a user name, or `authMechanism=MONGODB-X509`. (7) The paths of `tlsCAFile` and `tlsCertificateKeyFile`, and the path of a Unix socket, are absolute. Each `<URI>` of a message has its secret parts hidden (13.20). |
+| The file of the option `tlsCertificateKeyFile` of `mongodb "<id>".uri` | A regular file of 1 MiB at most. It holds 1 to 64 PEM blocks `CERTIFICATE` and exactly one PEM block of a private key with no password: `PRIVATE KEY`, `RSA PRIVATE KEY` or `EC PRIVATE KEY`. Other text outside the blocks stops the start. Each certificate parses as an X.509 certificate, and `rustls` accepts the certificates and the key as a client identity. A block `ENCRYPTED PRIVATE KEY` gives ``the key file <path> is not valid: a PEM block that is not a certificate or a private key with no password at line <n>``. |
+| `mongodb "<id>".databases`, `collections` | A list holds no duplicate item. A comparison of names is exact and case-sensitive. |
 | Each item of `kafka "<id>".brokers` | `host:port`. The host is a DNS name or an IP address, with an IPv6 address in brackets, and the port is from 1 to 65535 with no leading zero. A text that starts with `/`, or that holds `://`, `@`, `?` or a blank, is refused. |
 | `kafka "<id>".brokers`, `topics`, `groups` | A list holds no duplicate item. Two items of `brokers` are equal when their hosts are equal without regard to case and their ports are equal. A topic and a group compare exactly and case-sensitively. |
 | Each item of `kafka "<id>".topics` | `^[A-Za-z0-9._-]{1,249}$`, not `.` and not `..`. An item that starts with `__` is refused: it names an internal topic, for example `__consumer_offsets`. The error is `expected a topic that does not start with "__", found "__consumer_offsets"`. The item `.` or `..` gives `expected a topic that is not "." or "..", found "."`. |
@@ -779,7 +775,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | An address of `from` and of `to` | One `@`, and 3 to 254 bytes of printable ASCII with no space and none of `< > , ; : " \ ( ) [ ]`. The part after `@` is a DNS name of the rule of `smtp_host`. No display name. |
 | `channel "<name>".to` | A list holds no item twice. The comparison is exact. The error is `expected a list with no repeated item, found "<value>" more than once`. |
 
-Stage 2 gives these messages for a list of a `mongodb`, a `kafka` or a `redis` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`. The error of stage 1 for `hosts` is `expected a list of 2 to 7 texts, each of 1 to 262 bytes with no space and no control character, found <value>`.
+Stage 2 gives these messages for a list of a `mongodb`, a `kafka` or a `redis` block. A bad item gives `expected an item that matches <rule>, found "x"`. A repeated item gives `expected a list with no repeated item, found "x" more than once`.
 
 The values that come from E and F get the same checks after Hune reads them. These checks are stage 2 of 13.19, so
 `check-config`, `print-config` and `serve` find the same errors.
@@ -844,12 +840,11 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C19 | `access.mode`, `postgres "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
 | C20 | `postgres "<id>".user`, `storage.postgres.user` | When the block `storage.postgres` exists and the host and the port of the source equal those of `storage.postgres`, the two users differ. | ``postgres "metrics".user, storage.postgres.user: `postgres "metrics".user` ("app") equals `storage.postgres.user` on the same host and port; a source needs its own read-only role`` |
 | C21 | none | The check is removed. The number C21 is not used again. C36 holds the rule for a file with no primary store. | none |
-| C22 | `mongodb "<id>".tls_mode`, `mongodb "<id>".tls` | The block `tls` exists only with `verify-full`. | ``mongodb "x".tls: missing block; expected when `mongodb "x".tls_mode` is "verify-full"`` and ``mongodb "x".tls: not permitted when `mongodb "x".tls_mode` is "disable"; the key is only for `mongodb "x".tls_mode` = "verify-full"``. |
 | C23 | `server.max_result_memory_bytes`, `mongodb "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, mongodb "events".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `mongodb "events".max_result_bytes` (33554432)`` |
 | C24 | `mongodb "<id>".max_concurrent_per_subject`, `mongodb "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``mongodb "events".max_concurrent_per_subject, mongodb "events".max_concurrent: `mongodb "events".max_concurrent_per_subject` (20) is more than `mongodb "events".max_concurrent` (16)`` |
 | C25 | `access.mode`, `mongodb "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C26 | `mongodb "<id>".topology`, `host`, `port`, `hosts`, `replica_set` | The keys `host` and `port` exist only with `direct`. The keys `hosts` and `replica_set` exist only with `replica_set`. | The mode errors of the engine, with the mode key `mongodb "<id>".topology`. |
-| C27 | `mongodb "<id>".databases`, `mongodb "<id>".auth_database` | The list `databases` holds none of `admin`, `local` and `config`. The key `auth_database` can be `admin`. | ``mongodb "events".databases: expected a name that is not "admin", "local" or "config", found "admin" (line <n>)`` |
+| C27 | `mongodb "<id>".databases` | The list `databases` holds none of `admin`, `local` and `config`. | ``mongodb "events".databases: expected a name that is not "admin", "local" or "config", found "admin" (line <n>)`` |
+| C28 | `mongodb "<id>".uri`, `mongodb "<id>".connect_timeout` | The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have the value of `connect_timeout` in milliseconds. Hune sets both options to `connect_timeout` (8b.4), so another value contradicts the key. | ``mongodb "events".uri, mongodb "events".connect_timeout: the option `serverSelectionTimeoutMS` of `mongodb "events".uri` (30000) differs from `mongodb "events".connect_timeout` ("5s"); give the same time or remove the option`` |
 | C28 | `server.repeat_max_per_panel`, `server.repeat_max_per_dashboard` | The limit of a panel is at most the limit of the dashboard. An absent key counts with its default. | ``server.repeat_max_per_panel, server.repeat_max_per_dashboard: `server.repeat_max_per_panel` (30) is more than `server.repeat_max_per_dashboard` (20): a repeat of one panel or one section cannot have more copies than the dashboard`` |
 | C29 | `server.repeat_max_per_section`, `server.repeat_max_per_dashboard` | The limit of a section is at most the limit of the dashboard. An absent key counts with its default. | The message of C28 with `server.repeat_max_per_section`. |
 | C30 | `storage.volume "<id>".title`, `storage.postgres.title`, `primary` | A store that is not the primary store has a `title`. The primary store has none. | ``storage.volume "main".title, storage.volume "main".primary: `storage.volume "main".title` is necessary: the store is read-only and the title is the name of its root folder`` and ``... `storage.volume "main".title` ("Main") is not permitted on the primary store; the primary store shows at the root of the page`` |
@@ -901,9 +896,9 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 | C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
 
-The checks C26 and C27 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users.
+The checks C27 and C28 are in stage 3 of 13.19. The checks C90 to C96 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C37 and C102 are the exceptions: they use the effective values of the two users. C28 is an exception too: it uses the effective value of `uri`, and a read mode that does not read it skips the check.
 
-A key that the topology needs and that the block lacks gives `missing attribute; expected <type and range>`, with the line of the block. A key of the other topology gives the mode error, with the line of the key. C27 gives one error for each refused name, with the line of the key `databases`.
+C27 gives one error for each refused name, with the line of the key `databases`.
 
 The checks C17, C20, C23 and C37 need the values of `user`, `password` and the memory budget. C20 and C37 skip a read mode that does not read the values of `user` (13.18). The check C38 uses the values of the file only, and no read mode skips it.
 
@@ -933,7 +928,7 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W5a | `storage.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `storage.postgres.owner.host` | `storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address.` |
 | W6 | `telemetry.otlp_endpoint` with the scheme `http` and a host that is not a loopback address | `telemetry.otlp_endpoint` | `telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.` |
 | W7 | `postgres "<id>".sslmode = "disable"` and a host that is not a loopback address | `postgres "<id>".sslmode` | `postgres "<id>".sslmode is disable for a host that is not a loopback address.` |
-| W8 | `mongodb "<id>".tls_mode = "disable"` and a host that is not a loopback address. In the topology `replica_set`, one such host in `hosts` is enough. | `mongodb "<id>".tls_mode` | `mongodb "<id>".tls_mode is disable for a host that is not a loopback address.` |
+| W8 | The URI of a `mongodb` block has no TLS, and a host of the URI is not a loopback address or a Unix socket. A URI has no TLS when it has no option of TLS, or when it has `tls=false` or `ssl=false`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has no TLS for a host that is not a loopback address.` |
 | W9 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
 | W10 | `kafka "<id>".tls_mode = "disable"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".tls_mode` | `kafka "<id>".tls_mode is disable for a host that is not a loopback address.` |
 | W11 | `kafka "<id>".sasl_mechanism = "none"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".sasl_mechanism` | `kafka "<id>".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user.` |
@@ -941,6 +936,7 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 | W13 | `prometheus "<id>".flags_check = "none"` | `prometheus "<id>".flags_check` | `prometheus "<id>".flags_check is none: the probe does not check the write routes of the server; the network must guard them (8d.12).` |
 | W14 | `prometheus "<id>".auth = "none"` and a host that is not a loopback address | `prometheus "<id>".auth` | `prometheus "<id>".auth is none for a host that is not a loopback address: the server sees no credential.` |
 | W15 | `mysql "<id>".tls_mode = "disable"` and a `host` that is not a loopback address | `mysql "<id>".tls_mode` | `mysql "<id>".tls_mode is disable for a host that is not a loopback address.` |
+| W16 | The URI of a `mongodb` block has `tlsInsecure=true` or `tlsAllowInvalidCertificates=true`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has tlsInsecure=true: Hune does not check the certificate and the host name of the server, so a person in the middle can read and change the link.` The message names the option of the URI. |
 | W18 | `redis "<id>".account_check = "none"` | `redis "<id>".account_check` | `redis "<id>".account_check is none: the probe does not check that the account only reads.` |
 | W19 | `redis "<id>".tls_mode = "disable"` and a host that is not a loopback address | `redis "<id>".tls_mode` | `redis "<id>".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text.` |
 | W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | With a primary store: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` With `storage.read_only = true`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel.` |
@@ -1186,7 +1182,7 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 |---|---|---|---|
 | `serve` | yes | all | Start checks of the store and of the listeners, and the role check of 12.13 (14.12). |
 | `check-config` | yes | all | None (13.19). |
-| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read and the check of each CA file | Reads each volume read-only and runs the start checks of its files (13.19a). |
+| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read, the check of each CA file and the check of the files of a `mongodb` URI | Reads each volume read-only and runs the start checks of its files (13.19a). |
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
 | `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
@@ -1197,6 +1193,8 @@ These subcommands skip each check of 13.13 for the blocks that they do not use, 
 `clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
 never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
+
+The files of the options `tlsCAFile` and `tlsCertificateKeyFile` of a `mongodb` URI follow the rule of a CA file. Each subcommand that reads the URI and checks its block reads them, except `check-files`.
 
 `check-files` never contacts a network and never binds a port. It opens each volume read-only and writes nothing in it (13.19a).
 
@@ -1363,21 +1361,16 @@ postgres "metrics".queue_wait = "5s"  # file
 postgres "metrics".max_concurrent_per_subject = 6  # file
 ```
 
-Lines of the output for a `mongodb` block, for the example of 13.12b. A list shows in brackets, as in 13.20:
+Lines of the output for a `mongodb` block, for the example of 13.12b. A list shows in brackets, as in 13.20.
+
+The value of `mongodb "<id>".uri` shows with its secret parts hidden, for each form. The password after the `:` of the user information becomes `<hidden>`. So does the value of each option `tlsCertificateKeyFilePassword`, `proxyPassword` and `authMechanismProperties`. A text with no `://` becomes `<hidden>` in full. The start log and each error of the URI show the same text. No answer of the API holds the URI.
 
 ```text
 mongodb "events".label = "Events"  # file
-mongodb "events".topology = "direct"  # file
-mongodb "events".host = "hune-mongo-ro"  # file
-mongodb "events".port = 27017  # file
-mongodb "events".user = "hune_ro"  # file:/run/secrets/mongodb-events/username
-mongodb "events".password = <hidden>  # file:/run/secrets/mongodb-events/password
-mongodb "events".auth_database = "admin"  # file
+mongodb "events".uri = "mongodb://hune_ro:<hidden>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt"  # file:/run/secrets/mongodb-events/uri
 mongodb "events".databases = ["analytics"]  # file
 mongodb "events".collections = ["node_load", "node_events"]  # file
 mongodb "events".read_preference = "secondaryPreferred"  # file
-mongodb "events".tls_mode = "verify-full"  # file
-mongodb "events".tls.ca_file = "/run/secrets/mongodb-events-ca/ca.crt"  # file
 mongodb "events".connect_timeout = "5s"  # file
 mongodb "events".max_execution_time = "1m"  # file
 mongodb "events".max_result_rows = 100000  # file
@@ -1595,7 +1588,7 @@ Each part has these steps:
 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower case forms | `http://127.0.0.3:3128`, `*` | The proxy gets no connection. | 1, 2, 4 |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR` | `/nonexistent` | The TLS links to ClickHouse (part 1), to the PDP (part 2) and to the channel (part 4) succeed. They use the CA files of the configuration. | 1, 2, 4 |
 | `PGHOST`, `PGPASSWORD`, `PGSSLMODE`, `PGOPTIONS`, `PGSERVICE`, `PGPASSFILE`, `PGSSLROOTCERT` | `127.0.0.4`, `wrong`, `disable`, `-c default_transaction_read_only=off`, `x`, `/nonexistent`, `/nonexistent` | No effect on a PostgreSQL run of the same test. No effect on a `postgres` source from the milestone PG: it connects to its own `host`, and its session keeps `default_transaction_read_only = on` (8a.4). | 1 |
-| `MONGODB_URI`, `MONGODB_HOST`, `MONGODB_USER`, `MONGODB_PASSWORD`, `MONGODB_TLS`, `MONGODB_AUTH_MECHANISM`, `MONGODB_READ_PREFERENCE`, `MONGOSH_HOME` | `mongodb://127.0.0.4:27017/?tls=false&authMechanism=PLAIN`, `127.0.0.4`, `wrong`, `wrong`, `false`, `PLAIN`, `primary`, `/nonexistent` | No effect on a `mongodb` source from the milestone MMG: it connects to its own `host`, with TLS and SCRAM-SHA-256 (8b.4). | 1 |
+| `MONGODB_URI`, `MONGODB_HOST`, `MONGODB_USER`, `MONGODB_PASSWORD`, `MONGODB_TLS`, `MONGODB_AUTH_MECHANISM`, `MONGODB_READ_PREFERENCE`, `MONGOSH_HOME` | `mongodb://127.0.0.4:27017/?tls=false&authMechanism=PLAIN`, `127.0.0.4`, `wrong`, `wrong`, `false`, `PLAIN`, `primary`, `/nonexistent` | No effect on a `mongodb` source: it connects with the `uri` of its block only (8b.4). | 1 |
 | `KAFKA_OPTS`, `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SASL_JAAS_CONFIG`, `KAFKA_HEAP_OPTS`, `RPK_BROKERS`, `RPK_USER`, `RPK_PASS`, `RPK_TLS_ENABLED`, `REDPANDA_BROKERS` | `-Djava.security.auth.login.config=/nonexistent`, `127.0.0.4:9092`, `wrong`, `-Xmx1m`, `127.0.0.4:9092`, `wrong`, `wrong`, `false`, `127.0.0.4:9092` | No effect on a `kafka` source: it connects to its own `brokers`, with its own TLS and its own SASL mechanism (8c.4). | 1 |
 | `MYSQL_PWD`, `MYSQL_HOST`, `MYSQL_TCP_PORT`, `MYSQL_UNIX_PORT`, `MYSQL_TEST_LOGIN_FILE`, `MARIADB_HOST` | `wrong`, `127.0.0.4`, `1`, `/nonexistent`, `/nonexistent`, `127.0.0.4` | No effect on a `mysql` source: it connects to its own `host` and `port`, with its own TLS and its own plugin (8e.4). | 1 |
 | `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDISCLI_AUTH`, `VALKEYCLI_AUTH` | `redis://127.0.0.4:6379`, `127.0.0.4`, `6380`, `wrong`, `wrong`, `wrong` | No effect on a `redis` source: it connects to its own `host` and `port`, with its own TLS and its own login (8f.4). | 1 |

@@ -51,6 +51,36 @@ Each source has keys for the time, the rows, the bytes, the size of a query and 
 
 SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds. The leader of the alerts starts no run and no message after the signal, and it releases its lock.
 
+## A MongoDB source
+
+A block `mongodb "<id>"` reads from MongoDB. Its URI gives the hosts, TLS and the login. The user of the URI is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8b.4, 8b.12 and 8b.13 of the specification have the full rules.
+
+Hune supports MongoDB 7.0 and newer releases. The user MUST be a dedicated user with the built-in role `read` on each database of `databases`, and no other role. The login is SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 or PLAIN over TLS.
+
+Commands in `mongosh`, as the owner of the database, for a user with a password:
+
+```js
+db.getSiblingDB("admin").createUser({
+  user: "hune_ro",
+  pwd: passwordPrompt(),
+  mechanisms: ["SCRAM-SHA-256"],
+  roles: [ { role: "read", db: "analytics" } ]
+})
+```
+
+For MONGODB-X509, the user lives in `$external`. Its name is the subject of the client certificate, in the form of RFC 2253:
+
+```js
+db.getSiblingDB("$external").runCommand({
+  createUser: "CN=hune-ro,OU=dashboards,O=example",
+  roles: [ { role: "read", db: "analytics" } ]
+})
+```
+
+The probe runs at start and then every 30 s. It reads the user, the roles and the privileges with `connectionStatus`, and it refuses a user that can do more than read. With MONGODB-X509, the probe checks the user that the server took from the certificate. With a replica set, the probe also refuses a set that announces a host that the URI does not list.
+
+A certificate of the server that has its name only in the Common Name fails the name check. The state is then `misconfigured`, and the log line `source.misconfigured` tells the reason. Get a certificate with the name in its subjectAltName. As a last choice, `tlsInsecure=true` in the URI turns the check off. Hune then writes a warning at each start, because a person in the middle can read the link.
+
 ## A Kafka or Redpanda source
 
 A block `kafka "<id>"` reads from Apache Kafka or from Redpanda. The account of the block is the real boundary. [Configuration](CONFIGURATION.md) shows the block. Sections 8c.13 and 8c.14 of the specification have the full rules.

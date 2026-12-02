@@ -19,6 +19,14 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - The body of `/readyz` has the member `alerting`: `off`, `leader`, `follower` or `paused`. It never changes the status (26.16). When the module is on, `/metrics` has the metrics `hune_alert_*` (26.20).
 - The command `hune check-files --config <path>` checks the files of each volume with the checks of the start, before a deploy (13.19a). It writes each fault of each file on one line, and the exit code is 1 when it finds a fault. It reads no secret and no CA file, writes nothing and uses no network.
 
+### Changed
+
+- `BREAKING:` A block `mongodb "<id>"` connects with one MongoDB connection string in the key `uri`, with the forms `uri`, `uri_env` and `uri_file` (8b.4, 13.12b). The keys `topology`, `host`, `port`, `hosts`, `replica_set`, `user`, `password`, `auth_database` and `tls_mode`, and the block `tls`, are removed. Each of them now stops the start as an unknown key. Before the update, write the hosts, the login and the TLS options in one URI. Then give the URI with `uri_file`.
+- A URI with a password or an option of a credential comes only from `uri_env` or `uri_file`. `print-config`, the start log and each error show the URI with these parts hidden (13.13, 13.20).
+- The driver reads the URI at start. Hune refuses the options that it sets itself, for example `appName`, `readPreference` and `retryReads`, and the scheme `mongodb+srv` (8b.4).
+- A MongoDB source accepts the login MONGODB-X509 with a client certificate in `tlsCertificateKeyFile`, and SCRAM-SHA-1 and PLAIN. The start checks the files of `tlsCAFile` and `tlsCertificateKeyFile` (13.13).
+- The option `tlsInsecure=true` of a URI gives the new warning W16 at each start (13.15). The check C28 refuses a URI timeout that differs from `connect_timeout` (13.14).
+
 ## 0.6.2 - 2026-12-02
 
 This release fixes the findings of an audit of the interface of 0.6.1: accessibility, small screens, print, forced colours and the style sheets. The treemap also takes the look of the size map of ClickHouse Dash. The update needs no change of the configuration file and no change of a document.

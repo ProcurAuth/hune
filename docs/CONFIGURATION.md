@@ -100,6 +100,53 @@ alerting { enabled = false }
 
 The block `alerting` is always in the file. Run `hune print-reference --format hcl --profile local` or `--profile distributed` to get a complete file with each key.
 
+## A MongoDB source
+
+A block `mongodb "<id>"` reads from one MongoDB server, a replica set, `mongos` servers or a load balancer. The key `uri` holds one MongoDB connection string. It gives the hosts, TLS and the login. Hune only reads. It never writes data and never runs code on the server.
+
+```hcl
+mongodb "events" {
+  label                      = "Events"
+  uri_file                   = "/run/secrets/mongodb-events/uri"
+  databases                  = ["analytics"]
+  collections                = ["node_load", "node_events"]
+  read_preference            = "secondaryPreferred"
+  connect_timeout            = "5s"
+  max_execution_time         = "1m"
+  max_result_rows            = 100000
+  max_result_bytes           = 33554432
+  max_query_size             = 1048576
+  max_concurrent             = 16
+  queue_wait                 = "5s"
+  max_concurrent_per_subject = 6
+}
+```
+
+The file `/run/secrets/mongodb-events/uri` holds one line, for example `mongodb://hune_ro:<password>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt`.
+
+These rules apply to the block:
+
+- `uri` has the forms `uri`, `uri_env` and `uri_file`. Give exactly one of them.
+- A URI with a password, or with an option of a credential, is a secret. Give it with `uri_env` or `uri_file`. A value in the file with a secret stops the start.
+- `print-config`, the start log and each error show the URI with the password hidden: `mongodb://hune_ro:<hidden>@...`.
+- The driver of Hune reads the URI at start. A URI that it refuses stops the start, with the message of the driver.
+- Hune refuses the options that it sets itself: `appName`, the read preference, the read concern, the write concern, the retries and the size of the pool. The key `read_preference` sets the read preference of each command.
+- `connectTimeoutMS` and `serverSelectionTimeoutMS` are optional. When the URI has them, they have the value of `connect_timeout` in milliseconds.
+- The URI gives a login: a user name, or `authMechanism=MONGODB-X509` with a client certificate in `tlsCertificateKeyFile`.
+- The paths of `tlsCAFile` and `tlsCertificateKeyFile` are absolute. Hune checks the two files at start.
+- `tlsInsecure=true` turns off the check of the certificate of the server. Hune accepts it and gives a warning at each start.
+- The scheme `mongodb+srv` is not supported. Give the hosts in the URI.
+- `databases` and `collections` list what a query can read. `max_concurrent_per_subject` needs `access.mode = "authzen"`, and it is at most `max_concurrent`.
+- No key of the block has a default.
+
+An example for a server with a client certificate and the login MONGODB-X509. The URI holds no password, so the file can hold it as a value:
+
+```hcl
+  uri = "mongodb://mongo-1.example.org:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt&tlsCertificateKeyFile=/run/secrets/mongodb-events/client.pem&directConnection=true&serverSelectionTimeoutMS=5000"
+```
+
+The file `client.pem` holds the client certificate and its private key, with no password. The user of the certificate lives in the database `$external`, with the role `read` on the databases of the block. The account of the block is the real boundary. Section 8b.13 of the [specification](SPECIFICATION.md) gives its contract.
+
 ## A Kafka source
 
 A block `kafka "<id>"` declares one Apache Kafka cluster or one Redpanda cluster. Both use the same kind. Hune only reads from the listed topics and groups. It never produces a record, commits an offset or changes a topic.
