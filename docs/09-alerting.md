@@ -4042,7 +4042,7 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".smtp_port` | Integer, 1 to 65535. | no | V | the type is `"email"` | the type is another | `465` |
 | `channel "<name>".tls` | `"implicit"` or `"starttls"`. `implicit` starts TLS at the connection. `starttls` starts TLS after the greeting, and refuses the send when the server does not offer it. No mode sends in clear text. | no | V | the type is `"email"` | the type is another | `"implicit"` |
 | `channel "<name>".user` (type `email`) | Text of 1 to 256 bytes, no control character. The login of the SMTP account. | no | V, E, F | the type is `"email"` | the type is another | `"alerts@example.org"` |
-| `channel "<name>".password` | Text of 1 to 1024 bytes. The password of the SMTP account. | yes | E, F | the type is `"email"` | the type is another | `password_file = "/run/secrets/smtp/password"` |
+| `channel "<name>".password` | Text of 1 to 1024 bytes, no control character. The password of the SMTP account. | yes | E, F | the type is `"email"` | the type is another | `password_file = "/run/secrets/smtp/password"` |
 | `channel "<name>".from` | An address of 3 to 254 bytes (29.7). The sender. | no | V | the type is `"email"` | the type is another | `"alerts@example.org"` |
 | `channel "<name>".to` | List of 1 to 16 addresses (29.7), with no repeated item. The recipients. | no | V | the type is `"email"` | the type is another | `["oncall@example.org"]` |
 
