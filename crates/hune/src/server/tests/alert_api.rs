@@ -316,7 +316,11 @@ struct Failing;
 impl TestSender for Failing {
     fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
         Box::pin(async {
-            TestOutcome::Failed { class: "status".to_owned(), status: Some(403), remote_code: Some("forbidden_group".to_owned()) }
+            TestOutcome::Failed {
+                class: "status".to_owned(),
+                status: Some(403),
+                remote_code: Some("forbidden_group".to_owned()),
+            }
         })
     }
 }
