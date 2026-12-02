@@ -3,8 +3,9 @@
 // Browser suite of 16.10, against the real server and a real ClickHouse.
 // Use: node tests/browser/run.mjs [--only B01,B05] [--keep-going]
 //
-// The runner starts a ClickHouse container, three servers (editing, no editing, base path),
-// one Chrome, and runs the cases. It stops all of them on every path.
+// The runner starts a ClickHouse container, two servers (editing, no editing), a third server behind the strip proxy
+// under two prefixes when a case asks for it (lib/prefix.mjs), one Chrome, and runs the cases. It stops all of them on
+// every path.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,6 +16,7 @@ if (BROWSER !== "chrome" && BROWSER !== "firefox") throw new Error(`HUNE_BROWSER
 const { Browser } = await import(BROWSER === "firefox" ? "./lib/bidi.mjs" : "./lib/cdp.mjs");
 import { procurauthTools, startAuthzen } from "./lib/authzen.mjs";
 import { WORK, ROOT, api, SEED_FROM, SEED_TO, sh, startClickHouse, startServer, DOCKER, seedDocument } from "./lib/env.mjs";
+import { startPrefixServer } from "./lib/prefix.mjs";
 
 const args = process.argv.slice(2);
 const only = (() => {
@@ -105,7 +107,7 @@ class T {
     syncCleanups.push(() => a.killNow());
     return a;
   }
-  /** The URL of a path under the base path of the server of the case. */
+  /** The URL of a path under the root of Hune of the server of the case: its origin, or the origin of the proxy and a prefix. */
   url(path = "") {
     return this.server.url + path;
   }
@@ -204,7 +206,7 @@ async function main() {
   env.ch = await startClickHouse();
   cleanups.push(async () => env.ch.stop());
 
-  // (b to d) three servers
+  // (b to d) the servers
   const wanted = new Set(defs.map((d) => d.server || "main"));
   wanted.add("main");
   // The shared servers set the threshold of the filters of the list to 0, so the sort and the tag filter show on a volume of two items.
@@ -213,8 +215,22 @@ async function main() {
   const specs = {
     main: { serverLines: filters },
     noedit: { editing: false, serverLines: filters },
-    base: { basePath: "/dashboards/", serverLines: filters },
   };
+  // The server `prefix` (B26, B573, B786): one Hune behind the strip proxy, under `/hune/` (the server `prefix`) and `/grafana/` (the
+  // server `grafana`) at the same time (12.6a). It has a PostgreSQL store and the alert module on.
+  if (wanted.has("prefix") || wanted.has("grafana")) {
+    console.error("starting server prefix behind the strip proxy ...");
+    const pfx = await startPrefixServer(env.ch, { serverLines: filters });
+    env.prefix = pfx;
+    env.servers.prefix = pfx.hune;
+    env.servers.grafana = pfx.grafana;
+    syncCleanups.push(() => pfx.killNow());
+    cleanups.push(async () => {
+      const r = await pfx.stop();
+      env.exits = env.exits || {};
+      env.exits.prefix = r;
+    });
+  }
   for (const [name, opts] of Object.entries(specs)) {
     if (!wanted.has(name)) continue;
     console.error(`starting server ${name} ...`);

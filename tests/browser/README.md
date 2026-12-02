@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B572 and B600 to B602 of section 16.10. It uses the real `hune` binary and a real ClickHouse. The suite has 412 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B602 of section 16.10. It also runs B786 of 32.17. It uses the real `hune` binary and a real ClickHouse. The suite has 414 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
@@ -13,6 +13,7 @@ Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, o
 - For a run in Firefox (optional): Firefox at `/usr/bin/firefox-esr` (set `FIREFOX` to use another path). Firefox 153 ESR gives WebDriver BiDi, and no other file is needed. See "Run in Firefox".
 - Docker with the image `clickhouse/clickhouse-server:26.8.34.13` in the local cache. Set `DOCKER` to use another command.
 - For the cases B44, B45 and B135: the local image `postgres:18`. B135 mixes a PostgreSQL source and a ClickHouse source in one panel.
+- For the cases B26, B573 and B786: the local image `postgres:18`. The server of these cases has a PostgreSQL store and the alert module on.
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
 - For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
 - For the cases B510 to B515: the image of the line `prometheus` of `tests/images.lock` in the local cache. A Prometheus source needs no feature of the build.
@@ -42,7 +43,7 @@ Build the binary again after each change in `web/`. The binary embeds the files 
 1. Set `HUNE_BROWSER=firefox` and run `node tests/browser/run.mjs --only B01,B02,B03` from the root of the repository.
 2. The runner then loads `lib/bidi.mjs` in place of `lib/cdp.mjs`. Without the variable, Chrome runs as before. Another value stops the runner.
 3. The client starts `firefox-esr` with `--remote-debugging-port 0` and a disposable profile. It speaks WebDriver BiDi on the printed endpoint.
-4. The cases that are known to pass: B01, B02, B03, B07, B08, B15, B16, B18, B103, B112, B122, B141, B163 and B172.
+4. The cases that are known to pass: B01, B02, B03, B07, B08, B15, B16, B18, B26, B103, B112, B122, B141, B163, B172, B573 and B786.
 5. A CDP call that BiDi cannot give throws an error that starts with `unsupported on Firefox:`. B171 stops at `Input.imeSetComposition` for this reason.
 6. Firefox has no media emulation in BiDi. `emulateColorScheme` sets the key `hune.theme` of localStorage and sends `hune-theme` (9.25). Print media is not supported.
 7. Firefox shows only the selected tab. The client selects a page before each call on it, so that `document.hidden` is false and the timers run.
@@ -68,10 +69,22 @@ Build the binary of the copy again after each change in `web/` or in the Rust co
 1. It starts a ClickHouse container with the name `hune-test-browser-ch-<pid>`. The port is bound to 127.0.0.1. The seed data come from `tests/fixtures/clickhouse/init.sql`.
 2. It makes one volume for each server under `target/browser/`. The folder `transit` holds the dashboard `nodes`. A volume holds no file that is not valid, because the start stops for such a file.
 3. It writes a configuration from `hune print-reference --format hcl --profile local`. It sets the ports, the volume, the ClickHouse URL and the password file. It removes the `tls` block. It adds the source `zdown`, which is always down.
-4. It starts three servers: one with a primary volume, one with no primary store, and one with `server.base_path = "/dashboards/"`. Each of the three sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
+4. It starts two servers: one with a primary volume and one with no primary store. When the run selects B26, B573 or B786, it also starts the server `prefix` behind the strip proxy (see below). Each server sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
 5. It starts one Chrome and drives it with the DevTools protocol. Each case has its own browser context.
 6. It runs the cases. A case fails on a console error, an uncaught exception or a CSP violation, unless the case provokes it on purpose.
 7. It stops the servers with SIGTERM, removes the container and kills Chrome. This also happens when a case fails or when you press Ctrl+C.
+
+The cases B26, B573 and B786 test Hune under two path prefixes at the same time (6.1, 6.25, 12.6a). Hune has no key for a prefix. The module `lib/prefix.mjs` starts these parts:
+
+- A disposable PostgreSQL 18 with the name `hune-test-browser-pg-<pid>-prefix`. Its port is bound to 127.0.0.1. It has the owner role and the application role of 5.25, and an empty database `hune`.
+- A server with this database as the primary store, the seed volume as a read-only store, and the alert module on (C90). `alerting.public_url` names the proxy and `/hune`.
+- The strip proxy of `lib/strip_proxy.mjs`: a small `node:http` server. It removes the prefix `/hune/` or `/grafana/` and sends the rest of the request to the server, with the header `Host` unchanged. The address with the prefix and no final `/` gets 301. Another path gets 404, and the proxy writes it to its log `outside`.
+
+The server `prefix` of a case is the view under `/hune/`, and the server `grafana` is the view under `/grafana/`. The cases check that each request of the page and each history entry stay under the prefix of the address.
+
+- B26: the list, a dashboard, the panel editor and the alerts page under each prefix. A create under `/grafana/` gives the relative `Location` and shows in the list under `/hune/`.
+- B573: the history of the page under `/hune/`. The case opens the panel view, the panel editor, the history and the settings. It uses the brand link, the selector, "Back", "Forward" and a reload of each address. A dashboard link `./d/<uid>` stays under each prefix. The page "This address does not exist." at depth 3 loads its style sheet and its icons.
+- B786: the alerts page, the builder of a new alert, Settings > Channels, "Back", "Forward" and a reload under each prefix.
 
 The cases B28 to B35 test the entry redirect of the list page (9.7). Each case starts a server with its own volume. The volumes hold 0, 1 (in a folder or not) or 2 or more dashboards. Other cases use one item that is not valid, a lost access (an injected `403`), or a search text `q`. B35 tests the mode `authzen` with the subjects `solo`, `nobody` and `reader`.
 
@@ -178,6 +191,8 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `lib/bidi.mjs` | The WebDriver BiDi client for Firefox, with the same classes and methods (see "Run in Firefox"). |
 | `lib/env.mjs` | The ClickHouse container, `startPostgres`, `startMongo` (with `root`, a mongosh script as the user `root`), `mongoBlockText`, `probeMongoDriver`, `startRedpanda`, `startPrometheus`, `startRedis`, the volumes, the configuration, the servers and the API helper. Two callers of `startPostgres` or of `startMongo` in one run give two different tags. |
 | `lib/authzen.mjs` | The mode `authzen` of B23: keys, tokens, the policy of `fake-pdp`, and its start and stop. |
+| `lib/strip_proxy.mjs` | The strip proxy of B26, B573 and B786: it removes each prefix of a list and sends the rest of the request to one Hune (12.6a). |
+| `lib/prefix.mjs` | The server `prefix`: its PostgreSQL store, its configuration with the alert module on, and the proxy under `/hune/` and `/grafana/`. |
 | `lib/docs.mjs` | Builders of synthetic dashboard documents. |
 | `lib/preview_fixtures.mjs` | A fixture dashboard with one panel of each of the 19 queried types, on the seed table. |
 | `lib/preview_measure.mjs` | The measurement harness of the previews: probes, comparison by tolerance class, table. See "Measure the previews". |
@@ -205,7 +220,8 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/var_panel.mjs` | The cases B80 to B86: the placement of a variable in the grid (4.7a, 9.10). |
 | `cases/theme_k.mjs` | The case B91: the colour theme of the chrome (9.25, 9.26). |
 | `cases/picker_k.mjs` | The case B92: the time range picker of ClickHouse Dash (9.9). |
-| `cases/viewer_a.mjs`, `cases/viewer_b.mjs` | The cases B01 to B13, B24 to B27 and B233: the viewer, the page of one panel without a scrollbar, the list (cards, tags, no search field) and the base path. |
+| `cases/viewer_a.mjs`, `cases/viewer_b.mjs` | The cases B01 to B13, B24, B25, B27 and B233: the viewer, the page of one panel without a scrollbar and the list (cards, tags, no search field). |
+| `cases/prefix.mjs` | The cases B26, B573 and B786: Hune under the prefixes `/hune/` and `/grafana/` at the same time, behind the strip proxy (6.1, 6.25, 9.5, 12.6a). |
 | `cases/list_cards.mjs` | The case B228: the cards of the list page, the threshold of the filters, the folder titles, the grid, the three dots and the menu of a card, and the read-only card (9.7). |
 | `cases/stores.mjs` | The cases B241 to B244: a read-only store (`makeLabVolume`), the lock, the warning of a file that is not valid after the start (`breakFile`), the header selector and the refusal of a write. |
 | `cases/loaded_pie.mjs` | The case B400: the circle of the loaded pie chart equals the real box with its fraction of a pixel, at five widths and zoom levels (9.19a, 9.29). |

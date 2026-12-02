@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Browser cases B01, B02, B03, B10, B12, B13, B24, B25, B26, B27 and B233 (16.10).
+// Browser cases B01, B02, B03, B10, B12, B13, B24, B25, B27 and B233 (16.10). B26 is in cases/prefix.mjs.
 import { allTypesDoc, doc, panel, section, SQL } from "../lib/docs.mjs";
 import { SEED_FROM, SEED_TO } from "../lib/env.mjs";
 import { breakFile, optionQueries, panelIdOf, panelQueries, panelStates, sleep, viewData, waitPanelsReady } from "../lib/h.mjs";
@@ -402,37 +402,6 @@ export const cases = [
       // the same tab link navigates in this tab
       await p.click('[data-testid="table-1"] a[href^="/d/nodes"]');
       await p.waitFor(`location.pathname.startsWith("/d/nodes") && location.search.includes("x=ok")`, { what: "same tab navigation" });
-    },
-  },
-
-  {
-    id: "B26",
-    name: "the application works under server.base_path /dashboards/",
-    server: "base",
-    async run(t) {
-      const r = await t.api.create("transit", allTypesDoc("all-types"));
-      t.assert(r.status === 201, "create under the base path: " + r.status);
-      const p = await t.open(t.url(""));
-      t.assert(await p.exists(p.tid("folder-transit")), "list under the base path");
-      t.eq(await p.eval("location.pathname"), "/dashboards/", "path");
-      await p.goto(t.dash("all-types"));
-      await p.idle();
-      await waitPanelsReady(p, [1, 2, 3, 4, 5, 6, 7, 8]);
-      // each request of the page stays under the base path
-      const outside = p.requests.filter((x) => x.url.startsWith(t.server.origin) && !x.url.startsWith(t.server.origin + "/dashboards/"));
-      t.eq(outside.map((x) => x.url), [], "requests outside the base path");
-      t.assert(p.requests.every((x) => x.status === null || x.status < 400), "no failed request: " + JSON.stringify(p.requests.filter((x) => x.status >= 400).map((x) => [x.url, x.status])));
-      // the session route and a link of the page
-      const href = await p.eval(`document.querySelector(".brand").href`);
-      t.eq(href, t.server.origin + "/dashboards/", "brand link");
-      // the editor loads under the base path
-      await p.click(p.tid("edit-toggle"));
-      await p.waitSel(p.tid("edit-bar"));
-      await p.idle();
-      t.assert(p.requests.every((x) => !x.url.startsWith(t.server.origin) || x.url.startsWith(t.server.origin + "/dashboards/")), "editor requests under the base path");
-      // outside the base path the server answers 404
-      const out = await fetch(t.server.origin + "/api/session");
-      t.eq(out.status, 404, "path outside the base path");
     },
   },
 
