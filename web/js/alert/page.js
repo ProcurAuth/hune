@@ -231,7 +231,7 @@ function createPage(ctx) {
       nodes.push(link);
     }
     header.setLocation(...nodes);
-    const newAlert = canCreate() ? el("a", { class: "btn btn--tb btn--primary", href: "alerts#new", dataset: { testid: "alerts-new" } }, icon("plus", 18), el("span", { class: "btn__label", text: "New alert" })) : null;
+    const newAlert = canCreate() ? el("a", { class: "btn btn--tb btn--tb-primary", href: "alerts#new", dataset: { testid: "alerts-new" } }, icon("plus", 18), el("span", { class: "btn__label", text: "New alert" })) : null;
     if (newAlert) newAlert.addEventListener("click", (event) => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();

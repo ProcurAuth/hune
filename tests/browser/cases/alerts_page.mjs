@@ -214,6 +214,9 @@ export const cases = [
       const p = await openAlerts(t, "", { width: 1400, height: 800 });
       for (const id of ["header-switcher", "time-picker-button", "refresh-now", "alerts-new", "alerts-more"]) t.assert(await p.exists(p.tid(id)), `the header has ${id}`);
       t.assert(await p.exists("#app-header .brand"), "the header has the brand");
+      // "New alert" is the primary button of the toolbar, as "New" of the list page (9.6): its fill is the token --primary.
+      const fill = await p.eval(`(() => { const probe = document.createElement("i"); probe.style.color = "var(--primary)"; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove(); return [getComputedStyle(document.querySelector('[data-testid="alerts-new"]')).backgroundColor, want]; })()`);
+      t.eq(fill[0], fill[1], "the fill of New alert");
       await p.click(p.tid("header-switcher"));
       await p.waitSel(p.tid("header-switcher-menu"));
       const tree = await p.eval(`[...document.querySelectorAll('[data-testid="header-switcher-menu"] .menu__item')].map((e) => e.textContent.trim())`);
