@@ -15,8 +15,8 @@ use super::document::{
     FailureOption, Level, LevelIs, NotifyStep, ReduceFunction, ReduceMode, Severity, StoredAlert, alert_out,
     canonical_bytes, canonical_length,
 };
-use super::math::{self, MathRef};
 use super::expr::types::{RefType, input_type, math_type, output_type, query_type};
+use super::math::{self, MathRef};
 use crate::document::json::Json;
 use crate::document::migrate::{Chain, upgrade};
 use crate::document::read::{Ctx, Field, Obj, TextRule, quoted, show};

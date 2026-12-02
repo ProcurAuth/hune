@@ -572,9 +572,8 @@ fn each_expression_checks_the_budgets_before_the_run_keeps_its_ref() {
     wide.add_ref("A", series(&["a", "b"], 1)).unwrap();
     wide.add_ref("B", RefValue::Numbers(vec![NumbersItem { labels: LabelSet::default(), value: Some(1.0) }])).unwrap();
     assert!(wide.add_expression(&x("C", math("$A + $B"))).is_ok());
-    let three = RefValue::Numbers(
-        ["a", "b", "c"].iter().map(|h| NumbersItem { labels: set(h), value: Some(1.0) }).collect(),
-    );
+    let three =
+        RefValue::Numbers(["a", "b", "c"].iter().map(|h| NumbersItem { labels: set(h), value: Some(1.0) }).collect());
     let mut many = Evaluation::new(Budgets { max_series: 3, max_cells: 1000 });
     many.add_ref("A", three).unwrap();
     let mut tight = Evaluation::new(Budgets { max_series: 2, max_cells: 1000 });

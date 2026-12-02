@@ -416,7 +416,10 @@ mod tests {
         LabelSet::from_pairs(pairs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))).unwrap()
     }
 
-    fn numbers(items: &[(&[(&str, &str)], Option<f64>)]) -> RefValue {
+    /// The labels of an item of a test: names and values.
+    type Labels<'a> = &'a [(&'a str, &'a str)];
+
+    fn numbers(items: &[(Labels<'_>, Option<f64>)]) -> RefValue {
         RefValue::Numbers(items.iter().map(|(l, value)| NumbersItem { labels: set(l), value: *value }).collect())
     }
 
