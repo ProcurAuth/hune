@@ -750,6 +750,34 @@
      "to": 100
     }
    ]
+  },
+  {
+   "id": "FE-207-19",
+   "fn": "stripSegments",
+   "args": [
+    [
+     {
+      "kind": "no_run",
+      "from_ms": 0,
+      "to_ms": null
+     },
+     {
+      "kind": "disabled",
+      "from_ms": 0,
+      "to_ms": null
+     }
+    ],
+    0,
+    100
+   ],
+   "expect": [
+    {
+     "kind": "disabled",
+     "from": 0,
+     "to": 100
+    }
+   ],
+   "note": "a disabled alert of a read-only store has the spans disabled and no_run over the range: Disabled hides No run yet (B775)"
   }
  ]
 }

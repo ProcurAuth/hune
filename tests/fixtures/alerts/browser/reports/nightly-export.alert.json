@@ -1,0 +1,50 @@
+{
+  "format_version": 1,
+  "uid": "nightly-export",
+  "title": "Nightly export",
+  "enabled": false,
+  "unit": "none",
+  "every": "1m",
+  "queries": [
+    {
+      "ref": "A",
+      "source": "prod",
+      "format": "table",
+      "sql": [
+        "SELECT host, argMax(value, at) AS value FROM analytics.alert_metric WHERE name = 'export' GROUP BY host ORDER BY host"
+      ],
+      "time_from": "now-5m",
+      "min_interval": null,
+      "max_data_points": 1
+    }
+  ],
+  "expressions": [
+    {
+      "ref": "B",
+      "kind": "threshold",
+      "input": "A",
+      "steps": [
+        {
+          "severity": "warning",
+          "is": "above",
+          "values": [
+            3600
+          ]
+        }
+      ]
+    }
+  ],
+  "condition": "B",
+  "fire_after": null,
+  "keep_firing_for": null,
+  "if_no_data": "error",
+  "if_error": "error",
+  "notify": [
+    {
+      "after": "0m",
+      "channels": [
+        "portal-oncall"
+      ]
+    }
+  ]
+}

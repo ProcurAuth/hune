@@ -132,7 +132,9 @@ export function mountBuilder(host) {
     if (S.jsonText === null) return null;
     const scan = scanJson(S.jsonText);
     const fault = scan.errors.find((e) => e.line) || scan.errors[0];
-    if (fault) return { line: fault.line || 1, column: fault.column || 1, message: fault.message, code: fault.code };
+    // The text of a member that occurs two times is the text of 30a.21, with the name of the member (the end of its pointer, 6.13).
+    const member = (pointer) => String(pointer || "").split("/").pop().replaceAll("~1", "/").replaceAll("~0", "~");
+    if (fault) return { line: fault.line || 1, column: fault.column || 1, message: fault.code === "duplicate_member" ? `member ${member(fault.pointer)} is given 2 times` : fault.message, code: fault.code };
     if (!scan.value || typeof scan.value !== "object" || Array.isArray(scan.value)) return { line: 1, column: 1, message: "The JSON must be an object.", code: "syntax" };
     return null;
   }
@@ -853,7 +855,8 @@ export function mountBuilder(host) {
 
   function saveFailed(error) {
     const c = classifySaveError(error, "alert");
-    if (c.kind === "conflict") {
+    // A saved alert that another person deleted gives `404 not_found` to the save: the conflict screen reads theirs and says so (10.10, 30a.15).
+    if (c.kind === "conflict" || (!S.isNew && error && error.code === "not_found")) {
       S.conflict = { error };
       draw();
       return;

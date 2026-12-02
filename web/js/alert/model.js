@@ -520,7 +520,8 @@ export function groupSeries(answer, itemsByUid, kind) {
 }
 
 /** The priority of the kinds of the strip: a kind with a lower rank hides a kind with a higher rank. */
-const STRIP_RANK = { no_run: 0, disabled: 1, silenced: 2, error: 3, firing: 4, ok: 5 };
+// Disabled hides No run yet: a disabled alert of a read-only store has both spans over the period, and its strip is one Disabled segment (B775).
+const STRIP_RANK = { disabled: 0, no_run: 1, silenced: 2, error: 3, firing: 4, ok: 5 };
 
 /**
  * The segments of a state strip (30a.8) over the range `from` to `to`, from the spans of 30.14. Each segment is `{ kind, from, to }` with the kind

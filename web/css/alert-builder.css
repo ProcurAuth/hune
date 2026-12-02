@@ -204,3 +204,5 @@
   .ab-actions__right, .ab-toolbar, .qarea__add, .ab-addrow, .ab-levels__add, .ab-escalation > .btn, .ab-pop { display: none; }
   .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "note" "toolbar" "main" "options"; }
 }
+/* The JSON view: the textarea has no outline (editor.css), so its box shows the focus ring (30a.20, 9.26). */
+.ab-json .jframe:focus-within { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }

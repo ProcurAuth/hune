@@ -95,6 +95,23 @@ async fn the_first_load_counts_each_store_and_merges_them() {
 }
 
 #[tokio::test]
+async fn a_folder_write_keeps_the_folders_of_the_read_only_stores_in_the_catalog() {
+    // The poll interval is long: only the refresh of the write can change the folders of the catalog.
+    let (stores, _dirs, _m, _l) = two(Duration::from_secs(3600)).await;
+    stores.open_checked().await.unwrap();
+    let catalog = Catalog::load(&stores).await.unwrap();
+    let ids = |c: &Catalog| c.folders().iter().map(|f| f.id.as_str().to_owned()).collect::<Vec<_>>();
+    assert_eq!(ids(&catalog), vec!["home", "ops"]);
+    stores.create_folder(&fid("more"), &title("More")).await.unwrap();
+    assert!(catalog.refresh_folders(&stores).await);
+    assert_eq!(ids(&catalog), vec!["home", "more", "ops"], "the folder ops of the read-only store stays");
+    assert_eq!(catalog.entries().len(), 2);
+    stores.delete_folder(&fid("more")).await.unwrap();
+    assert!(catalog.refresh_folders(&stores).await);
+    assert_eq!(ids(&catalog), vec!["home", "ops"]);
+}
+
+#[tokio::test]
 async fn a_write_in_a_read_only_store_is_refused_and_a_write_in_the_primary_works() {
     let (stores, _dirs, _m, _l) = two(Duration::from_secs(1)).await;
     stores.open_checked().await.unwrap();

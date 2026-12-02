@@ -1182,7 +1182,7 @@ impl Store for Stores {
     async fn folder_probe(&self) -> Result<Vec<(FolderState, FolderMark)>, StoreError> {
         // Only the primary store changes with an own write.
         let Some(p) = self.inner.primary else { return Ok(Vec::new()) };
-        let probe = self.member(p).store.folder_probe().await?;
+        let mut probe = self.member(p).store.folder_probe().await?;
         if self.member(p).info.kind == StoreKind::Volume {
             let mut st = self.state();
             let owners = st.folder_owner.clone();
@@ -1191,6 +1191,26 @@ impl Store for Stores {
                 if matches!(state, FolderState::Valid(_)) {
                     st.known_folders.insert(state.id().clone(), state.clone());
                     st.bad_folders.remove(state.id());
+                }
+            }
+        }
+        // The catalog replaces all its folders with the probe (`Catalog::refresh_folders`). So the probe also holds the
+        // folders that each other store owns, with their marks: else they leave the catalog, with their documents, until
+        // the next poll of their store. A folder file that is not valid now gives its last valid state, as a poll does.
+        for i in (0..self.inner.members.len()).filter(|i| *i != p) {
+            let Ok(other) = self.member(i).store.folder_probe().await else { continue };
+            let st = self.state();
+            for (state, mark) in other {
+                if st.folder_owner.get(state.id()) != Some(&i) {
+                    continue;
+                }
+                match state {
+                    FolderState::Valid(_) => probe.push((state, mark)),
+                    FolderState::Invalid { id, .. } => {
+                        if let Some(good) = st.known_folders.get(&id) {
+                            probe.push((good.clone(), mark));
+                        }
+                    }
                 }
             }
         }

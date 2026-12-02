@@ -1,0 +1,51 @@
+{
+  "format_version": 1,
+  "uid": "report-pager",
+  "title": "Report pager",
+  "enabled": true,
+  "unit": "none",
+  "every": "1m",
+  "queries": [
+    {
+      "ref": "A",
+      "source": "prod",
+      "format": "table",
+      "sql": [
+        "SELECT host, argMax(value, at) AS value FROM analytics.alert_metric WHERE name = 'pages' GROUP BY host ORDER BY host"
+      ],
+      "time_from": "now-5m",
+      "min_interval": null,
+      "max_data_points": 1
+    }
+  ],
+  "expressions": [
+    {
+      "ref": "B",
+      "kind": "threshold",
+      "input": "A",
+      "steps": [
+        {
+          "severity": "critical",
+          "is": "above",
+          "values": [
+            100
+          ]
+        }
+      ]
+    }
+  ],
+  "condition": "B",
+  "fire_after": null,
+  "keep_firing_for": null,
+  "if_no_data": "error",
+  "if_error": "error",
+  "notify": [
+    {
+      "after": "0m",
+      "channels": [
+        "ops-pager",
+        "portal-oncall"
+      ]
+    }
+  ]
+}
