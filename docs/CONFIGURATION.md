@@ -36,7 +36,7 @@ A secret (a password or a token) accepts only `_env` and `_file`. A secret in cl
 
 | Block | Role |
 | --- | --- |
-| `server` | The two listeners, the base path and the limits of the server. |
+| `server` | The two listeners and the limits of the server. The file has no path prefix: the proxy removes it ([Operations](OPERATIONS.md#path-prefixes)). |
 | `log` and `telemetry` | The log level and the OTLP exporter of traces. |
 | `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
 | `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
@@ -55,7 +55,6 @@ The keys `history` and `export` have no default. Each file MUST set both. The va
 server {
   listen                  = "127.0.0.1:8080"
   ops_listen              = "127.0.0.1:9090"
-  base_path               = "/"
   max_connections         = 1024
   idle_timeout            = "75s"
   shutdown_grace          = "30s"
@@ -369,7 +368,7 @@ channel "ops-telegram" {
 - A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
 - `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
 - Each channel uses TLS, except a `portal` or `webhook` channel with `plain_http = true`. The key `plain_http` is necessary for these two types. The value `true` needs an `http` URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.
-- `alerting.public_url` is the address of Hune in the link of each message. Its path, followed by `/`, equals `server.base_path`.
+- `alerting.public_url` is the address of Hune in the link of each message, with the path prefix of the proxy, for example `https://hune.example.org/hune`. It is the one place in the file that knows the prefix. With two prefixes, give the prefix that people use.
 - `storage.postgres.host` goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.
 - With `access.mode = "open"`, the start gives a warning: each request can save an alert and send messages through each channel.
 
