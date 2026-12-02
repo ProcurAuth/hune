@@ -41,7 +41,8 @@ pub fn next_on_grid(uid: &str, every_ms: u64, end: UtcMillis) -> UtcMillis {
 /// The content of an alert that the leader applied last (25.14).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Applied {
-    /// The head version of a PostgreSQL store, or 0 for an alert with no version (a volume file).
+    /// The head version of a PostgreSQL store, or 0 for an alert with no version (a volume file) and for a content that
+    /// the leader does not know ([`Applied::unknown`]).
     version: u64,
     etag: Etag,
     folder: FolderId,
@@ -90,6 +91,20 @@ fn applied_of(entry: &AlertEntry) -> Option<Applied> {
         folder: current.folder.clone(),
         enabled: doc.alert().enabled,
     })
+}
+
+impl Applied {
+    /// The content of an alert with state whose applied content a new leader does not know: an entry that fails a
+    /// class S check at the start (26.11 rule 13). The version 0 makes the reconcile compare the contents, as for a
+    /// new leader (25.14 rule 12). `enabled` = `true` makes a later delete or disable apply its row: an alert gets
+    /// state from its runs only, and the row of a disable or a delete removes it.
+    fn unknown(entry: &AlertEntry) -> Applied {
+        let (folder, etag) = match entry {
+            CatalogEntry::Valid { current, .. } => (current.folder.clone(), current.etag),
+            CatalogEntry::Invalid { folder, etag, .. } => (folder.clone(), *etag),
+        };
+        Applied { version: 0, etag, folder, enabled: true }
+    }
 }
 
 /// The schedule of a leader, and the runs that hold a slot.
@@ -153,8 +168,11 @@ impl Scheduler {
         }
         // The schedule keeps the alerts of the catalog only. A uid that the catalog does not hold has no state now.
         s.entries.retain(|uid, _| catalog.contains_key(uid));
+        let with_state: BTreeSet<&str> = with_state.iter().map(String::as_str).collect();
         for (uid, entry) in &catalog {
-            s.entries.entry(uid.clone()).or_default().applied = applied_of(entry);
+            // An invalid entry with state keeps it (26.11 rule 13), and a later delete or disable removes it.
+            let unknown = || with_state.contains(uid.as_str()).then(|| Applied::unknown(entry));
+            s.entries.entry(uid.clone()).or_default().applied = applied_of(entry).or_else(unknown);
         }
         Ok(Started { runs: rows.len(), open_incidents, scheduler: s })
     }
