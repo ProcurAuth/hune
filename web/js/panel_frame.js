@@ -183,6 +183,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
   menuButton.classList.add("panel__menu");
   head.append(menuButton);
   let copyName = null; // the accessible name of a copy of a repeat (9.26)
+  let drawCtx = null; // the context of the last draw of the type
   let textView = null; // a text panel: the parsed text, and the values that the text named at the last draw (9.19b)
   let textSig = null;
   let rootMade = false;
@@ -201,6 +202,15 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       infoEl.setAttribute("aria-label", `Description: ${description}`);
     }
     menuButton.setAttribute("aria-label", `Panel menu: ${title || `panel ${panel.id}`}`);
+    // The name of the plot starts with the title (9.26): a new title goes in it with no new draw.
+    if (rootMade && instance && drawCtx && drawCtx.title !== title) {
+      const was = `${drawCtx.title || "Untitled"}, `;
+      for (const n of content.querySelectorAll("[aria-label]")) {
+        const a = n.getAttribute("aria-label");
+        if (a.startsWith(was)) n.setAttribute("aria-label", (title || "Untitled") + a.slice(was.length - 2));
+      }
+      drawCtx.title = title;
+    }
     const copy = copyOf();
     copyName = copy ? (mentionsVariable(panel.title, copy.variable) ? title : `${title || `Panel ${panel.id}`}, ${copy.text}`) : null;
     if (rootMade && copyName !== null) root.setAttribute("aria-label", copyName);
@@ -368,9 +378,12 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     root.classList.remove("panel--progress");
     if (state === "loading") progressTimer = setTimeout(() => root.classList.add("panel--progress"), PROGRESS_MS);
     // The wait class starts with the first waiting state and stays through idle, queued and loading (the timer does not restart).
+    // `aria-busy`: the frame waits for data (the loader has no name).
     if (WAITING.has(state)) {
+      root.setAttribute("aria-busy", "true");
       if (!waitTimer && !root.classList.contains("panel--wait")) waitTimer = setTimeout(() => { root.classList.add("panel--wait"); if (stopPreview.measure) stopPreview.measure(); }, WAIT_MS);
     } else {
+      root.removeAttribute("aria-busy");
       clearTimeout(waitTimer);
       waitTimer = 0;
       root.classList.remove("panel--wait");
@@ -490,8 +503,10 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       const holder = el("div", { class: "panel__plot" });
       content.append(holder);
       if (panel.type === "table" && lists.length > 1) content.append(framesSelect(lists));
-      instance = mod.render(holder, {
+      instance = mod.render(holder, drawCtx = {
         panel,
+        // The title after the replacement of the variables (9.26).
+        title: titleNow(),
         fields,
         names: fields === preparedFields ? last.names : displayNames(fields),
         baseNames: fields === preparedFields ? last.baseNames : baseDisplayNames(fields),
@@ -613,6 +628,8 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         const box = el("div", { class: "panel__hint", dataset: { testid: `panel-${key}-hint` } }, el("p", { class: "panel__empty", text: rec.note || "Run the query to see the data." }));
         if (rec.action) box.append(button(rec.action.label, { dataset: { testid: `panel-${key}-action` }, on: { click: () => rec.action.onClick() } }));
         showOverlay("hint", box);
+        // A hint waits for a person, not for data.
+        root.removeAttribute("aria-busy");
       }
     }
   }

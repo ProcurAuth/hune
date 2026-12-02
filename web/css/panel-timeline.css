@@ -39,3 +39,8 @@
 .timeline-slider { display: flex; align-items: center; gap: var(--space-8); }
 .timeline-slider input[type="range"] { flex: 1 1 auto; min-width: 0; }
 .timeline-slider .field { flex: 0 0 5rem; }
+
+/* Forced colours: the swatches of the legend and of the card keep the colour of the state, the key to the canvas (9.26). */
+@media (forced-colors: active) {
+  .timeline__legend-item i, .timeline__tip-row i { forced-color-adjust: none; }
+}

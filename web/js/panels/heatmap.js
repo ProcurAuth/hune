@@ -196,7 +196,7 @@ export function render(host, ctx) {
   const canvas = chart.root.querySelector(".chartCore__overlay");
   canvas.setAttribute("role", "img");
   canvas.removeAttribute("aria-roledescription");
-  canvas.setAttribute("aria-label", `${panel.title || "Untitled"}, heatmap`);
+  canvas.setAttribute("aria-label", `${(ctx.title ?? panel.title) || "Untitled"}, heatmap`);
   canvas.setAttribute("aria-describedby", descId);
   canvas.tabIndex = 0;
   let active = null; // the position of the keys: [column, row]

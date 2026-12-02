@@ -3,7 +3,7 @@
 // and one timer. The timer is a `setTimeout` to the next second boundary, and the code never uses a repeating timer. The timer stops while the page
 // is hidden, and it stops when the set is empty. Each text goes in with textContent.
 import { PANEL_BACKGROUND, parseCss, readableTextOn, resolveFill } from "../colors.js";
-import { autoSize, clockView, othersHeight, widthText } from "../clock_model.js";
+import { MIN_AUTO, autoSize, clockView, othersHeight, widthText } from "../clock_model.js";
 import { zoneClock } from "../zone.js";
 import { isDarkTheme } from "./common.js";
 
@@ -65,18 +65,22 @@ function leave(clock) {
 }
 
 // --- the measure of the text of the automatic size ----------------------------------------------------------------------------------------
-let canvas = null;
 const widths = new Map();
 
-// The width of a text at 100 px, in CSS pixels. The table keeps the last 32 results: a text with its digits set to 0 changes rarely.
-function width100(text, weight, family) {
+// The width of a text at 100 px, in CSS pixels, from a hidden span in the root: it has the font of the lines (the family, the optical size and
+// the letter space), which a canvas does not have. The table keeps the last 32 results: a text with its digits set to 0 changes rarely.
+function width100(root, text, weight, family) {
   const key = `${weight}\u0000${family}\u0000${text}`;
   const known = widths.get(key);
   if (known !== undefined) return known;
-  canvas = canvas || document.createElement("canvas");
-  const c = canvas.getContext("2d");
-  c.font = `${weight} 100px ${family}`;
-  const w = c.measureText(text).width;
+  const span = document.createElement("span");
+  span.className = "clock__probe";
+  span.style.fontWeight = weight;
+  span.textContent = text;
+  root.append(span);
+  const w = span.getBoundingClientRect().width;
+  span.remove();
+  if (!w) return 0;
   if (widths.size >= 32) widths.clear();
   widths.set(key, w);
   return w;
@@ -139,12 +143,13 @@ export function render(holder, ctx) {
   }
 
   function sizeOf(lines) {
-    const measure = ctx.measure || width100;
+    const measure = ctx.measure || ((...a) => width100(root, ...a));
     const others = othersHeight(lines);
     return (line) => {
       if (line.size !== null) return line.size;
       family = family || getComputedStyle(root).fontFamily;
-      const w100 = measure(widthText(line.text), line.bold ? 500 : 400, family);
+      // A box with no size reads no layout.
+      const w100 = box.w && measure(widthText(line.text), line.bold ? 500 : 400, family);
       return autoSize(box.w, box.h, others, w100);
     };
   }
@@ -181,6 +186,8 @@ export function render(holder, ctx) {
         node.style.fontSize = `${sizes[i]}px`;
         was.size = sizes[i];
       }
+      // The main line of the automatic size stays one line when it fits the box. At the least size it can be wider, and then it wraps.
+      node.classList.toggle("clock__line--fit", line.role === "time" && line.size === null && sizes[i] > MIN_AUTO);
       if (was.bold !== line.bold) {
         if (line.bold) node.setAttribute("data-bold", "");
         else node.removeAttribute("data-bold");

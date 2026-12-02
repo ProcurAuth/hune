@@ -85,7 +85,7 @@ export function render(host, ctx) {
   };
   const chart = createChart(host, options);
   applyLegend(host, chart, o.legend);
-  labelChart(chart, panel);
+  labelChart(chart, panel, ctx.title);
   const unfit = fitHeight(host, chart, 60, options.height);
   return {
     destroy() {

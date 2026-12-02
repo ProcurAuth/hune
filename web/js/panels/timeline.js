@@ -32,7 +32,7 @@ export function render(host, ctx) {
   const when = (ms) => formatTime(ms, ctx.zone, pattern);
   const legend = o.legend || { show: true, placement: "bottom" };
   const mode = o.tooltip ? o.tooltip.mode : "single";
-  const canvas = el("canvas", { class: "timeline__canvas", role: "img", tabindex: 0, "aria-label": `${panel.title || "Untitled"}, ${history ? "status history" : "state timeline"}`, "aria-describedby": descId });
+  const canvas = el("canvas", { class: "timeline__canvas", role: "img", tabindex: 0, "aria-label": `${(ctx.title ?? panel.title) || "Untitled"}, ${history ? "status history" : "state timeline"}`, "aria-describedby": descId });
   const tip = el("div", { class: "timeline__tip", role: "tooltip", hidden: true, dataset: { testid: `timeline-${id}-tip` } });
   const main = el("div", { class: "timeline__main" }, canvas, tip);
   const items = legend.show && !model.over ? legendItems(model): []; // no legend before the cap check

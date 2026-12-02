@@ -96,7 +96,7 @@ export function render(host, ctx) {
     },
   });
   applyLegend(host, chart, o.legend);
-  labelChart(chart, panel);
+  labelChart(chart, panel, ctx.title);
   chart.root.dataset.testid = `histogram-${id}`;
   const overlay = chart.root.querySelector(".chartCore__overlay");
   if (overlay) overlay.setAttribute("aria-describedby", descId);

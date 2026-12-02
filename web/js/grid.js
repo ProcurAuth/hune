@@ -91,7 +91,7 @@ export function createGrid({ doc, rt, makeFrame, sectionExtras = null }) {
     let toggle = null;
     let titleEl = null;
     const setCount = () => {
-      countEl.textContent = !expanded() ? `(${count} panel${count === 1 ? "" : "s"})` : "";
+      countEl.textContent = !expanded() ? ` (${count} panel${count === 1 ? "" : "s"})` : "";
     };
     if (section.title !== null) {
       titleEl = el("span", { class: "section__title", text: sectionTitle(section, copy) });

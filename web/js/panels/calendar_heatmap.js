@@ -62,7 +62,7 @@ export function render(host, ctx) {
   const canvas = el("canvas", { class: "cal__canvas" });
   const plot = el("div", { class: "cal__plot" }, canvas);
   const scroller = el("div", {
-    class: "cal__scroll", tabIndex: 0, role: "img", "aria-label": `${panel.title || "Untitled"}, calendar heatmap`, "aria-describedby": descId,
+    class: "cal__scroll", tabIndex: 0, role: "img", "aria-label": `${(ctx.title ?? panel.title) || "Untitled"}, calendar heatmap`, "aria-describedby": descId,
   }, plot);
   const legend = el("div", { class: "cal__legend", hidden: !(o.show_legend && c.count > 0), dataset: { testid: `calendar-${id}-legend` } });
   const card = el("div", { class: "cal__card", role: "tooltip", hidden: true, dataset: { testid: `calendar-${id}-tip` } });

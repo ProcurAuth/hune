@@ -227,7 +227,7 @@ export function render(host, ctx) {
   // The decimals of the percent: the decimals of the field (the first field of the items).
   const decimals = items.length && items[0].field.config ? items[0].field.config.decimals : null;
   const drawn = drawOrder(slices);
-  const canvas = el("canvas", { class: "pie__canvas", role: "img", "aria-label": `${panel.title || "Untitled"}, pie chart` });
+  const canvas = el("canvas", { class: "pie__canvas", role: "img", "aria-label": `${(ctx.title ?? panel.title) || "Untitled"}, pie chart` });
   const tip = el("div", { class: "pie__tip", role: "tooltip", hidden: true });
   const plot = el("div", { class: "pie__plot" }, canvas, tip);
   const root = el("div", { class: `pie pie--${legend.placement}`, dataset: { testid: `pie-${panel.id}` } }, plot);

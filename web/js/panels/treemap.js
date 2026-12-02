@@ -71,7 +71,7 @@ export function render(host, ctx) {
   const tiles = stats.tiles;
 
   // --- the elements --------------------------------------------------------------------------------------------------------------
-  const canvas = el("canvas", { class: "tm__canvas", tabIndex: 0, role: "img", "aria-label": `${panel.title || "Untitled"}, treemap with ${tiles.toLocaleString("en-US")} ${tiles === 1 ? "tile" : "tiles"}` });
+  const canvas = el("canvas", { class: "tm__canvas", tabIndex: 0, role: "img", "aria-label": `${(ctx.title ?? panel.title) || "Untitled"}, treemap with ${tiles.toLocaleString("en-US")} ${tiles === 1 ? "tile" : "tiles"}` });
   const descId = uniqueId("treemap-desc");
   canvas.setAttribute("aria-describedby", descId);
   const card = el("div", { class: "tm__card", role: "tooltip", hidden: true, dataset: { testid: `treemap-${id}-tip` } });

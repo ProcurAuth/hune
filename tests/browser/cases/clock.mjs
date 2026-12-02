@@ -424,11 +424,11 @@ async function b465(t) {
     for (const id of [1, 2, 3, 4]) {
       const r = await p.eval(`(() => {
         const root = document.querySelector('[data-testid="clock-${id}"]');
-        const fam = getComputedStyle(root).fontFamily;
         const lines = [...root.children].map((l) => ({ role: l.dataset.role, text: l.textContent, size: parseFloat(getComputedStyle(l).fontSize) }));
         const main = lines.find((l) => l.role === "time" || l.role === "note");
-        const c = document.createElement("canvas").getContext("2d"); c.font = "400 100px " + fam;
-        const w100 = c.measureText(main.text.replace(/[0-9]/g, "0")).width;
+        // The width at 100 px with the font of the lines: a hidden span in the root, as panels/clock.js measures it (A1 of the 0.6.2 audit).
+        const s = document.createElement("span"); s.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;font-size:100px;font-weight:400"; s.textContent = main.text.replace(/[0-9]/g, "0");
+        root.append(s); const w100 = s.getBoundingClientRect().width; s.remove();
         const others = lines.filter((l) => l !== main).reduce((s, l) => s + l.size * (l.role === "zone" ? 1.4 : 1.2), 0);
         const W = root.clientWidth, H = root.clientHeight;
         const want = Math.max(Math.floor(Math.min(100 * W / w100, (H - others) / 1.2, 200)), 12);

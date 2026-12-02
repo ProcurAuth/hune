@@ -8,6 +8,10 @@
 }
 .clock--mono { font-family: var(--font-mono); }
 .clock__line { margin: 0; max-width: 100%; line-height: 1.2; }
+/* The main line of the automatic size never wraps while its size fits the box (9.19k, section 4, rule 5). panels/clock.js sets the class. */
+.clock__line--fit { white-space: nowrap; }
+/* The span that measures the automatic size (panels/clock.js). It has the font of the lines at 100 px, takes no room and shows nothing. */
+.clock__probe { position: absolute; visibility: hidden; white-space: nowrap; font-size: 100px; }
 .clock__line[data-role="zone"] { line-height: 1.4; }
 .clock__line[data-bold] { font-weight: 500; }
 .clock__line[data-role="note"] { color: var(--text-faint); font-weight: 400; }

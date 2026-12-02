@@ -233,6 +233,10 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
 :is(.panel__plot, .skel__host)[data-legend-fallback] .chartCore__legendTable th:last-child,
 :is(.panel__plot, .skel__host)[data-legend-fallback] .chartCore__legendTable td:last-child { padding-right: 0; }
 
+/* A table under the plot fills the row: the name cell shrinks and ends with an ellipsis, so the columns of values stay in view at every
+   width. The button keeps the full name as its accessible name. A table at the right keeps the width of its longest name. */
+:is(.panel__plot, .skel__host, .hbar):is([data-legend-placement="bottom"], [data-legend-fallback]) .chartCore__legendTable tbody th { max-width: 0; }
+
 /* A phone: the legend at the bottom gets the same tight table. */
 @media (max-width: 600px) {
   :is(.panel__plot, .skel__host)[data-legend-placement="bottom"] > .chartCore > .chartCore__legend { flex-wrap: wrap; }
@@ -459,3 +463,11 @@ html[data-theme="light"] .panel__plot { --legend-head: var(--primary); }
 
 /* A table legend ends the name of a series of the right scale with " (right y-axis)": 12 px, in the muted colour. */
 .panel__plot .chartCore__axisMark { color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---- Forced colours --------------------------------------------------------------------------------------------- */
+
+/* A swatch is the only key between a name and its line or bar on the canvas, and the canvas keeps its colours. In the forced-colour mode
+   the swatches of the legend and of the card keep the colour of the series (9.26: colour is never the only sign; the name stays). */
+@media (forced-colors: active) {
+  .chartCore__legendItem i, .chartCore__tipRow i, .hbar__legendItem > i, .hbar__tipRow > i { forced-color-adjust: none; }
+}

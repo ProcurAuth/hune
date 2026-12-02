@@ -236,7 +236,7 @@ export function render(host, ctx) {
   const chart = createChart(host, options);
   host.dataset.chart = "timeseries";
   applyLegend(host, chart, o.legend);
-  labelChart(chart, panel);
+  labelChart(chart, panel, ctx.title);
   const unfit = fitHeight(host, chart, 60, options.height);
   // The marks draw on their own canvas after each draw of the chart (9.19d). A panel that no annotation applies to has no layer.
   if (typeof ctx.annotationsOf === "function" && ctx.annotationsOf().length) {

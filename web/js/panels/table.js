@@ -94,7 +94,7 @@ export function render(host, ctx) {
     return out;
   };
 
-  const scroll = el("div", { class: "vtable__scroll", tabIndex: 0, role: "region", "aria-label": `${panel.title || "Table"}, table`, dataset: { testid: `table-${panel.id}` } });
+  const scroll = el("div", { class: "vtable__scroll", tabIndex: 0, role: "region", "aria-label": `${(ctx.title ?? panel.title) || "Table"}, table`, dataset: { testid: `table-${panel.id}` } });
   const wrap = panel.options.wrap === true;
   const tableEl = el("table", { class: `dataTable vtable${wrap ? " vtable--wrap" : ""}`, "aria-rowcount": String(count + 1) });
   const colgroup = el("colgroup");
@@ -168,7 +168,7 @@ export function render(host, ctx) {
       let filterButton = null;
       if (f.config.filterable) {
         th.classList.add("has-filter");
-        filterButton = el("button", { type: "button", class: "vtable__filter", "aria-label": `Filter ${names[i]}`, "aria-pressed": "false", "aria-haspopup": "dialog", "aria-expanded": "false", dataset: { testid: `filter-${panel.id}-${i}` } }, icon("filter", 16));
+        filterButton = el("button", { type: "button", class: "vtable__filter", "aria-label": `Filter ${names[i]}`, "data-tooltip": "Filter", "data-tooltip-align": alignOf(f) === "right" ? "end" : "start", "aria-pressed": "false", "aria-haspopup": "dialog", "aria-expanded": "false", dataset: { testid: `filter-${panel.id}-${i}` } }, icon("filter", 16));
         filterButton.addEventListener("click", (e) => {
           e.stopPropagation();
           openFilter(i, filterButton);
@@ -411,7 +411,7 @@ export function render(host, ctx) {
       gaugeCell(td, f, d, content, dark, fill);
     } else td.append(content);
     // The button "Inspect value" (9.20): the CSS shows it on hover and on focus.
-    if ((f.config.set || {}).inspect) td.append(el("button", { type: "button", class: `cell-inspect${alignOf(f) === "right" ? " cell-inspect--left" : ""}`, "aria-label": "Inspect value", dataset: { field: fi } }, icon("eye", 16)));
+    if ((f.config.set || {}).inspect) td.append(el("button", { type: "button", class: `cell-inspect${alignOf(f) === "right" ? " cell-inspect--left" : ""}`, "aria-label": "Inspect value", "data-tooltip": "Inspect value", dataset: { field: fi } }, icon("eye", 16)));
     return td;
   }
 

@@ -7,7 +7,7 @@ import { el } from "../ui.js";
 import { CALC_COLUMNS, LEGEND_HEADS, canvasColor, chartLabel, explicitBounds, isDarkTheme, legendCalc, legendFormatter, reduceValues, yTickLabeller } from "./common.js";
 import { cssGradient, partGradient } from "./gradient.js";
 import { niceStepAtLeast } from "./series.js";
-import { markCss, parseCss } from "../colors.js";
+import { PANEL_BACKGROUND, markCss, parseCss, readableTextOn } from "../colors.js";
 import { styleParts, thresholdShapes } from "./thresholds.js";
 import { formatNumber, joinParts } from "../units.js";
 
@@ -95,7 +95,7 @@ export function barAxis(data, widthPx, binary = false, tickGap = TICK_GAP) {
  * where `legend` is the shared object of 4.26 (`show`, `placement`, `mode`, `values`, `sort_by`, `sort_desc`) and `options` has `stacking`, `show_values`, `bar_width`, `group_width`,
  * `tooltip.mode`. Returns `{ destroy }`.
  */
-export function renderHorizontalBars(host, model, panel) {
+export function renderHorizontalBars(host, model, panel, title) {
   const { categories, series, options: o } = model;
   const axisModel = model.axis || { label: null, softMin: null, softMax: null };
   const legend = model.legend || { show: false, placement: "bottom", mode: "list", values: [] };
@@ -132,7 +132,7 @@ export function renderHorizontalBars(host, model, panel) {
   if (look.centred && !percent && m < Infinity) extent.push(-m, m);
   const bounds = percent ? [0, 100] : extent;
 
-  const root = el("div", { class: "hbar", role: "img", "aria-label": chartLabel(panel), dataset: { testid: `hbar-${panel.id}`, legendPlacement: legend.show === false ? "bottom" : legend.placement || "bottom" } });
+  const root = el("div", { class: "hbar", role: "img", "aria-label": chartLabel(panel, title), dataset: { testid: `hbar-${panel.id}`, legendPlacement: legend.show === false ? "bottom" : legend.placement || "bottom" } });
   // `fill_opacity` and `line_width` (4.30): the CSS of a bar reads them. The line stays inside the bar, as in Grafana.
   root.style.setProperty("--fa", `${o.fill_opacity ?? 80}%`);
   root.style.setProperty("--lw", `${o.line_width ?? 1}px`);
@@ -250,6 +250,14 @@ export function renderHorizontalBars(host, model, panel) {
     bar.style.background = `${css.startsWith("linear") ? css : `linear-gradient(${css}, ${css})`} border-box ${(-(left / 100) * trackW).toFixed(2)}px 0 / ${trackW}px 100%`;
   };
 
+  // The ink of a value inside a bar: black or white, the best contrast on the bar over the panel (9.26). The CSS colour is the fallback.
+  const inkOn = (color) => {
+    const c = parseCss(canvasColor(host, color));
+    const b = parseCss(PANEL_BACKGROUND[isDarkTheme() ? "dark" : "light"]);
+    const a = ((o.fill_opacity ?? 80) / 100) * (c ? c.a : 0);
+    return c ? readableTextOn(`rgb(${["r", "g", "b"].map((k) => Math.round(c[k] * a + b[k] * (1 - a))).join(", ")})`) : "";
+  };
+
   let axis = null;
   function layout() {
     const width = Math.max(1, plot.clientWidth);
@@ -315,15 +323,16 @@ export function renderHorizontalBars(host, model, panel) {
           label.style.fontSize = `${size}px`;
           label.style.marginLeft = `${gap}px`;
           label.style.left = `${right.toFixed(3)}%`;
-          placed.push({ label, right, gap });
+          placed.push({ label, right, gap, s });
         }
       }
     }
     const widths = placed.map((p) => p.label.offsetWidth);
-    placed.forEach(({ label, right, gap }, i) => {
+    placed.forEach(({ label, right, gap, s }, i) => {
       const inside = (right / 100) * trackW + gap + widths[i] > trackW;
       label.classList.toggle("is-inside", inside);
       if (inside) label.style.marginLeft = `${-gap}px`;
+      label.style.color = inside ? inkOn(s.color) : "";
     });
     // Gridlines and the ticks of the axis.
     const lines = [];
@@ -386,9 +395,12 @@ export function renderHorizontalBars(host, model, panel) {
   // The names were measured before the page font arrived? Measure them again once.
   const onFonts = () => layout();
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", onFonts);
+  // A new theme changes the panel under the bars, so the ink of a value inside a bar.
+  document.addEventListener("hune-theme", layout);
   return {
     destroy() {
       if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener("loadingdone", onFonts);
+      document.removeEventListener("hune-theme", layout);
       observer.disconnect();
       legendObserver.disconnect();
       root.removeEventListener("pointermove", onMove);

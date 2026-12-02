@@ -63,7 +63,7 @@ export function render(host, ctx) {
   const note = pos.bad ? `${pos.bad.toLocaleString("en-US")} ${pos.bad === 1 ? "row has" : "rows have"} no valid position.` : "";
 
   // --- the elements ------------------------------------------------------------------------------------------------------------
-  const canvas = el("canvas", { class: "geo__canvas", tabIndex: 0, role: "img", "aria-label": `${panel.title || "Untitled"}, map with ${valid.toLocaleString("en-US")} ${valid === 1 ? "marker" : "markers"}` });
+  const canvas = el("canvas", { class: "geo__canvas", tabIndex: 0, role: "img", "aria-label": `${(ctx.title ?? panel.title) || "Untitled"}, map with ${valid.toLocaleString("en-US")} ${valid === 1 ? "marker" : "markers"}` });
   const descId = uniqueId("geomap-desc");
   canvas.setAttribute("aria-describedby", descId);
   const card = el("div", { class: "geo__card", role: "tooltip", hidden: true, dataset: { testid: `geomap-${id}-tip` } });

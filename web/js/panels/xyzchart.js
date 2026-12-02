@@ -67,7 +67,7 @@ export function render(host, ctx) {
     return { state: "empty", destroy: () => root.remove() };
   }
   const note = pos.bad ? skipNote(pos.bad) : "";
-  const title = panel.title || "Untitled";
+  const title = (ctx.title ?? panel.title) || "Untitled";
 
   // --- the elements -------------------------------------------------------------------------------------------------------------
   const canvas = el("canvas", {

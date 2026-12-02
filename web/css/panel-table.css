@@ -223,6 +223,9 @@ button.cell-link { display: inline-block; max-width: 100%; }
 .vtable > tbody > tr > td:hover > .cell-inspect,
 .vtable > tbody > tr > td:focus-within > .cell-inspect { display: flex; }
 .cell-inspect:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+/* The cell clips what goes out of it, so the tooltip of the button stands beside the button, inside the cell, at the middle of the row. */
+.cell-inspect[data-tooltip]::after { top: 50%; right: calc(100% + var(--space-4)); left: auto; transform: translateY(-50%); }
+.cell-inspect--left[data-tooltip]::after { right: auto; left: calc(100% + var(--space-4)); }
 
 /* The text of the drawer "Inspect value": the line ends stay, in the muted colour on the panel colour, as in Grafana. */
 .inspect__value {

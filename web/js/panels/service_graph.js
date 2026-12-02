@@ -108,7 +108,7 @@ export function render(host, ctx) {
   const size = graphSize(layout);
 
   // --- the elements ------------------------------------------------------------------------------------------------------------
-  const root = el("div", { class: "sg", role: "group", "aria-label": graphName(panel.title, nodes.length, edges.length), dataset: { testid: `graph-${id}` } });
+  const root = el("div", { class: "sg", role: "group", "aria-label": graphName(ctx.title ?? panel.title, nodes.length, edges.length), dataset: { testid: `graph-${id}` } });
   const svg = svgNode("svg", { class: "sg__svg", width: size.width, height: size.height, viewBox: `0 0 ${size.width} ${size.height}`, focusable: "false" });
   const edgeLayer = svgNode("g", { class: "sg__edges", "aria-hidden": "true" });
   const nodeLayer = svgNode("g", { class: "sg__nodes" });

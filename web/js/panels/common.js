@@ -9,17 +9,18 @@ import { autoTextDecimals, formatNumber, joinParts, sigDecimals } from "../units
 // The names of the panel types for the label of a chart (9.26).
 const TYPE_NAMES = { timeseries: "time series", barchart: "bar", xychart: "xy", piechart: "pie", stat: "stat", bargauge: "bar gauge", table: "table", state_timeline: "state timeline", status_history: "status history" };
 
-export function chartLabel(panel) {
-  return `${panel.title || "Untitled"}, ${TYPE_NAMES[panel.type] || panel.type} chart`;
+// `title` is the title after the replacement of the variables (`ctx.title`, 9.26).
+export function chartLabel(panel, title) {
+  return `${(title ?? panel.title) || "Untitled"}, ${TYPE_NAMES[panel.type] || panel.type} chart`;
 }
 
 // The engine puts role="application" on its cursor overlay. A chart has role="img" and an aria-label (9.26).
-export function labelChart(chart, panel) {
+export function labelChart(chart, panel, title) {
   const overlay = chart.root.querySelector(".chartCore__overlay");
   if (overlay) {
     overlay.setAttribute("role", "img");
     overlay.removeAttribute("aria-roledescription");
-    overlay.setAttribute("aria-label", chartLabel(panel));
+    overlay.setAttribute("aria-label", chartLabel(panel, title));
   }
 }
 

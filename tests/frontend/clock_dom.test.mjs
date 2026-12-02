@@ -26,7 +26,15 @@ Object.defineProperty(FakeNode.prototype, "classList", {
   configurable: true,
   get() { const n = this; return { toggle: (c, on) => { const rest = n.className.split(" ").filter((x) => x && x !== c); n.className = (on ? [...rest, c] : rest).join(" "); } }; },
 });
-FakeNode.prototype.getContext = () => ({ measureText: (t) => ({ width: t.length * 55 }) });
+// The fake layout of the span that measures the automatic size (A1 of the 0.6.2 audit): 55 px for each character at 100 px. Each measure goes in
+// `probes`, with the parent, the weight and the text of the span at the time of the measure.
+const probes = [];
+const plainRect = FakeNode.prototype.getBoundingClientRect;
+FakeNode.prototype.getBoundingClientRect = function () {
+  if (this.className !== "clock__probe") return plainRect.call(this);
+  probes.push({ parent: this.parent, weight: this.style.fontWeight, text: this.textContent });
+  return { left: 0, top: 0, width: this.textContent.length * 55, height: 120 };
+};
 
 const { render } = await import("../../web/js/panels/clock.js");
 
@@ -120,6 +128,38 @@ test("the automatic size is the formula of 9.19k for 30 boxes", () => {
   const fixed = make({ time_size: 77 });
   fixed.box(900, 900);
   assert.equal(fixed.data().lines[0].size, 77);
+});
+
+test("A1: a hidden span in the root measures the automatic size with the font of the lines, and the main line stays one line", () => {
+  // The text of the bold line has the weight 500. The table of widths keeps the results of the earlier tests: a new text needs a new measure.
+  probes.length = 0;
+  const c = make({ time_format: "HH:mm", time_bold: true });
+  assert.equal(probes.length, 0, "a box with no size reads no layout");
+  c.box(300, 400);
+  assert.equal(probes.length, 1, "one measure");
+  const [p] = probes;
+  assert.equal(p.parent, c.root, "the span is in the root of the clock, so it has the family, the optical size and the letter space of the lines");
+  assert.deepEqual([p.weight, p.text], [500, "00:00"]);
+  assert.deepEqual(c.root.children.map((n) => n.className), ["clock__line clock__line--fit"], "the span leaves the root after the measure");
+  // 5 characters of 55 px: w100 is 275, so the size is floor(100 x 300 / 275) = 109.
+  assert.equal(c.data().lines[0].size, 109);
+  c.box(330, 400);
+  assert.equal(probes.length, 1, "the table keeps the width of the text");
+  c.instance.refresh({ panel: { options: { ...OPT, time_format: "HH:mm", time_bold: true, time_size: 40 } } });
+  assert.equal(c.root.children[0].className, "clock__line", "a fixed size wraps as the other lines (9.19k, section 4, rule 1)");
+  c.instance.destroy();
+  const note = make({ mode: "countdown", target: null });
+  note.box(300, 400);
+  assert.equal(note.root.children[0].className, "clock__line", "a message keeps the wrap");
+  note.instance.destroy();
+  // A count that is wider than the box at the least size wraps: the page loses no text.
+  const count = make({ mode: "countdown", target: "2030-01-01 00:00:00" });
+  count.box(60, 400);
+  assert.equal(count.data().lines[0].size, 12);
+  assert.equal(count.root.children[0].className, "clock__line", "the least size keeps the wrap");
+  count.box(5000, 400);
+  assert.ok(count.data().lines[0].size > 12 && count.root.children[0].className === "clock__line clock__line--fit", "a size that fits the box is one line");
+  count.instance.destroy();
 });
 
 test("a fill marks the root, so that the note takes the ink of the fill and not the muted colour", () => {

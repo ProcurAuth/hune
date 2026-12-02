@@ -103,7 +103,7 @@ function draw(host, ctx, horizontal) {
   const axis = { label: firstWith("label"), softMin: firstWith("softMin"), softMax: firstWith("softMax"), grid, look };
   // The chart engine has no horizontal bars: Hune code draws them (9.24).
   if (horizontal) {
-    return renderHorizontalBars(host, { categories, series, options: o, axis, gradient: o.gradient_mode, legend: o.legend || { show: false, placement: "bottom", mode: "list", values: [] } }, panel);
+    return renderHorizontalBars(host, { categories, series, options: o, axis, gradient: o.gradient_mode, legend: o.legend || { show: false, placement: "bottom", mode: "list", values: [] } }, panel, ctx.title);
   }
   const thresholdStyle = o.thresholds_style || "off";
   const stacked = o.stacking && o.stacking !== "none";
@@ -167,7 +167,7 @@ function draw(host, ctx, horizontal) {
   };
   const chart = createChart(host, options);
   applyLegend(host, chart, o.legend);
-  labelChart(chart, panel);
+  labelChart(chart, panel, ctx.title);
   const unfit = fitHeight(host, chart, 60, options.height);
   return {
     destroy() {

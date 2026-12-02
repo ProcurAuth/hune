@@ -56,7 +56,7 @@ export function render(host, ctx) {
   }
   if (!kept.length) throw new Error("The data has no number field.");
 
-  const title = panel.title || "Untitled";
+  const title = (ctx.title ?? panel.title) || "Untitled";
   const root = el("div", { class: "status", role: "region", "aria-label": `${title}, status card`, "aria-live": "off", dataset: { testid: `status-${id}` } });
   const count = el("p", { class: "status__count", dataset: { testid: `status-${id}-count` } });
   const body = el("div", { class: "status__body" }, count);

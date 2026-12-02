@@ -278,7 +278,7 @@ export function render(host, ctx) {
   const items = reduceItems({ ...ctx, fields: scaled }, o.reduce, MAX_ROWS);
   const noValueText = fields[0] && fields[0].config.no_value;
   const titled = items.length > 1 || !!(panel.fields && panel.fields.defaults && panel.fields.defaults.display_name);
-  const root = el("div", { class: "gauge", role: "img", "aria-label": chartLabel(panel), dataset: { testid: `gauge-${panel.id}` } });
+  const root = el("div", { class: "gauge", role: "img", "aria-label": chartLabel(panel, ctx.title), dataset: { testid: `gauge-${panel.id}` } });
   const desc = el("p", { class: "visually-hidden", id: `gauge-desc-${panel.id}-${++seq}`, dataset: { testid: `gauge-${panel.id}-desc` } });
   root.setAttribute("aria-describedby", desc.id);
   const cells = items.map((item) => {
