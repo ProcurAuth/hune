@@ -15,6 +15,7 @@ use super::*;
 
 const LOCAL: &str = include_str!("../../../../tests/fixtures/config/local.hcl");
 const DISTRIBUTED: &str = include_str!("../../../../tests/fixtures/config/distributed.hcl");
+const READ_ONLY: &str = include_str!("../../../../tests/fixtures/config/read-only.hcl");
 const LOCAL_PRINT: &str = include_str!("../../../../tests/fixtures/config/local.print-config.txt");
 const CA_A: &str = include_str!("../../../../tests/fixtures/config/ca-a.pem");
 const CA_B: &str = include_str!("../../../../tests/fixtures/config/ca-b.pem");
@@ -35,7 +36,7 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 36] = [
+const FILES: [(&str, &str, &str); 41] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse/ca.pem", "ch-ca.pem", CA_A),
     ("/run/secrets/pg/username", "pg-user", "app\n"),
@@ -72,6 +73,11 @@ const FILES: [(&str, &str, &str); 36] = [
     ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key\n"),
     ("/run/secrets/discord/webhook", "discord-url", "https://discord.com/api/webhooks/1/token\n"),
     ("/run/secrets/smtp/password", "smtp-pw", "smtppass\n"),
+    ("/run/secrets/alerting-pg/username", "apg-user", "hune_alerting\n"),
+    ("/run/secrets/alerting-pg/password", "apg-pw", "apgpass\n"),
+    ("/run/secrets/alerting-pg-owner/username", "apg-owner-user", "hune_alerting_owner\n"),
+    ("/run/secrets/alerting-pg-owner/password", "apg-owner-pw", "apgownerpass\n"),
+    ("/run/secrets/alerting-pg-ca/ca.crt", "apg-ca.crt", CA_A),
 ];
 
 struct Fx {
@@ -115,6 +121,11 @@ impl Fx {
 
     fn distributed(&self) -> String {
         self.substitute(DISTRIBUTED)
+    }
+
+    /// The file with `storage.read_only = true` and the block `alerting.postgres` (29.11).
+    fn read_only(&self) -> String {
+        self.substitute(READ_ONLY)
     }
 
     fn load(&self, text: &str) -> Result<LoadedConfig, Vec<String>> {
@@ -689,6 +700,11 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
             &text,
             "geomap {\n  tile_url    = \"https://tiles.example.org/osm/{z}/{x}/{y}.png\"\n  attribution = \"Map tiles: example.org\"\n  max_zoom    = 19\n}",
         );
+    }
+    // A key of the block `alerting.postgres`: the file with `storage.read_only = true` of 29.11, the only kind of file
+    // that has the block (C101).
+    if path.starts_with("alerting.postgres.") {
+        text = fx.read_only();
     }
     // A key of a `channel` block: the distributed file with one block `channel "ops"` of the type of the key (29.5).
     if path.starts_with("channel.") {
@@ -1988,6 +2004,7 @@ fn the_schema_values_have_the_kinds_of_the_typed_config() {
 
 mod adhoc;
 mod alerting;
+mod alerting_postgres;
 mod geomap;
 mod inspect;
 mod kafka;

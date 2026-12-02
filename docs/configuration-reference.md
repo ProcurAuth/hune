@@ -45,6 +45,9 @@ Section 13 of the specification gives the checks after the key table, the contra
 | `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 | `alerting` | 1 | always | never |
+| `alerting.postgres` | 0 or 1 | `alerting.enabled = true` and the file has no block `storage.postgres` (C101) | `alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101) |
+| `alerting.postgres.tls` | 0 or 1 | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` |
+| `alerting.postgres.owner` | 1 | the block `alerting.postgres` exists | never |
 | `channel "<name>"` | 0 to 64 | no condition | `alerting.enabled = false` |
 
 ## Block `server`
@@ -435,11 +438,11 @@ The tile source of the panel type `geomap` (13.12c). The block is optional. With
 
 ## Block `alerting`
 
-The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key.
+The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key and no block.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
 |---|---|---|---|---|---|---|---|
-| `alerting.enabled` | a boolean | no | V | always | never | `false` (local), `true` (distributed) | The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store (C90). |
+| `alerting.enabled` | a boolean | no | V | always | never | `false` (local), `true` (distributed) | The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store, or `storage.read_only = true` (C90). The state database follows 26.1a (C101). |
 | `alerting.min_interval` | a duration from 1s to 1h | no | V | `alerting.enabled = true` | `alerting.enabled = false` | absent (local), `"30s"` (distributed) | The lowest `every` of an alert (class C, 22.5). It is at least `alerting.max_evaluation_time` (C91): a run ends before the next run of the fastest alert. A floor above 1h would refuse an hourly alert. |
 | `alerting.max_evaluation_time` | a duration from 1s to 10m | no | V | `alerting.enabled = true` | `alerting.enabled = false` | absent (local), `"30s"` (distributed) | The longest wall time of one run, from its start to its last expression. The run then stops with the run code `evaluation_timeout` (24.12). It also bounds the deadline of each query of the run (24.3). Above 10 minutes, one run holds a place of the leader for too long. |
 | `alerting.max_concurrent_evaluations` | an integer from 1 to 256 | no | V | `alerting.enabled = true` | `alerting.enabled = false` | absent (local), `8` (distributed) | The most runs at one time on the leader (24.3). Each run holds up to `alerting.max_cells` cells, so the key bounds the memory of the runs: at most `max_concurrent_evaluations` x `max_cells` x 16 bytes (W31). |
@@ -455,6 +458,44 @@ The alert module (section 29). The block is always in the file. With `alerting.e
 | `alerting.max_series_listed` | an integer from 1 to 100 | no | V | `alerting.enabled = true` | `alerting.enabled = false` | absent (local), `20` (distributed) | The most series lines of one message, then the line `and <N> more` (28.3). A line holds a series key of 512 bytes at most, a value text of 28.11 and a level: about 1,000 bytes. So 100 lines keep the text of 28.3 under 100 KiB. 28.3 gives the rule for a type with a smaller limit. |
 | `alerting.public_url` | a text of 1 to 512 bytes with no control character | no | V | `alerting.enabled = true` | `alerting.enabled = false` | absent (local), `"https://hune.example.org"` (distributed) | An absolute URL with the scheme `https` or `http`, a host, an optional port and an optional path with no `/` at its end. No query, fragment or user info (29.7). The path followed by `/` is `server.base_path` (C96). Each message has the line `link: <public_url>/alerts#alert=<uid>` (28.3). The bound of 512 bytes keeps the longest text with no series line under the limit of `discord` (28.3 rule 15). |
 | `alerting.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `alerting.enabled = true` and the file has a `channel` block | `alerting.enabled = false`, or the file has no `channel` block (C100) | absent (local), `"/run/secrets/alerting-ca/ca.pem"` (distributed) | A PEM file of CA certificates (13.13): the trust roots of the TLS link of each channel (28.2). Hune uses no system store (12.14), so the file holds the root of each host of a channel, a public host too. |
+
+## Block `alerting.postgres`
+
+The state database of the alerts in a file with no block `storage.postgres` (26.1a). Its keys are the connection keys of `storage.postgres`, with the same checks. The database is not a store: the catalog never reads it, and only `serve` connects to it.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `alerting.postgres.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | the block `alerting.postgres` exists | never | `"hune-alerting-rw"` | The host of the PostgreSQL server of the state database. Give the primary server itself, never a pooler (26.1a rule 13). |
+| `alerting.postgres.port` | an integer from 1 to 65535 | no | V | the block `alerting.postgres` exists | never | `5432` | The port of the PostgreSQL server. |
+| `alerting.postgres.database` | a text of 1 to 63 bytes with no control character | no | V | the block `alerting.postgres` exists | never | `"hune_alerting"` | The name of the state database. |
+| `alerting.postgres.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | the block `alerting.postgres` exists | never | `user_file = "/run/secrets/alerting-pg/username"` | The name of the application role: the role of `serve` (5.25). |
+| `alerting.postgres.password` | a text of 1 to 1024 bytes | yes | E, F | the block `alerting.postgres` exists | never | `password_file = "/run/secrets/alerting-pg/password"` | The password of the application role. |
+| `alerting.postgres.sslmode` | "verify-full" or "disable" | no | V | the block `alerting.postgres` exists | never | `"verify-full"` | The value `verify-full` checks the certificate and the name (12.14). |
+| `alerting.postgres.max_connections` | an integer from 2 to 64 | no | V | the block `alerting.postgres` exists | never | `4` | The size of the pool of the routes of the state. The lock session is not in the pool (26.10 rule 1). |
+| `alerting.postgres.connect_timeout` | a duration from 1s to 1m | no | V | the block `alerting.postgres` exists | never | `"5s"` | The longest wait for a connection. |
+| `alerting.postgres.statement_timeout` | a duration from 100ms to 1m | no | V | the block `alerting.postgres` exists | never | `"10s"` | The longest statement. Hune also uses it as `idle_in_transaction_session_timeout` (5.23). |
+| `alerting.postgres.schema_lock_timeout` | a duration from 1s to 10m | no | V | the block `alerting.postgres` exists | never | `"60s"` | The longest wait for the schema lock, and for each lock of the schema work (26.1a rule 6). The key has no default. |
+
+## Block `alerting.postgres.tls`
+
+The TLS link to the state database (12.14).
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `alerting.postgres.tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` | `"/run/secrets/alerting-pg-ca/ca.crt"` | A PEM file of CA certificates (13.13). |
+| `alerting.postgres.tls.server_name` | a DNS name of 1 to 253 bytes | no | V | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` | `"hune-alerting-rw"` | The name that the certificate must hold. |
+
+## Block `alerting.postgres.owner`
+
+The owner role of the state database. The leader loop of `serve` uses it to create or upgrade the schema (26.1a). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `alerting.postgres`.
+
+| Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value | Description |
+|---|---|---|---|---|---|---|---|
+| `alerting.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | the block `alerting.postgres` exists | never | `"hune-alerting-rw"` | The host of the owner connection. Give the primary server itself, never a pooler. |
+| `alerting.postgres.owner.port` | an integer from 1 to 65535 | no | V | the block `alerting.postgres` exists | never | `5432` | The port of the owner connection. |
+| `alerting.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | the block `alerting.postgres` exists | never | `user_file = "/run/secrets/alerting-pg-owner/username"` | The name of the owner role: the role that owns the database. It differs from `alerting.postgres.user` (C102). |
+| `alerting.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | the block `alerting.postgres` exists | never | `password_file = "/run/secrets/alerting-pg-owner/password"` | The password of the owner role. |
+| `alerting.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | the block `alerting.postgres` exists | never | `"120s"` | The longest statement of the schema work. The owner session uses `alerting.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `alerting.postgres.schema_lock_timeout` (C103). |
 
 ## Block `channel "<name>"`
 

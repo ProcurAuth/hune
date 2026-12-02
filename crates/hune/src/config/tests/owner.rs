@@ -143,7 +143,10 @@ fn the_ends_of_the_ranges_of_the_new_keys_load() {
     }
     for port in ["1", "65535"] {
         let text = owner_with(&fx, OWNER_PORT_LINE, &format!("      port              = {port}\n"));
-        assert_eq!(fx.load(&text).unwrap().config.storage.postgres.unwrap().connection.owner.port, port.parse::<u16>().unwrap());
+        assert_eq!(
+            fx.load(&text).unwrap().config.storage.postgres.unwrap().connection.owner.port,
+            port.parse::<u16>().unwrap()
+        );
     }
 }
 
