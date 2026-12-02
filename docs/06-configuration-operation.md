@@ -1288,7 +1288,7 @@ The command checks the files of each volume of the configuration before a deploy
 7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of all the volumes.
 8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume "<id>": the entry <root>/<path> is ignored: <reason>``. For example, an alert file gives this warning when `alerting.enabled` is `false`.
 
-The volumes come in the order of the file. In one volume, the faults of 5.21 come first. The faults of the files follow, in the byte order of their paths relative to the root, and then item 3 of 5.43. The faults across volumes come last (5.43 items 4 to 6).
+The warnings of 13.15 come first. Then the volumes come in the order of the file. In one volume, the warnings of the ignored entries come first, in the byte order of their paths. The faults of 5.21 follow. A volume with no such fault gives the faults of its files in the byte order of their paths relative to the root, and then item 3 of 5.43. The faults across volumes come last (5.43 items 4 to 6).
 
 Each line has the form of the message of the start for the same fault. It gives the store, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
 
@@ -1296,7 +1296,7 @@ Each line has the form of the message of the start for the same fault. It gives 
 storage.volume "lab": the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
 ```
 
-The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37).
+The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37). An error with an empty JSON pointer keeps the form `<pointer> <code>: <message>`, so its line has two spaces, for example `is not valid:  not_unique: <message>`.
 
 | Exit code | Meaning |
 |---|---|
@@ -1351,6 +1351,8 @@ The complete output for the file of 13.16:
 ```text
 server.listen = "0.0.0.0:8080"  # file
 server.ops_listen = "0.0.0.0:9090"  # file
+server.history = true  # file
+server.export = true  # file
 server.query_inspect = false  # default
 server.repeat_max_per_panel = 24  # default
 server.repeat_max_per_section = 12  # default
