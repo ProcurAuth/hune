@@ -75,7 +75,7 @@ A document is JSON with a closed schema. The server writes it in one canonical f
 | Editor | Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore. |
 | Stores | A folder of JSON files (a volume) or a PostgreSQL database. A PostgreSQL store makes and upgrades its own schema at start. Commands copy, export, import and restore documents. |
 | Grafana | The command `import-grafana` reads an export of Grafana dashboards. It writes a report, an acceptance file and an nginx map. |
-| Alerts | With the PostgreSQL store, an alert runs 1 to 8 queries and its expressions at an interval. Its incidents send fixed messages to the named channels of the file: portal, webhook, Telegram, Discord or e-mail. |
+| Alerts | With PostgreSQL for the state, an alert runs 1 to 8 queries and its expressions at an interval. A read-only deployment runs alert files of its volume. Its incidents send fixed messages to the named channels of the file: portal, webhook, Telegram, Discord or e-mail. |
 | Access | The mode `authzen` checks an identity token and asks a PDP. The mode `open` needs a proxy that signs users in. |
 | Configuration | One HCL file. A closed schema. A mistake stops the start. `print-config` shows each value and its source. |
 | Operation | JSON logs, Prometheus metrics, audit lines and an OTLP exporter of traces. A second port serves the probes. |

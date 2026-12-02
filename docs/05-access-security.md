@@ -533,7 +533,7 @@ The document for `audience = "dashboards"`, `server.history` and `server.export`
 These rules make the document:
 
 - `server` is `access.identity.audience`.
-- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, four actions after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`.
+- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when the PostgreSQL store is the primary store (27.2).
 - `dashboard.read` is always in `actions`. `dashboard.write` and `source.query` are in `actions` only when a store is the
   primary store (13.10). `dashboard.history` is in `actions` only when `server.history` is `true`. `dashboard.export` is in `actions`
   only when `server.export` is `true`. The order is `dashboard.read`, `dashboard.history`, `dashboard.export`,
@@ -1297,7 +1297,7 @@ The names of the tests in this section are the layers of section 16:
 | The MySQL source credentials | `password_env` or `password_file` of each `mysql` block | They give each read that the account permits, on the tables of its grants. |
 | The Redis source credentials | `password_env` or `password_file` of each `redis` block | They give each read that the ACL user permits, on the keys of the account. |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
-| The alert documents and the state of the alert module | PostgreSQL (schema step 4), and alert files of a volume, read only | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
+| The alert documents and the state of the alert module | PostgreSQL (schema step 4): the PostgreSQL store, or the state database of `alerting.postgres` (26.1a). Alert files of a volume, read only. | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
 | The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
 | The PDP credential | `access.pdp.token_env` or `token_file` | A program with it can ask the PDP as Hune. |
@@ -1385,7 +1385,7 @@ The names of the tests in this section are the layers of section 16:
 | T30 | All | A changed release archive. | `SHA256SUMS`; the same sources give the same bytes (section 17). | Release workflow check. |
 | T31 | Data, credentials | A person in the middle of a link to ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, the PDP or the collector. | `rustls` with the CA file of the link and a name check; no key skips the check (12.14). | ClickHouse suite and store suite: a wrong CA refuses the connection. Kafka suite: KF10. Prometheus suite: PQ09. MySQL suite: MY10. Redis suite: RD10. |
 | T32 | Data | A probe or `/metrics` shows data to the users. | Second listener; labels with no uid, subject or SQL (14.2, 14.8). | Unit: the label set of each metric. |
-| T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. | Store suite: DDL with the application role fails (SP-42). |
+| T33 | Dashboards | The runtime role of PostgreSQL changes the schema. | The role of the pool has DML grants only and cannot change the schema. The schema work uses the owner role on one session that closes before the pool opens (12.13, 5.28). The pod holds the owner secret for its life, so a person who runs code in the pod can read it and change the schema. The operator accepts this risk. T191 (31.5) gives the same risk for the owner of `alerting.postgres`. | Store suite: DDL with the application role fails (SP-42). |
 | T34 | Data | Authored SQL writes or changes data on a PostgreSQL source. | Four layers: the role (R1 to R6 of 8a.12), `default_transaction_read_only` on the session, `BEGIN READ ONLY`, and the closed grammar (7.25). | PostgreSQL suite: PS07 and PS08; the unit tests of 7.25. |
 | T35 | Data | A second statement in the text of a query on a PostgreSQL source. | One Parse message of the extended protocol (8a.5); the check of 7.25. | PostgreSQL suite: PS09. |
 | T36 | PostgreSQL host | Authored SQL runs code or reads files of the server (`DO`, `COPY PROGRAM`, `pg_read_file`, `lo_import`). | The first word and the refused functions (7.25); R2 and R7 of 8a.12; the revoke of advice A1. | PostgreSQL suite: PS08. |
@@ -1492,7 +1492,7 @@ In the mode `open`, each request that reaches `server.listen` can read each dash
 a primary store, it can also change each dashboard of this store. A change of the SQL runs that SQL with the ClickHouse
 account of Hune. The mode `open` is thus safe only behind a proxy that authenticates each request.
 
-With `alerting.enabled = true`, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.
+With `alerting.enabled = true` and a primary store, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel. With `storage.read_only = true`, each request can silence each alert and send a test through each channel (27.17).
 
 The mode `open` fits a deployment where the proxy guards the whole prefix with `auth_request`. A proxy can guard the prefix
 `/grafana/` of a Grafana instance in the same way.

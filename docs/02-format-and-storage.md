@@ -3616,7 +3616,7 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
 5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
 
-   With `alerting.enabled = true`, `storage.postgres.host` MUST reach the primary directly, with no pooler. The lock session of the leader uses it (26.10, 29.4).
+   With `alerting.enabled = true`, the host of the state database MUST reach the primary directly, with no pooler: `storage.postgres.host`, or `alerting.postgres.host` (26.1a). The lock session of the leader uses it (26.10).
 
 6. Channel binding ties the SCRAM-SHA-256 login to the TLS session. It works only with TLS. With `sslmode = "disable"`, the pool and the owner session prefer it, so they do not use it.
    - With `verify-full`, the pool prefers channel binding. The pool can go through PgBouncer in session mode, and PgBouncer never offers `SCRAM-SHA-256-PLUS`. The check of the certificate still holds for the pool.
@@ -3775,6 +3775,7 @@ The rights of the application role are on the tables and not on the schema. A ta
 9. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS settings of `storage.postgres`.
 10. The pod keeps the secret of the owner role for its life: the mounted file stays in the pod. The security model names this risk (12.13, T33).
 11. Both blocks are in one configuration file, and `hune check-config` checks the file (13.18).
+12. The state database of the block `alerting.postgres` has its own two roles, with the rules of this paragraph and the keys of 29.4a (26.1a). C102 refuses an owner role that is the role of `serve`, as C37 does.
 
 ### 5.26 PostgreSQL: queries
 
@@ -3907,7 +3908,7 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 
 ### 5.28 PostgreSQL: the schema work at start
 
-A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. The three other commands run it only when the primary store of their file is the PostgreSQL store. 
+A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. `serve` also runs it for the state database of the block `alerting.postgres`, in the leader loop of the alert module (26.1a). The three other commands run it only when the primary store of their file is the PostgreSQL store. 
 
 The commands `export`, `restore`, `import-grafana` without `--write` and `copy-store` (for its source) never change the schema. They open the store and check the window (5.29).
 
@@ -4402,7 +4403,7 @@ An error of 5.4 stops the command with exit code 1 and the error text. A dashboa
 A file names one store or more. Each block `storage.volume "<id>"` is one volume store. The block `storage.postgres` is the PostgreSQL store. The type `Stores` of `hune-store` holds them behind the `Store` trait (5.3).
 
 1. The primary store is the store with `primary = true`. Exactly one store has it. It is the only store that accepts a write, and the only store that has history.
-2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `alerting.enabled = true`, it also publishes the alert actions (27.2). With `storage.read_only = true`, no store accepts a write and Hune publishes neither action.
+2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `alerting.enabled = true`, it also publishes the alert actions of 27.2. With `storage.read_only = true`, no store accepts a write. Hune then publishes neither action, and no `alert.write` (27.2).
 3. The id of a volume store is its label. The id of the PostgreSQL store is `postgres`. A volume cannot have the label `postgres`.
 4. Each other store is read-only. A read-only volume takes no lock and writes no file (5.19). A read-only PostgreSQL store sends no write of a document to the database. The schema work of 5.28 still runs for it.
 5. A write whose target is in a read-only store returns `ReadOnly`. The target is the store of the folder or of the uid. A move needs the primary store for the dashboard and for the target folder.

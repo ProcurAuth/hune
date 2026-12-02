@@ -35,6 +35,7 @@ The document holds no storage data. The store keeps the folder, the version, the
 | --- | --- | --- | --- |
 | Volume | A block `storage.volume "<id>"` | One file `<folder>/<uid>.json` for each dashboard. A folder `.history` keeps each version. A file `<folder>/<uid>.alert.json` holds an alert, read only. | One writer process for the primary volume. It holds a lock on the folder. A read-only volume takes no lock. |
 | PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`, and the twelve tables of the alerts (26.3). Each start makes or upgrades them (5.28). | Two or more instances. |
+| State database of the alerts | The block `alerting.postgres`, with `storage.read_only = true` and no block `storage.postgres` | The same schema. Hune writes only the state of the alerts in it. It is not a store (26.1a). | Two or more instances. |
 
 Both stores keep the same canonical bytes and follow the same contract and the same test suite (section 5). Each save writes a history version first, then the document. A save carries the etag of its base, so a stale save gets a conflict and no data is lost. The editor shows a conflict screen. The commands `copy-store`, `export`, `import` and `restore` move documents between stores (5.37 to 5.40).
 
@@ -95,7 +96,7 @@ Each queue, pool and cache has a bound. When a bound is reached, Hune answers at
 
 ## Alerts
 
-An alert is a closed JSON document of its own format, in a folder. It runs 1 to 8 queries and up to 16 expressions at an interval, and its condition gives a level for each series (Part 9). One instance at a time runs the alerts: it holds a session lock of PostgreSQL. Each run writes its result and the changes of the incidents in one transaction. A dispatcher sends the messages of an outbox table to the named channels of the file. The PDP checks a save of an alert, and a run asks it nothing.
+An alert is a closed JSON document of its own format, in a folder. It runs 1 to 8 queries and up to 16 expressions at an interval, and its condition gives a level for each series (Part 9). One instance at a time runs the alerts: it holds a session lock of PostgreSQL, in the state database (26.1a). Each run writes its result and the changes of the incidents in one transaction. A dispatcher sends the messages of an outbox table to the named channels of the file. The PDP checks a save of an alert, and a run asks it nothing.
 
 ## Code layout
 
