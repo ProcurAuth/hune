@@ -5610,9 +5610,9 @@ The rules of 16.1 apply to each test of this section. These rules apply too:
 | Message texts | AL-N | The texts, the escapes and the fit of 28.3 to 28.10 (28.12) | builder container | `rust` |
 | Shared vectors | FE-06, FE-14, FE-200 to FE-202 | The Rust copies of 9.15, 9.22 and 23.10 against the page (32.4) | builder container; browser test image | `rust`; `frontend` |
 | Seeded random | AL-R | The properties of 32.5 | builder container | `rust`, `nightly` |
-| Scheduler and leader | AL-P | One pod, two pods, a failover, PostgreSQL away, the checks of a stored alert (32.6) | `tests/compose/alerting.yaml` | `alerting`; the long cases in `nightly` |
+| Scheduler and leader | AL-P | One pod, two pods, a failover, PostgreSQL away, the checks of a stored alert, a read-only deployment (32.6) | `tests/compose/alerting.yaml` | `alerting`; the long cases in `nightly` |
 | Channels | AL-C | The five types against their fake servers, and the renderer (32.7) | builder container; `tests/compose/alerting.yaml` | `rust`; `alerting` |
-| PostgreSQL store | AL-T | Step 4, the rights, the window, the retention and the tools (32.8) | `tests/compose/store.yaml` | `store` |
+| PostgreSQL store | AL-T | Step 4, the rights, the window, the retention, the tools and the state database (32.8) | `tests/compose/store.yaml` | `store` |
 | API | AL-A | Each route of 30.3 (32.9) | `tests/compose/api.yaml` | `api` |
 | Access | AL-X | Each question of 27.8, the display filter and the mode `open` (32.10) | `tests/compose/api.yaml`, with `fake-pdp` | `api` |
 | Configuration | AL-K | The keys, the contradictions and the warnings of section 29 (32.11) | builder container and the binary | `rust`; AL-K10 in `api` |
@@ -5620,7 +5620,7 @@ The rules of 16.1 apply to each test of this section. These rules apply too:
 | Load | AL-L | 1,000 alerts beside the viewers of 16.16 (32.13) | `tests/load/alerting.yaml` | `load`, by hand |
 | PostgreSQL failover | FA1 to FA6 | The test of 16.11 with alerting on (32.14) | `tests/failover/compose.yaml` | `failover` |
 | Front-end units | FE-203 to FE-209 | The pure functions of `web/js/alert/` (32.15) | browser test image | `frontend` |
-| Browser | B700 to B793 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
+| Browser | B700 to B794 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
 
 ### 32.3 The conformance vectors and their files
 
@@ -5681,6 +5681,7 @@ The project `tests/compose/alerting.yaml` holds PostgreSQL 18 with the two roles
 
 - PostgreSQL logs each write statement with the pid of its backend (`log_statement = 'mod'`, `%p` in `log_line_prefix`). The checker reads this log for the cases of the lock.
 - The files `tests/compose/alerting/*.hcl` give the configuration of each case. A case that needs other key values starts the pods again with its own file. A case of the job `nightly` takes more than 30 s.
+- For AL-P21 to AL-P24, the project also holds the database `hune_alerting` with its two roles. It holds the instances `hune-c` and `hune-d` with `storage.read_only = true`, `alerting.postgres` and one read-only volume of alert files each (26.1a).
 
 | Case | Job | Check |
 |---|---|---|
@@ -5704,6 +5705,10 @@ The project `tests/compose/alerting.yaml` holds PostgreSQL 18 with the two roles
 | AL-P18 | `alerting` | A class 23 error. A hook injects a unique violation into the write of a run. The transaction rolls back, and Hune does not repeat it. A second transaction writes the run record and the run log row with `internal_error` and the effect `error`. It gives a breach to the incident member `run` only, so the `error` incident opens after `fire_after`, and no series row changes. `hune_alert_state_write_failures_total` grows by 1, the leadership stays, and the next alerts run (26.12 rules 4 and 5). |
 | AL-P19 | `alerting` | An edit, a disable, an enable and a delete of an alert with an open incident (25.14). The edit keeps the incident. The disable closes it, and the `recovered` rows have the line `closed: alert disabled`. The reconcile removes the series rows and the run row (26.11 rule 2). After the enable, the alert has no state (24.8). A disable and an enable inside one poll interval give the result of two polls (26.11). |
 | AL-P20 | `alerting` | A step of the clock (26.2 rule 3). A hook moves `wall()` back by 1 h, then forward by 2 h, while an alert with two escalation steps fires. The waits that `mono()` measures keep their length. No row goes out two times, no row is lost, and no two rows of the run log of the alert have one `run_at` (T172). |
+| AL-P21 | `alerting` | A read-only deployment (26.1a, 25.14 rules 10 to 13). One of `hune-c` and `hune-d` leads, and the sum of `hune_alert_leader` is 1. The file of an alert with an open incident changes on both volumes: an edit of the title, `enabled` = `false`, a move to another folder, then a removal. The edit and the move keep the incident. The disable and the removal close it, with the lines `closed: alert disabled` and `closed: alert deleted`. A file that comes back has no state. A leader change between two versions of a file applies each version in turn (T192). |
+| AL-P22 | `alerting` | The schema work of the state database (26.1a rules 6 to 10). On the empty database `hune_alerting`, the first pod makes schema 4 and writes `store.schema.created` with `block` = `alerting.postgres`. The second pod writes `store.schema.current`. While a test session holds the schema lock, `/readyz` is 200, the dashboards and the alert files serve, `/readyz` has `alerting` = `paused`, and `alerting.paused` has `schema_waiting`. After the release, one pod leads. A database with a table that is not of Hune stops the process with `store.schema.refused` and exit code 1 (T190). |
+| AL-P23 | `alerting` | The alert files after the start (5.44, 25.14 rules 11 and 12). A file that becomes not valid keeps its last valid content: the leader runs it, the API gives `stale` with `file_invalid`, and `hune_store_invalid_files` counts it. A file with a class C fault after a rescan gets the result of AL-P15. A file that leaves while no pod leads gets the row `delete` at the next leader. A file that is not valid at a start stops the start (5.43). |
+| AL-P24 | `alerting` | The window of the state database (26.1a rule 12). A test session writes a version row with a `min_reader` above the schema number of the binary. Each pod stops with `store.schema.refused` and exit code 1, within `LEADER_RETRY` plus 5 s. |
 
 ### 32.7 Channels (AL-C)
 
@@ -5755,10 +5760,13 @@ The cases join the store suite of 5.33 to 5.36. They run in the job `store` on P
 | AL-T16 | The tools (22.20). `hune export` writes `<folder>/<uid>.alert.json` and `.history-alert/`. `hune import` refuses a target with rows in one of the twelve tables. `hune copy-store` and `hune restore --alert` carry the alerts and their versions. Each tool prints the counts, and no tool carries the state. |
 | AL-T17 | The restore drill of 16.14 holds alerts: export, import, and byte equality of each alert and each version. After the import, the state tables are empty (22.20 rule 11). |
 | AL-T18 | The hot reads of 26.8 on tables of 100,000 rows. The plan of each read uses the index of its row. |
+| AL-T19 | The schema of the state database (26.1a). The schema work with the block `alerting.postgres` on an empty database gives the catalog of AL-T02 and the rights of AL-T03. After the runs of AL-P21, the tables `hune_folders`, `hune_dashboards`, `hune_versions`, `hune_alerts` and `hune_alert_versions` hold no row. The checks of 5.25 refuse an owner role or an application role with a power. |
 
 ### 32.9 API black box (AL-A)
 
 The cases join the API suite of 16.8. They run on the PostgreSQL primary store in the mode `open`, and in the mode `authzen` with `fake-pdp`. The project also mounts a read-only volume with one alert file, and it holds the fake channels of 32.7. Each case checks the success of its route. It also checks each error code that the paragraph of the route lists, in the situation of its cause in 30.19 or 6.8.
+
+AL-A27 and AL-X20 use a second configuration: `storage.read_only = true`, the volume, and `alerting.postgres` on a second database.
 
 | Case | Check |
 |---|---|
@@ -5788,6 +5796,7 @@ The cases join the API suite of 16.8. They run on the PostgreSQL primary store i
 | AL-A24 | The metrics of 26.20. `/metrics` has each metric with the label sets of the tables, and no label holds a uid, a series key or a folder id. |
 | AL-A25 | `/readyz` stays 200 on a follower, on a paused pod and on the leader, and its member `alerting` is `off`, `leader`, `follower` or `paused` (26.16). |
 | AL-A26 | `GET /api/alert-values` (30.14): one point for each alert and bucket, from its worst series; the order of the alerts and `more` past `MAX_GROUP_CHART_ALERTS`; the spans; `400` above `MAX_GROUP_CHART_POINTS`; an unknown folder gives `alerts: []` and no question; the permit of `MAX_INFLIGHT_CHART_READS`. |
+| AL-A27 | A read-only deployment (27.18, 30.3), with `storage.read_only = true` and `alerting.postgres`. A create, a save, a delete, a restore, a move, a control, a validate and a dry run each give `403 read_only_store`. The history routes give `403 history_disabled` (C35). A silence create, a silence cancel and a channel test give their success. The session has `editing` = `false`. In the mode `open`, each item of the list has `access.write` = `false`, `access.control` = `false` and `access.silence` = `true`. |
 
 ### 32.10 Access (AL-X)
 
@@ -5810,10 +5819,11 @@ The cases use `fake-pdp`, with the configuration `tests/api/authzen-alert.hcl` a
 | AL-X13 | A read-only store (27.18). A write route on a volume alert asks `alert.read` first: `false` gives `403 forbidden`, and `true` gives `403 read_only_store`. Hune never asks `alert.write` or `alert.control` for it, and its flags are `false`. |
 | AL-X14 | The PDP down (27.16). A write route gives `503 pdp_unavailable`, writes nothing, runs no query and sends nothing. A kept answer serves a read. An incident opens and its message goes out while the PDP is down. |
 | AL-X15 | The mode `open` (27.17). `fake-pdp` gets no question, each check is off, `saved_by` is `-`, the action document answers 404, an unknown item gives `404`, and W30 follows W1 in the start log. |
-| AL-X16 | The action document (27.2, 27.5). It holds the alert actions, the alert types and one resource for each channel only with alerting on and a PostgreSQL primary store. A golden file holds each case. |
+| AL-X16 | The action document (27.2, 27.5). It holds the alert actions, the alert types and one resource for each channel only with alerting on. It holds `alert.write` only with a PostgreSQL primary store (AL-X20). A golden file holds each case. |
 | AL-X17 | The options route (27.15): the types `alert` and `channel`; the type `folder` asks the five actions in order and stops at the first `true`; with alerting off, both types give `400 invalid_options_request`. |
 | AL-X18 | No question at a run (27.7). The grants of the author end after the save. The alert runs and sends, and `fake-pdp` gets no question from the leader. |
 | AL-X19 | The tools `export`, `import`, `copy-store` and `restore` send no question (22.20 rule 12). The write routes of 27.8 never use a kept answer, so two writes in a row ask two times. |
+| AL-X20 | A read-only deployment in the mode `authzen` (27.2, 27.18). The action document holds `alert.read`, `alert.control` and `channel.notify`, and no `alert.write` and no `source.query`. A write route asks `alert.read` only, then gives `403 read_only_store`. The options route asks no `alert.write` for a folder. A golden file holds the document. |
 
 ### 32.11 Configuration (AL-K)
 
@@ -5823,8 +5833,8 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 |---|---|
 | AL-K01 | Each key of 29.4. Its minimum and its maximum pass, and one step out stops the start with the key, the range and the value (13.14). A wrong type stops the start, with no coercion. |
 | AL-K02 | The block `alerting` (29.1). A file without it stops the start, and `alerting.enabled` is always necessary. With `false`, any other key and any `channel` block stop the start (C97). With `true`, each key of 29.4 is necessary, and `alerting.ca_file` follows C100. |
-| AL-K03 | Each contradiction C90 to C100 stops the start with the message of 29.8, byte for byte, the two messages of C90, C99 and C100 included. |
-| AL-K04 | Each warning W30 to W33 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. No warning stops the start. A loopback host gives no W32. |
+| AL-K03 | Each contradiction C90 to C103 stops the start with the message of 29.8, byte for byte, the two messages of C99, C100 and C101 included. |
+| AL-K04 | Each warning W30 to W35 gives one line `config.warning`, in the order of 29.9, and W30 comes after W1. The two messages of W30 follow the stores. No warning stops the start. A loopback host gives no W32, W34 or W35. |
 | AL-K05 | The blocks `channel "<name>"` (29.3, 29.5): the keys of each type, the grammar of the label, 64 blocks, and a 65th block that stops the start. A key of another type gives the mode error of C98. Each check of 29.7 gives its message. |
 | AL-K06 | The forms of 29.6. Each secret accepts `_env` and `_file` only, and a secret in clear text stops the start. Two forms, an absent variable, an empty value and a file that Hune cannot read each stop the start, with the attribute and the variable or the path. `user` of `email` accepts the three forms. |
 | AL-K07 | `print-config` for the distributed file of 29.11 gives the four lines of 29.10 byte for byte, and one line of the same form for each other key, in a container with `--network none`. A secret shows `<hidden>` with its source. The local file gives the last line `alerting.enabled = false  # file`. |
@@ -5834,6 +5844,8 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 | AL-K11 | The subcommands of 29.12. `health` and the store commands show `<not read>` for the values of the forms E and F of a channel, and read no CA file. `check-config` and `print-config` give the contradictions and contact no channel: the fake server gets no request. |
 | AL-K12 | The parse limits are constants (29.1). A key such as `max_queries` in the block `alerting` stops the start as an unknown attribute. |
 | AL-K13 | Each `hune.hcl` of the repository holds the block `alerting` and passes `check-config`: the files of `deploy/`, `examples/` and `tests/`, and the seeds of `fuzz/corpus/hcl_config/` (29.1 rule 2). |
+| AL-K14 | The block `alerting.postgres` (29.3, 29.4a). Each key, its range and its type, as AL-K01. The block absent with no block `storage.postgres`, and present with it, give the two messages of C101. The block `tls` follows `sslmode`. The forms of 29.6, C102 with two forms that give one user, C103, W34 and W35. `print-config` gives the lines of 29.10, with `<hidden>` and the derived line. The read-only example of 29.11 passes `check-config` with its secret files. |
+| AL-K15 | The subcommands of 29.12 with the block `alerting.postgres`. `health`, the store commands and `import-grafana` show `<not read>` for its values of the forms E and F. No subcommand other than `serve` connects to it: a fake server on its port gets no connection. |
 
 ### 32.12 Fuzz targets (AL-F)
 
@@ -5903,7 +5915,8 @@ The compose project `tests/compose/browser.yaml` gets PostgreSQL 18 as the prima
 
 - 16 alerts in the folders `api`, `db`, `ingest` and `reports`, and the volume alert `reports/nightly-export.alert.json`. Together they show each state word, each line, each level, 1 to 4 steps, each operator and each failure option.
 - The rows of the state tables in `browser-state.sql`. The harness loads them before the start. A hook stops the scheduler and sets `wall()` to the time of the fixture. A case that needs a run moves the clock with the hook.
-- The channels `ops-telegram`, `portal-oncall`, `billing-webhook` and `team-discord`, and the name `ops-pager` in a `notify` that the configuration does not have. The subjects of `fake-pdp` are an author with each right and a viewer with `alert.read` only. A third subject has no `channel.notify` on `billing-webhook` and no `source.query` on one source.
+- The channels `ops-telegram`, `portal-oncall`, `billing-webhook` and `team-discord`, and the name `ops-pager` in a `notify` that the configuration does not have.
+- A second configuration with `storage.read_only = true`, the volume of the fixture and `alerting.postgres` on a second database (26.1a). B794 uses it. The subjects of `fake-pdp` are an author with each right and a viewer with `alert.read` only. A third subject has no `channel.notify` on `billing-webhook` and no `source.query` on one source.
 
 The pages carry these hooks of 9.29. A JSON attribute of a hook holds what the page draws, so a case reads it and not the pixels.
 
@@ -5940,7 +5953,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B709 | The selectors (30a.5 rules 2 to 4): the menu with check marks stays open; OR in a selector and AND across; the counts under the other filters; a value of count 0 is muted; `OK` has no count; the channels in byte order; the text "<Name>: <n>". |
 | B710 | A change of a filter shows and hides the cards, the legend rows and the groups in place. Only a group whose set of alerts changes draws its chart again: the draw counter of `data-chart` of each other group stays (30a.5 rule 5). |
 | B711 | The empty states (30a.5 rule 6): "No alert matches this filter" and "No alert matches these <n> filters"; the hint "Without <chip>, 1 alert matches: <title>, which is <state word>." for the filter of the fewest matches; "Remove <chip>" and "Clear the filters". With no alert: "No alert yet.", and in the mode `authzen` with no visible alert, "No alert is visible to you.". |
-| B712 | Group cards (30a.6): the groups in title order, closed at the load; the badges "<n>/<total> Firing", "Error", "Disabled" and "Unknown" in this order, with their tooltips; "<n>/<total> Silenced"; the dot "All alerts OK". The group of the volume has "Read-only files" with its tooltip, and no action. |
+| B712 | Group cards (30a.6): the groups in title order, closed at the load; the badges "<n>/<total> Firing", "Error", "Disabled" and "Unknown" in this order, with their tooltips; "<n>/<total> Silenced"; the dot "All alerts OK". The group of the volume has "Read-only files" with its tooltip, and Silence as its only action. |
 | B713 | Group actions (30a.6). "Add alert" opens `#new=<folder id>`. Rename makes an input with "Save" and "Cancel", the errors "Give a name." and "A group has this name.", the request `PUT api/folders/<id>` and the notice "The group <old> is now <new>.". An author with `alert.write` and no `dashboard.write` on the folder has no Rename. The card has no "Delete". |
 | B714 | Disable and Enable of a group (30a.6): one control request at a time for each enabled alert, each with a version; "Each alert of the group is disabled: one version for each alert."; each request with the message `""`; a refusal of `fake-pdp` for one alert gives "<k> alerts of <group> are not changed: <titles>.". |
 | B715 | The legend (30a.6): `role="table"` with "Alert", "State", "In breach" and "Last run"; the colour key of each row; "-" for a disabled, unknown, error or not scheduled alert; the tooltip of a row is the line of the alert. |
@@ -6022,6 +6035,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B786 | The pages and their links work under `server.base_path = "/dashboards/"` (30a.2, B26). |
 | B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
+| B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock and Silence, and no Disable. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
 
 ### 32.18 CI jobs and policy checks
 
@@ -6053,7 +6067,7 @@ This section is the one list of the open points and of the decisions of the aler
 
 ### 33.1 The provisional numbers
 
-Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, T150 to T189, C90 to C109 and W30 to W39. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
+Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, T150 to T189, C90 to C109 and W30 to W39. The decision of 33.4 added T190 to T199, which were free in the specification, the tests and the code. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
 
 ### 33.2 The channel types and the SMTP client
 
@@ -6065,7 +6079,11 @@ Question: does Hune accept a channel key in a URL path, and plain text that Tele
 
 ### 33.4 Alerting with a read-only deployment
 
-Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided: no, by C90 (29.8). With `alerting.enabled = false`, the routes of section 30 do not exist (30.19). Rejected: the alert files of a volume, with the state in a PostgreSQL that is not the primary store. Reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL for one deployment is a second store to operate.
+Question: can a deployment with `storage.read_only = true`, or with a volume as the primary store, run alerts? Decided on 2026-12-02 by the owner: yes for `storage.read_only = true`. The alerts are read-only files `<uid>.alert.json` of the volumes, and their folder is their group (22.10, 22.11). The state is in the database of the block `alerting.postgres`, which is not a store (26.1a). The channels are those of `hune.hcl`, for example the type `portal`. Two pods share the state, and one leader runs the alerts (26.10).
+
+This decision reverses the earlier decision of this item. The earlier text said no, by C90: a read-only deployment and a volume primary store could not run alerts. Its reason: the state needs the lock and the outbox of section 26, and a second PostgreSQL is a second store to operate. The new rule keeps one Hune database for each file (26.1a), so the deployment still operates one PostgreSQL.
+
+A volume as the primary store stays refused (C90): no measured use needs dashboards that a person edits next to alerts that nobody can edit. C90 to C103 and 26.1a give the rules. Rejected: a second form of connection block, a key that names a source block, and a schema of the state alone (26.1a, the reasons).
 
 ### 33.5 A folder for an author with only `alert.write`
 
@@ -6073,7 +6091,7 @@ Question: can an author with `alert.write` and no `dashboard.write` make a folde
 
 ### 33.6 The lock session and a pooler
 
-Question: how does Hune keep one leader when a pooler is between Hune and PostgreSQL? Settled by default: Hune reaches the primary server with no pooler (26.10 rule 5). Behind a pooler in transaction mode, a pooled backend can keep the lock, and no pod leads until the pooler closes it (AL-P08). The fence statement and the watchdog of 26.10 limit the damage. Recommended: confirm, with no new key, because an advisory lock belongs to one server session and Hune cannot see a pooler at the start.
+Question: how does Hune keep one leader when a pooler is between Hune and PostgreSQL? Settled by default: Hune reaches the primary server with no pooler, with `storage.postgres.host` or `alerting.postgres.host` (26.10 rule 5, 26.1a). Behind a pooler in transaction mode, a pooled backend can keep the lock, and no pod leads until the pooler closes it (AL-P08). The fence statement and the watchdog of 26.10 limit the damage. Recommended: confirm, with no new key, because an advisory lock belongs to one server session and Hune cannot see a pooler at the start.
 
 ### 33.7 The signal "alerting is down"
 
@@ -6119,6 +6137,8 @@ Question: can a reader with `alert.read` and no `channel.notify` see the frozen 
 
 Question: can an author run a dry run of an alert of a read-only store? Decided: no. A draft of a read-only store gives `403 read_only_store`, as the preview of 6.22 does (27.18 rule 2, 30.10). The author can run the same document as a new alert in a folder of the primary store. Rejected: a dry run with `alert.read` and `source.query`, which needs a new use action.
 
+With `storage.read_only = true`, no folder of a primary store exists. The author then checks the alert on a Hune with a PostgreSQL primary store, as 33.30 says.
+
 ### 33.18 The source message in a dry run
 
 Question: does a dry run show the message of a source for a failed query? Settled by default: no. The answer gives the fixed reason text of 24.12 only (30.12). The other choice adds the first line of the source message of 6.7, as the preview of a panel shows it. Recommended: the default in this version, and the first line when authors ask for it. Reason: the subject has `source.query` and sees the same text in a panel, so the risk is small.
@@ -6162,3 +6182,20 @@ Question: how many runs does the run log keep for each alert? Decided: each run 
 ### 33.28 A disable and an enable inside one poll, with no middle version
 
 Question: how does the leader see a disable that the store removed before the next poll? Open, for a measure of need. With `server.history = false`, or with more than `history_keep` versions in one poll interval, the middle version is gone at the poll (22.19). The leader then applies the versions that stay (26.11 rule 15), so a disable and an enable close no incident and send no `recovered` row. Recommended: a version of the kind `disable` or `delete` also writes a mark in the state tables, in the same transaction. An example is a counter in `hune_alert_runs`, which the leader compares at each poll.
+
+### 33.29 The state database of a read-only deployment
+
+Settled by default, after the decision of 33.4. The text applies these rules until the owner confirms or changes them.
+
+1. One Hune database for each file (26.1a). The state goes into the database of `storage.postgres` when the file has this block, else into the database of `alerting.postgres` (C101). Rejected: a block `alerting.postgres` next to `storage.postgres`, which gives two databases with the same tables, one of them empty.
+2. One schema (26.1a rule 4). The database of `alerting.postgres` has the 16 tables of schema 4, and the tables of the documents stay empty. Rejected: a schema of the state alone, with its own number, lock, lint and fingerprints.
+3. The schema work of the state database runs at the start of `serve`, in the leader loop (26.1a rule 7). D20 gives this rule for each PostgreSQL store. It never delays `/readyz`, so the dashboards serve while the state database is away. Rejected: a separate command or a Job, which D20 removed for the store, and a schema work that delays `/readyz`.
+4. A read-only alert has no Disable and no Enable in Hune. A change of `enabled` is a change of its file (22.11). A silence stops the messages for a time, and it is state, not a document (25.13). Rejected: a flag `enabled` in the state, which would be a second switch that can contradict the file, with no version and no author.
+5. The dry run and the validate route stay refused for a read-only alert (33.17). Rejected: a dry run with `alert.read` and `source.query` only.
+6. `alert.write` is not published with `storage.read_only = true` (27.2), because no route can use it.
+
+### 33.30 A check of the alert files before a deploy
+
+Question: how does an operator check an alert file before it reaches a read-only volume? Open. `check-config` never opens a volume (13.18), so it does not read the alert files. A class S fault stops the start of `serve` (5.43), and a class C fault opens the `error` incident at the first run (22.5).
+
+Recommended for this version: check each alert on a Hune with a PostgreSQL primary store, with the builder, the validate route and the dry run. Then export the file with `hune export` (22.20) and copy it to the volume. The other choice is a subcommand that checks the files of a volume against `hune.hcl`, which 29.12 does not have. It needs a decision of the owner.
