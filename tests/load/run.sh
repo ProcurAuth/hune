@@ -13,7 +13,13 @@
 #   CH_TAG=26.8.34.13   tag of the image clickhouse/clickhouse-server
 #   STAGGER=true    spread the first load of the viewers over one refresh period
 # Output: target/load/LABEL/ (config, logs, LABEL.json with the numbers). Exit code 0 on pass, 1 on fail.
+# The label `alerting` runs the load test of the alert module (32.13) instead: tests/load/alerting.sh.
 set -eu
+
+if [ "${1:-}" = alerting ]; then
+    shift
+    exec "$(dirname "$0")/alerting.sh" "$@"
+fi
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 label=${1:-run}
