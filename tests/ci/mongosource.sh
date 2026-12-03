@@ -372,7 +372,8 @@ one_version() {
     export MGS_ADMIN_PASSWORD MGS_RO_PASSWORD MGS_RW_PASSWORD MGS_BAD_PASSWORD MGS_LEGACY_PASSWORD DOCKER
     export MGS_EXPECT_VERSION="$v"
     echo "-- fixture check of MongoDB $v"
-    "$FIXTURE/selfcheck.sh" "$cname" "$port" 1000000 10485760 >"$BASE/self-$v-main.log" 2>&1 || vstatus=1
+    # Only the server of MS21 has the user of the client certificate: the main server gets none.
+    MGS_X509_USER= "$FIXTURE/selfcheck.sh" "$cname" "$port" 1000000 10485760 >"$BASE/self-$v-main.log" 2>&1 || vstatus=1
     echo "   server main: $(grep -c '^ok' "$BASE/self-$v-main.log") ok, $(tail -n 1 "$BASE/self-$v-main.log")"
     grep -E '^FAIL' "$BASE/self-$v-main.log" || true
     for pair in "js:$js_port" "rs:$rs_port" "sha1:$sha1_port" "plain:$plain_port" "x509:$x509_port"; do
