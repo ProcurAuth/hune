@@ -316,20 +316,24 @@ export const cases = [
 
   {
     id: "B775",
-    name: "the volume alert: 'Read-only' with its tooltip, the lock, no Disable, Delete or Save, Silence stays, the facts with the file and 'disabled', one Disabled segment over the period",
+    name: "the volume alert: 'Read-only' with its tooltip, the lock, no Disable, Delete or Save, Silence stays, the facts 'disabled' with no file name; on the card, the lock, no badge, Disable dimmed, one Disabled segment over the period",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "nightly-export", { width: 1400, height: 1000 });
       await p.waitSel(`${p.tid("alert-title-row")} .ro-badge`);
       t.eq([await textOf(p, `${p.tid("alert-title-row")} .ro-badge`), await tipOf(p, `${p.tid("alert-title-row")} .ro-badge`)], ["Read-only", "File of the store main: Hune never writes it."], "Read-only with its tooltip");
-      t.eq(await p.attr(`${p.tid("alert-title-row")} .amark[aria-label^="Read-only file"]`, "data-tooltip"), "Read-only file: change enabled in the file", "the lock");
+      t.eq(await p.attr(`${p.tid("alert-title-row")} .amark[aria-label^="Read-only file"]`, "data-tooltip"), "Read-only file reports/nightly-export.alert.json: change enabled in the file", "the lock");
       t.eq([await p.exists(p.tid("alert-control")), await p.exists(p.tid("alert-delete")), await p.exists(p.tid("alert-save")), await p.exists(p.tid("alert-silence"))], [false, false, false, true], "no Disable, Delete or Save; Silence stays");
       await waitChart(p, "alert-chart");
       await p.waitFor(`!!document.querySelector('[data-testid="alert-strip"]').dataset.spans`, { what: "the strip" });
       t.eq((await p.eval(`JSON.parse(document.querySelector('[data-testid="alert-strip"]').dataset.spans)`)).map((s) => s.kind), ["disabled"], "one Disabled segment over the period");
       const q = await openAlerts(t, "?open=reports");
       await q.waitSel(q.tid("alert-card-nightly-export"));
-      t.eq((await textsOf(q, `${q.tid("alert-card-nightly-export")} .acard__facts > .arow__sub`))[0], "disabled · file reports/nightly-export.alert.json", "the facts");
+      t.eq((await textsOf(q, `${q.tid("alert-card-nightly-export")} .acard__facts > .arow__sub`))[0], "disabled", "the facts: no file name");
+      const card = q.tid("alert-card-nightly-export");
+      t.eq(await q.attr(`${card} .acard__acts .amark`, "data-tooltip"), "Read-only file reports/nightly-export.alert.json: change enabled in the file", "the lock of the card, at the right end");
+      t.eq(await q.eval(`(() => { const a = document.querySelector('[data-testid="alert-card-nightly-export"] .acard__acts'); return [...a.children].map((e) => e.dataset.testid ? e.dataset.testid.replace("alert-card-nightly-export-", "") : "lock"); })()`), ["silence", "control", "lock"], "Silence, Disable, lock");
+      t.eq([await q.exists(`${card} .ro-badge`), await q.attr(`${card} [data-testid$="-control"]`, "aria-disabled"), await q.attr(`${card} [data-testid$="-control"]`, "data-tooltip")], [false, "true", "Read-only file: change enabled in the file"], "no badge; Disable dimmed with its reason");
     },
   },
 

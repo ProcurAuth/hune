@@ -7,7 +7,7 @@ import * as A from "./api.js";
 import { createChart, seriesColor, SEV_COLORS } from "./chart.js";
 import {
   age, channelMarks, drawnSeries, emptyHint, escalationLine, filterValues, groupChartKind, groupCounts, groupSeries, isSilenced,
-  keyText, lengthText, levelOf, levelWords, matches, moreSeries, noFilters, selectorText, seriesWords, stateLine, stateOf, stateWord, totalText,
+  keyText, lengthText, levelOf, levelWords, matches, noFilters, selectorText, stateLine, stateOf, stateWord, totalText,
   utcText, valueText, wordIncident, worstWord, withoutChip,
 } from "./model.js";
 
@@ -86,25 +86,25 @@ export function factsText(S, item) {
     if (item.steps) parts.push(levelWords(item.steps, item.unit));
     if (sinceAge) parts.push(`for ${sinceAge}`);
   } else if (item.steps) parts.push(levelWords(item.steps, item.unit));
-  let text = parts.join(" · ");
-  if (item.read_only) text += `${text ? " " : ""}· file ${item.folder}/${item.uid}.alert.json`;
-  return text;
+  return parts.join(" · ");
 }
 
-/** The runs line of a card (30a.7 rule 8, 30a.19, 30a.21). */
-export function runsText(S, item) {
+/** The runs line of a card (30a.7 rule 8, 30a.19, 30a.21): the age of the last run and the time to the next one. `tip` has the full words and `every`. */
+export function runsLine(S, item) {
   const s = item.status;
-  const every = item.every ? ` · every ${item.every}` : "";
   const alerting = S.list.alerting;
-  if (!s) return `every ${item.every || "-"} · the runs are unknown${alerting && alerting.since ? ` · no state since ${utcText(Date.parse(alerting.since))}` : ""}`;
-  if (stateOf(item) === "disabled") return `no run: disabled${every}`;
-  if (!s.scheduled) return `no run: not scheduled${every}`;
+  const every = item.every ? ` Every ${item.every}.` : "";
+  if (!s) return { text: "runs unknown", tip: `The runs are unknown.${every}`.trim() };
+  if (stateOf(item) === "disabled") return null;
+  if (!s.scheduled) return { text: "not scheduled", tip: `No run: not scheduled.${every}` };
   const now = S.now();
   const run = s.last_run;
-  const last = run ? `last run ${age(now - Date.parse(run.at))} ago${run.class === "error" || run.class === "no_data" ? `, error, ${run.code}` : ""}` : "no run yet";
-  if (alerting && alerting.reason === "no_leader") return `${last} · no run while no pod leads${every}`;
-  const next = s.next_run_at ? ` · next in ${age(Date.parse(s.next_run_at) - now)}` : "";
-  return `${last}${next}${every}`;
+  const ago = run ? age(now - Date.parse(run.at)) : null;
+  const last = run ? `${ago} ago${run.class === "error" || run.class === "no_data" ? `, error, ${run.code}` : ""}` : "no run yet";
+  const lastTip = run ? `Last run ${ago} ago${run.class === "error" || run.class === "no_data" ? `, error, ${run.code}` : ""}.` : "No run yet.";
+  if (alerting && alerting.reason === "no_leader") return { text: `${last} · no run while no pod leads`, tip: `${lastTip} No run while no pod leads.${every}` };
+  const next = s.next_run_at ? age(Date.parse(s.next_run_at) - now) : null;
+  return { text: next ? `${last} · next in ${next}` : last, tip: `${lastTip}${next ? ` Next run in ${next}.` : ""}${every}` };
 }
 
 /** The text of an error answer of an action (30a.21 "Errors of actions"). */
@@ -143,11 +143,13 @@ export function silenceButton(S, item, onDone) {
   const folderOnly = isSilenced(item) && own.length === 0;
   const on = own.length > 0;
   const length = lengthText(S.quickMs);
+  // A button that the reader cannot use stays on the card, dimmed, with its reason (30a.7 rule 12).
+  const why = !item.status ? "PostgreSQL does not answer." : !item.access || !item.access.silence ? "You have no alert.silence" : folderOnly ? "Silenced by the group: Unsilence on the group card." : null;
   const btn = button(on ? "Unsilence" : "Silence", { "aria-pressed": String(on), dataset: { act: "sil", testid: `alert-card-${item.uid}-silence` } }, on ? "bell" : "bell-off", { size: "sm" });
-  tooltip(btn, folderOnly ? "Silenced by the group: Unsilence on the group card." : on ? "Cancel the active silences" : `Silence for ${length}. Options: open the alert.`);
-  if (folderOnly) btn.setAttribute("aria-disabled", "true");
+  tooltip(btn, why || (on ? "Cancel the active silences" : `Silence for ${length}. Options: open the alert.`));
+  if (why) btn.setAttribute("aria-disabled", "true");
   btn.addEventListener("click", async () => {
-    if (folderOnly || btn.getAttribute("aria-busy") === "true") return;
+    if (why || btn.getAttribute("aria-busy") === "true") return;
     btn.setAttribute("aria-busy", "true");
     try {
       if (on) {
@@ -168,15 +170,20 @@ export function silenceButton(S, item, onDone) {
   return btn;
 }
 
-/** Disable or Enable of an alert (30a.7 rule 11): absent for a read-only alert and without `access.control`. */
-export function controlButton(S, item, onDone, testid = `alert-card-${item.uid}-control`) {
-  if (item.read_only || !item.access || !item.access.control || item.state === "invalid") return null;
+/**
+ * Disable or Enable of an alert (30a.7 rule 11). Without the right, for a read-only alert and for an invalid alert, the workspace shows no button
+ * (null). The card shows it dimmed with its reason (`dimmed`, 30a.7 rule 12).
+ */
+export function controlButton(S, item, onDone, testid = `alert-card-${item.uid}-control`, { dimmed = false } = {}) {
+  const why = item.read_only ? "Read-only file: change enabled in the file" : !item.access || !item.access.control ? "You have no alert.control" : item.state === "invalid" ? "This alert is not valid." : null;
+  if (why && !dimmed) return null;
   const enabled = item.enabled === true;
   const label = enabled ? "Disable" : "Enable";
   const btn = button(label, { dataset: { testid } }, enabled ? "pause" : "play", { size: "sm" });
-  tooltip(btn, label);
+  tooltip(btn, why || label);
+  if (why) btn.setAttribute("aria-disabled", "true");
   btn.addEventListener("click", async () => {
-    if (btn.getAttribute("aria-busy") === "true") return;
+    if (why || btn.getAttribute("aria-busy") === "true") return;
     btn.setAttribute("aria-busy", "true");
     try {
       const answer = await sendControl(item, !enabled);
@@ -190,11 +197,12 @@ export function controlButton(S, item, onDone, testid = `alert-card-${item.uid}-
   return btn;
 }
 
-/** The marks of a read-only alert (30a.19): the badge "Read-only" and the lock. */
+/** The marks of a read-only alert (30a.19): the badge "Read-only" and the lock. The card shows the lock only (30a.7 rule 13). */
 export function readOnlyMarks(item) {
   if (!item.read_only) return [];
   const ro = el("span", { class: "badge ro-badge", tabIndex: 0, "data-tooltip": `File of the store ${item.store}: Hune never writes it.` }, icon("lock", 12), el("span", { text: "Read-only" }));
-  const lock = el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": "Read-only file: change enabled in the file", "data-tooltip": "Read-only file: change enabled in the file" }, icon("lock", 16));
+  const text = `Read-only file ${item.folder}/${item.uid}.alert.json: change enabled in the file`;
+  const lock = el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": text, "data-tooltip": text }, icon("lock", 16));
   return [ro, lock];
 }
 
@@ -482,21 +490,19 @@ export function alertCard(S, item) {
   const key = stateOf(item);
   const href = `alerts#alert=${item.uid}`;
   const card = el("section", { class: "panel acard", dataset: { testid: `alert-card-${item.uid}`, state: key }, "aria-label": item.title });
-  const words = seriesWords(item);
-  const name = el("div", { class: "acard__name" }, el("a", { class: "arow__link panel__title", href, title: `Open ${item.title}`, text: item.title }), stateWords(item), silencedMark(item),
-    words ? el("span", { class: "acard__ser acard__ser--head", text: words }) : null);
+  const name = el("div", { class: "acard__name" }, el("a", { class: "arow__link panel__title", href, title: `Open ${item.title}`, text: item.title }), stateWords(item), silencedMark(item));
   const reload = () => S.reload();
   const acts = el("div", { class: "acard__acts" });
-  if (item.access && item.access.silence && item.status) acts.append(silenceButton(S, item, reload));
-  const ctl = controlButton(S, item, reload);
-  if (ctl) acts.append(ctl);
+  acts.append(silenceButton(S, item, reload));
+  acts.append(controlButton(S, item, reload, undefined, { dimmed: true }));
   const ro = readOnlyMarks(item);
   if (ro.length) acts.append(ro[1]);
   const facts = el("div", { class: "acard__facts" });
-  if (words) facts.append(el("span", { class: "acard__ser acard__ser--sub", text: words }));
-  if (ro.length) facts.append(el("div", {}, ro[0]));
   append(facts, [lineNode(lineOf(S, item)), escalationNode(S, item)]);
-  facts.append(el("div", { class: "arow__sub", text: factsText(S, item) }), el("div", { class: "arow__sub", text: runsText(S, item) }));
+  const factsLine = factsText(S, item);
+  const runs = runsLine(S, item);
+  if (factsLine) facts.append(el("div", { class: "arow__sub", text: factsLine }));
+  if (runs) facts.append(el("div", { class: "arow__sub", tabIndex: 0, "data-tooltip": runs.tip, text: runs.text }));
   const head = el("div", { class: "acard__head" }, name, acts, facts, marksNode(S, item, wordIncident(item)));
   card.append(head);
   const body = el("div", { class: "acard__body" });
@@ -505,7 +511,6 @@ export function alertCard(S, item) {
     body.append(unknownChart());
     return { el: card, destroy() {} };
   }
-  const more = el("p", { class: "acard__more", hidden: true, tabIndex: 0 });
   const chart = createChart(S.set, {
     testid: `alert-card-${item.uid}-chart`,
     cls: "acard__plot",
@@ -514,18 +519,11 @@ export function alertCard(S, item) {
       const range = S.range();
       const answer = await A.alertValues(item.uid, { from_ms: range.from, to_ms: range.to, max_points: chartWidth(body), max_series: 5 }, signal);
       const spec = alertSpec(S, item, answer, range);
-      const m = moreSeries(spec.more);
-      more.hidden = !m;
-      if (m) {
-        more.textContent = m.text;
-        more.setAttribute("data-tooltip", m.tip);
-        more.setAttribute("aria-label", `${m.text}. ${m.tip}`);
-      }
       spec.onZoom = (from, to) => S.zoom(from, to);
       return spec;
     },
   });
-  body.append(chart.el, more);
+  body.append(chart.el);
   return { el: card, destroy: () => chart.destroy(), chart };
 }
 

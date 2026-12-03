@@ -71,10 +71,14 @@ export const cases = [
         newAlert: !!document.querySelector('[data-testid="alerts-new"]'),
         add: document.querySelectorAll('[data-testid$="-add"]').length,
         rename: document.querySelectorAll('[data-tooltip^="Rename the group"]').length,
-        control: [...document.querySelectorAll('[data-testid^="alert-"][data-testid$="-control"]')].map((e) => e.dataset.testid),
-        silence: document.querySelectorAll('[data-testid$="-silence"]').length,
+        // A card keeps Silence and Disable, dimmed (30a.7 rule 12): none of them acts.
+        live: [...document.querySelectorAll('[data-testid^="alert-card-"][data-testid$="-control"], [data-testid^="alert-card-"][data-testid$="-silence"]')].filter((e) => e.getAttribute("aria-disabled") !== "true").length,
+        dim: document.querySelectorAll('[data-testid^="alert-card-"][data-testid$="-control"][aria-disabled="true"]').length,
       })`);
-      t.eq(none, { newAlert: false, add: 0, rename: 0, control: [], silence: 0 }, "no control");
+      t.assert(none.dim >= 10, "Disable is dimmed on each card: " + none.dim);
+      t.eq({ ...none, dim: 0 }, { newAlert: false, add: 0, rename: 0, live: 0, dim: 0 }, "no control that acts");
+      t.eq(await p.attr(`${p.tid("alert-card-api-latency-control")}`, "data-tooltip"), "You have no alert.control", "the reason of Disable");
+      t.eq(await p.attr(`${p.tid("alert-card-api-latency-silence")}`, "data-tooltip"), "You have no alert.silence", "the reason of Silence");
       t.assert((await p.count('[data-testid^="alert-card-"][data-state]')) >= 10, "the cards show");
       await p.goto(t.servers.alertsaz.url + "alerts#alert=api-latency");
       await waitBuilder(p);
@@ -100,8 +104,8 @@ export const cases = [
       t.eq(await p.exists(p.tid("alerts-new")), false, "no New alert");
       const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => ({ id: g.dataset.folder, ro: g.querySelector(".ro-badge")?.textContent.trim(), silence: !!g.querySelector('[data-testid$="-silence"]'), add: !!g.querySelector('[data-testid$="-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-' + g.dataset.folder + '-control"]') }))`);
       t.eq(groups, [{ id: "reports", ro: "Read-only files", silence: true, add: false, rename: false, control: false }], "each group: Read-only files and Silence");
-      const cards = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].map((c) => ({ uid: c.dataset.testid.slice(11), lock: !!c.querySelector('.acard__acts .amark[aria-label="Read-only file: change enabled in the file"]'), silence: !!c.querySelector('[data-testid$="-silence"]'), control: !!c.querySelector('[data-testid$="-control"]') }))`);
-      t.eq(cards.map((c) => [c.uid, c.lock, c.silence, c.control]), [["nightly-export", true, true, false], ["report-pager", true, true, false]], "the lock and Silence, no Disable");
+      const cards = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].map((c) => ({ uid: c.dataset.testid.slice(11), lock: !!c.querySelector('.acard__acts .amark[aria-label$="change enabled in the file"]'), silence: c.querySelector('[data-testid$="-silence"]')?.getAttribute("aria-disabled") !== "true", control: c.querySelector('[data-testid$="-control"]')?.getAttribute("aria-disabled") === "true", badge: !!c.querySelector(".ro-badge") }))`);
+      t.eq(cards.map((c) => [c.uid, c.lock, c.silence, c.control, c.badge]), [["nightly-export", true, true, true, false], ["report-pager", true, true, true, false]], "the lock and Silence, Disable dimmed, no badge");
       // The Silence of a group makes one folder silence.
       await p.click(p.tid("alert-group-reports-silence"));
       await p.waitFor(`document.querySelector('[data-testid="alert-group-reports-silence"]')?.textContent.trim() === "Unsilence"`, { what: "the group silence" });

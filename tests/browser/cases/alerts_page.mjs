@@ -688,13 +688,12 @@ export const cases = [
 
   {
     id: "B718",
-    name: "series words and lines: '<k> of <n> series in breach', In breach and Back to normal with their tooltips and bars, Last run failed with the line text, keep_state and if_error ok",
+    name: "lines of a card: no series words, In breach and Back to normal with their tooltips and bars, Last run failed with the line text, keep_state and if_error ok",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t, "?open=all");
       const card = (uid) => p.tid(`alert-card-${uid}`);
-      t.eq(await textOf(p, `${card("api-latency")} .acard__ser--head`), "3 of 8 series in breach", "the series words");
-      t.eq(await p.exists(`${card("api-errors")} .acard__ser`), false, "no series words with one series");
+      t.eq(await p.exists(`${card("api-latency")} .acard__ser`), false, "the card has no series words (30a.7 rule 3)");
       const line = (uid) => p.eval(`(() => { const r = document.querySelector('[data-testid="alert-card-${uid}"] .rec:not(.rec--esc)'); return r ? { text: r.querySelector(".rec__t").textContent, tip: r.getAttribute("data-tooltip"), bar: !!r.querySelector(".rec__bar i"), kind: r.className } : null; })()`);
       const burst = await line("api-burst");
       t.assert(re(`^In breach\\. Fires in ${AGE}\\.$`).test(burst.text) && burst.bar && burst.tip, "In breach: " + JSON.stringify(burst));
@@ -800,7 +799,8 @@ export const cases = [
       const subs = (uid) => textsOf(p, `${p.tid(`alert-card-${uid}`)} .acard__facts > .arow__sub`);
       const [latF, latR] = await subs("api-latency");
       t.assert(re(`^620 ms highest · warning above 300 ms, critical above 500 ms · for ${AGE}$`).test(latF), "highest: " + latF);
-      t.assert(re(`^last run ${AGE} ago · next in ${AGE} · every 5s$`).test(latR), "the runs line: " + latR);
+      t.assert(re(`^${AGE} ago · next in ${AGE}$`).test(latR), "the runs line: " + latR);
+      t.assert(re(`^Last run ${AGE} ago\\. Next run in ${AGE}\\. Every 5s\\.$`).test(await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__facts > .arow__sub[data-tooltip]`)), "the tooltip of the runs line");
       const [upF] = await subs("api-uptime");
       t.assert(/^99\.9% now · critical below 99%$/.test(upF), "now for one series: " + upF);
       const [diskF] = await subs("db-disk");
@@ -808,16 +808,13 @@ export const cases = [
       const [batF] = await subs("ingest-batch");
       t.assert(re(`^15 worst · warning within 10 and 20 · for ${AGE}$`).test(batF), "worst and within: " + batF);
       // db-connections was made disabled: no version disable, so `since` is null and the facts say "disabled" with no age.
-      const [conF, conR] = await subs("db-connections");
-      t.eq(conF, "disabled", "disabled with no age");
-      t.eq(conR, "no run: disabled · every 5s", "no run: disabled");
+      t.eq(await subs("db-connections"), ["disabled"], "disabled with no age, and no runs line");
       const [lagF, lagR] = await subs("db-lag");
       t.assert(re(`^Query A failed: source_down · for ${AGE}$`).test(lagF), "the facts of an error: " + lagF);
-      t.assert(re(`^last run ${AGE} ago, error, source_down · next in ${AGE} · every 5s$`).test(lagR), "the runs line of an error: " + lagR);
-      const [nightF, nightR] = await subs("nightly-export");
-      t.eq([nightF, nightR], ["disabled · file reports/nightly-export.alert.json", "no run: disabled · every 1m"], "the volume alert");
+      t.assert(re(`^${AGE} ago, error, source_down · next in ${AGE}$`).test(lagR), "the runs line of an error: " + lagR);
+      t.eq(await subs("nightly-export"), ["disabled"], "the volume alert: no file name, no runs line");
       const [, pagerR] = await subs("report-pager");
-      t.eq(pagerR, "no run: not scheduled · every 1m", "no run: not scheduled");
+      t.eq(pagerR, "not scheduled", "not scheduled");
       // "disabled for <age>": an alert disabled by the control route has a version disable.
       await prepareMetrics(t.ch);
       const a = alertApi(t.server);
@@ -843,7 +840,8 @@ export const cases = [
     name: "the chart of a card: GET values with max_series=5, the series of the answer in order, 2 px in breach, '+<n> series' with its tooltip, a click opens and a drag zooms",
     server: "alerts",
     async run(t) {
-      const p = await openAlerts(t, "?open=api", { width: 1400, height: 1400 });
+      // A range of 30 minutes: a young server has one value each 5 s in it, and on 24 hours all of them are in one bucket.
+      const p = await openAlerts(t, "?open=api&from=now-30m&to=now", { width: 1400, height: 1400 });
       const c = await waitChart(p, "alert-card-api-latency-chart", "c.series && c.series.length === 5");
       const req = p.requests.find((r) => /api\/alerts\/api-latency\/values\?/.test(r.url));
       t.assert(req && new URL(req.url).searchParams.get("max_series") === "5", "the read has max_series=5: " + (req && req.url));
@@ -855,9 +853,13 @@ export const cases = [
         t.eq(s.width, newest[2] !== null ? 2 : 1, `the width of ${s.key}`);
       }
       t.assert(c.series.some((s) => s.width === 2), "a series in breach has 2 px: " + JSON.stringify(c.series));
-      t.eq([await textOf(p, `${p.tid("alert-card-api-latency")} .acard__more`), await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__more`)], [`+${answer.more} series`, `Not drawn: ${answer.more} more series of the period`], "+<n> series");
+      t.eq(await p.exists(`${p.tid("alert-card-api-latency")} .acard__more`), false, "the card has no +<n> series (30a.7 rule 9)");
       t.eq(answer.more, 3, "the answer has 3 more series");
-      // A drag on the chart zooms and opens nothing.
+      // A drag on the chart zooms and opens nothing. A series of one value cannot zoom: wait for 2 values in each series (a young server has 1).
+      await p.waitFor(`(() => { document.querySelector('[data-testid="refresh-now"]').click(); const e = document.querySelector('[data-testid="alert-card-api-latency-chart"] [data-points-drawn]'); return !!e && Number(e.dataset.pointsDrawn) >= 10; })()`, { what: "2 values in each series", timeout: 60000 });
+      await waitChart(p, "alert-card-api-latency-chart");
+      await p.idle();
+      await p.waitSel('[data-testid="alert-card-api-latency-chart"] [data-plot]');
       const box = await p.eval(`(() => { const root = document.querySelector('[data-testid="alert-card-api-latency-chart"] [data-plot]'); root.scrollIntoView({ block: "center" }); const r = root.getBoundingClientRect(); const [l, tp, w, h] = root.dataset.plot.split(" ").map(Number); return { x: r.left + l, y: r.top + tp, w, h }; })()`);
       const y = box.y + box.h / 2;
       await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x + box.w * 0.5, y });

@@ -4,6 +4,15 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.0 - 2026-12-03
+
+This release makes the card of an alert shorter. Silence and Disable are always on the card, dimmed when the reader cannot use them.
+
+### Changed
+
+- The card of an alert is shorter. It has no words "<k> of <n> series in breach" and no "+<n> series" under the chart. The facts line names no file. The runs line reads `10 s ago · next in 50 s`, and its tooltip gives `every` (30a.7).
+- Silence and Disable or Enable are always on the card of an alert. A button that the reader cannot use is dimmed and does nothing, and its tooltip gives the reason. The lock shows for a read-only alert only, at the right end of the card. Its tooltip names the file (30a.7 rules 12 and 13).
+
 ## 0.8.0 - 2026-12-03
 
 This release adds the login of a ClickHouse source with the user only. It also puts the toggle of the open incidents in the filter row and fixes the marks and the strip of the alert charts.

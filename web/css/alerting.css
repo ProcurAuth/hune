@@ -97,8 +97,7 @@
 .acard { container-type: inline-size; }
 .acard[data-state="firing"] { border-color: color-mix(in srgb, var(--viz-red) 45%, var(--border)); }
 .acard__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--panel-head-h) auto; grid-template-areas: "name acts" "sub ch"; align-items: center; gap: 0 var(--space-8); padding: 0 var(--space-8) var(--space-8) var(--space-12); }
-.acard__ser { flex: none; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
-.acard__ser--sub { display: none; }
+/* "+<n> alerts" under the merged chart of a group (30a.6). */
 .acard__more { margin: var(--space-2) 0 0; padding-left: var(--pl, 0); color: var(--muted); font-size: var(--fs-xs); }
 .acard__name { grid-area: name; display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
 .acard__acts { grid-area: acts; display: flex; align-items: center; gap: var(--space-6); }
@@ -115,10 +114,8 @@
   .acard__acts .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .acard__acts .btn[data-tooltip]:not([data-act="sil"])::after { content: attr(data-tooltip); }
 }
-/* A narrow card: the words of the series in breach go to the first line of the facts, so the name keeps its room. */
+/* A narrow card: the facts wrap in place of a cut. */
 @container (max-width: 560px) {
-  .acard__ser--head { display: none; }
-  .acard__ser--sub { display: block; }
   .acard__facts .arow__sub { white-space: normal; overflow-wrap: anywhere; }
 }
 
@@ -592,5 +589,5 @@
 .ws__top[hidden] { display: none; }
 /* Each target is 24 x 24 px or more (30a.20): a line with a tooltip, the words of a chart, a mark; a strip keeps its look of 8 px and has a
    transparent edge that makes its hit area 24 px high. */
-.rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex] { min-height: var(--space-24); }
+.rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex], .acard__facts .arow__sub[tabindex] { min-height: var(--space-24); }
 .astrip__bar { box-sizing: content-box; margin-block: calc(-1 * var(--space-8)); border-block: var(--space-8) solid transparent; background-clip: padding-box; }

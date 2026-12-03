@@ -486,7 +486,7 @@ export const cases = [
         t.eq(await textOf(p, `${p.tid("alerts-band")} .inc-none`), "Open incidents unknown: PostgreSQL does not answer.", "the band");
         t.eq(await textOf(p, `${p.tid("alert-card-away-a")} .acard__name .state`), "Unknown", "the state word");
         t.assert((await textOf(p, p.tid("alert-card-away-a"))).includes("Unknown: PostgreSQL does not answer."), "the chart of the card");
-        t.assert(/^every 5s · the runs are unknown/.test((await textsOf(p, `${p.tid("alert-card-away-a")} .acard__facts > .arow__sub`))[1]), "the runs line");
+        t.assert(/^runs unknown$/.test((await textsOf(p, `${p.tid("alert-card-away-a")} .acard__facts > .arow__sub`))[1]), "the runs line");
         await p.goto(own.url + "alerts#alert=away-a");
         await p.waitSel(p.tid("alert-workspace"));
         t.assert(await p.eval(`(() => { const b = document.querySelector('[data-testid="alerts-banner"]'); const w = document.querySelector('[data-testid="alert-workspace"]'); return !!b && !!w && (b.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) > 0; })()`), "the banner is above the workspace");
