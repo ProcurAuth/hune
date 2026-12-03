@@ -1329,6 +1329,104 @@
     "$unknown"
    ],
    "expect": null
+  },
+  {
+   "id": "FE-203-50",
+   "fn": "stateBadge",
+   "args": [
+    "$firing"
+   ],
+   "expect": {
+    "key": "firing",
+    "label": "Firing, critical",
+    "word": "Crit",
+    "tone": "error"
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-51",
+   "fn": "stateBadge",
+   "args": [
+    "$firingClear"
+   ],
+   "expect": {
+    "key": "firing",
+    "label": "Firing, warning",
+    "word": "Warn",
+    "tone": "warn"
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-52",
+   "fn": "stateBadge",
+   "args": [
+    "$error"
+   ],
+   "expect": {
+    "key": "error",
+    "label": "Error, critical",
+    "word": "Crit",
+    "tone": "error"
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-53",
+   "fn": "stateBadge",
+   "args": [
+    "$errorS"
+   ],
+   "expect": {
+    "key": "error",
+    "label": "Error",
+    "word": "Err",
+    "tone": "error"
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-54",
+   "fn": "stateBadge",
+   "args": [
+    "$ok"
+   ],
+   "expect": {
+    "key": "ok",
+    "label": "OK",
+    "word": "OK",
+    "tone": "info"
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-55",
+   "fn": "stateBadge",
+   "args": [
+    "$disabled"
+   ],
+   "expect": {
+    "key": "disabled",
+    "label": "Disabled",
+    "word": "Off",
+    "tone": null
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
+  },
+  {
+   "id": "FE-203-56",
+   "fn": "stateBadge",
+   "args": [
+    "$unknown"
+   ],
+   "expect": {
+    "key": "unknown",
+    "label": "Unknown",
+    "word": "Unk",
+    "tone": null
+   },
+   "note": "the badge of a state (30a.7 rules 1 and 2)"
   }
  ]
 }

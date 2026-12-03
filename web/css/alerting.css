@@ -68,9 +68,6 @@
 .agroup { display: flex; flex-direction: column; gap: var(--space-8); }
 .arow__link { min-width: 0; margin-block: calc(-1 * var(--space-4)); padding-block: var(--space-4); overflow: hidden; color: var(--text); font-weight: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .arow__link:hover { color: var(--accent-text); text-decoration: none; }
-.arow__sub { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.arow__sub b { color: var(--text); font-weight: var(--fw-medium); }
-.arow__sub code { font-size: inherit; }
 .arow__chans { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-4); }
 /* A chart: the plot of a time series panel (.panel__plot) with the height of the card. */
 .achart { flex: none; }

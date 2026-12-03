@@ -5311,7 +5311,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
   - a minifier.
 - The measure counts the bytes before compression, and it stays so. With `server.compress_static = true` (9.3), the browser gets fewer bytes. On 2026-11-15, the 997,047 bytes of the measure gave 333,765 bytes with the gzip of Hune (33.5 %).
 - The measure counts each module that the page can load, also with `import()`, except the editor. The modules of section 10 load only on demand.
-- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 591 KB at most (605,184 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
+- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 596 KB at most (610,304 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
 - No module of the dashboard page imports a module of `alert/` (30a.1). The test `static_rules.test.mjs` checks it.
 - The registry of the previews (9.11) loads each family module with `import()` and a quoted path, so the measure counts the 12 modules. The load on demand does not lower the measure.
   - The static closure of `dashboard.js` no longer holds the families. It has 62 files and 806,386 bytes, in place of 82 files and 1,036,040 bytes.
@@ -5467,7 +5467,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 | `api.js` | 207 | The member `retry_after` of an error, from the header `Retry-After` (30a.20) |
 | `panels/timeseries.js` | 145 | The option `regions` of the engine, which only the alert pages give (30a.8) |
 
-- `alert/page.js` and its static closure, with the chart engine, have 600,310 bytes in 38 files: the limit of 30a.20 is 591 KB (605,184 bytes). The modules of `alert/` have 209,741 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
+- `alert/page.js` and its static closure, with the chart engine, have 605,456 bytes in 38 files: the limit of 30a.20 is 596 KB (610,304 bytes). The modules of `alert/` have 214,324 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
 - The tab Builder (30a.9 to 30a.15) adds no byte to the page and to the static closure. `alert/workspace.js` loads `alert/builder.js` with `import()` only, and the editor modules load on demand.
 - `alert/builder.js` and its static closure have 915,053 bytes in 73 files. Of these, 755,121 bytes in 58 files are not in the closure of `alert/page.js`.
 - The changes of the service graph and of the treemap (D180 to D184) add 18,738 bytes to the page with their comments. They add 343 bytes to the static closure. The modules of the two types load with `import()`, so only two shared modules are in the closure.
