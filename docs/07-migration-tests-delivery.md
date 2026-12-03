@@ -3396,7 +3396,7 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
 | `alerting` | push | `tests/ci/alerting.sh` | The compose project `tests/compose/alerting.yaml`, then the cases AL-P and AL-C of the job `alerting` (32.18). |
 | `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again. The job `pgsource` runs after the job `source`. |
-| `load` | manual | `tests/load/run.sh` | 16.16. |
+| `load` | manual | `tests/load/run.sh`; `tests/load/run.sh alerting` for the alert module | 16.16; 32.13 of the alerting specification. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
 a job can only pass when its code exists:
