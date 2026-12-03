@@ -115,6 +115,21 @@ export function stateLabel(item) {
 }
 
 /**
+ * The badge of a state (30a.7 rule 1): a short word, a tone and the full label. A firing alert and an alert in error that have a level show
+ * the level (Crit, Warn, Info). Without a level they show Fire and Err. The other states show OK, Off and Unk.
+ */
+export function stateBadge(item) {
+  const key = stateOf(item);
+  const level = levelOf(item);
+  const label = stateLabel(item);
+  if ((key === "firing" || key === "error") && level) {
+    return { key, label, word: { critical: "Crit", warning: "Warn", info: "Info" }[level], tone: { critical: "error", warning: "warn", info: "ok" }[level] };
+  }
+  const plain = { firing: ["Fire", "error"], error: ["Err", "error"], ok: ["OK", "info"], disabled: ["Off", null], unknown: ["Unk", null] }[key];
+  return { key, label, word: plain[0], tone: plain[1] };
+}
+
+/**
  * The place of the ref of a run code (24.12): "query", "expression" or "condition". The list item of 30.4 does not name the kind of a ref, so the
  * code decides. The codes of a query, of an expression or of the condition alone have one place. `no_data`, `too_many_series` and `too_many_cells`
  * can have several places: they take "query", the place of the first rule that gives them (24.5 rules 2 to 4).

@@ -7,7 +7,7 @@ import * as A from "./api.js";
 import { createChart, seriesColor, SEV_COLORS } from "./chart.js";
 import {
   age, channelMarks, drawnSeries, emptyHint, escalationLine, filterValues, groupChartKind, groupCounts, groupSeries, isSilenced,
-  keyText, lengthText, levelOf, levelWords, matches, noFilters, selectorText, stateLine, stateOf, stateWord, totalText,
+  keyText, lengthText, levelWords, matches, noFilters, selectorText, stateBadge, stateLine, stateOf, stateWord, totalText,
   utcText, valueText, wordIncident, worstWord, withoutChip,
 } from "./model.js";
 
@@ -16,15 +16,20 @@ const STATE_TONE = { firing: "error", error: "info", ok: "ok", disabled: null, u
 
 // --- small parts of a card, shared with the workspace ---------------------------------------------------------------------------------------
 
-/** The state word of an alert with its dot (30a.7 rule 1), then the level word with a hidden comma (rule 2). */
-export function stateWords(item) {
-  const key = stateOf(item);
-  const word = badge(stateWord(item), STATE_TONE[key]);
-  word.classList.add("state", `state--${key}`);
-  const level = levelOf(item);
-  const parts = [word];
-  if (level) parts.push(el("span", { class: "visually-hidden", text: "," }), el("span", { class: `lvl lvl--${level}`, text: level }));
-  return el("span", { class: "gcard__st" }, ...parts);
+/**
+ * The badge of the state of an alert (30a.7 rules 1 and 2): a short word with its dot, one width for every word. The full words are its
+ * accessible name and its tooltip. `more` is a text that the tooltip adds (a card puts the state line and the escalation there). `focus` makes
+ * the badge a stop of the keyboard, for the tooltip.
+ */
+export function stateWords(item, { more = "", focus = false } = {}) {
+  const b = stateBadge(item);
+  const word = badge(b.word, b.tone);
+  word.classList.add("state", `state--${b.key}`);
+  word.setAttribute("role", "img");
+  word.setAttribute("aria-label", more ? `${b.label}. ${more}` : b.label);
+  tooltip(word, more ? `${b.label}. ${more}` : b.label, "start");
+  if (focus) word.tabIndex = 0;
+  return el("span", { class: "gcard__st" }, word);
 }
 
 /** The muted bell after the state word of a silenced alert (30a.17 rule 9), or null. */
@@ -71,40 +76,43 @@ export function escalationNode(S, item) {
   return esc ? lineNode({ kind: "esc", text: esc.text, tip: esc.tip, share: null }, "rec--sm") : null;
 }
 
-/** The facts line of a card (30a.7 rule 7, 30a.21). */
-export function factsText(S, item) {
-  const key = stateOf(item);
-  const s = item.status;
-  const parts = [];
-  const sinceAge = s && s.since ? age(S.now() - Date.parse(s.since)) : null;
-  if (key === "disabled") parts.push(sinceAge ? `disabled for ${sinceAge}` : "disabled");
-  else if (key === "error") {
-    if (s.reason) parts.push(s.reason);
-    if (sinceAge) parts.push(`for ${sinceAge}`);
-  } else if (key !== "unknown") {
-    if (s.worst) parts.push(`${valueText(s.worst.value, item.unit)} ${worstWord(item)}`);
-    if (item.steps) parts.push(levelWords(item.steps, item.unit));
-    if (sinceAge) parts.push(`for ${sinceAge}`);
-  } else if (item.steps) parts.push(levelWords(item.steps, item.unit));
-  return parts.join(" · ");
-}
+const capital = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
-/** The runs line of a card (30a.7 rule 8, 30a.19, 30a.21): the age of the last run and the time to the next one. `tip` has the full words and `every`. A card always has this line. */
-export function runsLine(S, item) {
+/**
+ * The four cells of the line of a card (30a.7 rules 7 and 8, 30a.21): highest, interval, last and next. A value that does not exist is "-".
+ * Each cell has a tooltip with the full words. The tooltip of the first cell has the conditions of the alert (the levels and the time in the state).
+ */
+export function cellsOf(S, item) {
   const s = item.status;
-  const alerting = S.list.alerting;
-  const every = item.every ? ` Every ${item.every}.` : "";
-  if (!s) return { text: "runs unknown", tip: `The runs are unknown.${every}`.trim() };
-  if (stateOf(item) === "disabled") return { text: "no run", tip: `No run: disabled.${every}` };
-  if (!s.scheduled) return { text: "not scheduled", tip: `No run: not scheduled.${every}` };
+  const key = stateOf(item);
   const now = S.now();
-  const run = s.last_run;
-  const ago = run ? age(now - Date.parse(run.at)) : null;
-  const last = run ? `${ago} ago${run.class === "error" || run.class === "no_data" ? `, error, ${run.code}` : ""}` : "no run yet";
-  const lastTip = run ? `Last run ${ago} ago${run.class === "error" || run.class === "no_data" ? `, error, ${run.code}` : ""}.` : "No run yet.";
-  if (alerting && alerting.reason === "no_leader") return { text: `${last} · no run while no pod leads`, tip: `${lastTip} No run while no pod leads.${every}` };
-  const next = s.next_run_at ? age(Date.parse(s.next_run_at) - now) : null;
-  return { text: next ? `${last} · next in ${next}` : last, tip: `${lastTip}${next ? ` Next run in ${next}.` : ""}${every}` };
+  const since = s && s.since ? age(now - Date.parse(s.since)) : null;
+  const known = (key === "ok" || key === "firing") && s && s.worst;
+  const conditions = [];
+  if (key === "error" && s.reason) conditions.push(s.reason);
+  if (item.steps) conditions.push(levelWords(item.steps, item.unit));
+  if (since && key !== "unknown") conditions.push(key === "disabled" ? `disabled for ${since}` : `${stateWord(item)} for ${since}`);
+  const cells = [{ k: worstWord(item), v: known ? valueText(s.worst.value, item.unit) : "-", tip: capital(conditions.join(" · ")) || "No condition." }];
+  cells.push({ k: "interval", v: item.every || "-", tip: item.every ? `Interval ${item.every}.` : "The interval is not known." });
+  let last = { v: "-", tip: "The runs are unknown." };
+  let next = { v: "-", tip: "The runs are unknown." };
+  if (s) {
+    if (key === "disabled") last = next = { v: "-", tip: "No run: disabled." };
+    else if (!s.scheduled) last = next = { v: "-", tip: "No run: not scheduled." };
+    else {
+      const run = s.last_run;
+      const failed = run && (run.class === "error" || run.class === "no_data");
+      const ago = run ? age(now - Date.parse(run.at)) : null;
+      last = run ? { v: `${ago} ago${failed ? ", error" : ""}`, tip: `Last run ${ago} ago${failed ? `, error, ${run.code}` : ""}.` } : { v: "-", tip: "No run yet." };
+      if (S.list.alerting && S.list.alerting.reason === "no_leader") next = { v: "-", tip: "No run while no pod leads." };
+      else if (s.next_run_at) {
+        const wait = age(Date.parse(s.next_run_at) - now);
+        next = { v: wait, tip: `Next run in ${wait}.` };
+      } else next = { v: "-", tip: "No next run." };
+    }
+  }
+  cells.push({ k: "last", ...last }, { k: "next", ...next });
+  return cells;
 }
 
 /** The text of an error answer of an action (30a.21 "Errors of actions"). */
@@ -145,7 +153,9 @@ export function silenceButton(S, item, onDone) {
   const length = lengthText(S.quickMs);
   // A button that the reader cannot use stays on the card, dimmed, with its reason (30a.7 rule 12).
   const why = !item.status ? "PostgreSQL does not answer." : !item.access || !item.access.silence ? "You have no alert.silence" : folderOnly ? "Silenced by the group: Unsilence on the group card." : null;
-  const btn = button(on ? "Unsilence" : "Silence", { "aria-pressed": String(on), dataset: { act: "sil", testid: `alert-card-${item.uid}-silence` } }, on ? "bell" : "bell-off", { size: "sm" });
+  // A silence of the group shows the button as pressed too (dimmed): the button is the one mark of a silence on the card (30a.17 rule 9).
+  const pressed = on || folderOnly;
+  const btn = button(pressed ? "Unsilence" : "Silence", { "aria-pressed": String(pressed), dataset: { act: "sil", testid: `alert-card-${item.uid}-silence` } }, pressed ? "bell" : "bell-off", { size: "sm" });
   tooltip(btn, why || (on ? "Cancel the active silences" : `Silence for ${length}. Options: open the alert.`));
   if (why) btn.setAttribute("aria-disabled", "true");
   btn.addEventListener("click", async () => {
@@ -241,8 +251,7 @@ function bandRow(S, { item, inc }) {
     if (rest > 0) what.append(el("span", { class: "inc-more", text: `and ${rest} more` }));
   }
   const opened = Date.parse(inc.opened_at);
-  const word = badge(inc.kind === "error" ? "Error" : "Firing", inc.kind === "error" ? "info" : "error");
-  word.classList.add("state", `state--${inc.kind}`);
+  const word = stateWords({ status: { state: inc.kind, level: inc.level } });
   return el("div", { class: "inc-row", role: "row", style: { "--sev": `var(--viz-${SEV_COLORS[level]})` }, dataset: { testid: `inc-${item.uid}-${inc.kind}` } },
     el("span", { class: "inc-sev", role: "cell", text: level }),
     el("span", { class: "inc-name", role: "cell" }, el("a", { class: "inc-link", href, title: `Open ${item.title}`, text: item.title }), el("span", { class: "inc-g", text: folder })),
@@ -498,10 +507,13 @@ export function editMark(item) {
   return el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": text, "data-tooltip": text, "data-tooltip-align": "end", dataset: { testid: `alert-card-${item.uid}-lock` } }, icon("lock", 16));
 }
 
-/** A line of the facts of a card: one line with an ellipsis, the full text in its tooltip, never absent (30a.7 rules 7 and 8). */
-function factLine(text, tip) {
-  const node = el("div", { class: "arow__sub acard__line", tabIndex: 0, "data-tooltip": tip || text || "none" }, el("span", { class: "acard__line-t", text: text || "\u00a0" }));
-  return node;
+/** A cell of the line of a card: the muted label and the value, one line with an ellipsis, the full words in the tooltip of the cell. */
+function cellNode({ k, v, tip }) {
+  const attrs = { class: "acell", tabIndex: 0, "data-tooltip": tip };
+  if (k === "next") attrs["data-tooltip-align"] = "end";
+  else if (k !== "last" && k !== "interval") attrs["data-tooltip-align"] = "start";
+  return el("span", attrs,
+    el("span", { class: "acell__t" }, el("span", { class: "acell__k", text: `${k}:` }), ` ${v}`));
 }
 
 /** One alert card (30a.7). */
@@ -509,18 +521,21 @@ export function alertCard(S, item) {
   const key = stateOf(item);
   const href = `alerts#alert=${item.uid}`;
   const card = el("section", { class: "panel acard", dataset: { testid: `alert-card-${item.uid}`, state: key }, "aria-label": item.title });
-  const name = el("div", { class: "acard__name" }, el("a", { class: "arow__link panel__title", href, title: `Open ${item.title}`, text: item.title }), stateWords(item), silencedMark(item));
+  // The state line and the escalation line are not on the card: the tooltip of the badge has them (30a.7 rule 5).
+  const line = lineOf(S, item);
+  const esc = escalationLine(wordIncident(item), item.notify, S.now());
+  const more = [line && line.text, esc && esc.text].filter(Boolean).join(" ");
+  const name = el("div", { class: "acard__name" }, stateWords(item, { more, focus: true }), el("a", { class: "arow__link panel__title", href, title: `Open ${item.title}`, text: item.title }));
   const reload = () => S.reload();
   const acts = el("div", { class: "acard__acts" });
   acts.append(silenceButton(S, item, reload));
   acts.append(controlButton(S, item, reload, undefined, { dimmed: true }));
   acts.append(editMark(item));
-  // The facts line and the runs line come first, at the same place on each card. The lines that depend on the state follow them.
+  // One line of four cells, at the same place on each card, and the channels in a slot of one width at its right end.
   const facts = el("div", { class: "acard__facts" });
-  const runs = runsLine(S, item);
-  facts.append(factLine(factsText(S, item)), factLine(runs.text, runs.tip));
-  append(facts, [lineNode(lineOf(S, item)), escalationNode(S, item)]);
-  const head = el("div", { class: "acard__head" }, name, acts, facts, marksNode(S, item, wordIncident(item)));
+  for (const cell of cellsOf(S, item)) facts.append(cellNode(cell));
+  facts.append(marksNode(S, item, wordIncident(item)));
+  const head = el("div", { class: "acard__head" }, name, acts, facts);
   card.append(head);
   const body = el("div", { class: "acard__body" });
   card.append(body);
@@ -573,7 +588,7 @@ function groupSpec(S, folder, items, full, range) {
     ? made.series.map((s) => ({ key: s.uid, name: byUid[s.uid] ? byUid[s.uid].title : s.uid, width: 1, points: s.points }))
     : [{ key: "count", name: "Alerts that fire or are in error", width: 1, points: made.series[0].points }];
   return {
-    title: folder.title, key: `g-${folder.id}`, range, bucketMs: answer.bucket_ms, unit: "none", mode: kind, series, levels: null, countMax: items.length,
+    title: folder.title, key: `g-${folder.id}`, range, bucketMs: answer.bucket_ms, unit: "none", mode: kind, series, levels: null, countMax: items.length, lines: true,
     regions: [], marks, strips: (answer.alerts || []).map((a, i) => ({ name: byUid[a.uid] ? byUid[a.uid].title : a.uid, spans: a.spans || [], color: kind === "ratio" ? seriesColor(i) : "transparent" })),
     more: answer.more || 0,
   };

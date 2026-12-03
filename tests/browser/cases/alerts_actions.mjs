@@ -146,7 +146,7 @@ export const cases = [
         t.assert(text.includes(new Date(post.end_ms).toISOString().slice(11, 16)), "the end in UTC: " + text);
         await p.waitFor(`document.querySelector('[data-testid="alert-card-sil-a-silence"]')?.getAttribute("aria-pressed") === "true"`, { what: "Unsilence" });
         t.eq(await textOf(p, btn), "Unsilence", "the button Unsilence");
-        t.eq(await p.attr(`${p.tid("alert-card-sil-a")} .acard__name .amark`, "aria-label"), `Silenced until ${new Date(post.end_ms).toISOString().slice(11, 16)} UTC`, "the muted bell");
+        t.eq(await p.exists(`${p.tid("alert-card-sil-a")} .acard__name .amark`), false, "no muted bell on the card: the button is the one mark of a silence");
         // A series silence too: Unsilence cancels both.
         const s2 = await a.silence({ uid: "sil-a", series: "host=x", start_ms: Date.now(), end_ms: Date.now() + 600000, note: "B724 series" });
         t.eq(s2.status, 201, "a series silence");
@@ -160,11 +160,12 @@ export const cases = [
         await waitNotice(p, /^2 silences of Silence A cancelled\.$/);
         t.eq(p.requests.filter((r) => r.method === "DELETE" && /api\/silences\//.test(r.url)).length, 2, "two cancels");
         await p.waitFor(`document.querySelector('[data-testid="alert-card-sil-a-silence"]')?.getAttribute("aria-pressed") === "false"`, { what: "Silence again" });
-        // A folder silence only: the card button is not active, with its tooltip.
+        // A folder silence only: the card button reads Unsilence, pressed and dimmed, with its tooltip.
         const f = await a.silence({ folder: "silc", start_ms: Date.now(), end_ms: Date.now() + 600000, note: "B724 folder" });
         t.eq(f.status, 201, "a folder silence");
         await p.click(p.tid("refresh-now"));
         await p.waitFor(`document.querySelector('[data-testid="alert-card-sil-a-silence"]')?.getAttribute("aria-disabled") === "true"`, { what: "the button not active" });
+        t.eq([await textOf(p, btn), await p.attr(btn, "aria-pressed")], ["Unsilence", "true"], "the button reads Unsilence, pressed, for a silence of the group");
         t.eq(await tipOf(p, btn), "Silenced by the group: Unsilence on the group card.", "the tooltip of a folder silence");
         await a.cancelSilence(f.json.id);
       } finally {
@@ -192,9 +193,11 @@ export const cases = [
         const post = bodies(p, "api/silences", "POST")[0].body;
         t.eq([post.folder, post.end_ms - post.start_ms, post.note, post.uid], ["silg", 3600000, "Silenced from the card", undefined], "one folder silence");
         await p.waitFor(`document.querySelector('[data-testid="alert-group-silg-silence"]')?.textContent.trim() === "Unsilence"`, { what: "Unsilence" });
-        t.eq(await p.attr(btn, "aria-pressed"), "true", "aria-pressed");
+        // The group card is drawn again after the silence: click the new button, not the old one.
+        const again = p.tid("alert-group-silg-silence");
+        t.eq(await p.attr(again, "aria-pressed"), "true", "aria-pressed");
         await clearNotices(p);
-        await p.click(btn);
+        await p.click(again);
         await waitNotice(p, /^1 silence of Silence group cancelled\.$/);
       } finally {
         await cleanup();
@@ -327,7 +330,7 @@ export const cases = [
       const p = await openAlert(t, "api-latency", { width: 1400, height: 900 });
       await p.waitSel(`${p.tid("alert-title-row")} .state`);
       const top = await p.eval(`(() => { const r = document.querySelector('[data-testid="alert-title-row"]'); return { words: r.querySelector(".gcard__st").textContent, ser: r.querySelector(".ws__ser")?.textContent, esc: r.querySelector(".rec--esc")?.textContent, pos: getComputedStyle(r).position, marks: r.querySelectorAll(".chan").length }; })()`);
-      t.eq([top.words, top.ser, top.pos, top.marks], ["Firing,critical", "3 of 8 series in breach", "sticky", 4], "the title row of a firing alert");
+      t.eq([top.words, top.ser, top.pos, top.marks], ["Crit", "3 of 8 series in breach", "sticky", 4], "the title row of a firing alert");
       t.assert(re(`^Step 1 of 3 sent ${AGE} ago; next in ${AGE}\\.$`).test(top.esc), "the escalation line: " + top.esc);
       await p.goto(t.url("alerts#alert=db-lag"));
       await p.waitSel(`${p.tid("alert-title-row")} .ws__why`);

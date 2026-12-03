@@ -7,7 +7,7 @@ import { seedDocument } from "../lib/env.mjs";
 import { moreItem } from "../lib/ed.mjs";
 import { alertApi, setValues, prepareMetrics } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
-import { alertRequests, chartOf, clearNotices, openAlerts, openGroup, sleep, textOf, textsOf, tipOf, waitChart, waitNotice } from "../lib/alert_h.mjs";
+import { alertRequests, chartOf, clearNotices, openAlerts, openGroup, sleep, textOf, textsOf, tipOf, waitChart, waitNotice, cardCells, stateTip } from "../lib/alert_h.mjs";
 
 const AGE = "\\d+ (s|min|h|d)";
 const re = (s) => new RegExp(s);
@@ -275,7 +275,7 @@ export const cases = [
       t.assert(rows.every((r, i) => i === 0 || rank[rows[i - 1].sev] <= rank[r.sev]), "the order by level: " + JSON.stringify(rows.map((r) => r.sev)));
       const by = Object.fromEntries(rows.map((r) => [r.id, r]));
       t.eq(by["inc-api-latency-firing"].what, "host=h1 620 ms critical host=h2 540 ms critical host=h3 380 ms warning", "the members of a firing row");
-      t.eq(by["inc-db-lag-error"].word, "Error", "the word of an error row");
+      t.eq(by["inc-db-lag-error"].word, "Crit", "the word of an error row with a level is the level");
       t.assert(/^Query A failed: /.test(by["inc-db-lag-error"].what), "the reason of an error row: " + by["inc-db-lag-error"].what);
       t.assert(!Object.keys(by).some((k) => k.startsWith("inc-db-connections")), "a disabled alert has no row");
       // The same level: the newest opened_at first (the incidents of the fixture open in the order of the runs).
@@ -624,7 +624,7 @@ export const cases = [
       const rows = (g) => p.eval(`[...document.querySelectorAll('[data-testid="alert-group-${g}-legend"] [role=row][data-uid]')].map((r) => ({ uid: r.dataset.uid, cells: [...r.querySelectorAll("[role=cell]")].slice(1).map((c) => c.textContent.replace(/\\s+/g, " ").trim()), title: r.getAttribute("title"), key: r.querySelector("[role=cell] i").style.background, size: (() => { const b = r.querySelector("[role=cell] i").getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })() }))`);
       const api = await rows("api");
       const lat = api.find((r) => r.uid === "api-latency");
-      t.eq(lat.cells.slice(0, 3), ["API latency p95", "Firing,critical", "3/8"], "a firing row");
+      t.eq(lat.cells.slice(0, 3), ["API latency p95", "Crit", "3/8"], "a firing row");
       t.assert(/^\d+ s ago$/.test(lat.cells[3]), "Last run: " + lat.cells[3]);
       t.assert(api.every((r) => r.key && r.key !== "transparent" && r.size[0] > 0 && r.size[1] > 0), "each row shows the colour of its line (ratio chart): " + JSON.stringify(api.map((r) => [r.key, r.size])));
       t.assert(re(`^In breach\\. Fires in ${AGE}\\.$`).test(api.find((r) => r.uid === "api-burst").title), "the tooltip of a row is its line");
@@ -666,17 +666,21 @@ export const cases = [
 
   {
     id: "B717",
-    name: "the state words of a card: Disabled, Error, Firing, OK; the dot of Firing pulses except with prefers-reduced-motion; the level word and the name 'Firing, critical'",
+    name: "the state badge of a card: Off, Crit, Warn, Info, OK, Err and Unk, one width, the dot at the left; an alert in error with a level shows the level; the full words in the name and the tooltip; the dot of a firing alert pulses except with prefers-reduced-motion",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t, "?open=all");
       const word = (uid) => textOf(p, `${p.tid(`alert-card-${uid}`)} .acard__name .state`);
-      t.eq([await word("db-connections"), await word("db-lag"), await word("api-latency"), await word("api-errors")], ["Disabled", "Error", "Firing", "OK"], "the state words");
-      t.eq(await textOf(p, `${p.tid("alert-card-api-latency")} .gcard__st`), "Firing,critical", "the state word, a comma for the screen reader, the level word");
-      t.eq(await p.eval(`getComputedStyle(document.querySelector('[data-testid="alert-card-api-latency"] .gcard__st .visually-hidden')).position`), "absolute", "the comma is hidden for the eye");
+      t.eq([await word("db-connections"), await word("api-latency"), await word("api-errors"), await word("db-disk")], ["Off", "Crit", "OK", "Warn"], "the state words");
+      t.eq(await word("db-lag"), "Crit", "an alert in error with the level critical shows the level");
+      t.eq(await p.attr(`${p.tid("alert-card-db-lag")} .acard__name .state`, "aria-label").then((x) => x.split(".")[0]), "Error, critical", "the name of an alert in error with a level");
+      t.eq((await stateTip(p, "api-latency")).split(".")[0], "Firing, critical", "the tooltip has the full words");
+      t.eq(await p.attr(`${p.tid("alert-card-api-latency")} .acard__name .state`, "role"), "img", "the badge has a role and a name");
+      t.eq(await p.exists(`${p.tid("alert-card-api-latency")} .lvl`), false, "no separate level word on the card");
+      const box = await p.eval(`[...document.querySelectorAll('.acard__name .state')].map((s) => { const r = s.getBoundingClientRect(); const d = parseFloat(getComputedStyle(s, "::before").left); return [Math.round(r.width), d]; })`);
+      t.assert(box.length > 3 && box.every((b) => b[0] === box[0][0] && b[1] === box[0][1]), "one width and one place of the dot: " + JSON.stringify(box));
       const anim = () => p.eval(`(() => { const s = document.querySelector('[data-testid="alert-card-api-latency"] .state'); return [getComputedStyle(s, "::before").animationName, getComputedStyle(s).animationName].filter((x) => x && x !== "none").join(","); })()`);
-      t.assert((await anim()) !== "", "the dot of Firing pulses");
-      t.eq(await textOf(p, `${p.tid("alert-card-api-latency")} .lvl`), "critical", "the level word");
+      t.assert((await anim()) !== "", "the dot of a firing alert pulses");
       const q = await t.page();
       await q.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
       await q.goto(t.url("alerts?open=api"));
@@ -694,14 +698,14 @@ export const cases = [
       const p = await openAlerts(t, "?open=all");
       const card = (uid) => p.tid(`alert-card-${uid}`);
       t.eq(await p.exists(`${card("api-latency")} .acard__ser`), false, "the card has no series words (30a.7 rule 3)");
-      const line = (uid) => p.eval(`(() => { const r = document.querySelector('[data-testid="alert-card-${uid}"] .rec:not(.rec--esc)'); return r ? { text: r.querySelector(".rec__t").textContent, tip: r.getAttribute("data-tooltip"), bar: !!r.querySelector(".rec__bar i"), kind: r.className } : null; })()`);
+      // The state line is not on the card: the tooltip of the state badge ends with it (30a.7 rule 5).
+      const line = async (uid) => { const tip = await stateTip(p, uid); const text = tip ? tip.split(". ").slice(1).join(". ") : ""; return text ? { text, tip } : null; };
       const burst = await line("api-burst");
-      t.assert(re(`^In breach\\. Fires in ${AGE}\\.$`).test(burst.text) && burst.bar && burst.tip, "In breach: " + JSON.stringify(burst));
+      t.assert(re(`^In breach\\. Fires in ${AGE}\\.$`).test(burst.text), "In breach: " + JSON.stringify(burst));
       const rec = await line("ingest-recover");
-      t.assert(re(`^Back to normal\\. Clears in ${AGE}\\.$`).test(rec.text) && rec.bar && rec.tip, "Back to normal: " + JSON.stringify(rec));
+      t.assert(re(`^Back to normal\\. Clears in ${AGE}\\.$`).test(rec.text), "Back to normal: " + JSON.stringify(rec));
       const keep = await line("db-keep");
       t.assert(re(`^Last run failed ${AGE} ago: query A .+\\.$`).test(keep.text), "Last run failed with keep_state: " + JSON.stringify(keep));
-      t.assert(/^If the run fails: Keep the last state\. The runs fail since \d\d:\d\d \(\d+ (s|min)\)\.$/.test(keep.tip), "the tooltip of Last run failed: " + keep.tip);
       t.eq(await word(p, "db-keep"), "OK", "keep_state keeps OK");
       t.eq(await line("db-ignore"), null, "if_error = ok: no line");
       t.eq(await word(p, "db-ignore"), "OK", "if_error = ok gives OK");
@@ -716,28 +720,25 @@ export const cases = [
     async run(t) {
       const a = alertApi(t.server);
       const p = await openAlerts(t, "?open=all");
-      const esc = (uid) => p.eval(`(() => { const r = document.querySelector('[data-testid="alert-card-${uid}"] .rec--esc'); return r ? { text: r.textContent, tip: r.getAttribute("data-tooltip") } : null; })()`);
-      t.eq(await esc("api-errors"), null, "no escalation line with one step");
+      // The escalation line is not on the card: the tooltip of the state badge ends with it (30a.7 rule 5).
+      const esc = async (uid) => { const tip = await stateTip(p, uid); const m = tip && tip.match(/Step \d+ of \d+ .*$/); return m ? m[0] : null; };
+      t.eq(await esc("api-errors"), null, "no escalation text with one step");
       const line = await esc("api-latency");
-      t.assert(re(`^Step 1 of 3 sent ${AGE} ago; next in ${AGE}\\.$`).test(line.text), "the escalation line: " + line.text);
-      const tip = line.tip.split("\n");
-      t.eq(tip.length, 3, "one tooltip line for each step");
-      t.assert(/^Step 1, after 0m: ops-telegram, portal-oncall \(sent at \d\d:\d\d\)$/.test(tip[0]), "step 1: " + tip[0]);
-      t.eq(tip.slice(1), ["Step 2, after 15m: team-discord (not sent yet)", "Step 3, after 1h: billing-webhook (not sent yet)"], "the steps not sent yet");
+      t.assert(re(`^Step 1 of 3 sent ${AGE} ago; next in ${AGE}\\.$`).test(line), "the escalation text: " + line);
       // A silence that covers the due time of step 2 stops it; a silence that ends before keeps "next in".
       const now = Date.now();
       const long = await a.silence({ uid: "api-latency", start_ms: now, end_ms: now + 3600000, note: "B719 long" });
       t.eq(long.status, 201, "a silence of one hour");
       try {
         await p.click(p.tid("refresh-now"));
-        await p.waitFor(`/; a silence stops step 2\\.$/.test(document.querySelector('[data-testid="alert-card-api-latency"] .rec--esc')?.textContent || "")`, { what: "a silence stops step 2" });
+        await p.waitFor(`/; a silence stops step 2\\.$/.test(document.querySelector('[data-testid="alert-card-api-latency"] .state')?.getAttribute("data-tooltip") || "")`, { what: "a silence stops step 2" });
       } finally {
         await a.cancelSilence(long.json.id);
       }
       const short = await a.silence({ uid: "api-latency", start_ms: Date.now(), end_ms: Date.now() + 120000, note: "B719 short" });
       try {
         await p.click(p.tid("refresh-now"));
-        await p.waitFor(`/^Step 1 of 3 sent \\d+ (s|min) ago; next in \\d+ (s|min)\\.$/.test(document.querySelector('[data-testid="alert-card-api-latency"] .rec--esc')?.textContent || "") && !!document.querySelector('[data-testid="alert-card-api-latency"] .amark')`, { what: "next in with a short silence" });
+        await p.waitFor(`/Step 1 of 3 sent \\d+ (s|min) ago; next in \\d+ (s|min)\\.$/.test(document.querySelector('[data-testid="alert-card-api-latency"] .state')?.getAttribute("data-tooltip") || "") && document.querySelector('[data-testid="alert-card-api-latency-silence"]')?.getAttribute("aria-pressed") === "true"`, { what: "next in with a short silence" });
       } finally {
         await a.cancelSilence(short.json.id);
       }
@@ -753,8 +754,7 @@ export const cases = [
         await a.waitItem("esc-skip", (i) => i.status && i.status.incidents[0] && i.status.incidents[0].escalation.steps[0].state === "skipped", { what: "step 1 skipped" });
         await p.click(p.tid("refresh-now"));
         await openGroup(p, "esc");
-        await p.waitFor(`/^Step 1 of 2 skipped \\(silenced\\) \\d+ (s|min) ago; a silence stops step 2\\.$/.test(document.querySelector('[data-testid="alert-card-esc-skip"] .rec--esc')?.textContent || "")`, { what: "Step 1 of 2 skipped (silenced)" });
-        t.eq((await esc("esc-skip")).tip.split("\n")[0], "Step 1, after 0m: portal-oncall (skipped: silenced)", "the tooltip of a skipped step");
+        await p.waitFor(`/Step 1 of 2 skipped \\(silenced\\) \\d+ (s|min) ago; a silence stops step 2\\.$/.test(document.querySelector('[data-testid="alert-card-esc-skip"] .state')?.getAttribute("data-tooltip") || "")`, { what: "Step 1 of 2 skipped (silenced)" });
       } finally {
         const g = await a.get("esc-skip");
         if (g.status === 200) await a.del("esc-skip", g.etag);
@@ -792,29 +792,36 @@ export const cases = [
 
   {
     id: "B721",
-    name: "facts and runs: highest, lowest and worst with the level words, 'for <age>', 'disabled for <age>', 'disabled' for the volume alert, the runs line and its error, no run",
+    name: "the line of a card: four cells, highest, lowest or worst, interval, last and next; the tooltip of the first cell has the levels and 'for <age>'; '-' for a disabled alert, an error, no run and a not scheduled alert",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t, "?open=all");
-      const subs = (uid) => textsOf(p, `${p.tid(`alert-card-${uid}`)} .acard__facts > .arow__sub`);
-      const [latF, latR] = await subs("api-latency");
-      t.assert(re(`^620 ms highest · warning above 300 ms, critical above 500 ms · for ${AGE}$`).test(latF), "highest: " + latF);
-      t.assert(re(`^${AGE} ago · next in ${AGE}$`).test(latR), "the runs line: " + latR);
-      t.assert(re(`^Last run ${AGE} ago\\. Next run in ${AGE}\\. Every 5s\\.$`).test(await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__facts > .arow__sub:nth-child(2)`)), "the tooltip of the runs line");
-      const [upF] = await subs("api-uptime");
-      t.assert(/^99\.9% now · critical below 99%$/.test(upF), "now for one series: " + upF);
-      const [diskF] = await subs("db-disk");
-      t.assert(re(`^12% lowest · warning below 20%, critical below 5% · for ${AGE}$`).test(diskF), "lowest: " + diskF);
-      const [batF] = await subs("ingest-batch");
-      t.assert(re(`^15 worst · warning within 10 and 20 · for ${AGE}$`).test(batF), "worst and within: " + batF);
-      // db-connections was made disabled: no version disable, so `since` is null and the facts say "disabled" with no age.
-      t.eq(await subs("db-connections"), ["disabled", "no run"], "disabled with no age, and the runs line no run");
-      const [lagF, lagR] = await subs("db-lag");
-      t.assert(re(`^Query A failed: source_down · for ${AGE}$`).test(lagF), "the facts of an error: " + lagF);
-      t.assert(re(`^${AGE} ago, error, source_down · next in ${AGE}$`).test(lagR), "the runs line of an error: " + lagR);
-      t.eq(await subs("nightly-export"), ["disabled", "no run"], "the volume alert: no file name");
-      const [, pagerR] = await subs("report-pager");
-      t.eq(pagerR, "not scheduled", "not scheduled");
+      const vals = async (uid) => (await cardCells(p, uid)).map((c) => `${c.k}: ${c.v}`);
+      const tips = async (uid) => (await cardCells(p, uid)).map((c) => c.tip);
+      const [latH, latI, latL, latN] = await vals("api-latency");
+      t.eq([latH, latI], ["highest: 620 ms", "interval: 5s"], "highest and interval");
+      t.assert(re(`^last: ${AGE} ago$`).test(latL) && re(`^next: ${AGE}$`).test(latN), "last and next: " + latL + ", " + latN);
+      const latT = await tips("api-latency");
+      t.assert(re(`^Warning above 300 ms, critical above 500 ms · Firing for ${AGE}$`).test(latT[0]), "the tooltip of highest: " + latT[0]);
+      t.eq(latT[1], "Interval 5s.", "the tooltip of interval");
+      t.assert(re(`^Last run ${AGE} ago\\.$`).test(latT[2]) && re(`^Next run in ${AGE}\\.$`).test(latT[3]), "the tooltips of last and next: " + JSON.stringify(latT));
+      t.eq((await vals("api-uptime"))[0], "now: 99.9%", "now for one series");
+      t.assert(/^Critical below 99%/.test((await tips("api-uptime"))[0]), "the levels of api-uptime");
+      t.eq((await vals("db-disk"))[0], "lowest: 12%", "lowest");
+      t.assert(re(`^Warning below 20%, critical below 5% · Firing for ${AGE}$`).test((await tips("db-disk"))[0]) || re(`^Warning below 20%, critical below 5% · OK for ${AGE}$`).test((await tips("db-disk"))[0]), "the levels of db-disk: " + (await tips("db-disk"))[0]);
+      t.eq((await vals("ingest-batch"))[0], "worst: 15", "worst");
+      t.assert(/^Warning within 10 and 20/.test((await tips("ingest-batch"))[0]), "within: " + (await tips("ingest-batch"))[0]);
+      // db-connections was made disabled: no version disable, so `since` is null and the tooltip says "disabled".
+      t.eq((await vals("db-connections")).slice(0, 1).concat((await vals("db-connections")).slice(2)), ["now: -", "last: -", "next: -"], "disabled: '-' for the value, last and next");
+      t.eq((await tips("db-connections"))[2], "No run: disabled.", "the tooltip of last for a disabled alert");
+      const lag = await vals("db-lag");
+      t.eq(lag[0].endsWith(": -"), true, "an error has no value: " + lag[0]);
+      t.assert(re(`^last: ${AGE} ago, error$`).test(lag[2]) && re(`^next: ${AGE}$`).test(lag[3]), "last and next of an error: " + JSON.stringify(lag));
+      t.assert(re(`^Query A failed: source_down · .*Error for ${AGE}$`).test((await tips("db-lag"))[0]), "the reason in the tooltip of an error: " + (await tips("db-lag"))[0]);
+      t.assert(re(`^Last run ${AGE} ago, error, source_down\\.$`).test((await tips("db-lag"))[2]), "the tooltip of last for an error: " + (await tips("db-lag"))[2]);
+      t.eq((await vals("nightly-export")).slice(2), ["last: -", "next: -"], "the volume alert has no run");
+      t.eq((await vals("report-pager")).slice(2), ["last: -", "next: -"], "not scheduled");
+      t.eq((await tips("report-pager"))[2], "No run: not scheduled.", "the tooltip of a not scheduled alert");
       // "disabled for <age>": an alert disabled by the control route has a version disable.
       await prepareMetrics(t.ch);
       const a = alertApi(t.server);
@@ -825,8 +832,8 @@ export const cases = [
         t.eq((await a.control("facts-a", g.etag, false)).status, 200, "disable");
         const q = await openAlerts(t, "?open=facts");
         await q.waitSel(q.tid("alert-card-facts-a"));
-        const f = await textsOf(q, `${q.tid("alert-card-facts-a")} .acard__facts > .arow__sub`);
-        t.assert(re(`^disabled for ${AGE}$`).test(f[0]), "disabled for <age>: " + f[0]);
+        const f = (await cardCells(q, "facts-a"))[0].tip;
+        t.assert(re(`disabled for ${AGE}$`).test(f), "disabled for <age>: " + f);
       } finally {
         const g = await a.get("facts-a");
         if (g.status === 200) await a.del("facts-a", g.etag);

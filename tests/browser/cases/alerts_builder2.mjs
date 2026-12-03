@@ -3,7 +3,7 @@
 // Evaluation and Failures, Notify, the removals and the focus, the chart of a new alert and of a Dry run with the eye, and the volume alert.
 import { alertApi, prepareMetrics, setValues } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
-import { chartOf, clearNotices, openAlert, openAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice } from "../lib/alert_h.mjs";
+import { chartOf, clearNotices, openAlert, openAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
 
 const JSON_AREA = '[data-testid="alert-json"]';
 const openNew = async (t, folder = "api", opts = {}) => {
@@ -329,7 +329,8 @@ export const cases = [
       t.eq((await p.eval(`JSON.parse(document.querySelector('[data-testid="alert-strip"]').dataset.spans)`)).map((s) => s.kind), ["disabled"], "one Disabled segment over the period");
       const q = await openAlerts(t, "?open=reports");
       await q.waitSel(q.tid("alert-card-nightly-export"));
-      t.eq((await textsOf(q, `${q.tid("alert-card-nightly-export")} .acard__facts > .arow__sub`))[0], "disabled", "the facts: no file name");
+      const cells = await cardCells(q, "nightly-export");
+      t.assert(cells.length === 4 && cells[0].v === "-" && cells.every((c) => !/\.alert\.json/.test(c.tip)), "the line: no value, no file name: " + JSON.stringify(cells));
       const card = q.tid("alert-card-nightly-export");
       t.eq(await q.attr(`${card} .acard__acts .amark`, "data-tooltip"), "Read-only file reports/nightly-export.alert.json: change enabled in the file", "the lock of the card, at the right end");
       t.eq(await q.eval(`(() => { const a = document.querySelector('[data-testid="alert-card-nightly-export"] .acard__acts'); return [...a.children].map((e) => e.dataset.testid ? e.dataset.testid.replace("alert-card-nightly-export-", "") : "lock"); })()`), ["silence", "control", "lock"], "Silence, Disable, lock");

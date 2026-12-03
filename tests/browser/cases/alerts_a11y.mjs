@@ -6,7 +6,7 @@ import { alertApi, prepareMetrics, setValues, startAlertServer } from "../lib/al
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { HSCROLL, TARGETS, scan, selfTest } from "../lib/a11y_scan.mjs";
 import { startTcpProxy } from "../lib/tcp_proxy.mjs";
-import { chartOf, clearNotices, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice } from "../lib/alert_h.mjs";
+import { chartOf, clearNotices, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
 
 /** The views of B779 and B780: a name, the address, and the selector that says the view is ready. */
 const VIEWS = [
@@ -225,7 +225,7 @@ export const cases = [
       }
       t.assert(changes >= 1, "the button changes the theme");
       t.eq(labels.map((l) => l.replace(/^Theme: /, "").split(/[ .]/)[0]).sort(), ["Dark", "Light", "System"], "System, Dark and Light: " + JSON.stringify(labels));
-      const colours = async () => p.eval(`(() => { const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(); const lvl = getComputedStyle(document.querySelector('[data-testid="alert-card-api-latency"] .lvl--critical')).color; return { lvl, red: v("--viz-red") }; })()`);
+      const colours = async () => p.eval(`(() => { const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(); const lvl = getComputedStyle(document.querySelector('[data-testid="alert-card-api-latency"] .acard__name .state')).color; return { lvl, red: v("--viz-red") }; })()`);
       const c = await colours();
       t.assert(c.red !== "", "the token --viz-red");
       await p.eval(`localStorage.setItem("hune.theme", "dark")`);
@@ -484,9 +484,10 @@ export const cases = [
         t.eq(await p.attr(p.tid("alerts-banner"), "role"), "alert", "role alert");
         t.assert(/^Alerting does not run: PostgreSQL does not answer since \d\d:\d\d\.$/.test(await textOf(p, p.tid("alerts-banner"))), "the banner: " + (await textOf(p, p.tid("alerts-banner"))));
         t.eq(await textOf(p, `${p.tid("alerts-band")} .inc-none`), "Open incidents unknown: PostgreSQL does not answer.", "the band");
-        t.eq(await textOf(p, `${p.tid("alert-card-away-a")} .acard__name .state`), "Unknown", "the state word");
+        t.eq(await textOf(p, `${p.tid("alert-card-away-a")} .acard__name .state`), "Unk", "the state word");
+        t.eq(await p.attr(`${p.tid("alert-card-away-a")} .acard__name .state`, "aria-label"), "Unknown", "the name of the state");
         t.assert((await textOf(p, p.tid("alert-card-away-a"))).includes("Unknown: PostgreSQL does not answer."), "the chart of the card");
-        t.assert(/^runs unknown$/.test((await textsOf(p, `${p.tid("alert-card-away-a")} .acard__facts > .arow__sub`))[1]), "the runs line");
+        t.eq((await cardCells(p, "away-a")).slice(2).map((c) => [c.v, c.tip]), [["-", "The runs are unknown."], ["-", "The runs are unknown."]], "last and next: the runs are unknown");
         await p.goto(own.url + "alerts#alert=away-a");
         await p.waitSel(p.tid("alert-workspace"));
         t.assert(await p.eval(`(() => { const b = document.querySelector('[data-testid="alerts-banner"]'); const w = document.querySelector('[data-testid="alert-workspace"]'); return !!b && !!w && (b.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) > 0; })()`), "the banner is above the workspace");

@@ -26,7 +26,7 @@ export const seriesColor = (i) => fallbackColor(i);
 function panelOptions(spec) {
   const many = spec.series.length > 1;
   return {
-    draw: "line", interpolation: spec.mode === "count" ? "step_after" : "linear", line_width: 1, fill_opacity: 0, show_points: "auto", point_size: 5,
+    draw: "line", interpolation: spec.mode === "count" ? "step_after" : "linear", line_width: 1, fill_opacity: 0, show_points: spec.lines ? "never" : "auto", point_size: 5,
     span_nulls: false, span_nulls_ms: Math.max(1, Math.round((spec.bucketMs || 0) * 1.5)), stacking: "none", y_scale: "linear",
     legend: { show: false, placement: "bottom", mode: "list", values: [] }, tooltip: { mode: many ? "multi" : "single" },
     thresholds_style: spec.mode === "count" ? "off" : "dashed",
@@ -64,6 +64,7 @@ function frameOf(series) {
  * - `levels`: the steps of the condition for "values", or null;
  * - `regions`: `[{ kind, from, to }]` with the kinds silenced, disabled and no_run;
  * - `marks`: the annotations `{ firing: [{ from, to, text }], error: [...] }` of a group, or null;
+ * - `lines`: true for the chart of a group: lines only, no mark for a value (a series with one value has one mark);
  * - `gutter`: the common y gutter in px (`axis_width`), or null; `onZoom(from, to)`.
  * It returns the handle of the panel module (`destroy`).
  */
@@ -82,6 +83,8 @@ export function drawPlot(host, spec) {
   }
   if (Number.isFinite(spec.gutter) && spec.gutter > 0) defaults.axis_width = spec.gutter;
   for (const s of spec.series) if (s.width === 2) overrides.push({ match: { by: "name", value: s.name }, set: { line_width: 2 } });
+  // The chart of a group is lines only: no mark for a value, at any zoom. A series with one value has no line, so its value is one mark.
+  if (spec.lines) for (const s of spec.series) if (s.points.length < 2) overrides.push({ match: { by: "name", value: s.name }, set: { show_points: "always" } });
   const fieldsSpec = { defaults, overrides };
   const fields = computeFieldConfig(framesToFields(frameOf(spec.series)), fieldsSpec, "timeseries").fields;
   const regions = (spec.regions || []).filter((r) => REGION_CLASS[r.kind]).map((r, i) => ({ id: `r${i}`, x0: r.from, x1: r.to, className: `ar ar--cover ar--${REGION_CLASS[r.kind]}` }));

@@ -60,7 +60,7 @@ export const cases = [
 
   {
     id: "B797",
-    name: "the cards have one shape: Silence, Disable, the pencil or the lock, the facts line and the runs line are at the same place on each card, whatever the state and the right of the reader (30a.7 rules 13 and 14)",
+    name: "the cards have one shape: Silence, Disable, the pencil or the lock, the state badge, the four cells of the line (highest, interval, last, next) and the two buttons at one width are at the same place on each card, whatever the state and the right of the reader (30a.7 rules 13 and 14)",
     server: "alerts",
     servers: ["alertsaz"],
     timeout: 200000,
@@ -70,10 +70,13 @@ export const cases = [
         for (const c of document.querySelectorAll('[data-testid^="alert-card-"][data-state]')) {
           const r = c.getBoundingClientRect();
           if (!r.width) continue;
-          const at = (sel, k) => { const e = c.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return Math.round(k === "right" ? r.right - b.right : k === "left" ? b.left - r.left : b.top - r.top); };
-          const lines = c.querySelectorAll(".acard__facts > .acard__line");
-          out.push({ uid: c.dataset.testid.slice(11), state: c.dataset.state, w: Math.round(r.width), sil: at('[data-testid$="-silence"]', "right"), ctl: at('[data-testid$="-control"]', "right"), mark: at('.acard__acts > .amark', "right"), n: lines.length,
-            facts: lines[0] ? Math.round(lines[0].getBoundingClientRect().top - r.top) : null, runs: lines[1] ? Math.round(lines[1].getBoundingClientRect().top - r.top) : null, ctlTop: at('[data-testid$="-control"]', "top") });
+          const at = (sel, k) => { const e = c.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return Math.round(k === "right" ? r.right - b.right : k === "left" ? b.left - r.left : k === "width" ? b.width : b.top - r.top); };
+          const cells = [...c.querySelectorAll(".acard__facts > .acell")];
+          const badge = c.querySelector(".acard__name .state");
+          const bb = badge ? badge.getBoundingClientRect() : null;
+          out.push({ uid: c.dataset.testid.slice(11), state: c.dataset.state, w: Math.round(r.width), sil: at('[data-testid$="-silence"]', "right"), ctl: at('[data-testid$="-control"]', "right"), mark: at('.acard__acts > .amark', "right"), n: cells.length,
+            facts: cells[0] ? Math.round(cells[0].getBoundingClientRect().top - r.top) : null, runs: cells.map((e) => Math.round(e.getBoundingClientRect().left - r.left)).join(), ctlTop: at('[data-testid$="-control"]', "top"),
+            badge: bb ? [Math.round(bb.left - r.left), Math.round(bb.width), Math.round(bb.top - r.top)].join() : null, silW: at('[data-testid$="-silence"]', "width"), ctlW: at('[data-testid$="-control"]', "width") });
         }
         return out;
       })()`);
@@ -85,7 +88,7 @@ export const cases = [
       const states = new Set(cards.map((c) => c.state));
       t.assert(states.size >= 3, "several states: " + [...states].join());
       // The cards of one row have one width. The offsets are the same for all of them.
-      const keys = ["w", "sil", "ctl", "mark", "n", "facts", "runs", "ctlTop"];
+      const keys = ["w", "sil", "ctl", "mark", "n", "facts", "runs", "ctlTop", "badge", "silW", "ctlW"];
       for (const k of keys) {
         const values = [...new Set(cards.map((c) => c[k]))];
         t.eq(values.length, 1, `${k} is the same on each card: ${JSON.stringify(cards.map((c) => [c.uid, c[k]]))}`);

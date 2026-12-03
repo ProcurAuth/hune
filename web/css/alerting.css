@@ -6,14 +6,17 @@
    builder. The visual reference is the mockup alerting-builder.html (30a.22). The page loads this file with its module (alert/page.js),
    so the dashboard page does not load it. The module uses no dialog: the detail and the editor of an alert are a workspace in the page. */
 
+:root { --state-w: calc(var(--space-40) + var(--space-24) + var(--space-4)); --acts-btn-w: calc(var(--space-80) + var(--space-24)); --chans-w: calc(var(--space-80) + var(--space-24) + var(--space-4)); }
+
 /* A note at the right end of the title bar of a panel. */
 .card__head-note { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); text-overflow: ellipsis; white-space: nowrap; }
 .panel__head > .icon { flex: none; margin-right: var(--space-8); color: var(--muted); }
 .card__body--stack { display: flex; flex-direction: column; gap: var(--space-12); }
 
-/* The state of an alert: a badge of components.css, with its dot. */
-.state { gap: var(--space-6); }
-.state::before { content: ""; width: var(--space-6); height: var(--space-6); border-radius: 50%; background: currentColor; }
+/* The state of an alert: a badge of components.css with a short word (Crit, Warn, Info, OK, Err, Off, Unk). All the badges have one width. The dot
+   is fixed at the left, so the dots line up from one row to the next; the word is centred in the room at the right of the dot. */
+.state { position: relative; box-sizing: border-box; flex: none; width: var(--state-w); padding-inline: var(--space-24) var(--space-8); justify-content: center; }
+.state::before { content: ""; position: absolute; left: var(--space-8); top: 50%; width: var(--space-6); height: var(--space-6); margin-top: calc(var(--space-6) / -2); border-radius: 50%; background: currentColor; }
 .state--firing::before { animation: state-pulse var(--dur-pulse) ease-in-out infinite; }
 @keyframes state-pulse { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .state--firing::before { animation: none; } }
@@ -96,13 +99,20 @@
    names stay for assistive technology). */
 .acard { container-type: inline-size; }
 .acard[data-state="firing"] { border-color: color-mix(in srgb, var(--viz-red) 45%, var(--border)); }
-.acard__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--panel-head-h) auto; grid-template-areas: "name acts" "sub ch"; align-items: center; gap: 0 var(--space-8); padding: 0 var(--space-8) var(--space-8) var(--space-12); }
+.acard__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--panel-head-h) auto; grid-template-areas: "name acts" "sub sub"; align-items: center; gap: 0 var(--space-8); padding: 0 var(--space-8) var(--space-8) var(--space-12); }
 /* "+<n> alerts" under the merged chart of a group (30a.6). */
 .acard__more { margin: var(--space-2) 0 0; padding-left: var(--pl, 0); color: var(--muted); font-size: var(--fs-xs); }
 .acard__name { grid-area: name; display: flex; align-items: center; gap: var(--space-8); min-width: 0; }
 .acard__acts { grid-area: acts; display: flex; align-items: center; justify-content: flex-end; justify-self: end; gap: var(--space-6); }
+.acard__acts .btn { width: var(--acts-btn-w); justify-content: center; }
 .acard__acts .btn[data-tooltip]:not([data-act="sil"])::after { content: none; }
-.acard__facts { grid-area: sub; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* The line of the card: four cells (highest, interval, last, next) and the channels in a slot of one width. The columns follow the width of the card,
+   so each label starts at the same place on each card. */
+.acard__facts { grid-area: sub; display: grid; grid-template-columns: 1.1fr 1fr 1.35fr 0.95fr var(--chans-w); column-gap: var(--space-8); align-items: center; min-width: 0; }
+.acard__facts .arow__chans { justify-content: flex-end; align-self: center; }
+.acell { display: flex; align-items: center; min-width: 0; min-height: var(--space-24); font-size: var(--fs-sm); color: var(--text); }
+.acell__t { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.acell__k { color: var(--muted); }
 .acard .achart { height: calc(var(--space-80) * 2 + var(--space-40)); }
 /* The body of the card: the padding of the content of a chart panel (dashboard.css: none above the plot, 8 px around). */
 .acard__body { padding: var(--panel-plot-top) var(--panel-pad) var(--panel-pad); }
@@ -110,14 +120,12 @@
 .acard .astrips .astrip__key { display: none; }
 .acard .astrips { padding-top: var(--space-2); }
 @container (max-width: 520px) {
+  .acard__facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--chans-w); row-gap: var(--space-2); }
+  .acard__facts .arow__chans { grid-column: 3; grid-row: 1 / span 2; }
   .acard__acts .btn { width: var(--control-h-sm); padding: 0; justify-content: center; }
   .acard__acts .btn > span { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .acard__acts .btn[data-tooltip]:not([data-act="sil"])::after { content: attr(data-tooltip); }
 }
-/* The two lines of the facts: one line each, cut with an ellipsis (the tooltip has the full text), so each card has the same shape. The outer node
-   keeps its tooltip; the inner node does the cut. */
-.acard__line { display: block; min-height: var(--space-16); overflow: visible; text-overflow: clip; }
-.acard__line-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.amark--edit { color: var(--muted); text-decoration: none; }
 a.amark--edit:hover { background: var(--hover-tint); color: var(--text); }
 a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
@@ -592,5 +600,5 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 .ws__top[hidden] { display: none; }
 /* Each target is 24 x 24 px or more (30a.20): a line with a tooltip, the words of a chart, a mark; a strip keeps its look of 8 px and has a
    transparent edge that makes its hit area 24 px high. */
-.rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex], .acard__line[tabindex] { min-height: var(--space-24); }
+.rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex] { min-height: var(--space-24); }
 .astrip__bar { box-sizing: content-box; margin-block: calc(-1 * var(--space-8)); border-block: var(--space-8) solid transparent; background-clip: padding-box; }

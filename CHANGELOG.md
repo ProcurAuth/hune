@@ -4,6 +4,20 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.1 - 2026-12-03
+
+This release changes the look of the alert cards and of the state badge. No key, route or document changes.
+
+### Changed
+
+- The state badge has a short word: `Crit`, `Warn`, `Info`, `OK`, `Err`, `Off` and `Unk`. All the badges have one width, and the dot is at the left. The full words are in the tooltip and in the accessible name. The badge is the same on each screen that shows a state (30a.7 rule 2).
+- An alert in the state `Firing` or `Error` shows its level in the badge: `Crit` in red, `Warn` in orange and `Info` in green. `OK` is blue and `Err` is red. The separate level word is gone.
+- The card has one line of four cells: `highest`, `interval`, `last` and `next`. Each cell starts at the same place on each card. The conditions of the alert are in the tooltip of the first cell (30a.7 rules 7 and 8).
+- The card has no state line and no escalation line. The tooltip of the badge ends with them. The workspace still shows both (30a.7 rules 4 and 5).
+- The badge is at the left of the title. Silence and Disable have one width. The button reads Unsilence, pressed, for a silence of the alert or of its group. The card has no bell for a silence (30a.7 rule 12).
+- The channel marks are at the right end of the line, in a slot of one width (30a.7 rule 6).
+- The merged chart of a group is lines only. It marks no value (30a.6).
+
 ## 0.9.0 - 2026-12-03
 
 This release makes the card of an alert shorter. Silence and Disable are always on the card, dimmed when the reader cannot use them.

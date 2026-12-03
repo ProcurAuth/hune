@@ -110,3 +110,9 @@ export async function setTheme(p, theme) {
   await p.reload();
   await p.idle();
 }
+
+/** The four cells of the line of a card: `{ k, v, tip }` for highest, interval, last and next (30a.7 rules 7 and 8). */
+export const cardCells = (p, uid) => p.eval(`[...document.querySelectorAll('[data-testid="alert-card-${uid}"] .acard__facts > .acell')].map((c) => { const k = c.querySelector(".acell__k").textContent; return { k: k.replace(/:$/, ""), v: c.textContent.replace(k, "").trim(), tip: c.getAttribute("data-tooltip") }; })`);
+
+/** The tooltip of the state badge of a card: the full state words, then the state line and the escalation line (30a.7 rule 5). */
+export const stateTip = (p, uid) => p.attr(`[data-testid="alert-card-${uid}"] .acard__name .state`, "data-tooltip");

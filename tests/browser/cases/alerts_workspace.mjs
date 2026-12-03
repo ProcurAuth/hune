@@ -51,7 +51,7 @@ export const cases = [
 
   {
     id: "B795",
-    name: "the marks of 'auto' (merged chart of a group, mode ratio): the values of a young series on a range of 30 minutes touch each other and have no mark; on a short range they have room and have marks (4.28)",
+    name: "the merged chart of a group, mode ratio, is lines only: no mark for a value on a range of 30 minutes, and none on a short range where the values have room (4.28)",
     server: "alerts",
     async run(t) {
       const marked = (p) => p.eval(`(() => { const e = document.querySelector('[data-testid="alert-group-api-chart"] [data-points-marked]'); return e ? Number(e.dataset.pointsMarked) : null; })()`);
@@ -68,10 +68,10 @@ export const cases = [
         throw new Error("the group api has fewer than 6 values for each alert after 60 s");
       };
       const long = await open("?from=now-30m&to=now");
-      t.eq(await marked(long), 0, "no mark on a range of 30 minutes: the values of a young series are less than 12 px apart");
-      // The same chart on a range of 3 minutes: one value each 5 s, so each gap is wider than 12 px.
+      t.eq(await marked(long), 0, "no mark on a range of 30 minutes");
+      // The same chart on a range of 3 minutes: one value each 5 s, so each gap is wider than 12 px. A chart of one alert marks them; the chart of a group does not.
       const short = await open("?from=now-3m&to=now");
-      t.assert((await marked(short)) > 0, "marks on a range of 3 minutes: " + (await marked(short)));
+      t.eq(await marked(short), 0, "no mark on a range of 3 minutes: the chart of a group is lines only");
     },
   },
 
