@@ -615,3 +615,68 @@ async fn m1_alerts_with_many_series_keep_the_ticks_of_the_leader_under_leader_st
     assert_eq!(number(&env, &db, "SELECT count(*) FROM hune_alert_members"), 2 * 2_000 + 1);
     leader.abort();
 }
+
+/// L13: the load test of 32.13 found that the leader starts at most `alerting.max_concurrent_evaluations` runs each
+/// `SCHEDULER_TICK`. A run takes a few milliseconds, so the slots stood free until the next tick: with the default of 8
+/// slots and a tick of 1 s, no more than 8 runs each second, against the 16.7 runs each second that 1,000 alerts with
+/// `every` = `1m` need. The leader now starts a waiting alert when a run ends (26.11 rule 3).
+///
+/// Here 2 slots, a tick of 2 s and 12 alerts that are due at once: at one start for each tick, the 12 first runs need
+/// 12 s. When a run ends, they need less than 2 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn l4_a_run_that_ends_starts_an_alert_that_waits_for_a_slot_before_the_next_tick() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("sec_l4");
+    let fake = Fake::start(healthy(|rec: &Rec| -> Vec<Step> {
+        ok(rec, "[\"host\",\"value\"]\n[\"String\",\"Float64\"]\n[\"a\",50]\n")
+    }))
+    .await;
+    let pg = store_config(&env, &db);
+    let options = crate::server::startup::pg_options(&pg, true).unwrap();
+    let h = start_with_fake(
+        &fake,
+        |_| {},
+        |c| {
+            primary_config(c, pg);
+            if let AlertingConfig::Enabled(a) = &mut c.alerting {
+                a.max_concurrent_evaluations = 2;
+            }
+        },
+    )
+    .await;
+    let state = h.state();
+    state.wait_alerting(Duration::ZERO).await;
+    let AlertingConfig::Enabled(keys) = &state.config.alerting else { panic!("alerting is on") };
+    let services = state.services().unwrap();
+    let mut timing = test_timing().alerting;
+    timing.scheduler_tick = Duration::from_secs(2);
+    let shared = Arc::new(Shared {
+        state: state.clone(),
+        stores: services.store.clone(),
+        catalog: services.catalog.clone(),
+        keys: keys.clone(),
+        db: StateDb { options, owner: None, block: StateBlock::Storage },
+        instance: crate::alerting::new_row_id(),
+        clock: Arc::new(SystemClock),
+        timing,
+        dispatch: Arc::new(NoDispatch),
+    });
+    // The alerts exist before the leader starts, so all of them are due at its first tick.
+    for i in 0..12 {
+        create_alert(&h, &alert(&format!("wait-{i:02}"), true, "ops")).await;
+    }
+    let leader = tokio::spawn(crate::alerting::leader::run(shared));
+    wait_leader(&h, Duration::from_secs(15)).await;
+    let end = Instant::now() + Duration::from_secs(6);
+    let mut ran = 0;
+    while Instant::now() < end {
+        ran = number(&env, &db, "SELECT count(*) FROM hune_alert_runs WHERE uid LIKE 'wait-%'");
+        if ran == 12 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    leader.abort();
+    assert_eq!(ran, 12, "after 6 s, only {ran} of 12 alerts that were due at once ran: one start for each tick of 2 s");
+}
