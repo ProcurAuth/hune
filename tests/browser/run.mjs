@@ -223,7 +223,12 @@ async function loadCases() {
 
 async function main() {
   mkdirSync(WORK, { recursive: true });
-  const defs = (await loadCases()).filter((c) => !only || only.has(c.id));
+  // The cases of the alert servers run first, in the order of the files. The alerts of the fixture keep going while the server
+  // runs (an escalation step is due 15 minutes and one hour after the first fire), so a late case would read a later state than
+  // the case expects (B712, B719, B720, B728, B767). The sort is stable: each other case keeps its place.
+  const alertServers = new Set(["alerts", "alertsro", "alertsaz"]);
+  const usesAlerts = (c) => alertServers.has(c.server || "main") || (c.servers || []).some((n) => alertServers.has(n));
+  const defs = (await loadCases()).filter((c) => !only || only.has(c.id)).sort((a, b) => usesAlerts(b) - usesAlerts(a));
   const env = { servers: {} };
 
   // (a) ClickHouse

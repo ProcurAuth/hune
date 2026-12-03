@@ -91,6 +91,8 @@ The server `prefix` of a case is the view under `/hune/`, and the server `grafan
 
 The cases B700 to B794 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
 
+The runner runs these cases first. The alerts of the fixture escalate with time: step 2 is due 15 minutes and step 3 one hour after the first fire. A case that runs late in a long suite would read a later state than the state that it expects.
+
 - `lib/fake_channels.mjs`: the fake receivers of the four channels. One `node:http` server gets the types `portal` and `webhook` (`plain_http = true`). One `node:https` server gets `telegram` and `discord`, with the synthetic certificate of `crates/hune-source/tests/fixtures/tls/`. `alerting.ca_file` names its CA. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`.
 - `lib/alert_fixture.mjs`: the alerts of the fixture in the folders `api`, `db`, `ingest` and `web`. Their values come from the ClickHouse table `analytics.alert_metric`, so a case changes a state with one insert (`setValues`). The two volume alerts are the files of `tests/fixtures/alerts/browser/reports/`.
 - `lib/alerts.mjs`: the alert servers, the seed and the API helper of the alert routes. The server `alerts` has a PostgreSQL primary store, the seed volume as a read-only store and `alerting.min_interval = "5s"`. The server `alertsro` has `storage.read_only = true` and `alerting.postgres` (B794). The server `alertsaz` is in the mode `authzen`, with the policy `alertPolicy`.
