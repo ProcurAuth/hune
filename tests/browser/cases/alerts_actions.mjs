@@ -150,7 +150,10 @@ export const cases = [
         // A series silence too: Unsilence cancels both.
         const s2 = await a.silence({ uid: "sil-a", series: "host=x", start_ms: Date.now(), end_ms: Date.now() + 600000, note: "B724 series" });
         t.eq(s2.status, 201, "a series silence");
+        // The refresh draws the card again with both silences. Wait for the new button: a click on the old one cancels one silence only.
+        await p.eval(`window.__b724 = document.querySelector('[data-testid="alert-card-sil-a-silence"]')`);
         await p.click(p.tid("refresh-now"));
+        await p.waitFor(`(() => { const e = document.querySelector('[data-testid="alert-card-sil-a-silence"]'); return e !== null && e !== window.__b724; })()`, { what: "the card drawn again" });
         await p.idle();
         await clearNotices(p);
         await p.click(btn);
