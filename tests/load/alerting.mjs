@@ -23,7 +23,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCENARIOS = {
@@ -120,17 +120,18 @@ async function scrape() {
   return parseMetrics(r.text);
 }
 
-/** The buckets of a histogram without labels, as sorted `[le, cumulative]`. */
+/** The buckets of a histogram, summed over its labels except `le`, as sorted `[le, cumulative]`. */
 function buckets(m, name) {
-  const out = [];
-  const prefix = `${name}_bucket{le="`;
+  const sums = new Map();
+  const prefix = `${name}_bucket{`;
   for (const [k, v] of m) {
-    if (k.startsWith(prefix)) {
-      const le = k.slice(prefix.length, k.indexOf('"', prefix.length));
-      out.push([le === "+Inf" ? Infinity : Number(le), v]);
-    }
+    if (!k.startsWith(prefix)) continue;
+    const mm = /le="([^"]+)"/.exec(k);
+    if (!mm) continue;
+    const le = mm[1] === "+Inf" ? Infinity : Number(mm[1]);
+    sums.set(le, (sums.get(le) ?? 0) + v);
   }
-  return out.sort((a, b) => a[0] - b[0]);
+  return [...sums].sort((x, y) => x[0] - y[0]);
 }
 
 /** The percentile of the observations between two scrapes: the upper bound of the bucket (a histogram gives no more). */
@@ -224,7 +225,7 @@ function alertDoc(i) {
 }
 
 async function createAlerts(n) {
-  const r = await hune("POST", "/api/folders", { body: { id: "load", title: "Load" } });
+  const r = await hune("POST", "/api/folders", { body: { id: "alert-load", title: "Alert load" } });
   if (r.status !== 201 && r.status !== 200) throw new Error(`POST /api/folders: ${r.status} ${r.text.slice(0, 300)}`);
   let next = 0;
   let failed = null;
@@ -232,7 +233,7 @@ async function createAlerts(n) {
   const worker = async () => {
     while (next < n && !failed) {
       const i = next++;
-      const res = await hune("POST", "/api/alerts", { body: { folder: "load", message: "", document: alertDoc(i) }, headers: { "idempotency-key": randomUUID() } });
+      const res = await hune("POST", "/api/alerts", { body: { folder: "alert-load", message: "", document: alertDoc(i) }, headers: { "idempotency-key": randomUUID() } });
       if (res.status !== 201 && res.status !== 200) failed = `POST /api/alerts (alert ${i}): ${res.status} ${res.text.slice(0, 600)}`;
     }
   };
@@ -254,7 +255,7 @@ SELECT 'A', coalesce(nullif(application_name, ''), '-'), state, count(*) FROM pg
 SELECT 'X', xact_commit, xact_rollback, extract(epoch from now()) FROM pg_stat_database WHERE datname = current_database();`;
 
 function pgStats() {
-  const r = spawnSync("docker", ["exec", opt["pg-container"], "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", opt.database, "-v", "ON_ERROR_STOP=1", "-tA", "-F", "|", "-f", "-"], { input: PG_STATS_SQL, encoding: "utf8" });
+  const r = spawnSync("docker", ["exec", "-i", opt["pg-container"], "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", opt.database, "-v", "ON_ERROR_STOP=1", "-tA", "-F", "|", "-f", "-"], { input: PG_STATS_SQL, encoding: "utf8" });
   if (r.status !== 0) return null;
   const tables = {};
   const activity = {};
@@ -399,7 +400,7 @@ async function main() {
   const pg0 = pgStats();
   const rssStart = rssKb();
   const fake0 = { ...fake.counts };
-  const series = { inFlight: [], rss: [], list: [], pending: [], oldestPending: [], incidents: [], pgActivity: [], lagMax: [] };
+  const series = { flight: [], inFlight: [], rss: [], list: [], pending: [], oldestPending: [], incidents: [], pgActivity: [], lagMax: [] };
   const samples = [];
   let stop = false;
   const viewersRun = scenario.viewers ? startViewers("viewers-alerts", steadyS - 45) : null;
@@ -419,6 +420,20 @@ async function main() {
         log(`scrape failed: ${e.message}`);
       }
       await sleep(Math.max(0, 1000 - (Date.now() - t)));
+    }
+  })();
+  const flight = (async () => {
+    // The runs are short: a sample each second misses them. Sample the gauge each 250 ms.
+    while (!stop) {
+      const t = Date.now();
+      try {
+        const r = await hune("GET", "/metrics", { base: opt.ops });
+        const mm = /^hune_alert_runs_in_flight (\S+)$/m.exec(r.text);
+        if (mm) series.flight.push([t, Number(mm[1])]);
+      } catch {
+        // the next sample tries again
+      }
+      await sleep(Math.max(0, 250 - (Date.now() - t)));
     }
   })();
   const listing = (async () => {
@@ -458,7 +473,7 @@ async function main() {
   const m1 = await scrape();
   const pg1 = pgStats();
   stop = true;
-  await Promise.all([fast, listing, pgLoop]);
+  await Promise.all([fast, flight, listing, pgLoop]);
   let viewersLog = "";
   if (viewersRun) {
     viewersLog = await Promise.race([viewersRun.done, sleep(120000).then(() => "viewers did not end: killed")]);
@@ -473,7 +488,11 @@ async function main() {
   const dur95 = histogramPercentile(m0, m1, "hune_alert_run_duration_seconds", 95);
   const runs = sumOf(m1, "hune_alert_runs_total") - sumOf(m0, "hune_alert_runs_total");
   const expectedRuns = (scenario.alerts * windowS) / EVERY_S;
-  const maxInFlight = Math.max(...series.inFlight.map((x) => x[1]));
+  const flightAll = [...series.flight, ...series.inFlight].map((x) => x[1]);
+  const maxInFlight = Math.max(...flightAll);
+  const meanInFlight = series.flight.reduce((a, x) => a + x[1], 0) / (series.flight.length || 1);
+  // Little's law: the mean number of slots in use is the run rate times the mean time that a run holds a slot (query, compute and write).
+  const meanSlotS = runs > 0 ? meanInFlight / (runs / ((t1 - t0) / 1000)) : NaN;
   const failures = (m1.get("hune_alert_state_write_failures_total") ?? 0) - (m0.get("hune_alert_state_write_failures_total") ?? 0);
   const clockSkew = sumOf(m1, "hune_alert_clock_skew_total") - sumOf(m0, "hune_alert_clock_skew_total");
 
@@ -481,6 +500,20 @@ async function main() {
   const gaps = psql(`WITH r AS (SELECT uid, run_at, lag(run_at) OVER (PARTITION BY uid ORDER BY run_at) AS p FROM hune_alert_run_log WHERE run_at >= to_timestamp(${t0 / 1000}) AND run_at < to_timestamp(${t1 / 1000}))
     SELECT count(*), count(*) FILTER (WHERE run_at - p > interval '${Math.round(EVERY_S * 1.5)} seconds'), coalesce(max(extract(epoch from run_at - p)), 0), count(DISTINCT uid) FROM r WHERE p IS NOT NULL`).split("|").map(Number);
   const [gapPairs, skipped, maxGapS, aliveAlerts] = gaps;
+
+  // The lag of each run after the first run of its alert, exact: the run log holds the start time t of each run, and the grid of 26.11 rule 5
+  // gives next_run_at as offset + k x every, with the offset = the first 8 bytes of SHA-256(uid) modulo every. The lag is (t - offset) modulo
+  // every. It is valid when no run is late by `every` or more: then it wraps, and the histogram bound of the report is the figure to read.
+  const lagRows = psql(`SELECT uid, (extract(epoch from run_at) * 1000)::bigint FROM (SELECT uid, run_at, row_number() OVER (PARTITION BY uid ORDER BY run_at) AS n FROM hune_alert_run_log) r WHERE n > 1 AND run_at >= to_timestamp(${t0 / 1000}) AND run_at < to_timestamp(${t1 / 1000})`).split("\n").filter(Boolean);
+  writeFileSync(join(opt.out, "run_log.txt"), lagRows.join("\n") + "\n");
+  const offsets = new Map();
+  const lagsMs = [];
+  for (const row of lagRows) {
+    const [uid, ms] = row.split("|");
+    if (!offsets.has(uid)) offsets.set(uid, Number(BigInt("0x" + createHash("sha256").update(uid).digest("hex").slice(0, 16)) % BigInt(EVERY_S * 1000)));
+    lagsMs.push((((Number(ms) - offsets.get(uid)) % (EVERY_S * 1000)) + EVERY_S * 1000) % (EVERY_S * 1000));
+  }
+  const lagExact = { n: lagsMs.length, p50_s: percentile(lagsMs, 50) / 1000, p95_s: percentile(lagsMs, 95) / 1000, p99_s: percentile(lagsMs, 99) / 1000, max_s: Math.max(...lagsMs, 0) / 1000 };
 
   // Rows written each second for each table.
   const tables = {};
@@ -603,6 +636,7 @@ async function main() {
     params: { ...scenario, steady_s: steadyS, warmup_s: warmupS, window_s: windowS, every_s: EVERY_S, max_concurrent_evaluations: MAX_CONCURRENT_EVALUATIONS, metric_rows: rows },
     create: { seconds: createS, per_second: scenario.alerts / createS, at: tCreated },
     al_l01: {
+      lag_exact: lagExact, mean_in_flight: meanInFlight, mean_slot_s: meanSlotS, lag_buckets: Object.fromEntries(buckets(m1, "hune_alert_run_lag_seconds").map(([le, v], i) => [le, v - (buckets(m0, "hune_alert_run_lag_seconds")[i]?.[1] ?? 0)])),
       lag_p50_s_bound: lag50.p, lag_p95_s_bound: lag.p, lag_p95_lower_s: lag.lower, lag_p99_s_bound: lag99.p, lag_n: lag.n,
       run_duration_p95_s_bound: dur95.p, runs, expected_runs: expectedRuns, run_gap_pairs: gapPairs, skipped_due_times: skipped, max_gap_s: maxGapS,
       alerts_with_runs: aliveAlerts, max_in_flight: maxInFlight, state_write_failures: failures, clock_skew: clockSkew,
@@ -626,6 +660,8 @@ async function main() {
   const L = [];
   L.push(`scenario ${opt.scenario}: ${scenario.alerts} alerts x ${scenario.series} series, ${scenario.fire} firing, every ${EVERY_S} s; window ${f(windowS, 0)} s after a warm-up of ${warmupS} s`);
   L.push(`host: ${cores} cores, load average ${loadBefore} before, ${loadAfter} after`);
+  L.push(`AL-L01 lag (exact, from the run log, ${lagExact.n} runs): p50 ${f(lagExact.p50_s, 3)} s, p95 ${f(lagExact.p95_s, 3)} s, p99 ${f(lagExact.p99_s, 3)} s, max ${f(lagExact.max_s, 3)} s`);
+  L.push(`AL-L01 mean runs in flight ${f(meanInFlight, 2)}, so a run holds its slot ${f(meanSlotS, 3)} s on average`);
   L.push(`AL-L01 lag p95 <= ${f(lag.p, 3)} s (bucket bound; p50 ${f(lag50.p, 3)}, p99 ${f(lag99.p, 3)}, ${lag.n} runs); runs ${runs} for ${f(expectedRuns, 0)} expected; skipped due times ${skipped} of ${gapPairs} gaps (max gap ${f(maxGapS, 1)} s, ${aliveAlerts} alerts); max runs in flight ${maxInFlight} (key ${MAX_CONCURRENT_EVALUATIONS}); write failures ${failures}`);
   L.push(`AL-L01 run duration p95 <= ${f(dur95.p, 3)} s (bucket bound)`);
   L.push(`AL-L02 rows each second (ins+upd+del), total ${f(totalRowsS, 1)}; commits ${f(xactS, 1)} per second; pool: ${f(result.al_l02.pool_active_mean, 2)} active of ${result.al_l02.pool_size_key} on average, peak ${result.al_l02.pool_active_max}, ${result.al_l02.pool_connections_max} connections at most; lock session active ${f(lockBusy * 100, 1)} % of the samples`);

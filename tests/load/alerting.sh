@@ -10,7 +10,7 @@
 # Environment (all optional):
 #   DURATION=1800    steady state of `main`, in seconds (AL-L03 reads its last 20 minutes: use 1800 or more)
 #   STEP_DURATION=300  steady state of each other scenario, in seconds
-#   WARMUP=120       seconds after the creation of the alerts that the criteria skip
+#   WARMUP=180       seconds after the creation of the alerts that the criteria skip
 #   NOALERT=300      seconds of the reference run of the viewers with no alert (main only)
 #   VIEWERS=52  REFRESH=30    the viewers of 16.16 that load the dashboard `load45` during `main`
 #   PG_LOG=1         PostgreSQL logs each statement with its time, to find the time of the write of a run. 0 turns it off.
@@ -27,7 +27,7 @@ docker=${DOCKER:-docker}
 node=${NODE:-node}
 duration=${DURATION:-1800}
 step_duration=${STEP_DURATION:-300}
-warmup=${WARMUP:-120}
+warmup=${WARMUP:-180}
 noalert=${NOALERT:-300}
 viewers=${VIEWERS:-52}
 refresh=${REFRESH:-30}
