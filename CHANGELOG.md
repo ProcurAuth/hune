@@ -64,6 +64,8 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 ### Fixed
 
 - A write of a folder (create, rename or delete) removed the folders of each read-only store from the catalog until their next poll. The list of folders, the list of dashboards and the alerts page then did not show them for up to one poll interval. The catalog now keeps them.
+- The page of a channel moved sideways on a narrow screen, because a hidden text of the table Used by was outside its box. The text now stays in the box (30a.20).
+- On the alerts pages, the keyboard focus went to the top of the page after Delete, Cancel, Disable or Enable. The focus now stays on the control. The question of Delete is a named group (30a.20).
 
 ## 0.6.2 - 2026-12-02
 

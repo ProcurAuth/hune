@@ -65,8 +65,10 @@ export function createWorkspace(S, hash) {
     }
     const acts = el("div", { class: "ws__acts" });
     if (ask === "delete") {
+      acts.setAttribute("role", "group");
+      acts.setAttribute("aria-label", "Delete this alert?");
       acts.append(button("Confirm delete", { class: "btn btn--danger btn--sm", dataset: { testid: "alert-delete-confirm" }, on: { click: doDelete } }),
-        button("Cancel", { class: "btn btn--sm", on: { click: () => { ask = null; paintTop(); } } }));
+        button("Cancel", { class: "btn btn--sm", on: { click: cancelDelete } }));
     } else if (ask === "leave") {
       acts.append(el("span", { class: "ed-bar__ask", text: isNew ? "The new alert is not saved." : "The changes are not saved." }),
         button("Discard and leave", { class: "btn btn--danger btn--sm", on: { click: () => { const go = leaveGo; ask = null; leaveGo = null; if (builder && builder.removeDraft) builder.removeDraft(); if (go) go(); } } }),
@@ -82,7 +84,7 @@ export function createWorkspace(S, hash) {
         S.reload();
       }, "alert-control");
       if (ctl) acts.append(ctl);
-      if (!it.read_only && it.access && it.access.write) acts.append(button("Delete", { class: "btn btn--sm", dataset: { testid: "alert-delete" }, on: { click: () => { ask = "delete"; paintTop(); } } }, "trash", { size: "sm" }));
+      if (!it.read_only && it.access && it.access.write) acts.append(button("Delete", { class: "btn btn--sm", dataset: { testid: "alert-delete" }, on: { click: () => { ask = "delete"; paintTop(); top.querySelector("[data-testid='alert-delete-confirm']")?.focus(); } } }, "trash", { size: "sm" }));
       const ro = readOnlyMarks(it);
       if (ro.length) acts.append(ro[1]);
     }
@@ -93,6 +95,13 @@ export function createWorkspace(S, hash) {
     if (!isNew) {
       append(top, [lineNode(lineFor(it), "ws__rec"), escalationNode(S, it), marksNode(S, it, wordIncident(it))]);
     }
+  }
+
+  // The question of Delete ends (Cancel, Escape): the focus goes back to Delete, which the repaint replaced.
+  function cancelDelete() {
+    ask = null;
+    paintTop();
+    top.querySelector("[data-testid='alert-delete']")?.focus();
   }
 
   const lineFor = (it) => {
@@ -363,9 +372,11 @@ export function createWorkspace(S, hash) {
       silenceForm.close();
       event.preventDefault();
     } else if (ask) {
+      const wasDelete = ask === "delete";
       ask = null;
       leaveGo = null;
       paintTop();
+      if (wasDelete) top.querySelector("[data-testid='alert-delete']")?.focus();
       event.preventDefault();
     }
   };

@@ -38,6 +38,69 @@ const SMALL_TARGETS_KEPT = [
   /^span\.ab-chip__warn 14x14 /,
 ];
 
+/** A group with a long title (up to 128 characters, 7.37) and one alert in breach that notifies ops-telegram: the failure mode of a long name. */
+const LONG_GROUP = "Group with a long name that the rows of the alert pages have to cut with an ellipsis and never draw over the next column";
+
+/** Make the long group and its alert (the id of the alert is `longg-<tag>`), wait until it fires, run `fn(uid)` and remove them. */
+async function withLongGroup(t, tag, fn) {
+  t.assert(LONG_GROUP.length > 100 && LONG_GROUP.length <= 128, "the long title is 101 to 128 characters: " + LONG_GROUP.length);
+  const uid = `longg-${tag}`;
+  await prepareMetrics(t.ch);
+  await setValues(t.ch, [[uid, "x", 100]]);
+  const doc = alertDoc({ uid, title: "Alert of the long group", sql: metricSql(uid), steps: [{ severity: "critical", is: "above", values: [10] }], notify: [{ after: "0m", channels: ["ops-telegram"] }] });
+  const cleanup = await scratchAlerts(t, `lg${tag}`, LONG_GROUP, [doc]);
+  try {
+    await alertApi(t.server).waitItem(uid, (i) => i.status && i.status.state === "firing", { what: "the alert of the long group in breach" });
+    return await fn(uid);
+  } finally {
+    await cleanup();
+  }
+}
+
+/**
+ * The faults of a long group name at one width (AP-01, AP-02, AP-04, AP-05): the open incident row, the row of the channel in #channels and the
+ * table Used by of the channel page. A name ends with an ellipsis, a box never leaves its cell, and the alert names do not break after one word.
+ */
+async function longNameFaults(t, uid, width) {
+  const bad = [];
+  const p = await t.page({ width, height: 900 });
+  const open = async (path, ready) => { await p.goto(t.url(path)); await p.waitSel(ready, { timeout: 20000 }); await p.idle(); await sleep(400); };
+  await open("alerts", p.tid("alerts-page"));
+  // The band shows 10 rows: "Show all" when the incident of the case is not one of them.
+  await p.waitFor(`!!document.querySelector('[data-testid="alerts-band"] .inc-row')`, { what: "the open incidents" });
+  if (!(await p.exists(`[data-testid^="inc-${uid}-"]`))) await p.click(p.tid("inc-all"));
+  await p.waitSel(`[data-testid^="inc-${uid}-"]`);
+  const inc = await p.eval(`(() => {
+    const row = document.querySelector('[data-testid^="inc-${uid}-"]');
+    const link = row.querySelector(".inc-link").getBoundingClientRect();
+    const g = row.querySelector(".inc-g");
+    const cell = g.parentElement.getBoundingClientRect();
+    const b = g.getBoundingClientRect();
+    return { link: Math.round(link.width), overflow: getComputedStyle(g).textOverflow, out: Math.round(b.right - cell.right), rowOut: Math.round(b.right - row.getBoundingClientRect().right) };
+  })()`);
+  if (inc.link < 60) bad.push(`the name of the incident row is ${inc.link} px wide`);
+  if (inc.overflow !== "ellipsis") bad.push(`the group of the incident row has text-overflow ${inc.overflow}`);
+  if (inc.out > 1 || inc.rowOut > 0) bad.push(`the group of the incident row leaves its cell by ${inc.out} px (row ${inc.rowOut})`);
+  await open("alerts#channels", p.tid("channel-row-ops-telegram"));
+  const chip = await p.eval(`(() => {
+    const row = document.querySelector('[data-testid="channel-row-ops-telegram"]');
+    const chip = [...row.querySelectorAll(".gchip")].find((c) => c.textContent.startsWith("Group with a long name"));
+    const cell = chip.closest(".chl__cell").getBoundingClientRect();
+    const b = chip.getBoundingClientRect();
+    return { out: Math.round(b.right - cell.right), overflow: getComputedStyle(chip.firstElementChild).textOverflow, tip: chip.getAttribute("data-tooltip") };
+  })()`);
+  if (chip.out > 1) bad.push(`the group chip leaves its cell by ${chip.out} px`);
+  if (chip.overflow !== "ellipsis") bad.push(`the name of the group chip has text-overflow ${chip.overflow}`);
+  if (chip.tip !== LONG_GROUP) bad.push("the group chip has no tooltip with the full name: " + chip.tip);
+  await open("alerts#channel=ops-telegram", `${p.tid("channel-page")} .chan-sends`);
+  await p.waitFor(`!!document.querySelector('.chu a[href="alerts#alert=${uid}"]')`, { what: "the row of the long group in Used by" });
+  const used = await p.eval(`(() => { const a = document.querySelector('.chu a[href="alerts#alert=${uid}"]'); return { name: Math.round(a.getBoundingClientRect().height), high: Math.round(a.closest("tr").getBoundingClientRect().height), hs: ${HSCROLL} }; })()`);
+  if (width >= 700 && used.name > 40) bad.push(`the alert name of Used by is ${used.name} px high (more than two lines)`);
+  if (width >= 700 && used.high > 200) bad.push(`the row of Used by is ${used.high} px high`);
+  if (used.hs.doc > 0 || used.hs.main > 0) bad.push(`the channel page scrolls sideways: ${JSON.stringify(used.hs)}`);
+  return bad;
+}
+
 export const cases = [
   {
     id: "B778",
@@ -65,6 +128,10 @@ export const cases = [
       const s = await openAlerts(t, "?open=api", { width: 520, height: 900 });
       await s.waitSel(s.tid("alert-card-api-errors-silence"));
       t.eq([await textOf(s, s.tid("alert-card-api-errors-silence")), await textOf(s, s.tid("alert-card-api-errors-control")), await tipOf(s, s.tid("alert-card-api-errors-control"))], ["Silence", "Disable", "Disable"], "the buttons of a card at 520 px");
+      // A group title of 128 characters: the group of an incident row and the chip of a channel end with an ellipsis, and no box leaves its cell.
+      await withLongGroup(t, "w", async (uid) => {
+        for (const w of [1440, 1100]) t.eq(await longNameFaults(t, uid, w), [], `a long group name at ${w} px`);
+      });
     },
   },
 
@@ -88,6 +155,10 @@ export const cases = [
       // A table scrolls inside its card.
       await openView(t, p, VIEWS[5]);
       t.eq(await p.eval(`getComputedStyle(document.querySelector('[data-testid="channel-coverage"] .cov-wrap')).overflowX`), "auto", "the coverage table scrolls inside its card");
+      // A long group name at 390 px: the channel page (the group column and the state words of Used by) does not scroll the page sideways.
+      await withLongGroup(t, "n", async (uid) => {
+        bad.push(...(await longNameFaults(t, uid, 390)));
+      });
       t.eq(bad, [], "390 px");
     },
   },
@@ -109,6 +180,17 @@ export const cases = [
           await openView(t, p, v);
           const r = await scan(p);
           for (const [k, list] of Object.entries(r)) for (const x of list) if (!(k === "targets" && SMALL_TARGETS_KEPT.some((re) => re.test(x)))) faults.push(`${theme} ${v[0]} ${k}: ${x}`);
+          // AP-06: each focusable cell of the strip of the last sends has a name (the text of its tooltip) and the role img.
+          if (v[0] === "channel page") {
+            await p.waitFor(`document.querySelectorAll(".chan-strip [tabindex]").length > 0`, { what: "the cells of the strip" });
+            const unnamed = await p.eval(`[...document.querySelectorAll(".chan-strip [tabindex]")].filter((c) => c.getAttribute("role") !== "img" || !c.getAttribute("aria-label") || c.getAttribute("aria-label") !== c.getAttribute("data-tooltip")).length`);
+            if (unnamed) faults.push(`${theme} ${v[0]}: ${unnamed} cells of the strip with no name`);
+          }
+          // AP-07: the badge Read-only of a group is a stop of the keyboard path: 24 px high.
+          if (v[0] === "alerts page") {
+            const small = await p.eval(`[...document.querySelectorAll(".ro-badge")].filter((b) => b.getBoundingClientRect().height < 24).length`);
+            if (small) faults.push(`${theme} ${v[0]}: ${small} Read-only badges under 24 px high`);
+          }
         }
       }
       t.note("axe-core is not in the repository: the in-browser scan of lib/a11y_scan.mjs ran in its place (names, ids, references, header cells, page level, contrast, targets, focus rings).");
@@ -189,8 +271,12 @@ export const cases = [
       await waitBuilder(p);
       await p.click(p.tid("alert-delete"));
       await p.waitSel(p.tid("alert-delete-confirm"));
+      // AP-03: the question takes the focus (on Confirm delete), it is a named group, and Escape gives the focus back to Delete.
+      t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-delete-confirm", "the question of Delete takes the focus");
+      t.eq(await p.eval(`document.querySelector('[data-testid="alert-delete-confirm"]').closest('[role=group]')?.getAttribute("aria-label")`), "Delete this alert?", "the question is a named group");
       await p.press("Escape");
       await p.waitGone(p.tid("alert-delete-confirm"));
+      t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-delete", "Escape on the question gives the focus back to Delete");
       await p.click(p.tid("alert-silence"));
       await p.waitSel(p.tid("alert-silence-form"));
       await p.press("Escape");

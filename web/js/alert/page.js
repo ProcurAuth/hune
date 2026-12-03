@@ -332,10 +332,13 @@ function createPage(ctx) {
 
   function paintAll() {
     if (destroyed) return;
+    // A repaint replaces the nodes: a control that had the focus (Disable, Enable of an alert or a group) gets it back (WCAG 2.4.3).
+    const kept = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.testid : null;
     paintHeader();
     paintBanner();
     if (listView) listView.refresh();
     if (other && other.refresh) other.refresh();
+    if (kept && (!document.activeElement || document.activeElement === document.body)) document.querySelector(`[data-testid="${CSS.escape(kept)}"]`)?.focus();
   }
 
   function showView() {
