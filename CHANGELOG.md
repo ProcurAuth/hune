@@ -4,7 +4,9 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
-## Unreleased
+## 0.7.0 - 2026-12-03
+
+This release adds the alert module: alerts as JSON documents, a leader that runs them, incidents, silences and five kinds of channel. It also removes the key `server.base_path`, changes the connection of a MongoDB source and adds the client certificate of a ClickHouse source. This update needs a change of each configuration file and of the proxy: read the entries marked `BREAKING:`.
 
 ### Removed (breaking)
 
@@ -60,6 +62,7 @@ Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is 
 - The optional member `width_field` of a service graph gives the width of an edge from a value: 1.25 to 3.5 px, as in the service map of ClickHouse Dash.
 - The optional member `fit_width` of a service graph scales the picture to the width of the panel, down to 75 % of its natural size.
 - The legend of a treemap shows the steps of the thresholds of its colour field, for example `< 70%`, `70%+` and `90%+`.
+- The leader starts an alert that waits for a slot when a run ends, and not at the next tick only (26.11 rule 3). The load test of 32.13 has 1,000 alerts, and 100 of them fire. It shows a lag of 0.95 s at the 95th percentile and no skipped due time. The load test is `tests/load/alerting.sh`, and it runs by hand.
 
 ### Fixed
 

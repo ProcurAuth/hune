@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.6.2
+    image: hune:0.7.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
