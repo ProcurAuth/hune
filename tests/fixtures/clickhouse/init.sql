@@ -102,3 +102,14 @@ GRANT SELECT ON analytics.* TO hune_cert;
 CREATE USER IF NOT EXISTS hune_cert_other IDENTIFIED WITH ssl_certificate CN 'someone-else'
     DEFAULT DATABASE analytics SETTINGS PROFILE 'hune_readonly';
 GRANT SELECT ON analytics.* TO hune_cert_other;
+
+-- C19: users with no password and a HOST restriction (8.12). `hune_nopw` accepts the private networks, where the test
+-- client runs. `hune_nopw_other` accepts a network of the documentation range only, so a login from the test client fails.
+CREATE USER IF NOT EXISTS hune_nopw IDENTIFIED WITH no_password
+    HOST IP '127.0.0.0/8', IP '10.0.0.0/8', IP '172.16.0.0/12', IP '192.168.0.0/16'
+    DEFAULT DATABASE analytics SETTINGS PROFILE 'hune_readonly';
+GRANT SELECT ON analytics.* TO hune_nopw;
+CREATE USER IF NOT EXISTS hune_nopw_other IDENTIFIED WITH no_password
+    HOST IP '203.0.113.0/24'
+    DEFAULT DATABASE analytics SETTINGS PROFILE 'hune_readonly';
+GRANT SELECT ON analytics.* TO hune_nopw_other;

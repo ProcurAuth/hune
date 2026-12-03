@@ -183,7 +183,7 @@ impl<'a> From<&'a ClickHouseSourceConfig> for Endpoint<'a> {
             https: cfg.https,
             tls: cfg.tls.as_ref(),
             identity: match &cfg.auth {
-                ClickHouseAuth::Password(_) => None,
+                ClickHouseAuth::Password(_) | ClickHouseAuth::UserOnly => None,
                 ClickHouseAuth::ClientCertificate(identity) => Some(identity),
             },
             connect_timeout: cfg.connect_timeout,

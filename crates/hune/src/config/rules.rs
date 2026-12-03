@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The contradiction checks C2, C5 to C12, C14 to C18, C20, C21, C23, C24, C27 to C29, C30 to C41, C43 to C45, C47
 //! to C49, C60 to C66, C70 to C72, C74, C80 to C84, C90 to C95 and C99 to C104 (stage 3 of 13.19) and the warnings W1
-//! to W16, W18, W19 and W30 to W36 (13.15, 29.9).
+//! to W16, W18, W19 and W30 to W37 (13.15, 29.9).
 //!
 //! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C46, C66, C73, C83, C97 and C98 as mode errors in stage 1.
 
@@ -1401,6 +1401,22 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             && !is_loopback_host(&url.host)
         {
             out.push(warning(&key, format!("{key} has no TLS to a host that is not a loopback address.")));
+        }
+    }
+    // W37: a `clickhouse` block with `auth = "user_only"` and a host that is not a loopback address. W37 comes after W4
+    // in the log: the network of the ClickHouse user is the only guard of the login.
+    for label in c.labels("clickhouse") {
+        if text_in(c, label, "clickhouse.auth") == Some("user_only")
+            && stage
+                .urls
+                .get(&format!("clickhouse {}.url", quote(label)))
+                .is_some_and(|(url, _)| !is_loopback_host(&url.host))
+        {
+            let key = format!("clickhouse {}.auth", quote(label));
+            out.push(warning(
+                &key,
+                format!("{key} is user_only for a host that is not a loopback address: the server sees a user and no secret."),
+            ));
         }
     }
     if text(c, "storage.postgres.sslmode") == Some("disable")

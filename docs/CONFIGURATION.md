@@ -102,7 +102,9 @@ The block `alerting` is always in the file. Run `hune print-reference --format h
 
 ## A ClickHouse source with a client certificate
 
-The key `auth` of a `clickhouse` block has no default. The value `password` sends the user and the password in each request. The value `client_certificate` sends a client certificate in the TLS handshake and no password. It needs an `https` URL. The key `user` is necessary with each value: it names the ClickHouse user.
+The key `auth` of a `clickhouse` block has no default. The value `password` sends the user and the password in each request. The value `client_certificate` sends a client certificate in the TLS handshake and no password. It needs an `https` URL. 
+
+The value `user_only` sends the user and no secret. The account has no password, and the networks of the ClickHouse user are the only guard. The key `user` is necessary with each value: it names the ClickHouse user.
 
 ```hcl
 clickhouse "prod" {

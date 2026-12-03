@@ -269,6 +269,9 @@
 .afilters__total { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .afilters__total b { color: var(--text); }
 .afilters__total--end { margin-left: auto; }
+/* The chip of the open incidents (30a.4): the toggle of the band, in the filter row. The dot has the colour of the highest level. */
+.afilters__inc { gap: var(--space-8); }
+.afilters__inc-dot { flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; background: var(--sev, var(--success)); }
 .alerts-stack > .empty--inline { margin: var(--space-8) auto; }
 .fmenu { max-width: calc(var(--space-80) * 4); }
 .fmenu .menu__item { padding-right: var(--space-12); }
@@ -279,7 +282,6 @@
 
 /* The open incidents (proposal 1): one row for each incident, above the groups; one quiet line when none is open. */
 .incs { container-type: inline-size; }
-.incs .section__head .muted-note { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .inc-list { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--panel-radius); background: var(--surface-panel); }
 /* A table (role table): one line for each incident. The columns hold their content, and the free width goes to the end of the row, before the arrow
    (no wide gaps on a wide screen). */
@@ -299,7 +301,6 @@
 .inc-sev::before { content: ""; flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; background: var(--sev); }
 .inc-name { display: flex; align-items: baseline; gap: var(--space-8); min-width: 0; font-size: var(--fs-sm); }
 .inc-name .inc-link { flex: 0 1 auto; margin-block: calc(-1 * var(--space-4)); padding-block: var(--space-4); overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
-.incs .section__toggle { min-height: var(--space-24); }
 .inc-mem { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-12); min-width: 0; font-size: var(--fs-sm); }
 .inc-s { display: inline-flex; align-items: baseline; gap: var(--space-6); min-width: 0; max-width: 100%; }
 .inc-s code { min-width: 0; overflow: hidden; font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }

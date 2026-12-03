@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 2,
-  "hune_version": "0.7.0",
+  "hune_version": "0.8.0",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -2079,6 +2079,7 @@ CA (`verificationMode` `relaxed`), and the users of C16 and C17 exist.
 | C13 | After 15 s without a query, the next query succeeds on the first attempt: the client never sends on a connection that ClickHouse closed (its `keep_alive_timeout` is 10 s). |
 | C14 | Two queries of one panel. The test sends two requests with `ref`. `system.query_log` holds two rows with two `query_id`, and the `log_comment` of each has its `ref` (8.10). A client that closes the connection of the first request leaves the second query running, and the first query leaves `system.processes` within 2 s. |
 | C16 | A login with a client certificate (`auth = "client_certificate"`, 8.12) on the HTTPS interface. The probe gives `up`, and a query gives `currentUser()` = the user of the block. The same holds for the user of the file `users.d` of 8.12. Raw requests prove the rules of 8.3 on ClickHouse: the certificate with `X-ClickHouse-Key` gives 516, and a request with no `X-ClickHouse-User` uses the user `default`. A user with a password still works with `auth = "password"` on the same server. |
+| C19 | A login with `auth = "user_only"` (8.12) on an account with `no_password` and a `HOST` restriction. The probe gives `up`, and a query gives `currentUser()` = the user of the block. A raw request with no `X-ClickHouse-User` runs as `default`. Hune never sends `X-ClickHouse-Key` or `X-ClickHouse-SSL-Certificate-Auth` in this mode. |
 | C17 | A client certificate that ClickHouse refuses. A certificate of another CA gives the TLS alert `unknown_ca`, and a certificate whose CN is not a name of the user gives the code 516. Each gives `502 source_misconfigured` and the state `misconfigured`. The message names the alert or the code, and it holds no byte of the key. |
 | C18 | A server certificate with the name in the CN only and no subjectAltName. The probe gives `misconfigured`, and the message holds `certificate is not valid for any names`. The same server certificate with the name in subjectAltName gives `up`. One ClickHouse serves one certificate, so the case runs against the TLS server of `crates/hune-source/tests/tls.rs`. The tests of this file also refuse a client certificate in the handshake of TLS 1.2 and after the handshake of TLS 1.3. |
 | C20 | An open `custom` variable with the value `x' OR 1=1 --` in a string: ClickHouse receives one query with the escaped literal, and the result has no row. |
@@ -3784,7 +3785,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.7.0 /path/to/hune_0.7.0_linux_amd64
+docker build -t hune:0.8.0 /path/to/hune_0.8.0_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3795,7 +3796,7 @@ docker build -t hune:0.7.0 /path/to/hune_0.7.0_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.7.0
+    image: hune:0.8.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3957,7 +3958,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.7.0
+    image: hune:0.8.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4108,8 +4109,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.7.0 /path/to/hune_0.7.0_linux_amd64
-docker save hune:0.7.0 | sudo k3s ctr images import -
+docker build -t hune:0.8.0 /path/to/hune_0.8.0_linux_amd64
+docker save hune:0.8.0 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4338,7 +4339,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.7.0
+          image: hune:0.8.0
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:

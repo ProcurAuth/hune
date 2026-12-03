@@ -26,6 +26,7 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
         user: c.user.clone(),
         auth: match &c.auth {
             ClickHouseAuthConfig::Password(password) => ClickHouseAuth::Password(password.expose().to_owned()),
+            ClickHouseAuthConfig::UserOnly => ClickHouseAuth::UserOnly,
             ClickHouseAuthConfig::ClientCertificate { cert_pem, key, .. } => {
                 ClickHouseAuth::ClientCertificate(ClientIdentity {
                     cert_pem: cert_pem.clone(),

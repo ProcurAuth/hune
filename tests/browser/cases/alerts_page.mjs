@@ -287,8 +287,13 @@ export const cases = [
       // The badge and the note: no level of count 0.
       const levels = { critical: 0, warning: 0, info: 0 };
       for (const r of rows) levels[r.sev] += 1;
-      t.eq(await textOf(p, `${p.tid("alerts-band")} .section__head .badge`), String(rows.length), "the badge");
-      t.eq(await textOf(p, `${p.tid("alerts-band")} .section__head .muted-note`), ["critical", "warning", "info"].filter((l) => levels[l]).map((l) => `${levels[l]} ${l}`).join(", "), "the note");
+      const chip = p.tid("alerts-band-toggle");
+      t.eq(await textOf(p, `${chip} .badge`), String(rows.length), "the badge of the chip");
+      t.eq(await p.attr(chip, "data-tooltip"), ["critical", "warning", "info"].filter((l) => levels[l]).map((l) => `${levels[l]} ${l}`).join(", "), "the tooltip of the chip");
+      // The chip is on the line of the search field and of the selectors, before the total.
+      const line = await p.eval(`(() => { const top = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top); return [top('[data-testid="alerts-band-toggle"]'), top('[data-testid="filter-state"]'), top('.afilters__q'), document.querySelector('[data-testid="alerts-band-toggle"]').nextElementSibling.dataset.testid]; })()`);
+      t.assert(Math.abs(line[0] - line[1]) <= 8 && Math.abs(line[0] - line[2]) <= 8, "the chip is on the line of the filters: " + JSON.stringify(line));
+      t.eq(line[3], "alerts-total", "the chip is before the total");
       // "and <n> more" from members_open: six of eight series of api-latency in breach. Then each member clears and the row stays with
       // keep_firing_for of the fixture none... the incident closes: the row goes away.
       await setValues(t.ch, [["latency", "h4", 700], ["latency", "h5", 700], ["latency", "h6", 700]]);
@@ -319,7 +324,7 @@ export const cases = [
 
   {
     id: "B706",
-    name: "the rules of the band: a click on a row opens the workspace, a channel mark does not; the title toggles; no band with an absolute 'to'; 10 rows then Show all; the last closed incident",
+    name: "the rules of the band: a click on a row opens the workspace, a channel mark does not; the chip of the filter row toggles; no band with an absolute 'to'; 10 rows then Show all; the last closed incident",
     server: "alerts",
     storePg: true,
     timeout: 300000,
@@ -332,15 +337,15 @@ export const cases = [
       await p.click(`${p.tid("inc-api-latency-firing")} .inc-since`);
       await p.waitFor(`location.hash === "#alert=api-latency"`, { what: "the row opens the workspace" });
       await back(p);
-      const toggle = `${p.tid("alerts-band")} .section__toggle`;
+      const toggle = p.tid("alerts-band-toggle");
       t.eq(await p.attr(toggle, "aria-expanded"), "true", "the band is open");
       await p.click(toggle);
-      t.eq([await p.attr(toggle, "aria-expanded"), await p.eval(`document.querySelector('[data-testid="alerts-band"] .section__body').hidden`)], ["false", true], "the title closes the band");
+      t.eq([await p.attr(toggle, "aria-expanded"), await p.eval(`document.querySelector('[data-testid="alerts-band"] .section__body').hidden`)], ["false", true], "the chip closes the band");
       await p.click(toggle);
       await p.goto(t.url(`alerts?from=${Date.now() - 3600000}&to=${Date.now() - 60000}`));
       await p.waitSel(p.tid("alerts-page"));
       await p.idle();
-      t.eq(await p.eval(`document.querySelector('[data-testid="alerts-band"]').hidden`), true, "no band with an absolute to");
+      t.eq(await p.eval(`[document.querySelector('[data-testid="alerts-band"]').hidden, document.querySelector('[data-testid="alerts-band-toggle"]').hidden]`), [true, true], "no band and no chip with an absolute to");
       // A server of the case: no incident at all, then 11 firing alerts, then each closes.
       const own = await t.ownAlertServer("band", { volumeAlerts: false });
       await prepareMetrics(t.ch);
@@ -351,6 +356,7 @@ export const cases = [
       await q.waitSel(q.tid("alerts-page"));
       await q.idle();
       t.eq(await textOf(q, `${q.tid("alerts-band")} .inc-none`), "No open incident.", "no incident at all");
+      t.eq(await textOf(q, `${q.tid("alerts-band-toggle")} .badge`), "0", "the chip counts 0");
       t.assert(q.requests.some((r) => r.url.endsWith("api/incidents?open=false&order=closed&limit=1")), "the read of the last closed incident");
       const host = (i) => `b${String(i).padStart(2, "0")}`;
       await setValues(t.ch, Array.from({ length: 11 }, (_, i) => ["band", host(i), 50]));

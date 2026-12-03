@@ -37,6 +37,8 @@ fn config_secrets(c: &Config) -> Vec<String> {
         .map(|b| match &b.auth {
             crate::config::ClickHouseAuthConfig::Password(p) => p.expose().to_owned(),
             crate::config::ClickHouseAuthConfig::ClientCertificate { key, .. } => key.expose().to_owned(),
+            // No secret: the empty text is dropped by the `retain` below.
+            crate::config::ClickHouseAuthConfig::UserOnly => String::new(),
         })
         .collect();
     if let crate::config::AccessConfig::Authzen(a) = &c.access {

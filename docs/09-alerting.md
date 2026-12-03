@@ -1,6 +1,6 @@
 # Part 9: Alerting
 
-Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.7.0 (21.2).
+Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.8.0 (21.2).
 
 Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
@@ -46,7 +46,7 @@ The module is not any of these things:
 
 ### 21.2 Status
 
-This part is the specification of the alert module of Hune 0.7.0. `implementation-status.md` gives the state of the code.
+This part is the specification of the alert module of Hune 0.8.0. `implementation-status.md` gives the state of the code.
 
 1. Rule 1.7 says that a feature needs a written requirement. This part is that requirement. The measure of 1.3 shows no use of alert rules (0 rules), so the requirement is a decision of the owner.
 2. Item 2 of 1.7 asks for rule lines in section 2 and numbered paragraphs. 21.5 gives the lines D90 to D99 and D170 to D179. Sections 21 to 33 and section 30a give the paragraphs.
@@ -5039,11 +5039,13 @@ The band is the first section of the page, under the filters. It shows only when
 - The band shows 10 rows. "Show all <n>" shows the others in place, and "Show the first 10" hides them again.
 - A click on a row opens the workspace. The link of the alert covers the row. The channel marks lie above the link, and a click on a mark opens nothing (30a.20).
 - With no open incident, the page reads `GET /api/incidents?open=false&order=closed&limit=1` for the last close (30.15). An empty first page gives the first sentence of the text only.
-- The title of the band is a toggle of the section, as a section of a dashboard. A badge counts the rows, and a note counts the rows of each level.
+- The toggle of the band is a chip in the filter row (30a.5), at the left of the total. The band has no title line. The chip shows the words "Open incidents" and a badge with the count of rows.
+- The dot of the chip has the colour of the highest level of the rows. The tooltip of the chip counts the rows of each level. A click on the chip opens or closes the band. The band is open at the load.
+- The chip is absent when the band is absent. With no open incident, the chip shows the count 0, and the dot is green.
 
 ### 30a.5 The filters
 
-The filter row has the search field, the selectors State, Group and Channel, and the total at its right end. The page has no filter "Error name": the kind of an open incident is the state word.
+The filter row has the search field, the selectors State, Group and Channel, the chip "Open incidents" (30a.4) and the total at its right end. The page has no filter "Error name": the kind of an open incident is the state word.
 
 1. The search keeps the alerts whose title or uid holds the text. The comparison folds ASCII letters to lower case (30.4, `q`).
 2. A selector opens a joined menu with check marks (`role="listbox"`, `aria-multiselectable`). The menu stays open while the reader picks values.
@@ -5314,7 +5316,8 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 | Time control | The texts of 9.9 | The zone is UTC. The footer is "UTC (UTC+00:00)". | 9.9 |
 | Unknown hash, alerting off | "This alert does not exist, or you cannot see it." / "This channel does not exist, or you cannot see it." / "Alerting is off on this server." | Notices of level `info`. The third text is the full page of 9.6 when the session has `alerting.enabled` = `false`. | 30a.2 |
 | **Band of open incidents** | | | |
-| Head | "Open incidents" · "<n>" · "<n> critical, <n> warning, <n> info" · column titles "Severity", "Alert (group)", "State", "Series in breach, or reason", "Open since", "Channels" | Toggle of the section, table name "Open incidents". Error badge. Levels with a count of 0 are absent. `columnheader`. | 30a.4 |
+| Chip | "Open incidents" · "<n>" · tooltip "<n> critical, <n> warning, <n> info" | Toggle of the band in the filter row, `aria-expanded`, `aria-controls`. Error badge. Levels with a count of 0 are absent from the tooltip. | 30a.4 |
+| Head | Column titles "Severity", "Alert (group)", "State", "Series in breach, or reason", "Open since", "Channels" | Table name "Open incidents". `columnheader`. | 30a.4 |
 | Row | "<level>" · "<title>" "<group>" · "Firing"/"Error" · series or reason · "<age>" "since <HH:MM>" · marks | Link title "Open <title>". The group in small capitals. Series "<key> <value with unit> <level>" ... "and <n> more": 3 members; the key `""` shows "(no labels)". | 30a.4 |
 | Foot, no open incident | "Show all <n>" / "Show the first 10" / "No open incident." "The last one, <title>, closed at <HH:MM> (<age> ago)." | The foot with more than 10 rows. The second sentence when a closed incident exists. | 30a.4 |
 | **Filters** | | | |
@@ -6024,7 +6027,7 @@ The pages carry these hooks of 9.29. A JSON attribute of a hook holds what the p
 
 | Hook | Element |
 |---|---|
-| `data-testid="alerts-band"`, `"alerts-filters"`, `"alerts-total"`, `"alerts-banner"` | The band (30a.4), the filter row and the total (30a.5), and the banner (30a.19) |
+| `data-testid="alerts-band"`, `"alerts-band-toggle"`, `"alerts-filters"`, `"alerts-total"`, `"alerts-banner"` | The band and its chip in the filter row (30a.4), the filter row and the total (30a.5), and the banner (30a.19) |
 | `data-testid="alert-group-<folder id>"`, `"alert-group-<folder id>-chart"`, `"alert-group-<folder id>-legend"` | A group card, its merged chart and its legend (30a.6) |
 | `data-testid="alert-card-<uid>"`, `"alert-card-<uid>-silence"`, `"alert-card-<uid>-control"` | An alert card and its buttons (30a.7) |
 | `data-testid="alert-workspace"`, `"alert-title-row"`, `"alert-chart"`, `"alert-strip"`, `"alert-runs"` | The workspace, its title row, its chart, the strip and the lane of the runs (30a.8) |
@@ -6048,8 +6051,8 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B702 | The zone UTC (30a.2 rule 2). In a Chromium with the zone `Asia/Tokyo` and in one with `America/New_York`, each time of the band, the cards, the tooltips and the History is the same, and each absolute time names UTC. The time control has the footer "UTC (UTC+00:00)". |
 | B703 | Alerting off: the session has `alerting.enabled` = `false`. The path `alerts` gives the full page "Alerting is off on this server.", and the page sends no request to a route of section 30. |
 | B704 | The header (30a.3): the six parts; the tree of the selector with "Alerts", the groups with their alerts, and "New alert"; the search of 100 bytes at most, "Search alerts", "Search channels" and "No match"; the tooltip "<title>: <state word>. <line>". "Back to the alerts" opens the group of the alert and scrolls it into view. "More actions" has "Settings" and a dot with "<n> channel(s) need(s) attention". "New alert" shows only with `access.write` on a folder. |
-| B705 | The band (30a.4): one row for each open incident, at most two for an alert; the order by level, then the newest `opened_at`; a `firing` row with 3 members "<key> <value with unit> <level>" and "and <n> more" from `members_open`, also when each member clears; with two open incidents, the marks of each row follow its own `escalation`; "(no labels)"; an `error` row with its reason text; the column titles; the badge; the note "<n> critical, <n> warning, <n> info" with no level of count 0. |
-| B706 | The rules of the band (30a.4): 10 rows, then "Show all <n>" and "Show the first 10"; a click on a row opens the workspace, and a click on a channel mark does not; the title is a toggle. With an absolute `to`, the band is absent. With no open incident: the read `GET /api/incidents?open=false&order=closed&limit=1`, "No open incident." and "The last one, <title>, closed at <HH:MM> (<age> ago).". |
+| B705 | The band (30a.4): one row for each open incident, at most two for an alert; the order by level, then the newest `opened_at`; a `firing` row with 3 members "<key> <value with unit> <level>" and "and <n> more" from `members_open`, also when each member clears; with two open incidents, the marks of each row follow its own `escalation`; "(no labels)"; an `error` row with its reason text; the column titles; the chip "Open incidents" in the filter row with the badge and the tooltip "<n> critical, <n> warning, <n> info", with no level of count 0. |
+| B706 | The rules of the band (30a.4): 10 rows, then "Show all <n>" and "Show the first 10"; a click on a row opens the workspace, and a click on a channel mark does not; the chip of the filter row is the toggle, and the band is open at the load. With an absolute `to`, the band is absent. With no open incident: the read `GET /api/incidents?open=false&order=closed&limit=1`, "No open incident." and "The last one, <title>, closed at <HH:MM> (<age> ago).". |
 | B707 | A visit runs no source query (30a.4, 30.1 rule 7). The query log of ClickHouse holds no query of Hune while the page loads, opens three groups and a workspace, and refreshes. The runs of the leader (`kind` `alert`) and the probes of the sources (`kind` `probe`) come from the server, and the case does not count them. |
 | B708 | The search (30a.5 rule 1): the title or the uid, with the ASCII fold; "Search title or uid"; 100 bytes at most; the total "<n> alerts" and "<k> of <n> alerts". |
 | B709 | The selectors (30a.5 rules 2 to 4): the menu with check marks stays open; OR in a selector and AND across; the counts under the other filters; a value of count 0 is muted; `OK` has no count; the channels in byte order; the text "<Name>: <n>". |

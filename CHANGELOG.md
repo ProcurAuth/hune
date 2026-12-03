@@ -4,6 +4,23 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.8.0 - 2026-12-03
+
+This release adds the login of a ClickHouse source with the user only. It also puts the toggle of the open incidents in the filter row and fixes the marks and the strip of the alert charts.
+
+### Added
+
+- A ClickHouse source can use the login with the user only: `auth = "user_only"`. The request has `X-ClickHouse-User` and no secret. The account has no password and the networks of the ClickHouse user are the only guard. The key `user` is necessary, and the keys of a password and of a certificate are not permitted (C46). Hune gives the warning W37 for a host that is not a loopback address (8.2, 8.3, 8.12, 13.12).
+
+### Changed
+
+- The toggle of the band of open incidents is now a chip in the filter row of the alerts page (30a.4). The chip shows the count of open incidents. Its dot has the colour of the highest level. The band has no title line.
+
+### Fixed
+
+- A chart of the alerts pages no longer draws the marks of a young series as one thick line. The value `auto` of `show_points` marks the values of a line only when the next value is 12 px or more from each value (4.28). This holds for the chart of one alert and for the merged chart of a group.
+- The strip of states under an alert chart shows the colours of "No run yet" and "Disabled" (30a.8). The strip was green before the first run, and the segment "Disabled" had no hatch.
+
 ## 0.7.0 - 2026-12-03
 
 This release adds the alert module: alerts as JSON documents, a leader that runs them, incidents, silences and five kinds of channel. It also removes the key `server.base_path`, changes the connection of a MongoDB source and adds the client certificate of a ClickHouse source. This update needs a change of each configuration file and of the proxy: read the entries marked `BREAKING:`.

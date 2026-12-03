@@ -289,6 +289,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             user: c.text("clickhouse.user")?,
             auth: match c.text("clickhouse.auth")?.as_str() {
                 "password" => ClickHouseAuthConfig::Password(c.secret("clickhouse.password")?),
+                "user_only" => ClickHouseAuthConfig::UserOnly,
                 "client_certificate" => ClickHouseAuthConfig::ClientCertificate {
                     cert_file: c.path("clickhouse.client_cert_file")?,
                     cert_pem: c.ca_pem("clickhouse.client_cert_file", stage)?.unwrap_or_default(),

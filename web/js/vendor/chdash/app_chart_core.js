@@ -1801,14 +1801,31 @@ function create(host, initial = {}) {
     if (unstackedArea) type = "line";
     // A line with few values (few rows, or a sparse series between gaps) marks each value.
     // opts.showPoints controls this. "always" marks all values. "never" marks none.
-    const maxPoints = L.plotW / POINTS_AUTO_SPACING;
+    // hune: the marks of "auto" need room. Two neighbouring values are at least POINTS_AUTO_SPACING px apart on the
+    // plot. A count of the values is not enough: the values of a young series fill a part of the width only, and
+    // their marks then touch and look like a thick line.
     let count = 0;
-    if (type === "line") for (let i = L.v0; i < L.v1 && count <= maxPoints; i++) if (s.values[i] === s.values[i]) count++;
+    let room = true;
+    if (type === "line") {
+      const xs = opts.xs;
+      const category = opts.xKind === "category";
+      let lastX = null;
+      for (let i = L.v0; i < L.v1; i++) {
+        if (s.values[i] !== s.values[i]) continue;
+        const x = L.xOf(category ? i : xs[i]);
+        if (lastX !== null && Math.abs(x - lastX) < POINTS_AUTO_SPACING) {
+          room = false;
+          break;
+        }
+        lastX = x;
+        count++;
+      }
+    }
     // hune: E14. `s.points` and `s.pointSize` are the marks of one series. They replace the options of the chart.
     const pointsOpt = s.points !== undefined && s.points !== null ? s.points : opts.showPoints;
     const pointSize = Number.isFinite(s.pointSize) ? s.pointSize : opts.pointSize;
     const marks = pointsOpt === "always" ? "always" : pointsOpt === "never" ? "never" : "auto";
-    const showPoints = type === "points" || (type === "line" && (marks === "always" ? true : marks === "auto" && count > 0 && count <= maxPoints));
+    const showPoints = type === "points" || (type === "line" && (marks === "always" ? true : marks === "auto" && count > 0 && room));
     if (showPoints && type === "line") markedSeries++;
     const radius = pointSize > 0 ? pointSize / 2 : 2.6;
     let drawn = 0;

@@ -15,6 +15,8 @@ import { durationText, keyText, laneBars, stripSegments, utcText } from "./model
 export const SEV_COLORS = Object.freeze({ info: "blue", warning: "yellow", critical: "red" });
 /** The words of the kinds of a strip and of a region (30a.21). */
 export const KIND_WORDS = Object.freeze({ ok: "OK", firing: "Firing", error: "Error", silenced: "Silenced", disabled: "Disabled", no_run: "No run yet" });
+// The classes of the CSS of a segment: the colours of Disabled and of No run yet are `off` and `none`, as in the key of the workspace.
+const SEG_CLASS = Object.freeze({ disabled: "off", no_run: "none" });
 const REGION_CLASS = { silenced: "silenced", disabled: "off", no_run: "none" };
 
 /** The colour of the line of series i: the series palette of the panels (9.16). */
@@ -200,7 +202,7 @@ export function drawStrips(box, rows, range, plot) {
     }).filter((p) => p.w > 0);
     const name = () => `${row.name}: states over the period`;
     const bar = el("div", { class: "astrip__bar", role: "img", "aria-label": name() });
-    for (const p of parts) bar.append(el("i", { class: `astrip__seg astrip__seg--${p.kind}`, style: { left: `${p.x}px`, width: `${p.w}px` } }));
+    for (const p of parts) bar.append(el("i", { class: `astrip__seg astrip__seg--${SEG_CLASS[p.kind] || p.kind}`, style: { left: `${p.x}px`, width: `${p.w}px` } }));
     partTips(bar, () => parts, name);
     box.append(el("div", { class: "astrip" }, el("i", { class: "astrip__key", style: { background: row.color || "transparent" } }), bar));
     report.push({ name: row.name, segments: segs.map((s) => ({ kind: s.kind, from: s.from, to: s.to })) });

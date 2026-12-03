@@ -242,6 +242,8 @@ const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 /// The texts of the columns of the keys of the login methods of a `clickhouse` block (C46).
 const CLICKHOUSE_PASSWORD_NECESSARY: &str = "`auth = \"password\"`";
 const CLICKHOUSE_CERTIFICATE_NECESSARY: &str = "`auth = \"client_certificate\"`";
+const CLICKHOUSE_PASSWORD_FORBIDDEN: &str = "`auth` is not `\"password\"`";
+const CLICKHOUSE_CERTIFICATE_FORBIDDEN: &str = "`auth` is not `\"client_certificate\"`";
 
 /// The text of the column "Necessary when" of a key of `prometheus "<id>".tls` (C60).
 const PROM_TLS_NECESSARY: &str = "an `https` URL";
@@ -646,8 +648,8 @@ static KEYS: [KeyDesc; 253] = [
     // the local mode key of the keys of each method (C46).
     KeyDesc::new(
         "clickhouse.auth",
-        Kind::Enum(&["password", "client_certificate"]),
-        "The login method of the account (8.2). `password`: the user and the password in the headers of each request. `client_certificate`: the client certificate in the TLS handshake, and the user in the headers (8.3, 8.6).",
+        Kind::Enum(&["password", "client_certificate", "user_only"]),
+        "The login method of the account (8.2). `password`: the user and the password in the headers of each request. `client_certificate`: the client certificate in the TLS handshake, and the user in the headers (8.3, 8.6). `user_only`: the user in the headers and no secret; the account has no password, and ClickHouse limits its login by the networks of the user (8.3, 8.12).",
     )
     .both(Ref::Str("password")),
     KeyDesc::new(
@@ -661,7 +663,7 @@ static KEYS: [KeyDesc; 253] = [
         .secret()
         .when(CLICKHOUSE_PASSWORD)
         .necessary(CLICKHOUSE_PASSWORD_NECESSARY)
-        .forbidden(CLICKHOUSE_CERTIFICATE_NECESSARY)
+        .forbidden(CLICKHOUSE_PASSWORD_FORBIDDEN)
         .both(Ref::File("/run/secrets/clickhouse/password")),
     KeyDesc::new(
         "clickhouse.client_cert_file",
@@ -670,7 +672,7 @@ static KEYS: [KeyDesc; 253] = [
     )
     .when(CLICKHOUSE_CERTIFICATE)
     .necessary(CLICKHOUSE_CERTIFICATE_NECESSARY)
-    .forbidden(CLICKHOUSE_PASSWORD_NECESSARY)
+    .forbidden(CLICKHOUSE_CERTIFICATE_FORBIDDEN)
     .doc_ref(Ref::Str("/run/secrets/clickhouse-client/tls.crt")),
     KeyDesc::new(
         "clickhouse.client_key",
@@ -680,7 +682,7 @@ static KEYS: [KeyDesc; 253] = [
     .secret()
     .when(CLICKHOUSE_CERTIFICATE)
     .necessary(CLICKHOUSE_CERTIFICATE_NECESSARY)
-    .forbidden(CLICKHOUSE_PASSWORD_NECESSARY)
+    .forbidden(CLICKHOUSE_CERTIFICATE_FORBIDDEN)
     .doc_ref(Ref::File("/run/secrets/clickhouse-client/tls.key")),
     KeyDesc::new(
         "clickhouse.database",

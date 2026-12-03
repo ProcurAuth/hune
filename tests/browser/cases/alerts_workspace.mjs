@@ -3,7 +3,7 @@
 // of the runs (30a.8), and the tab History with the incidents, the messages and the events (30a.16), on the real server `alerts`.
 import { alertApi, prepareMetrics, setValues } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
-import { openAlert, scratchAlerts, sleep, textOf, textsOf, waitChart } from "../lib/alert_h.mjs";
+import { openAlert, openAlerts, scratchAlerts, sleep, textOf, textsOf, waitChart } from "../lib/alert_h.mjs";
 
 const AGE = "\\d+ (s|min|h|d)";
 const re = (s) => new RegExp(s);
@@ -46,6 +46,48 @@ export const cases = [
       await p.goto(t.url("alerts#alert=db-connections"));
       await p.waitSel(".ws-facts .ws-fact");
       t.eq((await facts(p)).find((x) => x[0] === "Next run"), ["Next run", "none", "no run while the alert is disabled"], "Next run of a disabled alert");
+    },
+  },
+
+  {
+    id: "B795",
+    name: "the marks of 'auto' (merged chart of a group, mode ratio): the values of a young series on a range of 30 minutes touch each other and have no mark; on a short range they have room and have marks (4.28)",
+    server: "alerts",
+    async run(t) {
+      const marked = (p) => p.eval(`(() => { const e = document.querySelector('[data-testid="alert-group-api-chart"] [data-points-marked]'); return e ? Number(e.dataset.pointsMarked) : null; })()`);
+      // The fixture alerts run every 5 s and are a few minutes old. On a range of 30 minutes, one value each 5 s is less than 12 px from the next.
+      const enough = `c.ratios && c.ratios.length > 0 && c.ratios.every((r) => r.points.length >= 6)`;
+      // The chart reads the runs once at the start: open the page again until the server has 6 values for each alert (30 s).
+      const open = async (query) => {
+        for (let i = 0; i < 12; i++) {
+          const p = await openAlerts(t, query, { width: 1400, height: 2400 });
+          await waitChart(p, "alert-group-api-chart");
+          if (await p.eval(`(() => { const c = JSON.parse(document.querySelector('[data-testid="alert-group-api-chart"]').dataset.chart); return ${enough}; })()`)) return p;
+          await sleep(5000);
+        }
+        throw new Error("the group api has fewer than 6 values for each alert after 60 s");
+      };
+      const long = await open("?from=now-30m&to=now");
+      t.eq(await marked(long), 0, "no mark on a range of 30 minutes: the values of a young series are less than 12 px apart");
+      // The same chart on a range of 3 minutes: one value each 5 s, so each gap is wider than 12 px.
+      const short = await open("?from=now-3m&to=now");
+      t.assert((await marked(short)) > 0, "marks on a range of 3 minutes: " + (await marked(short)));
+    },
+  },
+
+  {
+    id: "B796",
+    name: "the segments of the strip have a colour: No run yet before the first run is not the colour of OK (30a.8)",
+    server: "alerts",
+    async run(t) {
+      const style = (p, sel) => p.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const s = getComputedStyle(e); return { color: s.backgroundColor, image: s.backgroundImage }; })()`);
+      // api-latency is a few minutes old, so its strip over 24 hours starts with No run yet.
+      const p = await openAlert(t, "api-latency", { width: 1400, height: 1000 });
+      await waitChart(p, "alert-chart", "c.series && c.series.length === 5");
+      await p.waitSel(`${p.tid("alert-strip")} .astrip__seg--none`);
+      const bar = await style(p, `${p.tid("alert-strip")} .astrip__bar`);
+      const none = await style(p, `${p.tid("alert-strip")} .astrip__seg--none`);
+      t.assert(none.color !== "rgba(0, 0, 0, 0)" && none.color !== bar.color, "No run yet has its own colour: " + JSON.stringify({ bar, none }));
     },
   },
 
@@ -100,6 +142,8 @@ export const cases = [
         t.assert(kinds.includes("firing") && kinds.includes("disabled") && kinds[kinds.length - 1] === "ok", "the kinds of the spans: " + JSON.stringify(kinds));
         t.assert(kinds.indexOf("disabled") > kinds.indexOf("firing"), "the Disabled segment comes between the disable and the enable");
         for (let i = 1; i < segs.length; i++) t.eq(segs[i].from, segs[i - 1].to, "the segments touch");
+        const off = await p.eval(`(() => { const e = document.querySelector('[data-testid="alert-strip"] .astrip__seg--off'); return e ? getComputedStyle(e).backgroundImage : null; })()`);
+        t.assert(off && off.includes("repeating-linear-gradient"), "the segment Disabled is hatched: " + off);
         const bar = `${p.tid("alert-strip")} .astrip__bar`;
         t.eq([await p.attr(bar, "role"), await p.attr(bar, "aria-label")], ["img", "Strip A: states over the period"], "role img and the name");
         // The tooltip of a segment: by the keyboard.

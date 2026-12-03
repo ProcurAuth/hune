@@ -799,12 +799,14 @@
          const e = sum ? summaryRange(sum, a, a0, a1) : extent(a, a0, a1);
          if (e.min < yMin) yMin = e.min;
          if (e.max > yMax) yMax = e.max;
-+        if (!st || a === st.top) { rMin = Math.min(rMin, e.min); rMax = Math.max(rMax, e.max); } // hune: E30
-       }
-     }
+-      }
+-    }
 -    const included = includedY();
 -    if (included) { yMin = Math.min(yMin, included[0]); yMax = Math.max(yMax, included[1]); }
 -    const cellsY = cellsExtent(xLo, xHi);
++        if (!st || a === st.top) { rMin = Math.min(rMin, e.min); rMax = Math.max(rMax, e.max); } // hune: E30
++      }
++    }
 +    const cellsY = key === "y" ? cellsExtent(xLo, xHi) : null;
      if (cellsY) { yMin = Math.min(yMin, cellsY[0]); yMax = Math.max(yMax, cellsY[1]); }
      if (!(yMin <= yMax)) { yMin = 0; yMax = 1; }
@@ -1461,16 +1463,39 @@
        return vCount;
      }
      // An area that is not stacked: each series is a line with its own fill.
-@@ -1759,13 +1804,16 @@
-     const maxPoints = L.plotW / POINTS_AUTO_SPACING;
+@@ -1756,16 +1801,36 @@
+     if (unstackedArea) type = "line";
+     // A line with few values (few rows, or a sparse series between gaps) marks each value.
+     // opts.showPoints controls this. "always" marks all values. "never" marks none.
+-    const maxPoints = L.plotW / POINTS_AUTO_SPACING;
++    // hune: the marks of "auto" need room. Two neighbouring values are at least POINTS_AUTO_SPACING px apart on the
++    // plot. A count of the values is not enough: the values of a young series fill a part of the width only, and
++    // their marks then touch and look like a thick line.
      let count = 0;
-     if (type === "line") for (let i = L.v0; i < L.v1 && count <= maxPoints; i++) if (s.values[i] === s.values[i]) count++;
+-    if (type === "line") for (let i = L.v0; i < L.v1 && count <= maxPoints; i++) if (s.values[i] === s.values[i]) count++;
 -    const marks = opts.showPoints === "always" ? "always" : opts.showPoints === "never" ? "never" : "auto";
+-    const showPoints = type === "points" || (type === "line" && (marks === "always" ? true : marks === "auto" && count > 0 && count <= maxPoints));
++    let room = true;
++    if (type === "line") {
++      const xs = opts.xs;
++      const category = opts.xKind === "category";
++      let lastX = null;
++      for (let i = L.v0; i < L.v1; i++) {
++        if (s.values[i] !== s.values[i]) continue;
++        const x = L.xOf(category ? i : xs[i]);
++        if (lastX !== null && Math.abs(x - lastX) < POINTS_AUTO_SPACING) {
++          room = false;
++          break;
++        }
++        lastX = x;
++        count++;
++      }
++    }
 +    // hune: E14. `s.points` and `s.pointSize` are the marks of one series. They replace the options of the chart.
 +    const pointsOpt = s.points !== undefined && s.points !== null ? s.points : opts.showPoints;
 +    const pointSize = Number.isFinite(s.pointSize) ? s.pointSize : opts.pointSize;
 +    const marks = pointsOpt === "always" ? "always" : pointsOpt === "never" ? "never" : "auto";
-     const showPoints = type === "points" || (type === "line" && (marks === "always" ? true : marks === "auto" && count > 0 && count <= maxPoints));
++    const showPoints = type === "points" || (type === "line" && (marks === "always" ? true : marks === "auto" && count > 0 && room));
      if (showPoints && type === "line") markedSeries++;
 -    const radius = opts.pointSize > 0 ? opts.pointSize / 2 : 2.6;
 +    const radius = pointSize > 0 ? pointSize / 2 : 2.6;
@@ -1481,7 +1506,7 @@
        trace(L, s.values, nulls, null, s.derived ? null : summaryOf(s));
        if (decimated) return drawColumns(ctx, L, s, c, alpha, wash);
        drawn = vCount;
-@@ -1774,29 +1822,34 @@
+@@ -1774,29 +1839,34 @@
          washedSeries++;
          const baseY = Math.min(L.top + L.plotH, Math.max(L.top, L.yOf(Math.max(L.yMin, Math.min(0, L.yMax)))));
          pathFill(ctx, baseY);
@@ -1529,7 +1554,7 @@
        }
      }
      if (showPoints) {
-@@ -1813,7 +1866,7 @@
+@@ -1813,7 +1883,7 @@
          ctx.arc(x, y, radius, 0, Math.PI * 2);
          dots++;
        }
@@ -1538,7 +1563,7 @@
        ctx.fill();
        if (type === "points") drawn = dots;
      }
-@@ -1826,23 +1879,27 @@
+@@ -1826,23 +1896,27 @@
    const BAR_ALPHA = 0.78;
    const BAR_GAP_PX = 1;
    const barOffsets = new Map();
@@ -1572,7 +1597,7 @@
        picks = [];
        const bucketW = plotW / maxBars;
        let bucket = -1, best = -1, bestTotal = -Infinity;
-@@ -1851,7 +1908,7 @@
+@@ -1851,7 +1925,7 @@
          let total = 0;
          for (const s of vis) {
            const st = stacks && stacks.get(s.id);
@@ -1581,7 +1606,7 @@
            if (v === v) total += Math.abs(v);
          }
          if (b !== bucket) {
-@@ -1863,33 +1920,58 @@
+@@ -1863,33 +1937,58 @@
        slotPx = Math.min(slotPx, bucketW);
      }
      // Adjacent bars keep a 1 px gap at least, however dense.
@@ -1651,7 +1676,7 @@
      return drawnMax;
    }
  
-@@ -1908,18 +1990,13 @@
+@@ -1908,18 +2007,13 @@
      return x - xs[i - 1] <= xs[i] - x ? i - 1 : i;
    }
  
@@ -1673,7 +1698,7 @@
      if (opts.xKind === "index") return `Row ${formatExact(x)}`;
      return formatExact(x);
    }
-@@ -2000,7 +2077,7 @@
+@@ -2000,7 +2094,7 @@
        selectEl.style.height = `${L.plotH}px`;
        place(selectEl, a, L.top);
        const lo = L.xAt(a), hi = L.xAt(b);
@@ -1682,7 +1707,7 @@
        if (opts.xKind !== "category") {
          selectBadge.textContent = `${fmt(lo)} \u2013 ${fmt(hi)}`;
          placeBadge(selectBadge, (a + b) / 2, L.top + 4, "center", L.left, L.left + L.plotW);
-@@ -2020,20 +2097,22 @@
+@@ -2020,20 +2114,22 @@
      }
      show(yLine, active);
      show(xBadge, active);
@@ -1710,7 +1735,7 @@
          if (y < L.top - 1 || y > L.top + L.plotH + 1) continue;
          const dot = dotFor(used++);
          const bg = rgba(seriesColor(s), 1);
-@@ -2046,10 +2125,13 @@
+@@ -2046,10 +2142,13 @@
        const xText = xReadout(i);
        if (xText !== lastBadgeX) { xBadge.textContent = xText; lastBadgeX = xText; }
        placeBadge(xBadge, x, L.top + L.plotH + 2, "center", 0, L.width);
@@ -1727,7 +1752,7 @@
        root.dataset.cursorIndex = String(i);
        root.dataset.cursorX = xText;
        root.dataset.cursorPx = String(Math.round(x * 100) / 100);
-@@ -2069,11 +2151,11 @@
+@@ -2069,11 +2168,11 @@
    function nearestSeries(i, py) {
      let best = null, bestD = Infinity;
      for (const s of visibleSeries()) {
@@ -1742,7 +1767,7 @@
        if (d < bestD) { bestD = d; best = s.id; }
      }
      return best;
-@@ -2088,11 +2170,12 @@
+@@ -2088,11 +2187,12 @@
        const rowsHtml = [];
        let total = 0, any = false;
        for (const s of tooltipSeries(i)) {
@@ -1757,7 +1782,7 @@
          if (has) { total += v; any = true; }
          const c = seriesColor(s);
          const text = has ? (typeof opts.formatValue === "function" ? opts.formatValue(v, s) : formatValue(v)) : "NULL";
-@@ -2102,10 +2185,8 @@
+@@ -2102,10 +2202,8 @@
          rowsHtml.push(`<span class="chartCore__tipRow chartCore__tipRow--total"><i></i><em>Total</em><b>${esc(typeof opts.formatValue === "function" ? opts.formatValue(total, null) : formatValue(total))}</b></span>`);
        }
        if (!rowsHtml.length) rowsHtml.push(`<span class="chartCore__tipRow is-empty"><i></i><em>No value</em><b>\u2014</b></span>`);
@@ -1770,7 +1795,7 @@
        tooltipEl.dataset.index = String(i);
        tooltipEl.hidden = false;
      }
-@@ -2113,10 +2194,13 @@
+@@ -2113,10 +2211,13 @@
      tooltipEl.hidden = false;
      const L = layout;
      const x = L.xOf(opts.xKind === "category" ? i : opts.xs[i]);
@@ -1787,7 +1812,7 @@
      tooltipEl.style.transform = `translate(${Math.round(lx)}px, ${Math.round(ty)}px)`;
    }
  
-@@ -2133,7 +2217,7 @@
+@@ -2133,7 +2234,7 @@
    }
  
    function moveCursor(p) {
@@ -1796,7 +1821,7 @@
      if (!inPlot(p) && !(drag && drag.active)) { leaveCursor(); return; }
      if (!(drag && drag.active) && showPick(p)) return;
      const px = Math.max(layout.left, Math.min(layout.left + layout.plotW, p.px));
-@@ -2204,7 +2288,7 @@
+@@ -2204,7 +2305,7 @@
      if (ev.button !== 0 || !layout) return;
      const p = localPoint(ev);
      if (!inPlot(p)) return;
@@ -1805,7 +1830,7 @@
      moveCursor(p);
      if (opts.zoomable === false || opts.xs.length < 2) return;
      drag = { x0: Math.max(layout.left, Math.min(layout.left + layout.plotW, p.px)), x1: p.px, active: false, id: ev.pointerId };
-@@ -2260,7 +2344,7 @@
+@@ -2260,7 +2361,7 @@
      const px = L.xOf(opts.xKind === "category" ? i : opts.xs[i]);
      const s = visibleSeries().find((x) => !x.xs && x.values[i] === x.values[i]);
      const st = s && stacks && stacks.get(s.id);
@@ -1814,7 +1839,7 @@
      moveCursor({ px, py });
      // A hover readout is not announced. The keyboard cursor readout is announced in one polite region.
      if (!tooltipEl.hidden) uiState?.announce?.(tooltipEl.textContent);
-@@ -2268,16 +2352,62 @@
+@@ -2268,16 +2369,62 @@
    overCanvas.addEventListener("blur", () => { if (!drag) leaveCursor(); });
    document.addEventListener("keydown", onKey, true);
  
@@ -1881,7 +1906,7 @@
    }
  
    // The table shows these values of a series over the visible range: the total, the min, the max, the mean and the last value.
-@@ -2310,40 +2440,20 @@
+@@ -2310,40 +2457,20 @@
      return { total: sum, min, max, mean: weights ? (weight > 0 ? weighted / weight : NaN) : sum / count, last };
    }
  
@@ -1935,7 +1960,7 @@
  
    // The engine rebuilds the legend markup only when it changes.
    // A resize, a theme change or streamed rows redraw the plot, not the legend.
-@@ -2358,27 +2468,14 @@
+@@ -2358,27 +2485,14 @@
    }
  
    // The legend shows by default when there is more than one series.
@@ -1967,7 +1992,7 @@
      if (legendMode === "table") {
        // A cell uses the format of the chart values (formatValue). Otherwise, legendFormat(value, column, series) formats it. A mean of counts has decimals.
        const fmt = (v, column, s) => {
-@@ -2386,35 +2483,42 @@
+@@ -2386,35 +2500,42 @@
          if (typeof opts.legendFormat === "function") return opts.legendFormat(v, column, s);
          return typeof opts.formatValue === "function" ? opts.formatValue(v) : formatValue(v);
        };
@@ -2025,7 +2050,7 @@
    }
  
    function setHiddenInternal(next, focusIndex) {
-@@ -2422,7 +2526,6 @@
+@@ -2422,7 +2543,6 @@
      stacks = null;
      axisStamp++;
      tooltipKey = "";
@@ -2033,7 +2058,7 @@
      flushDraw(true);
      if (focusIndex != null) {
        const again = $(`.chartCore__legendItem[data-index="${focusIndex}"]`, legendEl);
-@@ -2431,14 +2534,15 @@
+@@ -2431,14 +2551,15 @@
    }
  
    legendEl.addEventListener("click", (ev) => {
@@ -2057,7 +2082,7 @@
        if (again) again.focus({ preventScroll: true });
        return;
      }
-@@ -2447,10 +2551,6 @@
+@@ -2447,10 +2568,6 @@
      const index = Number(item.dataset.index);
      const s = opts.series[index];
      if (!s) return;
@@ -2068,7 +2093,7 @@
      const ids = opts.series.map((x) => x.id);
      const next = new Set(hidden);
      if (legendToggles(ev)) {
-@@ -2502,61 +2602,50 @@
+@@ -2502,61 +2619,50 @@
    // --- Options for the Logs histogram and the Metrics panels ------------------------------
    //
    //   xDomain: [lo, hi]          the full x domain (the requested time range), not the data's
@@ -2154,7 +2179,7 @@
      ctx.stroke();
      if (dash) ctx.setLineDash([]);
    }
-@@ -2566,206 +2655,25 @@
+@@ -2566,206 +2672,25 @@
    function tooltipSeries(i) {
      const list = visibleSeries();
      if (opts.tooltipSort === "reverse") return list.reverse();
@@ -2375,7 +2400,7 @@
  
    // --- lifecycle -------------------------------------------------------------------------
  
-@@ -2802,7 +2710,7 @@
+@@ -2802,7 +2727,7 @@
      for (const canvas of [baseCanvas]) { canvas.width = 0; canvas.height = 0; }
      sizeW = 0;
      leaveCursor();
@@ -2384,7 +2409,7 @@
    }
  
    // Every change draws once, on the next animation frame. Several setData calls in a frame
-@@ -2844,6 +2752,10 @@
+@@ -2844,6 +2769,10 @@
      draw(true);
    }
  
@@ -2395,7 +2420,7 @@
    function themeChanged() {
      theme = null;
      axisStamp++;
-@@ -2857,30 +2769,23 @@
+@@ -2857,30 +2786,23 @@
      destroyed = true;
      live.delete(api);
      if (opts.syncKey && syncGroups.has(opts.syncKey)) syncGroups.get(opts.syncKey).delete(api);
@@ -2431,7 +2456,7 @@
    //
    //   series[k].type        "line" | "area" | "points" | "bar": the series' own mark
    //                         (a line over bars, points over lines).
-@@ -2896,60 +2801,45 @@
+@@ -2896,60 +2818,45 @@
    //                         ({ key, x, px, py, r } all optional) or null.
    //   pickTooltip(hit)      { title, rows: [{ label, value, color, className }], footer }.
    //   onPick(hit)           a click on a hit (the pointer shows it is clickable).
@@ -2503,7 +2528,7 @@
    }
  
    function ownRange(s, lo, hi) {
-@@ -2963,21 +2853,21 @@
+@@ -2963,21 +2870,21 @@
      return c;
    }
  
@@ -2535,7 +2560,7 @@
    }
  
    function applyLogScale(L) {
-@@ -2991,7 +2881,7 @@
+@@ -2991,7 +2898,7 @@
        yOf: (y) => base - (Math.log(Math.max(y, lo)) - lmin) * ky,
        yAt: (py) => Math.exp(lmin + (base - py) / ky),
        // The same plot linear in log units, for the line / area tracer.
@@ -2544,7 +2569,7 @@
      });
    }
  
-@@ -3029,6 +2919,7 @@
+@@ -3029,6 +2936,7 @@
      if (!c || !c.level || !c.level.length) { delete root.dataset.cellsDrawn; return 0; }
      const palette = c.palette || [];
      const snap = (v) => Math.round(v * dpr) / dpr;
@@ -2552,7 +2577,7 @@
      let drawn = 0;
      for (let step = 1; step <= palette.length; step++) {
        ctx.beginPath();
-@@ -3037,7 +2928,7 @@
+@@ -3037,7 +2945,7 @@
          if (c.level[k] !== step || !(c.x1[k] > L.xLo && c.x0[k] < L.xHi)) continue;
          const xa = snap(L.xOf(c.x0[k])), xb = snap(L.xOf(c.x1[k]));
          const ya = snap(L.yOf(c.y1[k])), yb = snap(L.yOf(c.y0[k]));
@@ -2561,7 +2586,7 @@
          ctx.rect(xa, ya, Math.max(0.5, xb - xa - gx), Math.max(0.5, yb - ya - gy));
          any = true;
          drawn++;
-@@ -3060,9 +2951,10 @@
+@@ -3060,9 +2968,10 @@
      for (const s of list) {
        if (bars.includes(s)) continue;
        let drawn;
@@ -2575,7 +2600,7 @@
        perSeries[s.label] = { points: drawn, runs: pointsMark(s) ? (drawn ? 1 : 0) : runs.length };
        points = Math.max(points, drawn);
      }
-@@ -3074,7 +2966,7 @@
+@@ -3074,7 +2983,7 @@
      const xs = own ? s.xs : opts.xs;
      const category = !own && opts.xKind === "category";
      const [i0, i1] = own ? ownRange(s, L.xLo, L.xHi) : [L.v0, L.v1];
@@ -2584,7 +2609,7 @@
      const radius = s.radius;
      const alpha = alphaFor(s);
      const fill = s.fillAlpha == null ? 0.5 : s.fillAlpha;
-@@ -3221,34 +3113,7 @@
+@@ -3221,34 +3130,7 @@
      if (hit) opts.onPick(hit);
    });
  
@@ -2620,7 +2645,7 @@
  
    function placeBox(el, r, L) {
      const xa = Math.max(L.left, L.xOf(r.x0)), xb = Math.min(L.left + L.plotW, L.xOf(r.x1));
-@@ -3259,69 +3124,7 @@
+@@ -3259,69 +3141,7 @@
      place(el, xa, ya);
    }
  
@@ -2691,7 +2716,7 @@
  
    function placeRegions(L) {
      const list = Array.isArray(opts.regions) ? opts.regions : [];
-@@ -3346,20 +3149,14 @@
+@@ -3346,20 +3166,14 @@
    function publishExtras() {
      const L = layout;
      root.dataset.yTicks = JSON.stringify(L.yTicks.map((t) => t.label));
@@ -2714,7 +2739,7 @@
    }
  
    const extraApi = {
-@@ -3411,27 +3208,19 @@
+@@ -3411,27 +3225,19 @@
      // was resized) and the resize observer has not drawn it yet. Until then, layout() and
      // toClient() describe the last frame drawn.
      drawPending: () => !destroyed && (!!drawRaf || pendingDraw || (!released && plotWidth() !== sizeW)),
@@ -2745,7 +2770,7 @@
    return api;
  }
  
-@@ -3442,7 +3231,6 @@
+@@ -3442,7 +3248,6 @@
    layoutXLabels,
    linearTicks,
    niceStep,
@@ -2753,7 +2778,7 @@
    compactUnitFor,
    formatTick,
    formatExact,
-@@ -3453,18 +3241,11 @@
+@@ -3453,18 +3258,11 @@
    decimalsFor,
    lowerBound,
    upperBound,

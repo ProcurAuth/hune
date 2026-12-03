@@ -80,9 +80,12 @@ pub(crate) fn path_and_query(s: &Settings<'_>) -> String {
 pub(crate) struct RequestTemplate {
     host: HeaderValue,
     user: HeaderValue,
-    /// The password with `auth = "password"`. `None` with `auth = "client_certificate"`: the request then has
-    /// `X-ClickHouse-SSL-Certificate-Auth: on` and no `X-ClickHouse-Key` (8.3).
+    /// The password with `auth = "password"`. `None` with the other values of `auth`.
     key: Option<HeaderValue>,
+    /// `true` with `auth = "client_certificate"`: the request then has `X-ClickHouse-SSL-Certificate-Auth: on` and no
+    /// `X-ClickHouse-Key` (8.3). With `auth = "user_only"`, `key` is `None` and this is `false`: the request has
+    /// the user and no other credential header.
+    certificate: bool,
 }
 
 impl std::fmt::Debug for RequestTemplate {
@@ -104,6 +107,7 @@ impl RequestTemplate {
             .map_err(|_| SourceSetupError::new("host: the value cannot go in the HTTP header Host"))?;
         let user = HeaderValue::from_bytes(cfg.user.as_bytes())
             .map_err(|_| SourceSetupError::new("user: the value holds a byte that an HTTP header cannot hold"))?;
+        let certificate = matches!(cfg.auth, ClickHouseAuth::ClientCertificate(_));
         let key = match &cfg.auth {
             ClickHouseAuth::Password(password) => {
                 let mut key = HeaderValue::from_bytes(password.as_bytes()).map_err(|_| {
@@ -114,9 +118,9 @@ impl RequestTemplate {
                 key.set_sensitive(true);
                 Some(key)
             }
-            ClickHouseAuth::ClientCertificate(_) => None,
+            ClickHouseAuth::ClientCertificate(_) | ClickHouseAuth::UserOnly => None,
         };
-        Ok(RequestTemplate { host, user, key })
+        Ok(RequestTemplate { host, user, key, certificate })
     }
 
     /// Builds one request. The body is the SQL text.
@@ -132,10 +136,11 @@ impl RequestTemplate {
             .header(HOST, self.host.clone())
             .header(HeaderName::from_static("x-clickhouse-user"), self.user.clone());
         // ClickHouse refuses a request with both a key and the certificate header (code 516), so a request has
-        // exactly one of them (8.3).
-        b = match &self.key {
-            Some(key) => b.header(HeaderName::from_static("x-clickhouse-key"), key.clone()),
-            None => b.header(HeaderName::from_static("x-clickhouse-ssl-certificate-auth"), "on"),
+        // at most one of them. With `auth = "user_only"` it has none (8.3).
+        b = match (&self.key, self.certificate) {
+            (Some(key), _) => b.header(HeaderName::from_static("x-clickhouse-key"), key.clone()),
+            (None, true) => b.header(HeaderName::from_static("x-clickhouse-ssl-certificate-auth"), "on"),
+            (None, false) => b,
         };
         b = b
             .header(CONTENT_TYPE, "text/plain; charset=utf-8")
@@ -321,6 +326,20 @@ mod tests {
                 "user-agent"
             ]
         );
+    }
+
+    #[test]
+    fn the_user_only_login_sends_the_user_and_no_other_credential_header() {
+        // 8.3: an account with no password. ClickHouse takes `default` with no user header, so the user stays.
+        let t = template(ClickHouseAuth::UserOnly);
+        let r = t.build("/?database=d", "SELECT 1", None).unwrap();
+        let h = r.headers();
+        assert_eq!(h["x-clickhouse-user"], "hune");
+        assert!(!h.contains_key("x-clickhouse-key"));
+        assert!(!h.contains_key("x-clickhouse-ssl-certificate-auth"));
+        assert!(!h.contains_key(http::header::AUTHORIZATION));
+        let names: Vec<&str> = h.keys().map(|k| k.as_str()).collect();
+        assert_eq!(names, ["host", "x-clickhouse-user", "content-type", "content-length", "user-agent"]);
     }
 
     #[test]

@@ -248,6 +248,11 @@ function bandRow(S, { item, inc }) {
 /** The band of open incidents (30a.4): null when the period does not end at now. */
 export function createBand(S) {
   const root = el("section", { class: "alerts-section incs", dataset: { testid: "alerts-band" } });
+  // The toggle of the band is a chip of the filter row (30a.4): one node that paint() updates, so a focus on it stays across a paint.
+  const chipCount = el("span", { class: "afilters__inc-n" });
+  const chip = el("button", { type: "button", class: "btn btn--sm afilters__inc", dataset: { testid: "alerts-band-toggle" } },
+    el("span", { class: "afilters__inc-dot", "aria-hidden": "true" }), el("span", { text: "Open incidents" }), chipCount);
+  chip.addEventListener("click", () => { open = !open; paint(); });
   let open = true;
   let all = false;
   let lastClosed = undefined;
@@ -255,6 +260,7 @@ export function createBand(S) {
   const paint = () => {
     clear(root);
     root.hidden = S.view.to !== "now";
+    chip.hidden = root.hidden;
     if (root.hidden) return;
     const unknown = S.list.alerting && S.list.alerting.reason === "state_unavailable";
     const rows = unknown ? [] : bandRows(S, S.list.items);
@@ -262,10 +268,13 @@ export function createBand(S) {
     const counts = {};
     for (const r of rows) counts[r.inc.level] = (counts[r.inc.level] || 0) + 1;
     const note = ["critical", "warning", "info"].filter((l) => counts[l]).map((l) => `${counts[l]} ${l}`).join(", ");
-    const toggle = el("button", { type: "button", class: "section__toggle", "aria-expanded": String(open), "aria-controls": listId, on: { click: () => { open = !open; paint(); } } },
-      icon(open ? "chevron-down" : "chevron-right", 14), el("span", { class: "section__title", text: "Open incidents" }),
-      rows.length ? badge(String(rows.length), "error") : null, note ? el("span", { class: "muted-note", text: note }) : null);
-    root.append(el("h2", { class: "section__head" }, toggle));
+    const worst = ["critical", "warning", "info"].find((l) => counts[l]);
+    chip.setAttribute("aria-expanded", String(open));
+    chip.setAttribute("aria-controls", listId);
+    tooltip(chip, note || "No open incident");
+    chip.style.setProperty("--sev", worst ? `var(--viz-${SEV_COLORS[worst]})` : "var(--success)");
+    chipCount.textContent = unknown ? "?" : String(rows.length);
+    chipCount.className = `badge ${rows.length ? "badge--error" : unknown ? "badge--unknown" : "badge--ok"} afilters__inc-n`;
     const body = el("div", { class: "section__body", id: listId, hidden: !open });
     root.append(body);
     if (unknown) {
@@ -311,7 +320,7 @@ export function createBand(S) {
     if (!row || event.target.closest(".chan, a")) return;
     row.querySelector(".inc-link")?.click();
   });
-  return { el: root, paint, reset: () => { lastClosed = undefined; } };
+  return { el: root, chip, paint, reset: () => { lastClosed = undefined; } };
 }
 
 // --- the filter row (30a.5) --------------------------------------------------------------------------------------------------------------------
@@ -381,7 +390,7 @@ function openListbox(anchor, dim, S, onChange) {
 }
 
 /** The filter row (30a.5): the search, the selectors State, Group and Channel, and the total. `onChange` runs after each change. */
-export function createFilters(S, onChange) {
+export function createFilters(S, onChange, chip = null) {
   const root = el("div", { class: "afilters", dataset: { testid: "alerts-filters" } });
   const q = el("input", { class: "input", type: "search", placeholder: "Search title or uid", "aria-label": "Search the alerts by title or uid", value: S.view.q, dataset: { testid: "alerts-search" } });
   q.addEventListener("input", () => {
@@ -414,7 +423,7 @@ export function createFilters(S, onChange) {
     selectors[dim] = sel;
   }
   const total = el("span", { class: "afilters__total afilters__total--end", role: "status", dataset: { testid: "alerts-total" } });
-  root.append(el("div", { class: "afilters__bar" }, el("label", { class: "afilters__q" }, icon("search", 16), q), selectors.state, selectors.group, selectors.channel, total));
+  root.append(el("div", { class: "afilters__bar" }, el("label", { class: "afilters__q" }, icon("search", 16), q), selectors.state, selectors.group, selectors.channel, chip, total));
   const paint = () => {
     const labels = S.groupLabels();
     for (const [dim, sel] of Object.entries(selectors)) {
@@ -819,7 +828,7 @@ export function createListView(S) {
     for (const g of groups) g.filter();
     paintEmpty();
   };
-  const filters = createFilters(S, changed);
+  const filters = createFilters(S, changed, band.chip);
   const groupsBox = el("div", { class: "alerts-groups" });
   const viewer = el("p", { class: "callout viewer-note", hidden: true }, icon("eye", 16), el("span", { class: "callout__text", text: "View only. Ask for alert.write or alert.control." }));
   root.append(name, viewer, filters.el, band.el, groupsBox);

@@ -799,6 +799,42 @@ async fn c16_a_login_with_a_client_certificate_and_no_password() {
     assert_eq!(j["values"][0][0], json!("hune"));
 }
 
+/// A source with `auth = "user_only"` on the HTTP interface: the user and no secret (8.3).
+fn user_only_cfg(user: &str) -> ClickHouseSourceConfig {
+    let mut c = cfg(user);
+    c.auth = hune_source::ClickHouseAuth::UserOnly;
+    c
+}
+
+#[tokio::test]
+#[ignore = "needs a ClickHouse container: run tests/ci/source.sh"]
+async fn c19_a_login_with_the_user_only_and_no_password() {
+    let src = ClickHouseSource::new(user_only_cfg("hune_nopw"), ResultMemoryBudget::new(1 << 31)).unwrap();
+    let p = src.probe().await;
+    assert_eq!(p.state, SourceState::Up, "{:?}", p.detail);
+    let j = frame_json(&run(&src, "SELECT currentUser() AS u, getSetting('readonly') AS r").await.unwrap());
+    assert_eq!(j["values"][0][0], json!("hune_nopw"), "{j}");
+    assert_eq!(j["values"][1][0], json!(2), "{j}");
+    assert_eq!(run(&src, "SELECT count() FROM analytics.seed").await.unwrap().rows, 1);
+    // A write fails: the account has `SELECT` grants only (8.12).
+    let e = run(&src, "INSERT INTO analytics.seed SELECT * FROM analytics.seed").await.unwrap_err();
+    assert_eq!(e.code(), "source_access_denied");
+    // The constraints of the profile hold for this account too.
+    for sql in ["SELECT 1 SETTINGS max_result_rows = 100001", "SELECT 1 SETTINGS result_overflow_mode = 'break'"] {
+        let e = run(&src, sql).await.unwrap_err();
+        assert_eq!((e.code(), e.clickhouse_code()), ("query_error", Some(452)), "{sql}: {e}");
+    }
+    // A user whose networks do not hold the client: ClickHouse refuses the login, and the source is misconfigured.
+    let other = ClickHouseSource::new(user_only_cfg("hune_nopw_other"), ResultMemoryBudget::new(1 << 31)).unwrap();
+    let p = other.probe().await;
+    assert_eq!(p.state, SourceState::Misconfigured);
+    let detail = p.detail.unwrap();
+    assert!(detail.starts_with("The login of the account failed:") && detail.contains("516"), "{detail}");
+    // A user with a password refuses a login with no password: no fallback.
+    let with_password = ClickHouseSource::new(user_only_cfg("hune"), ResultMemoryBudget::new(1 << 31)).unwrap();
+    assert_eq!(with_password.probe().await.state, SourceState::Misconfigured);
+}
+
 #[tokio::test]
 #[ignore = "needs a ClickHouse container: run tests/ci/source.sh"]
 async fn c17_a_client_certificate_that_clickhouse_refuses() {

@@ -56,7 +56,7 @@ fn k29_an_absent_auth_stops_the_start() {
     assert_eq!(
         fx.one(&text),
         format!(
-            "clickhouse \"prod\".auth: missing attribute; expected \"password\" or \"client_certificate\" (line {})",
+            "clickhouse \"prod\".auth: missing attribute; expected \"password\", \"client_certificate\" or \"user_only\" (line {})",
             line_of(&text, "clickhouse \"prod\" {")
         )
     );
@@ -64,7 +64,7 @@ fn k29_an_absent_auth_stops_the_start() {
     assert_eq!(
         fx.one(&text),
         format!(
-            "clickhouse \"prod\".auth: expected \"password\" or \"client_certificate\", found \"mtls\" (line {})",
+            "clickhouse \"prod\".auth: expected \"password\", \"client_certificate\" or \"user_only\", found \"mtls\" (line {})",
             line_of(&text, "auth ")
         )
     );
@@ -345,4 +345,64 @@ fn k29_the_partial_read_modes_skip_the_files_and_the_key() {
     // The complete mode reads both and stops.
     let e = fx.errors(&text);
     assert!(e.iter().any(|l| l.contains("client_key: cannot read the file /nonexistent/tls.key")), "{e:#?}");
+}
+
+/// The file LOCAL with the login `auth = "user_only"` of 13.12: the user and no secret key.
+fn user_only_file(fx: &Fx) -> String {
+    remove(&set(&fx.local(), "clickhouse.auth", "\"user_only\""), "clickhouse.password_file")
+}
+
+#[test]
+fn k29_the_user_only_method_loads_with_no_secret_and_prints_the_user() {
+    let fx = Fx::new();
+    let loaded = fx.load(&user_only_file(&fx)).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert!(matches!(loaded.config.clickhouse[0].auth, ClickHouseAuthConfig::UserOnly));
+    assert_eq!(
+        account_lines(&fx, &loaded),
+        ["clickhouse \"prod\".auth = \"user_only\"  # file", "clickhouse \"prod\".user = \"hune\"  # file"]
+    );
+}
+
+#[test]
+fn k29_c46_the_user_only_method_refuses_each_key_of_a_secret() {
+    let fx = Fx::new();
+    for (line, attr) in [
+        ("  password_file = \"/run/secrets/clickhouse/password\"".to_string(), "password"),
+        ("  password_env = \"CH_PASSWORD\"".to_string(), "password"),
+        (format!("  client_cert_file = {}", quoted(&fx.path("chc-tls.crt"))), "client_cert_file"),
+        (format!("  client_key_file = {}", quoted(&fx.path("chc-tls.key"))), "client_key"),
+    ] {
+        let text = replace_once(&user_only_file(&fx), "  database ", &format!("{line}\n  database "));
+        let want = if attr == "password" { "password" } else { "client_certificate" };
+        assert_eq!(
+            fx.one(&text),
+            format!(
+                "clickhouse \"prod\".{attr}: not permitted when `clickhouse \"prod\".auth` is \"user_only\"; the key is only for `clickhouse \"prod\".auth` = \"{want}\" (line {})",
+                line_of(&text, &line)
+            )
+        );
+    }
+}
+
+#[test]
+fn k29_the_user_only_method_allows_http_and_warns_for_a_host_that_is_not_a_loopback_address() {
+    let fx = Fx::new();
+    let base = remove_tls_block_of_clickhouse(&user_only_file(&fx));
+    // W4 and then W37, one line each, for the same block.
+    let remote = set(&base, "clickhouse.url", "\"http://clickhouse:8123\"");
+    let warnings = fx.load(&remote).unwrap().warnings;
+    let keys: Vec<&str> = warnings.iter().map(|w| w.key.as_str()).collect();
+    assert_eq!(keys, ["access.mode", "clickhouse \"prod\".url", "clickhouse \"prod\".auth"]);
+    assert_eq!(
+        warnings[2].message,
+        "clickhouse \"prod\".auth is user_only for a host that is not a loopback address: the server sees a user and no secret."
+    );
+    // A loopback host gives neither warning.
+    let local = set(&base, "clickhouse.url", "\"http://127.0.0.1:8123\"");
+    let keys: Vec<String> = fx.load(&local).unwrap().warnings.iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["access.mode"]);
+    // Another method gives no W37, with an https URL or not.
+    let password = set(&fx.local(), "clickhouse.url", "\"https://clickhouse:8443\"");
+    let keys: Vec<String> = fx.load(&password).unwrap().warnings.iter().map(|w| w.key.clone()).collect();
+    assert_eq!(keys, ["access.mode"]);
 }

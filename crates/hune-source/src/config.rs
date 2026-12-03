@@ -55,6 +55,9 @@ pub enum ClickHouseAuth {
     /// `auth = "client_certificate"`: the certificate in the TLS handshake, and the headers `X-ClickHouse-User` and
     /// `X-ClickHouse-SSL-Certificate-Auth: on`.
     ClientCertificate(ClientIdentity),
+    /// `auth = "user_only"`: the header `X-ClickHouse-User` and nothing else. The account has no password, and
+    /// ClickHouse limits its login by the networks of the user.
+    UserOnly,
 }
 
 impl fmt::Debug for ClickHouseAuth {
@@ -62,6 +65,7 @@ impl fmt::Debug for ClickHouseAuth {
         match self {
             ClickHouseAuth::Password(_) => f.write_str("Password((hidden))"),
             ClickHouseAuth::ClientCertificate(id) => f.debug_tuple("ClientCertificate").field(id).finish(),
+            ClickHouseAuth::UserOnly => f.write_str("UserOnly"),
         }
     }
 }

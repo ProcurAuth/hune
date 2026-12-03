@@ -337,7 +337,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.7.0",
+  "version": "0.8.0",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -4646,6 +4646,8 @@ The key `auth` chooses the login method of the account. It has no default:
 - `auth = "password"`: Hune sends the user and the password in the headers of each request (8.3).
 - `auth = "client_certificate"`: Hune sends the certificate of `client_cert_file` in the TLS handshake (8.6). Each
   request has the user and no password (8.3).
+- `auth = "user_only"`: Each request has the user and no other credential (8.3). The account has no password.
+  ClickHouse limits the login with the networks of the user (8.12). The URL can have the scheme `http`.
 
 ### 8.3 ClickHouse client: the request
 
@@ -4667,7 +4669,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.7.0
+User-Agent: hune/0.8.0
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4696,6 +4698,10 @@ holds a name of the user (8.12). These rules of ClickHouse 26.8 apply, and the t
 - A request with the certificate and no header `X-ClickHouse-SSL-Certificate-Auth` is a login with a password. It
   fails with the code 516 for a user that has only a certificate.
 
+With `auth = "user_only"`, a request has `X-ClickHouse-User` and no `X-ClickHouse-Key`. It has no
+`X-ClickHouse-SSL-Certificate-Auth` header. ClickHouse uses the user `default` for a request with no
+`X-ClickHouse-User`. Thus Hune always sends the user.
+
 The headers of a request with `auth = "client_certificate"`:
 
 ```text
@@ -4704,7 +4710,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.7.0
+User-Agent: hune/0.8.0
 ```
 
 | Parameter | Value | Reason |
@@ -4820,8 +4826,8 @@ Hune maps an error by the ClickHouse code, never by the message.
   `502 source_misconfigured`, and the message holds `certificate is not valid for any names`. Make a new server
   certificate with the name in subjectAltName. A DNS name and an IP address are both valid there.
 - No key turns the certificate check off or the name check off: the `tlsSkipVerify` of Grafana has no equivalent (12).
-- With `auth = "client_certificate"`, Hune sends a client certificate in the handshake. With `auth = "password"`, Hune
-  sends no client certificate. A source of another kind never sends one.
+- With `auth = "client_certificate"`, Hune sends a client certificate in the handshake. With `auth = "password"` or
+  `auth = "user_only"`, Hune sends no client certificate. A source of another kind never sends one.
 - A `url` with the scheme `http` uses no TLS. Section 13 gives the contradictions and the warning for a host that is
   not a loopback address. The value `client_certificate` needs an `https` URL (C47).
 
@@ -5116,6 +5122,39 @@ clickhouse "prod" {
   `readonly = 1` refuses them.
 - The server certificate holds the name of `tls.server_name` in subjectAltName (8.6). Other clients of the same server
   can accept a name in the CN only, but Hune does not.
+
+An account with no password (`auth = "user_only"`) has the same profile and the same grants. Only its login
+changes. The user has the method `no_password`. ClickHouse accepts each request that names the user. Thus the
+networks of the user are the only guard of the login. The SQL below is an example:
+
+```sql
+CREATE USER IF NOT EXISTS hune
+    IDENTIFIED WITH no_password
+    HOST IP '<network of Hune>'
+    DEFAULT DATABASE analytics
+    SETTINGS PROFILE 'hune_readonly';
+
+GRANT SELECT ON analytics.* TO hune;
+```
+
+The block of the configuration for this account:
+
+```hcl
+clickhouse "prod" {
+  auth     = "user_only"
+  user     = "hune"                # or user_env = "CLICKHOUSE_USER" or user_file = "/run/secrets/clickhouse/user"
+  database = "analytics"
+}
+```
+
+- The key `user` is necessary in this mode. The keys `password_env`, `password_file`, `client_cert_file` and
+  `client_key_file` are not permitted in this mode (C46).
+- The user MUST have a `HOST` restriction to the network of Hune (`<networks>` in a file of `users.d`). Without it,
+  each host that reaches the HTTP interface can use the account of the user. Hune cannot see the networks of the user and does
+  not check them.
+- The URL can have the scheme `http`. This mode has no TLS rule, because it sends no secret. For a host that is not a
+  loopback address, Hune gives the warning W37 at each start (13.15).
+- The settings profile has `readonly = 2`, as for a password.
 
 The test of 16 logs in as the user `hune` and runs these statements:
 

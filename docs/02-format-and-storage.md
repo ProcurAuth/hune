@@ -1319,7 +1319,7 @@ A sort key has the members `field` (text, 1 to 1024 bytes: a display name) and `
 
 The members `gradient_mode`, `log_base`, `span_nulls_ms` and `bar_alignment` are optional members of format 3. A document with no such member does not change. `log_base` has an effect only when `y_scale` is `log`. `span_nulls_ms` has an effect only when `span_nulls` is `false`, and not on a series that draws bars. `bar_alignment` has an effect only on bars.
 
-These options apply to all series of the panel. An override can give one series another `draw`, `line_width`, `fill_opacity`, `show_points` or `point_size` (4.18). Some values need code of Hune around the copied chart engine, for example the legend `placement` `right` and the legend `mode` for each panel. Section 9 (9.19, 9.24) says how the page draws them.
+The value `auto` of `show_points` marks the values of a line only when the next value is 12 px or more from each value. These options apply to all series of the panel. An override can give one series another `draw`, `line_width`, `fill_opacity`, `show_points` or `point_size` (4.18). Some values need code of Hune around the copied chart engine, for example the legend `placement` `right` and the legend `mode` for each panel. Section 9 (9.19, 9.24) says how the page draws them.
 
 ### 4.29 Options of `stat`
 

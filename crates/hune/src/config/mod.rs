@@ -574,6 +574,8 @@ pub struct ClickHouseConfig {
 pub enum ClickHouseAuthConfig {
     /// `auth = "password"`.
     Password(Secret),
+    /// `auth = "user_only"`: the user and no secret.
+    UserOnly,
     /// `auth = "client_certificate"`.
     ClientCertificate {
         /// The file of `client_cert_file`.

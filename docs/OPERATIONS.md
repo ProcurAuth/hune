@@ -101,6 +101,8 @@ SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune wa
 
 A block `clickhouse "<id>"` with `auth = "client_certificate"` uses a client certificate and no password for its login. The account and the server need four items. Sections 8.6 and 8.12 of the specification have the full rules.
 
+A block `clickhouse "<id>"` with `auth = "user_only"` sends the user and no secret. The ClickHouse user has no password and MUST have a `HOST` restriction to the network of Hune. Hune does not check this restriction. At each start, Hune warns about a host that is not a loopback address (W37).
+
 1. The HTTPS interface of ClickHouse asks for the client certificate and checks it. In `openSSL.server`, `caConfig` names the CA file of the client certificates. `verificationMode` is `relaxed` or `strict`.
 2. The ClickHouse user has the CN of the client certificate in `ssl_certificates`, and no password.
 3. The settings profile of the user has `readonly = 2` and the constraints of 8.12. The user has `SELECT` grants only. Hune sends its limits as settings in each request, and `readonly = 1` refuses them.

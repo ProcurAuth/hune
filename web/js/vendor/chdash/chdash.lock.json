@@ -52,7 +52,7 @@
       "origin": "copy",
       "upstream_path": "src/static/app_chart_core.js",
       "upstream_sha256": "2c89445d03816d950d07b9c1767f4aeb4c757d0c72f110a3070439c565380240",
-      "sha256": "dca4cc447c9c4a4a46c010837af2c4c0fdf2f7a589f13af9b9748b75f2992130"
+      "sha256": "d41e83b2d596566e2ca49310d2468059c8eb053d69c7f07d617b4adf389658d0"
     },
     {
       "path": "js/vendor/chdash/app_dom.js",
