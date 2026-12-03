@@ -161,7 +161,8 @@ export const cases = [
         await p.goto(t.url("alerts?open=api"));
         await p.waitSel(`${p.tid("alerts-band")} .inc-row`);
         await p.idle();
-        const band = await textsOf(p, `${p.tid("alerts-band")} .inc-since span`);
+        // ingest-flap opens and closes one incident every 5 s: its row is in the band at one read and not at the other.
+        const band = await p.eval(`[...document.querySelectorAll('[data-testid="alerts-band"] .inc-row')].filter((r) => !r.dataset.testid.startsWith("inc-ingest-flap")).map((r) => r.querySelector(".inc-since span").textContent.trim())`);
         const tips = await p.eval(`[...document.querySelectorAll('[data-testid="alert-group-api"] [data-tooltip]')].map((e) => e.getAttribute("data-tooltip")).filter((x) => /\\d\\d:\\d\\d/.test(x))`);
         const zoneSeen = await p.eval(`Intl.DateTimeFormat().resolvedOptions().timeZone`);
         await p.click(p.tid("time-picker-button"));
