@@ -113,7 +113,10 @@ struct Inner {
     probe_seq: AtomicU64,
     /// The count of the changes to `misconfigured`. A probe that started before the last change drops its result.
     misconfigured_epoch: AtomicU64,
-    /// Held while a verdict changes the state: the end of a probe, and a query that sets `misconfigured`.
+    /// The count of the queries that got `source_unavailable`. A probe that started before the last one and ends
+    /// `up` drops its result: its answer is older than the failure of the query.
+    unavailable_epoch: AtomicU64,
+    /// Held while a verdict changes the state: the end of a probe, and a query that sets `misconfigured` or `down`.
     verdict: Mutex<()>,
     last_probe: Mutex<Option<Probe>>,
     notes: Mutex<Notes>,
@@ -231,6 +234,7 @@ impl RedisSource {
                 probe_lock: AsyncMutex::new(()),
                 probe_seq: AtomicU64::new(0),
                 misconfigured_epoch: AtomicU64::new(0),
+                unavailable_epoch: AtomicU64::new(0),
                 verdict: Mutex::new(()),
                 last_probe: Mutex::new(None),
                 notes: Mutex::new(Notes::default()),
@@ -356,6 +360,8 @@ impl RedisSource {
                 }
             }
             Err(SourceError::SourceUnavailable { .. }) => {
+                let _verdict = self.inner.verdict.lock().unwrap_or_else(PoisonError::into_inner);
+                self.inner.unavailable_epoch.fetch_add(1, Ordering::AcqRel);
                 self.set_state_if(SourceState::Up, SourceState::Down);
                 self.set_state_if(SourceState::Unknown, SourceState::Down);
             }
@@ -505,12 +511,18 @@ impl RedisSource {
 
     async fn run_probe(&self) -> Probe {
         let epoch = self.inner.misconfigured_epoch.load(Ordering::Acquire);
+        let down_epoch = self.inner.unavailable_epoch.load(Ordering::Acquire);
         let previous = self.state();
         let (probe, advice) = self.probe_steps(previous).await;
         let _verdict = self.inner.verdict.lock().unwrap_or_else(PoisonError::into_inner);
         if self.inner.misconfigured_epoch.load(Ordering::Acquire) != epoch {
             // A change to `misconfigured` came while the probe ran: its result is dropped (V-01). The state, the
             // flags and the last probe stay. The next probe starts after the change.
+            return self.last_probe().unwrap_or(probe);
+        }
+        if probe.state == SourceState::Up && self.inner.unavailable_epoch.load(Ordering::Acquire) != down_epoch {
+            // A query got `source_unavailable` while the probe ran, so the `up` of the probe is older than that
+            // failure. It does not replace `down`. The next probe starts after the failure.
             return self.last_probe().unwrap_or(probe);
         }
         // The last probe decides if a query can set `up` again: a probe that faults keeps `down`.

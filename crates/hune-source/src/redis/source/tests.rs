@@ -851,6 +851,31 @@ async fn v_probe_in_flight_across_misconfigured_sets_up() {
     assert_eq!(s.state(), SourceState::Up);
 }
 
+/// A probe that started on an `up` source and passes after a query got `source_unavailable` does not set `up`: its
+/// answer is older than the failure. The state stays `down` until a probe that started after the failure passes (RD11).
+#[tokio::test]
+async fn v_probe_that_passes_after_a_failed_query_leaves_down() {
+    let fake = scripted("redis", "hune_ro");
+    let s = source_with(config(), &fake);
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    // The next probe: a slow INFO that passes.
+    fake.push(Step::replies(vec![wire_reply(REDIS_INFO_SERVER)]).after(Duration::from_millis(300)));
+    let p = tokio::spawn({
+        let s = s.clone();
+        async move { s.probe().await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fake.push_error(RedisError::network("reset"));
+    let e = s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
+    assert_eq!((e.code(), e.retryable()), ("source_unavailable", true));
+    assert_eq!(s.state(), SourceState::Down);
+    p.await.unwrap();
+    assert_eq!(s.state(), SourceState::Down, "an older probe moved the source from down to up");
+    // A probe that starts after the failure and passes sets `up`.
+    assert_eq!(s.probe().await.state, SourceState::Up);
+    assert_eq!(s.state(), SourceState::Up);
+}
+
 /// A probe that started on an `up` source and ends with a fault does not replace the state `misconfigured` that a
 /// query set meanwhile.
 #[tokio::test]
