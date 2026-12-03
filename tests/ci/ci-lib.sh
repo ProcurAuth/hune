@@ -369,6 +369,15 @@ ci_cases_in_log() {
     }' | sort -u
 }
 
+# ci_show_failures LOG... : print to the error output the report of each failed test of the cargo test logs.
+# The report starts at the line "failures:" of the log. The job log of the hosted CI shows only this output.
+ci_show_failures() {
+    for csf_log in "$@"; do
+        [ -f "$csf_log" ] || continue
+        sed 's/^[^|]*| *//' "$csf_log" | awk '/^failures:$/ { on = 1 } on { print; n++ } n >= 80 { exit }' >&2
+    done
+}
+
 # ci_gate_evaluate JOB LOG RUN_STATUS : the verdict of a job with gate cases.
 # Fail when a required case failed or did not run, or when the run failed with no failed case.
 # Other results are for information only. Returns 0 or 1.

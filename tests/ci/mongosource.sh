@@ -453,6 +453,7 @@ one_version() {
     echo "-- cases of MongoDB $v"
     CASE_FAILED=0
     case_report "$BASE/run-$v.log" "$BASE/run-$v-noserver.log"
+    [ "${CASE_FAILED:-0}" -eq 0 ] || ci_show_failures "$BASE/run-$v.log" "$BASE/run-$v-noserver.log"
     [ "$CASE_FAILED" -eq 0 ] || vstatus=1
     # The merge gate: a required case that failed or did not run fails the job.
     cat "$BASE/run-$v.log" "$BASE/run-$v-noserver.log" >"$BASE/run-$v-all.log"

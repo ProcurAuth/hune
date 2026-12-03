@@ -440,6 +440,7 @@ one_version() {
     echo "-- cases of $product $v"
     CASE_FAILED=0
     case_report "$BASE/run-$v.log" "$BASE/run-$v-noserver.log" "$BASE/self-$v.log"
+    [ "${CASE_FAILED:-0}" -eq 0 ] || ci_show_failures "$BASE/run-$v.log" "$BASE/run-$v-noserver.log"
     [ "$CASE_FAILED" -eq 0 ] || vstatus=1
     # The merge gate: a required case that failed or did not run fails the job. The case MY15 has no cargo test: the
     # self check gives it, so one line in the form of a cargo test line joins the log of the gate.

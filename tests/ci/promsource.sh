@@ -496,6 +496,7 @@ t_tests=$(date +%s)
 echo "-- cases (tests: $((t_tests - t_self)) s)"
 CASE_FAILED=0
 case_report "$BASE/run.log" "$BASE/run-nosrv.log" "$self13"
+[ "${CASE_FAILED:-0}" -eq 0 ] || ci_show_failures "$BASE/run.log" "$BASE/run-nosrv.log"
 [ "$CASE_FAILED" -eq 0 ] || status=1
 # The merge gate: a required case that failed or did not run fails the job. A failed part "the contract alone" of the
 # case PQ13 has no cargo test: the self check gives its line.

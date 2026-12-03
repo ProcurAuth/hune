@@ -272,6 +272,7 @@ one_version() {
     echo "-- cases of PostgreSQL $v"
     CASE_FAILED=0
     case_report "$BASE/run-$v.log"
+    [ "${CASE_FAILED:-0}" -eq 0 ] || ci_show_failures "$BASE/run-$v.log"
     [ "$CASE_FAILED" -eq 0 ] || vstatus=1
     # The merge gate: a required case that failed or did not run fails the job.
     ci_gate_evaluate pgsource "$BASE/run-$v.log" "$run_rc" || vstatus=1
