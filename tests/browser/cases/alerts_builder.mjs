@@ -398,9 +398,9 @@ export const cases = [
       t.assert(focused, "F8 moves the focus");
       await p.click(p.tid("alert-problems"));
       t.assert(await p.eval(`!!document.querySelector(".ab-flash")`), "the place flashes");
-      // AP-16: with prefers-reduced-motion the place keeps a mark (a static halo for the same time), it does not lose the animation.
+      // AP-16: with prefers-reduced-motion no animation runs (base.css), so the place keeps a static halo while it has the focus.
       await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-      t.assert((await p.eval(`getComputedStyle(document.querySelector(".ab-flash")).animationName`)) !== "none", "with prefers-reduced-motion the place still has a mark");
+      t.assert(await p.eval(`(() => { const e = document.activeElement; return e.classList.contains("ab-flash") && getComputedStyle(e).boxShadow !== "none"; })()`), "with prefers-reduced-motion the place that has the focus shows a halo");
       await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
       // An error: "<n> errors".
       await p.fill(p.tid("alert-every"), "8d");

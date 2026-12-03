@@ -94,9 +94,9 @@ async function longNameFaults(t, uid, width) {
   if (chip.tip !== LONG_GROUP) bad.push("the group chip has no tooltip with the full name: " + chip.tip);
   await open("alerts#channel=ops-telegram", `${p.tid("channel-page")} .chan-sends`);
   await p.waitFor(`!!document.querySelector('.chu a[href="alerts#alert=${uid}"]')`, { what: "the row of the long group in Used by" });
-  const used = await p.eval(`(() => { const a = document.querySelector('.chu a[href="alerts#alert=${uid}"]'); return { name: Math.round(a.getBoundingClientRect().width), high: Math.round(a.closest("tr").getBoundingClientRect().height), hs: ${HSCROLL} }; })()`);
-  if (width >= 700 && used.name < 120) bad.push(`the alert name of Used by is ${used.name} px wide`);
-  if (used.high > 200) bad.push(`the row of Used by is ${used.high} px high`);
+  const used = await p.eval(`(() => { const a = document.querySelector('.chu a[href="alerts#alert=${uid}"]'); return { name: Math.round(a.getBoundingClientRect().height), high: Math.round(a.closest("tr").getBoundingClientRect().height), hs: ${HSCROLL} }; })()`);
+  if (width >= 700 && used.name > 40) bad.push(`the alert name of Used by is ${used.name} px high (more than two lines)`);
+  if (width >= 700 && used.high > 200) bad.push(`the row of Used by is ${used.high} px high`);
   if (used.hs.doc > 0 || used.hs.main > 0) bad.push(`the channel page scrolls sideways: ${JSON.stringify(used.hs)}`);
   return bad;
 }

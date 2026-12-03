@@ -53,10 +53,9 @@ test("AP-12: alert-builder.css names the tokens --space-16, --space-20 and --spa
   assert.deepEqual(css.match(/(?<![\w.-])(?:16|20|24)px/g) || [], []);
 });
 
-test("AP-16: with prefers-reduced-motion the flash of a field keeps a static halo", () => {
+test("AP-16: with prefers-reduced-motion the field that a jump reached keeps a static halo while it has the focus", () => {
+  // base.css sets animation: none !important under prefers-reduced-motion, so the mark is not an animation.
   const css = noComments(text("css/alert-builder.css"));
-  const block = css.match(/@media \(prefers-reduced-motion: reduce\) \{([^}]*\{[^}]*\}[^}]*)\}/);
-  assert.ok(block && /\.ab-flash/.test(block[1]), "a block for .ab-flash under prefers-reduced-motion");
-  assert.doesNotMatch(block[1], /animation:\s*none/, "the flash keeps its mark");
-  assert.match(css, /@keyframes ab-flash-hold \{[^}]*box-shadow:[^}]*accent-tint/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ab-flash:focus \{ box-shadow: [^}]*accent-tint[^}]*\} \}/);
+  assert.match(noComments(text("css/base.css")), /prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation: none !important;/);
 });

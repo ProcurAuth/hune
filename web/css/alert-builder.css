@@ -122,9 +122,8 @@
 .ab-problem code { font-size: var(--fs-xs); }
 .ab-flash { animation: ab-flash 900ms var(--ease, ease-out) 1; }
 @keyframes ab-flash { from { box-shadow: 0 0 0 4px var(--accent-tint); } to { box-shadow: 0 0 0 4px transparent; } }
-/* With prefers-reduced-motion the halo stays still for the same time, then goes: the mark of the place does not depend on the motion. */
-@keyframes ab-flash-hold { from, 99% { box-shadow: 0 0 0 var(--space-4) var(--accent-tint); } to { box-shadow: 0 0 0 var(--space-4) transparent; } }
-@media (prefers-reduced-motion: reduce) { .ab-flash { animation-name: ab-flash-hold; } }
+/* base.css stops each animation with prefers-reduced-motion: the field that the jump reached keeps a static halo while it has the focus. */
+@media (prefers-reduced-motion: reduce) { .ab-flash:focus { box-shadow: 0 0 0 var(--space-4) var(--accent-tint); } }
 
 /* The inline questions (30a.1: no dialog). */
 .ab-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-left: 3px solid var(--warning); border-radius: var(--r-md); background: var(--warning-bg); font-size: var(--fs-sm); }
