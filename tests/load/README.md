@@ -107,9 +107,10 @@ scenario it makes a new database and starts a new `hune serve`. The state is on 
 | `series1000` | 1,000 | 1,000 | 100 | none |
 | `ref30` | 1,000 | 1,000 | 100 | none; `every` = `"30s"`, the reference load of 26.9 |
 
-`step` runs `step250`, `step500`, `step1000`, `burst` and `series100`. Each alert has `every` = `"1m"` (`"30s"` for `ref30`), one query of the
-format `time_series` on `analytics.alert_metric`, a Reduce, a Threshold and one escalation step with the two fake
-channels. The metric rows are the only data. The driver changes them with one insert for the burst.
+`step` runs `step250`, `step500`, `step1000`, `burst` and `series100`. Each alert has `every` = `"1m"` (`"30s"` for
+`ref30`). It has one query of the format `time_series` on `analytics.alert_metric`, a Reduce and a Threshold. It has one
+escalation step with the two fake channels. The metric rows are the only data. The driver changes them with one insert
+for the burst.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -136,8 +137,8 @@ How the driver measures each figure:
   the log of PostgreSQL. Hune has no metric for it.
 - The use of the pool is the count of the connections of PostgreSQL in the state `active`, with the application name
   of the pool. The lock session is not in the pool (26.10 rule 1).
-- The p95 of a panel query is the p95 of `dashboard.mjs`, with the same 52 viewers, in a run with no alert and in the
-  main run.
+- The p95 of a panel query comes from `dashboard.mjs`. The same 52 viewers run once with no alert and once in the main
+  run.
 - The memory trend is `VmRSS`, sampled each second. The growth is the change between the mean of the first minute and
   the mean of the last minute of the last 20 minutes.
 
