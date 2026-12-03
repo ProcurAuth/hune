@@ -2824,7 +2824,7 @@ Let A be `MAX_ALERTS` (22.22), S be `alerting.max_series` and E be `alerting.min
 
 3. At start, the leader computes the cap N of each rule: N = ceil(2 x W x `RETENTION_PERIOD` / B), with B the rows of one batch. One run of the task deletes the batches of a rule until a batch is not full, or until it did N batches.
 4. So one run of the task can delete two times the rows that one `RETENTION_PERIOD` adds. The cap N thus never lets a table grow. Example for the values, with the reference values S = 1000 and E = 30 s of 29.4: W = 1,000 x 1,000 / 30 rows each second. Then N = 2 x W x 60 / 1,000 = 4,000 batches. At the bounds of the keys (S = 10000, E = 1 s), W = 10,000,000 and N = 1,200,000.
-5. The rate of the PostgreSQL server is the real limit. AL-L02 measures it, and `hune_alert_retention_lag_seconds` shows a task that falls behind (26.20).
+5. The rate of the lock session is the real limit, because it writes all run state (26.10 rule 7). The measure of 32.13 gives 16,700 value rows each second with no skipped due time. At a load of 33,300 rows each second, the leader writes 23,300 rows each second and skips due times, and the lag goes to `every`. The leadership stays, because the queue holds at most `alerting.max_concurrent_evaluations` plus 3 transactions. A row of `hune_alert_values` takes about 190 bytes with its indexes. AL-L02 measures the rates, and `hune_alert_retention_lag_seconds` shows a task that falls behind (26.20).
 
 | Table | Bound of the rows |
 |---|---|
@@ -5931,10 +5931,11 @@ Each target is a file of `fuzz/fuzz_targets/` with a header that states its prop
 
 ### 32.13 Load test (AL-L)
 
-The load test runs by hand in the job `load`, before 1.0.0 and before each minor release. The project is `tests/load/alerting.yaml`, with the k6 image of 16.16.
+The load test runs by hand in the job `load`, before 1.0.0 and before each minor release. The command is `tests/load/run.sh alerting [SCENARIO...]`. The files are `tests/load/alerting.sh`, `alerting.mjs` and `alerting-config.mjs`, and `tests/load/README.md` describes them. The driver is Node, as the driver of 16.16, because k6 needs a download.
 
 - 1,000 alerts (`MAX_ALERTS`), each with one ClickHouse query of the format `time_series` with 10 series, a Reduce and a Threshold, and `every` = `"1m"`. 100 of them fire and notify the fake channels. The 52 viewers of 16.16 load the same instances in the same run.
-- The main run lasts 30 minutes. A step run uses 250, 500 and 1,000 alerts, then 1,000 alerts that fire at one time (T175), then 1,000 alerts with 100 series each. It finds the bound of the leader and of PostgreSQL.
+- The main run lasts 30 minutes after a warm-up of 3 minutes. A step run uses 250, 500 and 1,000 alerts, then 1,000 alerts that fire at one time (T175), then 1,000 alerts with 100 series each. It finds the bound of the leader and of PostgreSQL.
+- The scenarios `series1000` (1,000 series each) and `ref30` (1,000 series each and `every` = `"30s"`) add the reference load of 26.9. Each scenario starts a new database and a new server, with the PostgreSQL container and the ClickHouse container of the run.
 
 | Case | Check |
 |---|---|
@@ -5944,6 +5945,37 @@ The load test runs by hand in the job `load`, before 1.0.0 and before each minor
 | AL-L04 | The p95 of `GET /api/alerts` with `limit=500` is 500 ms or less for 1,000 alerts. |
 
 The criteria are provisional until a first run gives a baseline (33.10). The step run reports the bound that `MAX_ALERTS` needs (22.22).
+
+#### The first measure
+
+The measure of 2026-12-03 ran on one host. The host has an Intel Core Ultra 9 185H with 22 threads and 96 GB of memory, and it runs Debian 13 and Docker 29.9.3. The binary is the release build of the image `hune-builder`, at the commit `ad3138b9` of the branch `alert-load`. ClickHouse is 26.8.34.13 and PostgreSQL is 18.4, each in one container. The PostgreSQL data is on the NVMe disk, with `fsync` on, and its statement log was on. Hune had the log level `info`.
+
+Near the end of the main run, another job of the host raised the load average to 24. This job is a C++ build, and it is not part of the test. It was still active during `ref30`.
+
+| Scenario | Runs of the window | p95 of the lag | Skipped due times | Write of a run, p50 and p95 | Rows each second |
+|---|---|---|---|---|---|
+| `step250` | 1,250 of 1,250 | 0.95 s | 0 | 6 ms and 11 ms | 50 |
+| `step500` | 2,500 of 2,500 | 0.94 s | 0 | 5 ms and 10 ms | 100 |
+| `step1000` | 5,000 of 5,000 | 0.95 s | 0 | 5 ms and 10 ms | 200 |
+| `burst` (T175) | 5,000 of 5,000 | 0.96 s | 0 | 6 ms and 11 ms | 295 |
+| `series100` | 5,000 of 5,000 | 0.96 s | 0 | 7 ms and 11 ms | 1,700 |
+| `series1000` | 5,000 of 5,000 | 0.96 s | 0 | 25 ms and 39 ms | 16,700 |
+| `ref30`, load average 24 | 6,988 of 10,000 | 29 s | 968 of 5,988 gaps | 37 ms and 62 ms | 23,300 |
+
+The window is 300 s after a warm-up of 180 s. The lag has a floor: a run starts at the next tick, so its lag is between 0 and 1 s (`SCHEDULER_TICK`). The p95 of the table is the exact value from `hune_alert_run_log`. The bucket of the histogram of 26.20 gives "1 s or less" for each line above `ref30`. No scenario had a failed state write or a lost leadership.
+
+| Case | Result of the main run |
+|---|---|
+| AL-L01 | 30,000 runs of 30,000 expected in 30 minutes. The p95 of the lag is 0.95 s and the largest lag is 1.0 s. No due time is skipped in 29,000 gaps. The mean of `hune_alert_runs_in_flight` is 1.3 and the largest sample is 8, which is the key. |
+| AL-L02 | 200 rows each second in total, of which 167 value rows. 18 commits each second. The write of a run takes 5 ms (p50), 11 ms (p95) and 76 ms (largest). The pool of the routes had no active connection at any sample. |
+| AL-L03 | The p95 of a panel query is 6.8 ms with no alert and 15.6 ms with 1,000 alerts, with the 52 viewers and no error. The difference is 8.7 ms. The resident memory goes from 30 MiB at the start to 41 MiB after the first runs. In the last 20 minutes, it changes by -4.1 %, with a slope of -18 kB each minute. |
+| AL-L04 | The p95 of `GET /api/alerts?limit=500` is 56 ms for 1,000 alerts (558 KB), over 360 samples. |
+
+All criteria hold in the main run and in each scenario up to `series1000`. Hune has no metric for the write of a run and for the use of the pool of the state. The driver reads the write time from the statement log of PostgreSQL, and the pool from `pg_stat_activity` (`tests/load/README.md`). A step with 1,000 alerts that fire at one time (`burst`) opens the 1,000 incidents within one `every`. The dispatcher then sends about 7 messages each second to channels that answer at once. It starts a send for each free slot at each `DISPATCH_TICK`, so the 2,000 messages of this step need more than 4 minutes.
+
+The first run of this test used the code of 26.11 rule 3 before AL-P27. It started at most 8 runs each second: one run for each slot at each tick. With 500 alerts the p95 of the lag was 48 s. With 1,000 alerts it skipped half of the due times: 2,400 runs of 5,000. Rule 3 now starts the next alert in line when a run ends.
+
+The bound of one lock session: `series1000` shows 16,700 value rows each second with a write of 25 ms for each run of 1,000 series. `ref30` needs 33,300 rows each second. The leader reached 23,300 rows each second, with 8 slots full and a run that held its slot 0.34 s. Above this rate the runs skip due times, and the lag goes to `every`. The leadership stayed and no state write failed (26.9 rule 5).
 
 ### 32.14 The PostgreSQL failover with alerting on
 
@@ -6175,7 +6207,13 @@ Question: does `alerting.max_cells` bound the memory of a run well enough? Open,
 
 ### 33.10 The milestone, the CI job and the load criteria
 
-Question: which milestone of section 18 gives the alert module, and when does the merge gate run the job `alerting`? Open. The time of the job `alerting` and the figures of AL-L01 to AL-L04 have no measure (32.13, 32.18). Recommended: a milestone MAL after M7, with the job `alerting` in the gate from its exit. Run the step test of 32.13 one time, then fix the figures and `MAX_ALERTS` from the measure. Split the job when its first full run takes more than 3 minutes.
+Question: which milestone of section 18 gives the alert module, and when does the merge gate run the job `alerting`? Open. The time of the job `alerting` has no measure (32.18). The figures of AL-L01 to AL-L04 have a first measure (32.13, 2026-12-03). They hold at 1,000 alerts with `every` = `"1m"`, with up to 1,000 series each.
+
+Recommended: a milestone MAL after M7, with the job `alerting` in the gate from its exit. Keep `MAX_ALERTS` at 1,000, and keep the four figures. Split the job when its first full run takes more than 3 minutes.
+
+Question: which bound must the guidance of `alerting.max_series` give? Open. The reference keys of 29.4 give a load of 33,300 value rows each second for 1,000 alerts. On the host of 32.13, the lock session writes 23,300 rows each second at most, so the reference load skips due times.
+
+Recommended: write in 29.4 that A x S / E is 16,000 rows each second or less. This is about 30 % under the measured limit. For 1,000 alerts, S is then at most 16 times E in seconds. Measure again on the host of a deployment.
 
 ### 33.11 The disabled spans of the strip
 
