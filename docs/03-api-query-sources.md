@@ -7307,6 +7307,8 @@ The rules of R1. The reply is an array of names and values, in pairs. Hune reads
 
 The probe runs R0, then R1. The first failure gives the state and the reason, and the later check does not run.
 
+A probe that ends with the state `up` drops its result when a query got `source_unavailable` after the probe started. The state stays `down` until a probe that starts after the failure passes (RD11).
+
 A reply of INFO or of ACL GETUSER that Hune cannot read fails its check. So does an error reply, except the prefixes `LOADING`, `BUSY`, `MASTERDOWN` and `TRYAGAIN`, which give the state `down`. An error reply with a prefix of `source_misconfigured` in 8f.9 gives `misconfigured` with the reason of 8f.9. A failed login gives `misconfigured` before R0. The reason holds the check and the first rule that fails, for example `R1: +@all`. A rule of the account is not a secret.
 
 The advice checks never change the state. Each one that fails writes the log line `source.advice` one time for each change (14.7). The line holds the check and the first names.
