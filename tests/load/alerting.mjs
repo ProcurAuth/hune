@@ -9,6 +9,7 @@
 //   burst      1,000 alerts that are all OK, then one insert makes all of them breach (T175).
 //   series100  1,000 alerts with 100 series each, 100 of them firing.
 //   series1000 1,000 alerts with 1,000 series each (`alerting.max_series` of the reference), 100 of them firing. It finds the bound of one lock session.
+//   ref30      the same alerts with `every` = `"30s"`: the reference load of 26.9 (A = 1,000, S = 1,000, E = 30 s, so 33,333 value rows each second).
 // Each alert has one query of the format `time_series` on the ClickHouse table `analytics.alert_metric`, a Reduce (`last`) and a Threshold
 // (`above 55`), `every` = `"1m"`, and one escalation step with the two fake channels.
 //
@@ -34,9 +35,9 @@ const SCENARIOS = {
   burst: { alerts: 1000, series: 10, fire: 0, viewers: false, flip: true },
   series100: { alerts: 1000, series: 100, fire: 100, viewers: false },
   series1000: { alerts: 1000, series: 1000, fire: 100, viewers: false },
+  ref30: { alerts: 1000, series: 1000, fire: 100, viewers: false, every: 30 },
 };
 const MAX_CONCURRENT_EVALUATIONS = 8; // the key in the configuration of alerting-config.mjs
-const EVERY_S = 60;
 const LIMITS = { lagP95S: 5, writeP95S: 1, panelOverheadMs: 50, memGrowthPct: 5, listP95Ms: 500 };
 
 const OPTIONS = ["scenario", "hune", "ops", "clickhouse", "ch-admin-user", "ch-admin-password", "ch-password-file", "pid", "pg-container", "database", "fake-port", "out", "duration", "warmup", "noalert", "viewers", "refresh", "pg-log"];
@@ -63,6 +64,7 @@ if (!scenario) {
   console.error(`alerting.mjs: unknown scenario ${opt.scenario}`);
   process.exit(2);
 }
+const EVERY_S = scenario.every ?? 60;
 const steadyS = Number(opt.duration);
 const warmupS = Number(opt.warmup);
 const noalertS = Number(opt.noalert);
@@ -212,7 +214,7 @@ function alertDoc(i) {
     title: `Load alert ${i}`,
     enabled: true,
     unit: "none",
-    every: "1m",
+    every: EVERY_S === 60 ? "1m" : `${EVERY_S}s`,
     queries: [{ ref: "A", source: "prod", format: "time_series", sql: [sql], time_from: "now-5m", min_interval: null, max_data_points: 10000 }],
     expressions: [
       { ref: "B", kind: "reduce", input: "A", function: "last", mode: "drop_non_numeric" },

@@ -105,8 +105,9 @@ scenario it makes a new database and starts a new `hune serve`. The state is on 
 | `burst` | 1,000 | 10 | 0, then all at one time (T175) | none |
 | `series100` | 1,000 | 100 | 100 | none |
 | `series1000` | 1,000 | 1,000 | 100 | none |
+| `ref30` | 1,000 | 1,000 | 100 | none; `every` = `"30s"`, the reference load of 26.9 |
 
-`step` runs `step250`, `step500`, `step1000`, `burst` and `series100`. Each alert has `every` = `"1m"`, one query of the
+`step` runs `step250`, `step500`, `step1000`, `burst` and `series100`. Each alert has `every` = `"1m"` (`"30s"` for `ref30`), one query of the
 format `time_series` on `analytics.alert_metric`, a Reduce, a Threshold and one escalation step with the two fake
 channels. The metric rows are the only data. The driver changes them with one insert for the burst.
 

@@ -5681,7 +5681,7 @@ The rules of 16.1 apply to each test of this section. These rules apply too:
 | Access | AL-X | Each question of 27.8, the display filter and the mode `open` (32.10) | `tests/compose/api.yaml`, with `fake-pdp` | `api` |
 | Configuration | AL-K | The keys, the contradictions and the warnings of section 29 (32.11) | builder container and the binary | `rust`; AL-K10 in `api` |
 | Fuzz | AL-F | Five targets of `fuzz/` (32.12) | `fuzz/` | `nightly` with `--local` (16.16) |
-| Load | AL-L | 1,000 alerts beside the viewers of 16.16 (32.13) | `tests/load/alerting.yaml` | `load`, by hand |
+| Load | AL-L | 1,000 alerts beside the viewers of 16.16 (32.13) | `tests/load/alerting.sh` | `load`, by hand |
 | PostgreSQL failover | FA1 to FA6 | The test of 16.11 with alerting on (32.14) | `tests/failover/compose.yaml` | `failover` |
 | Front-end units | FE-203 to FE-209 | The pure functions of `web/js/alert/` (32.15) | browser test image | `frontend` |
 | Browser | B700 to B794 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |

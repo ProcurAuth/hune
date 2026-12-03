@@ -5,7 +5,7 @@
 # release binary of Hune and the driver `alerting.mjs`. It stops the server and removes both containers on every path.
 #
 # Use: tests/load/run.sh alerting [SCENARIO...]     (or tests/load/alerting.sh [SCENARIO...])
-#   SCENARIO is `main` (default), `step250`, `step500`, `step1000`, `burst`, `series100`, `series1000` or `step` (the five before the last).
+#   SCENARIO is `main` (default), `step250`, `step500`, `step1000`, `burst`, `series100`, `series1000`, `ref30` or `step` (the five before the last).
 #   Each scenario gets a new database and a new server process.
 # Environment (all optional):
 #   DURATION=1800    steady state of `main`, in seconds (AL-L03 reads its last 20 minutes: use 1800 or more)
@@ -55,7 +55,7 @@ scenarios=
 for s in "$@"; do
     case $s in
     step) scenarios="$scenarios step250 step500 step1000 burst series100" ;;
-    main | step250 | step500 | step1000 | burst | series100 | series1000) scenarios="$scenarios $s" ;;
+    main | step250 | step500 | step1000 | burst | series100 | series1000 | ref30) scenarios="$scenarios $s" ;;
     *)
         echo "unknown scenario: $s" >&2
         exit 2
