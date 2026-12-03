@@ -189,13 +189,16 @@ function startFake(port) {
 
 const metricName = (i) => `a${i}`;
 
-/** The value of the series k of the alert i: an alert that fires has the series from 6 up above the threshold 55 (S = 10: 4 series). */
-const valueOf = (firing, k) => k + (firing ? 50 : 0);
+/**
+ * The value of the series k of S: from 0 to 10 for an alert that does not fire, so no series passes the threshold 55. An alert that fires has
+ * 50 more, so the upper half of its series is above the threshold (S = 10: the series 6 to 9).
+ */
+const valueOf = (firing, k, series) => (k * 10) / series + (firing ? 50 : 0);
 
 async function insertValues(alerts, series, fireOf) {
   const rows = [];
   for (let i = 0; i < alerts; i += 1) {
-    for (let k = 0; k < series; k += 1) rows.push(JSON.stringify({ name: metricName(i), host: `h${String(k).padStart(3, "0")}`, value: valueOf(fireOf(i), k) }));
+    for (let k = 0; k < series; k += 1) rows.push(JSON.stringify({ name: metricName(i), host: `h${String(k).padStart(3, "0")}`, value: valueOf(fireOf(i), k, series) }));
   }
   await ch("INSERT INTO analytics.alert_metric (name, host, value) FORMAT JSONEachRow", rows.join("\n") + "\n");
   return rows.length;
@@ -615,7 +618,7 @@ async function main() {
 
   const diskKb = psql("SELECT pg_database_size(current_database()) / 1024");
   const loadAfter = readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 3).join(" ");
-  const tablesSize = psql("SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE relname LIKE 'hune_alert%' ORDER BY relname").split("\n").map((l) => l.split("|"));
+  const tablesSize = psql("SELECT relname, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', schemaname, relname), false, true, '')))[1]::text FROM pg_stat_user_tables WHERE relname LIKE 'hune_alert%' ORDER BY relname").split("\n").map((l) => l.split("|"));
 
   const criteria = {
     "AL-L01 lag p95": lag.p <= LIMITS.lagP95S,

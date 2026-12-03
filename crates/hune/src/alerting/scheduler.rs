@@ -325,7 +325,8 @@ impl Scheduler {
         let now = self.shared.clock.wall();
         let mut waiting = std::mem::take(&mut self.waiting).into_iter();
         for w in waiting.by_ref() {
-            let Some(entry) = hune_store::Uid::parse(&w.uid).ok().and_then(|uid| self.shared.catalog.alert(&uid)) else {
+            let Some(entry) = hune_store::Uid::parse(&w.uid).ok().and_then(|uid| self.shared.catalog.alert(&uid))
+            else {
                 continue;
             };
             let Some((current, doc)) = valid(&entry) else { continue };
