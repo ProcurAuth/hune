@@ -616,13 +616,13 @@ async fn m1_alerts_with_many_series_keep_the_ticks_of_the_leader_under_leader_st
     leader.abort();
 }
 
-/// L13: the load test of 32.13 found that the leader starts at most `alerting.max_concurrent_evaluations` runs each
-/// `SCHEDULER_TICK`. A run takes a few milliseconds, so the slots stood free until the next tick: with the default of 8
-/// slots and a tick of 1 s, no more than 8 runs each second, against the 16.7 runs each second that 1,000 alerts with
-/// `every` = `1m` need. The leader now starts a waiting alert when a run ends (26.11 rule 3).
+/// AL-P27, found by the load test of 32.13. The leader started at most `alerting.max_concurrent_evaluations` runs at
+/// each `SCHEDULER_TICK`. A run takes a few milliseconds, so the slots stood free until the next tick. With the
+/// default of 8 slots and a tick of 1 s, that gives 8 runs each second. 1,000 alerts with `every` = `1m` need 17.
+/// Now the leader starts an alert in line when a run ends (26.11 rule 3).
 ///
-/// Here 2 slots, a tick of 2 s and 12 alerts that are due at once: at one start for each tick, the 12 first runs need
-/// 12 s. When a run ends, they need less than 2 s.
+/// Here there are 2 slots, a tick of 2 s and 12 alerts that are due at once. With one start for each slot at each
+/// tick, the 12 first runs need 12 s. Now they need less than 2 s.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
 async fn l4_a_run_that_ends_starts_an_alert_that_waits_for_a_slot_before_the_next_tick() {

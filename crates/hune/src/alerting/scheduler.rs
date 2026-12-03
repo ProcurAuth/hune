@@ -66,8 +66,8 @@ struct Entry {
     fault_written: Option<(Etag, &'static str)>,
 }
 
-/// An alert that was due at a tick and found no free slot (26.11 rule 3). The scheduler starts it when a run ends,
-/// without a wait for the next tick, if its entry has not changed since.
+/// An alert that was due at a tick and had no free slot (26.11 rule 3). The scheduler starts it when a run ends,
+/// if its entry has not changed since. It does not wait for the next tick.
 #[derive(Debug)]
 struct Waiting {
     /// The due time of the run row, or `None` for an alert that is due at once.
@@ -289,7 +289,7 @@ impl Scheduler {
             };
             self.start_run(uid, doc.clone(), scheduled, permit);
         }
-        // The alerts that found no slot wait for the end of a run (see `next_end`), and not for the next tick.
+        // The alerts that have no slot wait for the end of a run (see `next_end`). They do not wait for the next tick.
         for (scheduled, uid) in due {
             if let Some((current, _)) = catalog.get(&uid).and_then(|e| valid(e)) {
                 self.waiting.push(Waiting { scheduled, uid, etag: current.etag });
@@ -303,10 +303,10 @@ impl Scheduler {
         !self.runs.is_empty()
     }
 
-    /// Waits for the end of one run task, takes its result, and starts the alerts that wait for a slot. A run takes a few
-    /// milliseconds, and the tick comes each `SCHEDULER_TICK`: with no start between two ticks, the leader could start at
-    /// most `alerting.max_concurrent_evaluations` runs each tick, whatever the time of a run. Cancel safe: the wait is
-    /// the only point where the future yields.
+    /// Waits for the end of one run task and takes its result. Then it starts the alerts that wait for a slot. A run
+    /// takes a few milliseconds. Without this start, the leader starts at most `alerting.max_concurrent_evaluations`
+    /// runs at each tick, whatever the time of a run. The wait is the only point where this function yields, so a drop
+    /// of the future loses no result.
     pub async fn next_end(&mut self) -> Result<(), Lost> {
         if let Some(done) = self.runs.join_next_with_id().await {
             self.finished(done)?;
@@ -315,8 +315,8 @@ impl Scheduler {
         Ok(())
     }
 
-    /// Starts the alerts of `waiting` while a slot is free, in the order of the tick. An alert whose entry changed since
-    /// the tick is left to the next tick, which takes the decision of 26.11 rule 3 on the current catalog.
+    /// Starts the alerts of `waiting` while a slot is free, in the order of the tick. An alert whose entry changed
+    /// since the tick is left to the next tick. The next tick decides again, on the current catalog.
     fn start_waiting(&mut self) {
         if self.shared.state.stopping() {
             self.waiting.clear();
@@ -330,7 +330,7 @@ impl Scheduler {
                 continue;
             };
             let Some((current, doc)) = valid(&entry) else { continue };
-            // The same test as the tick: the entry has not changed, and it is still due.
+            // The same test as the tick: the entry is the same, and it is still due.
             let still_due = self.entries.get(&w.uid).is_some_and(|e| {
                 let at_once = e.run_etag != Some(current.etag) || e.next_run_at.is_none();
                 let scheduled = if at_once { None } else { e.next_run_at };

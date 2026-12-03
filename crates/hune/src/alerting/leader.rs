@@ -457,7 +457,7 @@ async fn scheduler_loop(
     let mut every = tokio::time::interval(shared.timing.scheduler_tick);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        // The end of a run starts an alert that waits for a slot (26.11 rule 3): the tick alone would start at most
+        // The end of a run starts an alert that waits for a slot (26.11 rule 3). The tick alone starts at most
         // `alerting.max_concurrent_evaluations` runs each `SCHEDULER_TICK`, and AL-L01 needs more.
         tokio::select! {
             _ = every.tick() => {}
