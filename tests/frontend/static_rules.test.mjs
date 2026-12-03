@@ -164,9 +164,9 @@ test("no module of the dashboard page imports a module of alert/: main.js loads 
   }
 });
 
-test("the alert pages: alert/page.js and its static closure, with the chart engine, stay under 1,000 KB, and the editor modules load with import() only (30a.20, 32.15 rules 2 and 3)", () => {
-  // Only the static imports count, as in the test of main.js and dashboard.js. The closure is 598,565 bytes (38 files), the chart engine
-  // and the functions of FE-209 included. The limit of 30a.20 holds until the feature is complete; the limit is then the measure plus 4 KiB.
+test("the alert pages: alert/page.js and its static closure, with the chart engine, stay under 591 KB, and the editor modules load with import() only (30a.20, 32.15 rules 2 and 3)", () => {
+  // Only the static imports count, as in the test of main.js and dashboard.js. The closure is 600,310 bytes (38 files), the chart engine
+  // and the functions of FE-209 included. The feature is complete, so the limit of 30a.20 is the measure plus 4 KiB, rounded up to a whole KiB: 591 KB (605,184 bytes).
   const seen = new Map();
   const visit = (file) => {
     if (seen.has(file)) return;
@@ -177,7 +177,7 @@ test("the alert pages: alert/page.js and its static closure, with the chart engi
   };
   visit(join(WEB, "js/alert/page.js"));
   const total = [...seen.values()].reduce((a, b) => a + b, 0);
-  assert.ok(total < 1000 * 1024, `${total} bytes`);
+  assert.ok(total < 591 * 1024, `${total} bytes`);
   const loaded = [...seen.keys()].map((f) => relative(join(WEB, "js"), f));
   for (const engine of ["panels/timeseries.js", "vendor/chdash/app_chart_core.js"]) assert.ok(loaded.includes(engine), `${engine} is not in the closure`);
   assert.ok(!loaded.some((f) => f.startsWith("editor/")), "an editor module is in the static closure of the alert pages");

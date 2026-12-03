@@ -5291,7 +5291,7 @@ The flags of each list item (27.14) decide which controls show. The server check
 - An element whose tooltip holds data takes the focus, or its accessible name holds the tooltip text. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The lane and the strip take the arrow keys, from one bar or segment to the next.
 - After a draw, the focus goes back to the same control. After an add, it goes to the first control of the new item: Source, the select of the kind, Severity, After, or the select "Add a channel…". After a removal, it goes to the "Add" button of the same kind, or to the select of the step for a channel.
 - The notices, the problem lists and the result of the Dry run use `aria-live="polite"`.
-- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 1,000 KB at most until the feature is complete. The limit is then the measure plus 4 KiB. The editor modules are not in the measure.
+- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 591 KB at most (605,184 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
 - The root row "Alerts" of the selector of the dashboards (9.6) is code of the dashboard page. Its bytes count in the measure of that page, and a reviewed change raises its limit (9.30).
 - A chart draws when its card comes within one window height. The charts in view share one y gutter, the widest tick label, as `axis_width` (9.24). The page of 16 alerts in 4 groups draws in 300 ms or less after the list answer.
 - The page sends at most 4 reads of values, runs or folder values at a time (30.14). After `503 server_busy`, it waits for `Retry-After` and sends the read one more time.
@@ -6006,7 +6006,7 @@ The job `frontend` runs these tests with `node --test tests/frontend/` (16.10a).
 
 1. Each exported function of `alert/model.js` has one vector file. The test `alert_model_coverage.test.mjs` fails when a function has no file.
 2. The test `static_rules.test.mjs` gets two rules. No module of the dashboard page imports a module of `alert/`, and the workspace loads the editor modules with `import()` only (30a.1 rule 4).
-3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 1,000 KB at most until the feature is complete (30a.20). The editor modules are not in the measure.
+3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 591 KB at most (30a.20). The editor modules are not in the measure.
 4. The tests of the panel editor run with `editor/query_area.js` and keep their texts and hooks (10.3, 30a.1 rule 2).
 
 ### 32.16 Browser tests of the alert pages
