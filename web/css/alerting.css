@@ -9,7 +9,6 @@
 /* A note at the right end of the title bar of a panel. */
 .card__head-note { min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); text-overflow: ellipsis; white-space: nowrap; }
 .panel__head > .icon { flex: none; margin-right: var(--space-8); color: var(--muted); }
-.card__body--flush { padding: 0; }
 .card__body--stack { display: flex; flex-direction: column; gap: var(--space-12); }
 
 /* The state of an alert: a badge of components.css, with its dot. */
@@ -33,15 +32,7 @@
 .legend-row .chartCore__legendItem i.lg { height: var(--space-8); border-radius: var(--space-2); }
 .legend-row__states { display: inline-flex; flex-wrap: wrap; gap: var(--space-4) 0; margin-left: auto; }
 
-/* A key and value list. */
-.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-12); margin: 0; font-size: var(--fs-sm); }
-.kv dt { color: var(--muted); }
-.kv dd { margin: 0; overflow-wrap: anywhere; }
 .muted-note { color: var(--muted); font-size: var(--fs-sm); }
-
-/* The switch of the field Enabled. */
-.switch-row { display: flex; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
-.switch-row .toggle:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
 /* The selector of the header (switcher.js, base.css .location): a state dot in place of the icon, and a search field on top of its joined menu.
    The field stays in place; the tree under it scrolls. */
@@ -50,7 +41,6 @@
 .swmenu__search { position: relative; flex: none; padding: var(--space-4); border-bottom: 1px solid var(--border); }
 .swmenu__search > .icon { position: absolute; top: 50%; left: var(--space-12); transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .swmenu__q { width: 100%; padding-left: calc(var(--space-12) + var(--icon-md)); }
-.swmenu__list { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: var(--space-4); }
 /* The h1 of each page names it for assistive technology. When the selector of the header is hidden or cuts the name (syncPlace in alerting.js:
    body.no-place), the h1 shows the name on the screen, over the title row. */
 .page-name { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -107,7 +97,6 @@
 .acard { container-type: inline-size; }
 .acard[data-state="firing"] { border-color: color-mix(in srgb, var(--viz-red) 45%, var(--border)); }
 .acard__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--panel-head-h) auto; grid-template-areas: "name acts" "sub ch"; align-items: center; gap: 0 var(--space-8); padding: 0 var(--space-8) var(--space-8) var(--space-12); }
-.acard__head > .acard__chans { grid-area: ch; align-self: start; justify-content: flex-end; max-width: calc(var(--space-80) * 2); padding-top: var(--space-2); }
 .acard__ser { flex: none; color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
 .acard__ser--sub { display: none; }
 .acard__more { margin: var(--space-2) 0 0; padding-left: var(--pl, 0); color: var(--muted); font-size: var(--fs-xs); }
@@ -136,7 +125,6 @@
 /* The global card of a group: the name with its counts and its actions, the controls (Silence, Disable, channels), the legend, the merged chart. */
 .gcard { display: grid; grid-template-columns: calc(var(--space-80) * 7 + var(--space-40)) minmax(0, 1fr); align-items: stretch; column-gap: var(--space-12); padding: 0 var(--panel-pad) var(--panel-pad) var(--space-12); }
 .gcard .achart { height: calc(var(--space-80) * 2 + var(--space-40)); }
-.gcard__title { display: flex; }
 /* The name of the group and its chevron are one button: a click opens or closes the alerts of the group. */
 .gcard__toggle { display: inline-flex; align-items: center; gap: var(--space-4); min-width: 0; margin-left: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-6) var(--space-2) var(--space-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; cursor: pointer; }
 .gcard__toggle > .icon { flex: none; color: var(--muted); }
@@ -180,11 +168,9 @@
 .gcard__legend .badge { justify-self: start; }
 .gcard__legend .gcard__legend-head { min-height: var(--space-20); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .lastf { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lastf--now { color: var(--text); font-weight: var(--fw-semibold); }
 /* The actions of the group are on its card, at the end of the title line (no menu with three dots). Delete asks in place: Confirm delete or Cancel.
    Rename makes the name an input in place. */
 .gcard__acts { display: inline-flex; align-items: center; gap: var(--space-4); margin-left: auto; }
-.gcard__del:hover { color: var(--danger); }
 .gcard__rename { flex: 0 1 calc(var(--space-80) * 3); min-width: 0; min-height: var(--control-h-sm); height: var(--control-h-sm); }
 
 /* The bars under a chart: the state of each alert over the period, on the axis of the plot (data-plot of the engine). Hune has no part for
@@ -213,13 +199,6 @@
 .gfact--bad dd:not(.ws-fact__s) { color: var(--danger); }
 
 /* A code area (the JSON view, the block of a channel): the JSON area of Hune (editor.css) with the height of the text. --rows is the number of lines. */
-.alerts-code { height: calc((min(var(--rows), 44) + 1) * var(--json-row) + 2 * var(--space-8) + var(--space-12)); }
-.alerts-code:has(.jarea__input:focus) { border-color: var(--accent-fill); outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
-.alerts-code--ro { height: calc(var(--rows) * var(--json-row) + 2 * var(--space-8) + var(--space-2)); }
-.alerts-code--ro .jarea__hl { overflow-x: auto; pointer-events: auto; user-select: text; }
-.jt-cmt { color: var(--sql-comment); }
-.jt-id { color: var(--text); }
-
 /* The workspace of one alert, in the page in place of the groups. The title row and the form of a silence stay at the top while the
    page scrolls. The chart takes the whole width; under it the tabs Builder and History. */
 .ws { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
@@ -241,13 +220,10 @@
 @media (max-width: 1100px) { .ws__cols { grid-template-columns: minmax(0, 1fr); } }
 /* A phone: the title row wraps on several lines, so it scrolls with the page. */
 @media (max-width: 699px) { .ws__top { position: static; } }
-.ws__main, .ws__side { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
 .ws-card > .panel__head { gap: var(--space-8); }
 /* A table in a card scrolls across when the card is narrower than it; a cell breaks between words, never inside one. */
 .tbl-x { min-width: 0; overflow-x: auto; }
 .ws-table td { overflow-wrap: break-word; }
-.ws-table__act { text-align: right; }
-
 /* The inline form of a silence (30.16), in the flow of the page: under the title row of the workspace, under the head of an alert card,
    under the controls of a group card. The fields wrap on a narrow card. */
 .sil-host:empty { display: none; }
@@ -268,8 +244,7 @@
 .badge--unknown, .badge.state--unknown { border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); }
 .ro-badge { gap: var(--space-4); }
 .ro-badge .icon { color: var(--muted); }
-.amark { display: inline-grid; place-items: center; justify-self: center; width: var(--space-24); height: var(--space-24); border-radius: var(--r-sm); color: var(--muted); }
-.arow__bad { color: var(--info); }
+.amark { display: inline-grid; place-items: center; justify-self: center; width: var(--space-24); min-width: var(--space-24); height: var(--space-24); border-radius: var(--r-sm); color: var(--muted); }
 .viewer-note { margin: 0; }
 
 /* The banner: alerting does not run. It stays above a workspace, and the title row of the workspace sticks under it. */
@@ -405,15 +380,9 @@
 .chan-names { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .chan-names span { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--text); }
 
-.table tbody tr.is-flash td { background: var(--selected-bg); }
-
 /* ---------- The channel pages: Settings (#channels) and #channel=<name> ---------- */
 /* A name of notify that hune.hcl does not have: a dashed mark with a warning. */
 .chan--gone { border-style: dashed; border-color: var(--warning); color: var(--warning); background: transparent; }
-/* The quiet line under a title row: what a check is and when the page made it. */
-.ch-note { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
-.ch-note > .icon { margin-right: var(--space-4); vertical-align: -2px; }
-.ch-note b { color: var(--text); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .ch-cov { margin: 0; }
 .ch-cov a, .chw a { color: inherit; }
 /* The list of the channels (a table, role table): one row for each channel. The column of the buttons has a fixed width, so the head and each row
@@ -432,7 +401,6 @@
 .chl__sub { color: var(--muted); font-size: var(--fs-xs); }
 .chl__ok { color: var(--success); }
 .chl__bad { color: var(--danger); font-weight: var(--fw-medium); }
-.chl__warn { color: var(--warning); }
 .chl__acts { display: flex; justify-content: flex-end; gap: var(--space-6); }
 @container (max-width: 1140px) {
   .chl__head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -476,10 +444,6 @@
 .chw__i { align-items: flex-start; }
 .chw__i > .icon { flex: none; }
 /* The page of one channel. */
-.ch-type { gap: var(--space-4); }
-.ch-kv { grid-template-columns: calc(var(--space-80) + var(--space-40)) minmax(0, 1fr); row-gap: var(--space-6); }
-.ch-sub { display: block; color: var(--muted); font-size: var(--fs-xs); }
-.ch-bad { color: var(--danger); }
 .ch-warn { color: var(--warning); }
 .ws-table tr.is-on td { background: var(--selected-bg); }
 /* Used by: the groups and the alerts that notify the channel, with the other channels of each alert. */
@@ -493,8 +457,6 @@
 
 /* ---------- The workspace of an alert: the lane of the runs, the tabs Builder and History, the builder and the JSON view ---------- */
 
-/* The host of the tooltip of the lane: a .panel__plot for the look of the tooltip of a chart panel, with no box of its own. */
-.ctip-host { display: contents; }
 /* The lane of the runs under the strip of the states: one bar for each run on the axis of the plot (the height is the duration). A run in
    error is blue with a dot; a slow run is yellow with a cap; the last run has an outline. */
 .aruns { position: relative; height: calc(var(--space-24) + var(--space-2)); margin-top: var(--space-4); padding-left: var(--pl, 0); width: calc(var(--pl, 0px) + var(--pw, 100%)); max-width: 100%; box-sizing: border-box; }
@@ -516,167 +478,19 @@
 .ws-tab[disabled] { opacity: 0.5; cursor: not-allowed; }
 .ws-tp { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
 
-/* Tab Builder: at the left (about 70 %) the toolbar and the query area (the queries, the expressions) or the JSON area; at the right (about 30 %)
-   the actions (the problems, the Dry run, Save) and the options pane of the panel editor (.ogroup: Alert, Evaluation, Failures, Notify). The
-   result of the Dry run is under the two columns. A narrow page stacks them in this order. */
-.ws-script { display: grid; grid-template-columns: minmax(0, 70fr) minmax(0, 30fr); align-items: start; gap: var(--space-12); }
-.ws-left, .ws-side { display: flex; flex-direction: column; gap: var(--space-10); min-width: 0; }
-/* A narrow page: one column; the actions come first (Save stays near the top), then the query area, then the options pane. */
-@media (max-width: 1100px) {
-  .ws-script { grid-template-columns: minmax(0, 1fr); }
-  .ws-side { display: contents; }
-  .ws-side > .ws-acts { order: -1; }
-  .ws-side > .bopts { order: 1; }
-}
-.ws-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--panel-head-h); }
-.ws-acts__info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-8); min-width: 0; }
-.ws-acts__btns { display: flex; align-items: center; gap: var(--space-6); margin-left: auto; }
-/* A field with no value: the words Required under it, and a dashed edge in the colour of a warning (the words carry the state). */
-.field__req { color: var(--warning); }
-.ws-tp [data-required="true"].input, .ws-tp .seg[data-required="true"], .ws-tp .chan-chips[data-required="true"] { border-style: dashed; border-color: var(--warning); }
-.ws-tp .chan-chips[data-required="true"] { padding: var(--space-4); border: 1px dashed var(--warning); border-radius: var(--r-md); }
-.chan-chips { display: flex; flex-wrap: wrap; gap: var(--space-6); }
-.chan-chip { display: inline-flex; align-items: center; gap: var(--space-6); height: var(--control-h); padding: 0 var(--space-10) 0 var(--space-8); border: 1px solid var(--button-border); border-radius: var(--r-pill); background: var(--button-bg); font-size: var(--fs-sm); cursor: pointer; }
-.chan-chip:hover { border-color: var(--button-border-hover); }
-.chan-chip:has(input:checked) { border-color: var(--selected-edge); background: var(--selected-bg); }
-.chan-chip:has(input:focus-visible) { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
-.chan-chip--gone { border-style: dashed; border-color: var(--warning); }
-.chan-chip .chan { width: var(--space-20); height: var(--space-20); }
-.chan-chip__t { font-family: var(--font-mono); font-size: var(--fs-xs); }
-.chan-chip__bad { display: inline-flex; color: var(--warning); }
-
-/* The query area: a section title, a card for each query and each expression (a panel with the chip of its ref in the title bar), the row of
-   the settings (.qbar of the panel editor) and the SQL area (.sql). */
-.bsec { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; padding: 0; }
-.bsec__head { display: flex; align-items: baseline; gap: var(--space-8); }
-.bsec__title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
-.bsec__none { margin: 0; }
-.bq__head { flex-wrap: wrap; gap: var(--space-4) var(--space-8); height: auto; min-height: var(--panel-head-h); padding-block: var(--space-4); padding-right: var(--space-8); }
-/* The buttons of a chip: 24 px high at least (the chip of the panel editor has 22 px buttons). */
-.bq__head .qchip button { min-height: var(--space-24); }
-.bq__head .qchip > .qchip__name { display: inline-flex; align-items: center; min-width: var(--control-h-sm); min-height: calc(var(--control-h-sm) - 2px); padding: 0 var(--space-8); font-size: var(--fs-sm); }
-.bq__what { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.bq__body { display: flex; flex-direction: column; gap: var(--space-8); }
-.bq__text .sql { height: calc((min(var(--rows), 16) + 1) * var(--space-20) + var(--space-8)); }
-.bx__kind { flex: 0 0 auto; }
-.bx__kind .input { min-height: var(--control-h-sm); height: var(--control-h-sm); }
-.bx__refs { margin: 0; font-size: var(--fs-xs); }
-.bx__refs code { font-size: inherit; }
-.qbar__item--op { flex: 0 0 auto; }
-.qbar__item--grow .bx__math { width: 100%; }
-/* The radio of the condition: a check of Hune with a radio; one that cannot be the condition is not active and says why in its tooltip. */
-.bcond { min-height: var(--space-24); font-size: var(--fs-sm); white-space: nowrap; }
-.bcond--off { color: var(--muted); cursor: not-allowed; }
-.bcond input:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 /* The problems of a card: one line each, under its row (the words, the code and the pointer). */
-.bdiag { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
-.bdiag:empty { display: none; }
-.bdiag__i { display: flex; align-items: flex-start; gap: var(--space-6); color: var(--danger); }
-.bdiag__i > .icon { flex: none; margin-top: var(--space-2); }
-.bdiag__i > span { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-.bdiag__i--req { color: var(--warning); }
-.bdiag__code, .bdiag__ptr { color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.bdiag__code { color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .field-error .bdiag__code { margin-left: var(--space-4); }
-/* The options pane (editor.css .ogroup), in a panel. The labels of its fields are the labels of the panel editor. */
-.bopts { overflow: hidden; }
-.bopts .field__label { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.bopts .ogroup__body { padding-block: var(--space-8) var(--space-12); }
-.bopts__grid { grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-80) * 2 + var(--space-20)), 1fr)); align-items: start; }
-.bopts__wide { grid-column: 1 / -1; }
-.bopts .input { width: 100%; }
-.bopts .field-error { margin: 0; }
 .ogroup__head .badge { margin-left: auto; }
-.bdur { display: flex; align-items: center; gap: var(--space-8); }
-.bdur .seg { flex: none; }
-.bdur__in { flex: 1 1 auto; min-width: 0; }
-.bfails { grid-template-columns: auto minmax(0, 1fr); margin-top: var(--space-8); font-size: var(--fs-xs); }
-/* The result of the Dry run, under the builder: the class and the state, the condition per series, a table for each ref. */
-.bdry__sum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-10); font-size: var(--fs-sm); }
-.bdry__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-80) * 4), 1fr)); gap: var(--space-12); align-items: start; }
-.bdry__ref { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.bdry__ref .res-sub { overflow-wrap: anywhere; }
-.bdry__ref--cond { max-width: calc(var(--space-80) * 8); }
-.bdry .callout { margin: 0; }
 /* The message of an incident: the fixed text that the channels get. */
 .bmsg { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8) var(--space-12) var(--space-12); border-top: 1px solid var(--border); }
 .bmsg__t { margin: 0; padding: var(--space-8) var(--space-10); overflow-x: auto; border-radius: var(--r-md); background: var(--editor-solid-bg); font-family: var(--font-mono); font-size: var(--fs-sm); line-height: var(--lh-code); white-space: pre-wrap; overflow-wrap: anywhere; }
-.inc-what code { font-size: var(--fs-xs); }
-.inc-what code + code { margin-left: var(--space-4); }
-/* The JSON view: the JSON area of the panel editor (editor.css .jarea) with the height of the text. */
-.bjson { padding: 0; }
 /* The key under the chart: a series in breach says so in words; the line of the limit is the dashed line of the chart. */
 .lg-breach { color: var(--danger); font-weight: var(--fw-semibold); }
 .legend-row .chartCore__legendItem i.lg-limit { height: 0; border-top: 2px dashed var(--viz-red); background: none; }
 .legend-row { padding-left: var(--pl, 0); }
 
-/* The toolbar on top of the builder (32 px at least, no fill, no rule): the versions at the left, the switch of the JSON view at the right. The
-   tooltip of Save has several lines (the problems, the rights of the save). */
-.ed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-8); min-height: var(--panel-head-h); }
-.ed-bar__err { margin: 0; }
-.ed-bar__l, .ed-bar__r { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6); min-width: 0; }
-.ed-bar__r { margin-left: auto; }
-.ed-ver { max-width: calc(var(--space-80) * 4); }
-.ed-ver__t { min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.ed-state { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.ed-state[data-dirty="true"] { color: var(--text); font-weight: var(--fw-medium); }
-.ed-save[data-tooltip]::after { width: max-content; max-width: min(var(--dialog-w), 80vw); white-space: pre-line; text-align: left; }
-.ed-probs { gap: var(--space-10); }
-.ed-probs__n { display: inline-flex; align-items: center; gap: var(--space-4); font-variant-numeric: tabular-nums; }
-.ed-probs__n--error { color: var(--danger); }
-.ed-probs__n--warning { color: var(--warning); }
-.ed-probs__n--info { color: var(--info); }
-.ed-dry { white-space: nowrap; }
 .ed-bar__ask { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-/* The note of a document that the viewer cannot change: a read-only file of a volume store, or no alert.write. */
-.ed-ro { display: flex; align-items: center; gap: var(--space-8); margin: 0; padding: var(--space-6) var(--space-10); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-sm); }
-
-/* The JSON area: the frame of editor.css with the marks of the diagnostics. The gutter has a column for the marks at the left of the numbers. */
-.ed-main { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
-.ed-code { border-radius: var(--r-sm); }
-.ed-code .jarea__gutter { min-width: calc(var(--space-64) + var(--space-8)); }
-.ed-code .jarea__nums { padding-left: var(--space-24); }
-.ed-gut, .ed-under, .ed-over { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; will-change: transform; }
-.ed-gut { z-index: var(--z-raised); }
-.ed-over { font: inherit; }
-.ed-gm { position: absolute; top: calc(var(--space-8) + var(--r, 0) * var(--json-row)); left: var(--space-4); display: grid; place-items: center; width: var(--space-16); height: var(--json-row); color: var(--muted); }
-.ed-gm .icon { width: var(--space-12); height: var(--space-12); }
-.ed-gm--error { color: var(--danger); }
-.ed-gm--warning { color: var(--warning); }
-.ed-sq { position: absolute; top: calc(var(--space-8) + var(--r, 0) * var(--json-row)); left: calc(var(--space-10) + var(--c, 0) * 1ch); color: transparent; white-space: pre; line-height: var(--json-row); text-decoration: underline wavy var(--sq, var(--json-squiggle)); text-decoration-skip-ink: none; text-decoration-thickness: 1px; text-underline-offset: var(--space-2); }
-.ed-sq--warning { --sq: var(--warning); }
-.ed-band--flash { background: color-mix(in srgb, var(--accent-fill) 30%, transparent); animation: ed-flash var(--dur-flash) var(--ease) forwards; }
-@keyframes ed-flash { to { background: transparent; } }
-@media (prefers-reduced-motion: reduce) { .ed-band--flash { animation: none; } }
-/* A version and the text of the editor, in place of the code: the diff of editor.css. */
-.ed-cmp { display: flex; flex-direction: column; gap: var(--space-8); }
-.ed-cmp .banner { margin: 0; }
-.ed-cmp .diff__title { font-size: var(--fs-md); }
-/* The question Restore: the banner of the history of Hune (editor.css), in the flow of the menu or the page. */
-.vrestore { margin-bottom: 0; }
-
-/* The menu of the versions, anchored to the version button (a popover of the page, not a dialog). */
-.vmenu { width: min(calc(var(--space-80) * 8), calc(100vw - 2 * var(--space-8))); max-height: calc(100dvh - var(--header-h) - var(--space-80)); overflow: auto; padding: 0; }
-.vm__head { padding: var(--space-8) var(--space-12); border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); }
-.vm__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); padding: var(--space-6) var(--space-8) var(--space-6) var(--space-12); border-top: 1px solid var(--dt-divider); font-size: var(--fs-sm); }
-.vm__row:first-of-type { border-top: 0; }
-.vm__row.is-cur { background: var(--selected-bg); }
-.vm__info { display: flex; flex: 1 1 calc(var(--space-80) * 4); align-items: center; gap: var(--space-8); min-width: 0; }
-.vm__n { font-variant-numeric: tabular-nums; }
-.vm__by, .vm__at { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vm__msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vm__acts { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
-.vm__row .vrestore { flex-basis: 100%; }
-
-/* The hover of the JSON area: a card anchored to the line, over the page (not a dialog). */
-.ed-hover { position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; width: max-content; max-width: min(calc(var(--space-80) * 7), calc(100vw - 2 * var(--space-8))); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-menu); box-shadow: var(--shadow-menu); font-size: var(--fs-sm); }
-.edh__sec { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8) var(--space-10); border-top: 1px solid var(--border); }
-.edh__sec:first-child { border-top: 0; }
-.edh__msg { display: flex; align-items: flex-start; gap: var(--space-6); font-weight: var(--fw-medium); }
-.edh__msg > .icon { flex: none; margin-top: var(--space-2); }
-.edh__sec--error .edh__msg > .icon { color: var(--danger); }
-.edh__sec--warning .edh__msg > .icon { color: var(--warning); }
-.edh__sub { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
-
 /* Tab History: the incidents and the events of the alert. */
 .ws-hist { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: var(--space-12); }
 @media (max-width: 1100px) { .ws-hist { grid-template-columns: minmax(0, 1fr); } }
@@ -725,28 +539,11 @@
 /* A channel of a step that the open incident has not reached yet: a dashed mark. */
 .chan--later { border-style: dashed; background: transparent; opacity: 0.75; }
 /* The levels of the Threshold in its card: one row for each level, numbered. */
-.bsteps { display: flex; flex-direction: column; gap: var(--space-6); }
-.bsteps__row { align-items: center; }
-.bsteps__n { display: inline-grid; place-items: center; flex: none; width: var(--space-20); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.bsteps .flist__add .muted-note { font-size: var(--fs-xs); }
 /* The escalation in the group Notify: one block for each step (After and its channels). */
-.bnotify { display: flex; flex-direction: column; gap: var(--space-8); }
-.bnotify__step { display: flex; flex-direction: column; gap: var(--space-6); padding: var(--space-8); border: 1px solid var(--border); border-radius: var(--r-md); }
-.bnotify__head { display: flex; align-items: center; gap: var(--space-8); }
-.bnotify__n { font-size: var(--fs-sm); }
-.bnotify__after { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--muted); font-size: var(--fs-sm); }
-.bnotify__after .input { width: calc(var(--space-80) + var(--space-8)); }
-.bnotify__head .btn { margin-left: auto; }
 /* The messages of an incident in History: one block for each message. */
 .bmsg__i { display: flex; flex-direction: column; gap: var(--space-4); }
 .bmsg__h { margin: 0; font-size: var(--fs-sm); }
 .bmsg__h code { font-size: var(--fs-xs); }
-.bnotify__chans .tags__chip { gap: var(--space-6); min-height: var(--control-h-sm); padding-left: var(--space-4); }
-.bnotify__chans .tags__chip .chan { width: var(--space-20); height: var(--space-20); }
-.bnotify__chans .tags__text { font-family: var(--font-mono); font-size: var(--fs-xs); }
-.tags__chip--gone { border-style: dashed; border-color: var(--warning); }
-.bnotify .tags__add .input { max-width: calc(var(--space-80) * 3); }
-
 /* ---------- The page of the module (alert/page.js): the views in one column, the banners on top ---------- */
 .alerts-page { flex-direction: column; justify-content: flex-start; gap: var(--space-12); max-width: none; }
 .alerts-page > .alerts-banners, .alerts-page > .alerts-view { width: 100%; min-width: 0; }
@@ -762,7 +559,6 @@
 .fdot { display: inline-block; flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
 .sw-row { display: inline-flex; align-items: center; gap: var(--space-8); min-width: 0; }
 .sw-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sw-lead { display: inline-grid; place-items: center; }
 /* A chart box: the plot, then the strips and the lane on its time axis. */
 .achart-box { display: flex; flex-direction: column; min-width: 0; }
 .achart-box--empty .astrips, .achart-box--empty .aruns { display: none; }
@@ -793,5 +589,4 @@
 /* Each target is 24 x 24 px or more (30a.20): a line with a tooltip, the words of a chart, a mark; a strip keeps its look of 8 px and has a
    transparent edge that makes its hit area 24 px high. */
 .rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex] { min-height: var(--space-24); }
-.amark { min-width: var(--space-24); }
 .astrip__bar { box-sizing: content-box; margin-block: calc(-1 * var(--space-8)); border-block: var(--space-8) solid transparent; background-clip: padding-box; }
