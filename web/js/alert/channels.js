@@ -116,7 +116,7 @@ function listTable(S) {
     const t = channelType(c.type);
     const groups = usedBy(S, c.name);
     const total = [...groups.values()].reduce((a, b) => a + b, 0);
-    const chips = el("span", { class: "gchips" }, ...[...groups.entries()].map(([g, n]) => el("span", { class: "gchip" }, el("span", { text: S.folderTitle(g) }), el("b", { text: String(n) }))));
+    const chips = el("span", { class: "gchips" }, ...[...groups.entries()].map(([g, n]) => el("span", { class: "gchip", "data-tooltip": S.folderTitle(g) }, el("span", { text: S.folderTitle(g) }), el("b", { text: String(n) }))));
     const st = channelState(S, c.name);
     table.append(el("div", { class: "chl__row", role: "row", dataset: { acc: st === "bad" ? "cannot" : st, testid: `channel-row-${c.name}` } },
       el("span", { class: "chl__ch", role: "cell" }, chanMark(S, c.name), el("span", { class: "chl__nm" }, el("b", { text: c.name }), el("span", { class: "chl__sub", text: `${t.word}${c.label ? ` · ${c.label}` : ""}` }))),
@@ -278,7 +278,10 @@ export function createChannelPage(S, name) {
     const notSent = kinds.filter((k) => k === "none").length;
     const strip = el("div", { class: "chan-strip", role: "img", "aria-label": `The last sends of ${name}` });
     for (let i = 0; i < 20 - rows.length; i++) strip.append(el("i", { class: "chan-s--empty" }));
-    rows.forEach((r, i) => strip.append(el("i", { class: `chan-s--${kinds[i]}`, tabIndex: 0, "data-tooltip": `Send ${i + 1} of ${rows.length}: ${kinds[i] === "none" ? "not sent" : kinds[i]}` })));
+    rows.forEach((r, i) => {
+      const word = `Send ${i + 1} of ${rows.length}: ${kinds[i] === "none" ? "not sent" : kinds[i]}`;
+      strip.append(el("i", { class: `chan-s--${kinds[i]}`, tabIndex: 0, role: "img", "aria-label": word, "data-tooltip": word }));
+    });
     const first = rows.length ? utcText(Date.parse(rows[0].ended_at), "md") : null;
     body.append(el("div", { class: "chan-sends" },
       el("div", { class: "chan-sends__head" }, el("b", { text: "Last 20 sends" }), el("span", { text: rows.length ? `${sent} sent · ${failed} failed · ${notSent} not sent` : "none" })),

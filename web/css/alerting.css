@@ -221,8 +221,9 @@
 /* A phone: the title row wraps on several lines, so it scrolls with the page. */
 @media (max-width: 699px) { .ws__top { position: static; } }
 .ws-card > .panel__head { gap: var(--space-8); }
-/* A table in a card scrolls across when the card is narrower than it; a cell breaks between words, never inside one. */
-.tbl-x { min-width: 0; overflow-x: auto; }
+/* A table in a card scrolls across when the card is narrower than it; a cell breaks between words, never inside one. The box is positioned, so a
+   hidden text of a cell (position: absolute) stays inside it and does not widen the page. */
+.tbl-x { position: relative; min-width: 0; overflow-x: auto; }
 .ws-table td { overflow-wrap: break-word; }
 /* The inline form of a silence (30.16), in the flow of the page: under the title row of the workspace, under the head of an alert card,
    under the controls of a group card. The fields wrap on a narrow card. */
@@ -242,7 +243,7 @@
 /* The state word Unknown (PostgreSQL does not answer, never OK), and the marks of access: the badge Read-only of a file of a volume store, and the lock
    at the right end of its actions (proposals 2 and 12). */
 .badge--unknown, .badge.state--unknown { border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); }
-.ro-badge { gap: var(--space-4); }
+.ro-badge { gap: var(--space-4); min-height: var(--space-24); }
 .ro-badge .icon { color: var(--muted); }
 .amark { display: inline-grid; place-items: center; justify-self: center; width: var(--space-24); min-width: var(--space-24); height: var(--space-24); border-radius: var(--r-sm); color: var(--muted); }
 .viewer-note { margin: 0; }
@@ -305,7 +306,7 @@
 .inc-s b { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inc-more, .inc-reason { color: var(--muted); }
 .inc-reason { color: var(--text); }
-.inc-g { flex: none; color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; }
+.inc-g { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; }
 .inc-since { display: flex; align-items: baseline; gap: var(--space-6); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inc-since b { font-weight: var(--fw-semibold); }
 .inc-since span { color: var(--muted); font-size: var(--fs-xs); }
@@ -337,6 +338,7 @@
   .inc-row .inc-since { grid-column: 2; grid-row: 3; flex-wrap: wrap; gap: 0 var(--space-6); }
   .inc-row .arow__chans { grid-column: 3; grid-row: 3; }
   .inc-name .inc-link { white-space: normal; overflow-wrap: anywhere; }
+  .inc-g { max-width: 100%; }
   .inc-s { flex-wrap: wrap; column-gap: var(--space-6); }
   .inc-s code { flex: none; max-width: 100%; white-space: nowrap; }
 }
@@ -411,8 +413,9 @@
   .chl__k { display: block; }
 }
 @container (max-width: 520px) { .chl__row { grid-template-columns: minmax(0, 1fr); } .chl__acts { grid-column: 1; grid-row: auto; justify-content: flex-start; } }
-.gchips { display: inline-flex; flex-wrap: wrap; gap: var(--space-4); }
-.gchip { display: inline-flex; align-items: center; gap: var(--space-6); height: calc(var(--space-20) + var(--space-2)); padding: 0 var(--space-8); border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-inset); font-size: var(--fs-xs); white-space: nowrap; }
+.gchips { display: inline-flex; flex-wrap: wrap; gap: var(--space-4); max-width: 100%; }
+.gchip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: var(--space-6); height: calc(var(--space-20) + var(--space-2)); padding: 0 var(--space-8); border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-inset); font-size: var(--fs-xs); white-space: nowrap; }
+.gchip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gchip b { color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 /* The coverage of the groups: a table of the groups and the channels. */
 .cov-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
@@ -447,7 +450,7 @@
 .ch-warn { color: var(--warning); }
 .ws-table tr.is-on td { background: var(--selected-bg); }
 /* Used by: the groups and the alerts that notify the channel, with the other channels of each alert. */
-.chu .chu__g { vertical-align: top; white-space: nowrap; }
+.chu .chu__g { max-width: calc(var(--space-80) * 3); vertical-align: top; overflow-wrap: anywhere; }
 .chips-ch { display: inline-flex; flex-wrap: wrap; gap: var(--space-4); margin-right: var(--space-6); }
 .chip-ch { display: inline-flex; align-items: center; gap: var(--space-4); padding-right: var(--space-6); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-xs); white-space: nowrap; }
 .chip-ch .chan { border: 0; }
