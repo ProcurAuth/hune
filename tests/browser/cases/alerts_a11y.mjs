@@ -271,8 +271,12 @@ export const cases = [
       await waitBuilder(p);
       await p.click(p.tid("alert-delete"));
       await p.waitSel(p.tid("alert-delete-confirm"));
+      // AP-03: the question takes the focus (on Confirm delete), it is a named group, and Escape gives the focus back to Delete.
+      t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-delete-confirm", "the question of Delete takes the focus");
+      t.eq(await p.eval(`document.querySelector('[data-testid="alert-delete-confirm"]').closest('[role=group]')?.getAttribute("aria-label")`), "Delete this alert?", "the question is a named group");
       await p.press("Escape");
       await p.waitGone(p.tid("alert-delete-confirm"));
+      t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-delete", "Escape on the question gives the focus back to Delete");
       await p.click(p.tid("alert-silence"));
       await p.waitSel(p.tid("alert-silence-form"));
       await p.press("Escape");

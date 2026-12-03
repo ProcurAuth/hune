@@ -106,11 +106,17 @@ export const cases = [
         t.eq(sent.map((s) => s.body), [{ enabled: false, message: "" }], "the control route with the message ''");
         t.assert(/^"[0-9a-f]{64}"$/.test(sent[0].headers["If-Match"] || ""), "If-Match");
         t.eq(await textOf(p, p.tid("alert-card-card-a-control")), "Enable", "Enable after Disable");
+        t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-card-card-a-control", "AP-03: the button of the card keeps the focus after Disable");
         await sleep(800);
         t.eq((await chartOf(p, "alert-group-api-chart")).draws, before, "the chart of another group does not draw again");
         await p.click(p.tid("alert-card-card-a-control"));
         await p.waitFor(`document.querySelector('[data-testid="alert-card-card-a"]')?.dataset.state === "ok"`, { what: "the card enabled again" });
         t.eq(bodies(p, "/card-a/control", "POST").map((s) => s.body.enabled), [false, true], "Enable");
+        t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-card-card-a-control", "AP-03: the button of the card keeps the focus after Enable");
+        // The Disable of the group: the button of the group keeps the focus after the page draws again.
+        await p.click(p.tid("alert-group-card-control"));
+        await p.waitFor(`document.querySelector('[data-testid="alert-card-card-a"]')?.dataset.state === "disabled"`, { what: "the group disabled" });
+        t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-group-card-control", "AP-03: the button of the group keeps the focus");
       } finally {
         await cleanup();
       }
@@ -343,6 +349,7 @@ export const cases = [
         const etag0 = (await a.get("ttl-a")).etag;
         await p.click(p.tid("alert-control"));
         await p.waitFor(`document.querySelector('[data-testid="alert-control"]')?.textContent.trim() === "Enable"`, { what: "Disabled" });
+        t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-control", "AP-03: Disable keeps the focus on the button, which now says Enable");
         t.eq(await p.eval(`document.querySelector('[data-testid="alert-title"]').value`), "Title A changed", "the changes stay");
         const etag1 = (await a.get("ttl-a")).etag;
         t.assert(etag1 !== etag0, "the control made a version");
@@ -357,6 +364,7 @@ export const cases = [
         await p.click(p.tid("alert-delete"));
         t.eq(await textsOf(p, `${p.tid("alert-title-row")} .ws__acts button`), ["Confirm delete", "Cancel"], "the question of Delete");
         await p.clickText(`${p.tid("alert-title-row")} .ws__acts button`, "Cancel");
+        t.eq(await p.eval(`document.activeElement.dataset.testid`), "alert-delete", "AP-03: Cancel gives the focus back to Delete");
         await p.click(p.tid("alert-delete"));
         await clearNotices(p);
         await p.click(p.tid("alert-delete-confirm"));
