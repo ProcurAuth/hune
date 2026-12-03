@@ -70,7 +70,9 @@ fn rd11_a_stopped_server_gives_down_and_the_restart_gives_up() {
     let j: serde_json::Value = serde_json::from_str(&body).expect("json");
     assert_eq!((status, j["error"]["code"].as_str()), (503, Some("source_unavailable")), "{body}");
     assert_eq!(j["error"]["retryable"], true);
-    // The page of the server stays ready, and the state of the source is `down`.
+    // The page of the server stays ready, and the state of the source is `down`. The server copies the state of the
+    // source to `/readyz` in its own task, so the test waits for the copy: it does not read it at the same instant.
+    server.wait_state("down", Duration::from_secs(10));
     assert_eq!(server.state(), (200, "down".to_owned()));
     let (status, _, sources) = process::http(server.listen, "GET", "/api/sources", &[], b"").expect("sources");
     assert_eq!(status, 200);
