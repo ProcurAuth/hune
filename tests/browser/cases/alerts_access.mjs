@@ -59,6 +59,50 @@ export const cases = [
   },
 
   {
+    id: "B797",
+    name: "the cards have one shape: Silence, Disable, the pencil or the lock, the facts line and the runs line are at the same place on each card, whatever the state and the right of the reader (30a.7 rules 13 and 14)",
+    server: "alerts",
+    servers: ["alertsaz"],
+    timeout: 200000,
+    async run(t) {
+      const shape = (p) => p.eval(`(() => {
+        const out = [];
+        for (const c of document.querySelectorAll('[data-testid^="alert-card-"][data-state]')) {
+          const r = c.getBoundingClientRect();
+          if (!r.width) continue;
+          const at = (sel, k) => { const e = c.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return Math.round(k === "right" ? r.right - b.right : k === "left" ? b.left - r.left : b.top - r.top); };
+          const lines = c.querySelectorAll(".acard__facts > .acard__line");
+          out.push({ uid: c.dataset.testid.slice(11), state: c.dataset.state, w: Math.round(r.width), sil: at('[data-testid$="-silence"]', "right"), ctl: at('[data-testid$="-control"]', "right"), mark: at('.acard__acts > .amark', "right"), n: lines.length,
+            facts: lines[0] ? Math.round(lines[0].getBoundingClientRect().top - r.top) : null, runs: lines[1] ? Math.round(lines[1].getBoundingClientRect().top - r.top) : null, ctlTop: at('[data-testid$="-control"]', "top") });
+        }
+        return out;
+      })()`);
+      const p = await openAlerts(t, "?open=all", { width: 1500, height: 6000 });
+      await p.waitSel(p.tid("alert-card-api-latency"));
+      await p.idle();
+      const cards = await shape(p);
+      t.assert(cards.length >= 10, "the cards: " + cards.length);
+      const states = new Set(cards.map((c) => c.state));
+      t.assert(states.size >= 3, "several states: " + [...states].join());
+      // The cards of one row have one width. The offsets are the same for all of them.
+      const keys = ["w", "sil", "ctl", "mark", "n", "facts", "runs", "ctlTop"];
+      for (const k of keys) {
+        const values = [...new Set(cards.map((c) => c[k]))];
+        t.eq(values.length, 1, `${k} is the same on each card: ${JSON.stringify(cards.map((c) => [c.uid, c[k]]))}`);
+      }
+      // The same for a reader with alert.read only: the buttons are dimmed and the lock is where the pencil was.
+      const v = await asSubject(t, "viewer", "alerts?open=all", { width: 1500, height: 6000 });
+      await v.waitSel(v.tid("alert-card-api-latency"));
+      await v.idle();
+      const seen = await shape(v);
+      for (const k of keys) t.eq([...new Set(seen.map((c) => c[k]))].length, 1, `${k} is the same on each card of the viewer`);
+      t.eq([cards[0].sil, cards[0].ctl, cards[0].mark], [seen[0].sil, seen[0].ctl, seen[0].mark], "the same places for the viewer and for the writer");
+      t.eq(await v.attr(`${v.tid("alert-card-api-latency-lock")}`, "data-tooltip"), "Read only: needs alert.write", "the lock of a viewer");
+      t.eq(await p.attr(`${p.tid("alert-card-api-latency-edit")}`, "data-tooltip"), "Edit the alert", "the pencil of a writer");
+    },
+  },
+
+  {
     id: "B774",
     name: "a viewer with alert.read only: the note 'View only.', no New alert, Add alert, Rename, Disable, Enable, Delete, Save or Silence, the builder in read mode",
     server: "alerts",

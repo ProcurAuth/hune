@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B607 of section 16.10. It also runs the cases B700 to B794 of the alert pages (32.17). It uses the real `hune` binary and a real ClickHouse. The suite has 511 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B607 of section 16.10. It also runs the cases B700 to B797 of the alert pages (32.17). It uses the real `hune` binary and a real ClickHouse. The suite has 511 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
@@ -13,7 +13,7 @@ Some cases also use a real PostgreSQL, MongoDB, Redpanda, Prometheus or Redis, o
 - For a run in Firefox (optional): Firefox at `/usr/bin/firefox-esr` (set `FIREFOX` to use another path). Firefox 153 ESR gives WebDriver BiDi, and no other file is needed. See "Run in Firefox".
 - Docker with the image `clickhouse/clickhouse-server:26.8.34.13` in the local cache. Set `DOCKER` to use another command.
 - For the cases B44, B45 and B135: the local image `postgres:18`. B135 mixes a PostgreSQL source and a ClickHouse source in one panel.
-- For the cases B26, B573 and B700 to B794: the local image `postgres:18`. The servers of these cases have a PostgreSQL store and the alert module on.
+- For the cases B26, B573 and B700 to B797: the local image `postgres:18`. The servers of these cases have a PostgreSQL store and the alert module on.
 - For the cases B700, B711, B713, B714, B720, B754, B767, B773 and B774: the tools of ProcurAuth (see below). These cases use the server `alertsaz` in the mode `authzen`. Without the tools, the runner reports them as `skip`.
 - For the cases B47 and B48: the local image `mongo:8.0`, `openssl` and a build of `hune` that has the MongoDB driver. Without the driver (a build with `--no-default-features`), the runner reports B47 and B48 as `skip`.
 - For the cases B414 and B415: the image of the line `redpanda` of `tests/images.lock` in the local cache, and `openssl`. A Kafka source needs no feature of the build.
@@ -89,7 +89,7 @@ The server `prefix` of a case is the view under `/hune/`, and the server `grafan
 
 ## The alert cases
 
-The cases B700 to B794 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
+The cases B700 to B797 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
 
 The runner runs these cases first. The alerts of the fixture escalate with time: step 2 is due 15 minutes and step 3 one hour after the first fire. A case that runs late in a long suite would read a later state than the state that it expects.
 
@@ -261,7 +261,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/alerts_workspace.mjs` | The cases B729 to B732 and B766 to B768: the chart of the workspace, the strip, the lane and the tab History (30a.8, 30a.16). |
 | `cases/alerts_builder.mjs`, `cases/alerts_builder2.mjs` | The cases B733 to B739, B741 to B765, B775, B783, B789, B790 and B792: the tab Builder (30a.9 to 30a.15). |
 | `cases/alerts_channels.mjs` | The cases B769 to B772: Settings > Channels and the page of a channel (30a.18). |
-| `cases/alerts_access.mjs` | The cases B754, B773, B774 and B794: the subjects of the mode `authzen` and the read-only deployment (30a.19). |
+| `cases/alerts_access.mjs` | The cases B754, B773, B774, B794 and B797: the subjects of the mode `authzen` and the read-only deployment (30a.19). |
 | `cases/alerts_a11y.mjs` | The cases B776, B778 to B785, B788 and B791: PostgreSQL away, the widths, the themes, the keys, the scan, hostile texts and the errors of actions (30a.19 to 30a.21). |
 | `cases/authzen.mjs` | The case B23: the mode `authzen` with `fake-pdp`. |
 | `cases/shell.mjs` | The cases B49 to B54: the header bar, the theme button and the version line. |

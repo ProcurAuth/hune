@@ -263,7 +263,7 @@ async function main() {
     env.channels = await startFakeChannels();
     cleanups.push(async () => env.channels.stop());
   }
-  // The alert servers of B700 to B794 (32.16): `alerts` with a PostgreSQL primary store and the fixture, `alertsro` with `storage.read_only = true`.
+  // The alert servers of B700 to B797 (32.16): `alerts` with a PostgreSQL primary store and the fixture, `alertsro` with `storage.read_only = true`.
   for (const name of alertServers) {
     console.error(`starting server ${name} ...`);
     const s = await startAlertServer(env.ch, env.pg, env.channels, { name, readOnly: name === "alertsro" });

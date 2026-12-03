@@ -800,7 +800,7 @@ export const cases = [
       const [latF, latR] = await subs("api-latency");
       t.assert(re(`^620 ms highest · warning above 300 ms, critical above 500 ms · for ${AGE}$`).test(latF), "highest: " + latF);
       t.assert(re(`^${AGE} ago · next in ${AGE}$`).test(latR), "the runs line: " + latR);
-      t.assert(re(`^Last run ${AGE} ago\\. Next run in ${AGE}\\. Every 5s\\.$`).test(await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__facts > .arow__sub[data-tooltip]`)), "the tooltip of the runs line");
+      t.assert(re(`^Last run ${AGE} ago\\. Next run in ${AGE}\\. Every 5s\\.$`).test(await tipOf(p, `${p.tid("alert-card-api-latency")} .acard__facts > .arow__sub:nth-child(2)`)), "the tooltip of the runs line");
       const [upF] = await subs("api-uptime");
       t.assert(/^99\.9% now · critical below 99%$/.test(upF), "now for one series: " + upF);
       const [diskF] = await subs("db-disk");
@@ -808,11 +808,11 @@ export const cases = [
       const [batF] = await subs("ingest-batch");
       t.assert(re(`^15 worst · warning within 10 and 20 · for ${AGE}$`).test(batF), "worst and within: " + batF);
       // db-connections was made disabled: no version disable, so `since` is null and the facts say "disabled" with no age.
-      t.eq(await subs("db-connections"), ["disabled"], "disabled with no age, and no runs line");
+      t.eq(await subs("db-connections"), ["disabled", "no run"], "disabled with no age, and the runs line no run");
       const [lagF, lagR] = await subs("db-lag");
       t.assert(re(`^Query A failed: source_down · for ${AGE}$`).test(lagF), "the facts of an error: " + lagF);
       t.assert(re(`^${AGE} ago, error, source_down · next in ${AGE}$`).test(lagR), "the runs line of an error: " + lagR);
-      t.eq(await subs("nightly-export"), ["disabled"], "the volume alert: no file name, no runs line");
+      t.eq(await subs("nightly-export"), ["disabled", "no run"], "the volume alert: no file name");
       const [, pagerR] = await subs("report-pager");
       t.eq(pagerR, "not scheduled", "not scheduled");
       // "disabled for <age>": an alert disabled by the control route has a version disable.

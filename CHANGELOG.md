@@ -11,7 +11,8 @@ This release makes the card of an alert shorter. Silence and Disable are always 
 ### Changed
 
 - The card of an alert is shorter. It has no words "<k> of <n> series in breach" and no "+<n> series" under the chart. The facts line names no file. The runs line reads `10 s ago · next in 50 s`, and its tooltip gives `every` (30a.7).
-- Silence and Disable or Enable are always on the card of an alert. A button that the reader cannot use is dimmed and does nothing, and its tooltip gives the reason. The lock shows for a read-only alert only, at the right end of the card. Its tooltip names the file (30a.7 rules 12 and 13).
+- Silence and Disable or Enable are always on the card of an alert. A button that the reader cannot use is dimmed and does nothing, and its tooltip gives the reason. The last icon of the head is always there: a pencil that opens the workspace, or a lock with the reason (30a.7 rule 13).
+- All the cards have the same shape. The title row, the two buttons, the icon, the facts line and the runs line are at the same place on each card. Each of the two lines is one line, and the tooltip gives the full text (30a.7 rule 14).
 
 ## 0.8.0 - 2026-12-03
 

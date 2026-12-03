@@ -89,13 +89,13 @@ export function factsText(S, item) {
   return parts.join(" · ");
 }
 
-/** The runs line of a card (30a.7 rule 8, 30a.19, 30a.21): the age of the last run and the time to the next one. `tip` has the full words and `every`. */
+/** The runs line of a card (30a.7 rule 8, 30a.19, 30a.21): the age of the last run and the time to the next one. `tip` has the full words and `every`. A card always has this line. */
 export function runsLine(S, item) {
   const s = item.status;
   const alerting = S.list.alerting;
   const every = item.every ? ` Every ${item.every}.` : "";
   if (!s) return { text: "runs unknown", tip: `The runs are unknown.${every}`.trim() };
-  if (stateOf(item) === "disabled") return null;
+  if (stateOf(item) === "disabled") return { text: "no run", tip: `No run: disabled.${every}` };
   if (!s.scheduled) return { text: "not scheduled", tip: `No run: not scheduled.${every}` };
   const now = S.now();
   const run = s.last_run;
@@ -485,6 +485,25 @@ function chartWidth(node) {
   return Math.max(60, Math.min(1000, Math.round((node.clientWidth || 600) / 2)));
 }
 
+/**
+ * The mark at the right end of the head of a card (30a.7 rule 13): always one icon of the same size, so Silence and Disable stay at one place.
+ * A pencil that opens the workspace when the reader can edit the alert, else a lock with the reason.
+ */
+export function editMark(item) {
+  if (!item.read_only && item.access && item.access.write) {
+    const text = "Edit the alert";
+    return el("a", { class: "amark amark--edit", href: `alerts#alert=${item.uid}`, "aria-label": text, "data-tooltip": text, "data-tooltip-align": "end", dataset: { testid: `alert-card-${item.uid}-edit` } }, icon("edit", 16));
+  }
+  const text = item.read_only ? `Read-only file ${item.folder}/${item.uid}.alert.json: change enabled in the file` : "Read only: needs alert.write";
+  return el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": text, "data-tooltip": text, "data-tooltip-align": "end", dataset: { testid: `alert-card-${item.uid}-lock` } }, icon("lock", 16));
+}
+
+/** A line of the facts of a card: one line with an ellipsis, the full text in its tooltip, never absent (30a.7 rules 7 and 8). */
+function factLine(text, tip) {
+  const node = el("div", { class: "arow__sub acard__line", tabIndex: 0, "data-tooltip": tip || text || "none" }, el("span", { class: "acard__line-t", text: text || "\u00a0" }));
+  return node;
+}
+
 /** One alert card (30a.7). */
 export function alertCard(S, item) {
   const key = stateOf(item);
@@ -495,14 +514,12 @@ export function alertCard(S, item) {
   const acts = el("div", { class: "acard__acts" });
   acts.append(silenceButton(S, item, reload));
   acts.append(controlButton(S, item, reload, undefined, { dimmed: true }));
-  const ro = readOnlyMarks(item);
-  if (ro.length) acts.append(ro[1]);
+  acts.append(editMark(item));
+  // The facts line and the runs line come first, at the same place on each card. The lines that depend on the state follow them.
   const facts = el("div", { class: "acard__facts" });
-  append(facts, [lineNode(lineOf(S, item)), escalationNode(S, item)]);
-  const factsLine = factsText(S, item);
   const runs = runsLine(S, item);
-  if (factsLine) facts.append(el("div", { class: "arow__sub", text: factsLine }));
-  if (runs) facts.append(el("div", { class: "arow__sub", tabIndex: 0, "data-tooltip": runs.tip, text: runs.text }));
+  facts.append(factLine(factsText(S, item)), factLine(runs.text, runs.tip));
+  append(facts, [lineNode(lineOf(S, item)), escalationNode(S, item)]);
   const head = el("div", { class: "acard__head" }, name, acts, facts, marksNode(S, item, wordIncident(item)));
   card.append(head);
   const body = el("div", { class: "acard__body" });
