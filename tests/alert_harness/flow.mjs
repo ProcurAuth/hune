@@ -36,7 +36,7 @@ try {
 
   // 30a.2, 30a.4: the page, the band and its order.
   await load("alerts");
-  ok((await text("[data-testid='alerts-total']")) === "16 alerts", "the total: 16 alerts");
+  ok((await text("[data-testid='alerts-total']")) === "", "no filter: no total");
   ok((await count("[data-testid='alerts-band'] .inc-row")) === 6, "the band: one row for each open incident");
   ok((await ev(`[...document.querySelectorAll(".inc-row .inc-sev")].map(x => x.textContent).join(",")`)) === "critical,critical,critical,critical,critical,warning", "the band: the level first");
   ok((await ev(`[...document.querySelectorAll(".inc-head [role=columnheader]")].map(x => x.textContent).join("|")`)) === "Severity|Alert (group)|State|Series in breach, or reason|Open since|Channels", "the band: the column titles");

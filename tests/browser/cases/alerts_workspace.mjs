@@ -51,13 +51,13 @@ export const cases = [
 
   {
     id: "B795",
-    name: "the merged chart of a group, mode ratio, is lines only: no mark for a value on a range of 30 minutes, and none on a short range where the values have room (4.28)",
+    name: "the merged chart of a group, mode ratio, is straight segments: each alert is one run of 6 values or more, with one dot at its start when the start is in the range (30a.6)",
     server: "alerts",
     async run(t) {
-      const marked = (p) => p.eval(`(() => { const e = document.querySelector('[data-testid="alert-group-api-chart"] [data-points-marked]'); return e ? Number(e.dataset.pointsMarked) : null; })()`);
-      // The fixture alerts run every 5 s and are a few minutes old. On a range of 30 minutes, one value each 5 s is less than 12 px from the next.
+      const stats = (p) => p.eval(`(() => { const e = document.querySelector('[data-testid="alert-group-api-chart"] [data-series-stats]'); return e ? { marked: Number(e.dataset.pointsMarked), series: JSON.parse(e.dataset.seriesStats) } : null; })()`);
+      // The fixture alerts run every 5 s and are a few minutes old. A dot series is named "<alert> ·".
       const enough = `c.ratios && c.ratios.length > 0 && c.ratios.every((r) => r.points.length >= 6)`;
-      // The chart reads the runs once at the start: open the page again until the server has 6 values for each alert (30 s).
+      // The chart reads the runs once at the start: open the page again until the server has 6 values for each alert (60 s).
       const open = async (query) => {
         for (let i = 0; i < 12; i++) {
           const p = await openAlerts(t, query, { width: 1400, height: 2400 });
@@ -67,11 +67,18 @@ export const cases = [
         }
         throw new Error("the group api has fewer than 6 values for each alert after 60 s");
       };
-      const long = await open("?from=now-30m&to=now");
-      t.eq(await marked(long), 0, "no mark on a range of 30 minutes");
-      // The same chart on a range of 3 minutes: one value each 5 s, so each gap is wider than 12 px. A chart of one alert marks them; the chart of a group does not.
-      const short = await open("?from=now-3m&to=now");
-      t.eq(await marked(short), 0, "no mark on a range of 3 minutes: the chart of a group is lines only");
+      for (const [query, label] of [["?from=now-30m&to=now", "30 minutes"], ["?from=now-3m&to=now", "3 minutes"]]) {
+        const s = await stats(await open(query));
+        t.eq(s.marked, 0, `no mark on a range of ${label}`);
+        const lines = Object.entries(s.series).filter(([k]) => !k.endsWith(" \u00b7"));
+        const dots = Object.entries(s.series).filter(([k]) => k.endsWith(" \u00b7"));
+        t.assert(lines.length >= 2, `lines on a range of ${label}: ` + JSON.stringify(s.series));
+        t.assert(lines.every(([, v]) => v.points >= 6), `each line has 6 values or more on a range of ${label}: ` + JSON.stringify(lines));
+        // A dot marks the start of a run that begins inside the range. The server is a few minutes old: the start is in a range of 30 minutes, and before a range of 3 minutes when the server is older.
+        const most = 1;
+        const least = query.includes("30m") ? 1 : 0;
+        t.assert(dots.length === lines.length && dots.every(([, v]) => v.points >= least && v.points <= most), `at most one dot at the start of each alert on a range of ${label}: ` + JSON.stringify(dots));
+      }
     },
   },
 

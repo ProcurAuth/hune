@@ -406,63 +406,249 @@
     "from_ms": -50,
     "to_ms": -10
    }
+  ],
+  "leveled": [
+   {
+    "uid": "c1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": [],
+     "level": "critical"
+    },
+    "title": "c1"
+   },
+   {
+    "uid": "c2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "error",
+     "silenced": [],
+     "level": "critical"
+    },
+    "title": "c2"
+   },
+   {
+    "uid": "c3",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": [],
+     "level": "critical"
+    },
+    "title": "c3"
+   },
+   {
+    "uid": "w1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": [],
+     "level": "warning"
+    },
+    "title": "w1"
+   },
+   {
+    "uid": "i1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": [],
+     "level": "info"
+    },
+    "title": "i1"
+   },
+   {
+    "uid": "o1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [],
+     "level": null
+    },
+    "title": "o1"
+   },
+   {
+    "uid": "o2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [],
+     "level": null
+    },
+    "title": "o2"
+   }
+  ],
+  "warnOk": [
+   {
+    "uid": "w1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "firing",
+     "silenced": [],
+     "level": "warning"
+    },
+    "title": "w1"
+   },
+   {
+    "uid": "w2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "error",
+     "silenced": [],
+     "level": "warning"
+    },
+    "title": "w2"
+   },
+   {
+    "uid": "o1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [],
+     "level": null
+    },
+    "title": "o1"
+   }
+  ],
+  "offOk": [
+   {
+    "uid": "d1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "disabled",
+     "silenced": [],
+     "level": null
+    },
+    "title": "d1"
+   },
+   {
+    "uid": "o1",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [],
+     "level": null
+    },
+    "title": "o1"
+   },
+   {
+    "uid": "o2",
+    "steps": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     }
+    ],
+    "status": {
+     "state": "ok",
+     "silenced": [],
+     "level": null
+    },
+    "title": "o2"
+   }
   ]
  },
  "cases": [
-  {
-   "id": "FE-207-01",
-   "fn": "groupCounts",
-   "args": [
-    "$mixed"
-   ],
-   "expect": [
-    {
-     "key": "firing",
-     "n": 2,
-     "total": 7,
-     "text": "2/7 Firing",
-     "tip": "2 of 7 alerts firing"
-    },
-    {
-     "key": "error",
-     "n": 1,
-     "total": 7,
-     "text": "1/7 Error",
-     "tip": "1 of 7 alerts in error"
-    },
-    {
-     "key": "disabled",
-     "n": 1,
-     "total": 7,
-     "text": "1/7 Disabled",
-     "tip": "1 of 7 alerts disabled"
-    },
-    {
-     "key": "unknown",
-     "n": 1,
-     "total": 7,
-     "text": "1/7 Unknown",
-     "tip": "1 of 7 alerts unknown"
-    },
-    {
-     "key": "silenced",
-     "n": 1,
-     "total": 7,
-     "text": "1/7 Silenced",
-     "tip": null
-    }
-   ],
-   "note": "the order Firing, Error, Disabled, Unknown, then Silenced"
-  },
-  {
-   "id": "FE-207-02",
-   "fn": "groupCounts",
-   "args": [
-    "$allOk"
-   ],
-   "expect": [],
-   "note": "no badge: the green dot"
-  },
   {
    "id": "FE-207-03",
    "fn": "isSilenced",
@@ -778,6 +964,392 @@
     }
    ],
    "note": "a disabled alert of a read-only store has the spans disabled and no_run over the range: Disabled hides No run yet (B775)"
+  },
+  {
+   "id": "FE-207-20",
+   "fn": "groupHead",
+   "args": [
+    "$mixed"
+   ],
+   "expect": {
+    "key": "firing",
+    "n": 2,
+    "word": "Fire",
+    "tone": "error",
+    "tip": "2 firing, 1 in error, 1 disabled, 1 unknown, 2 OK"
+   },
+   "note": "no level: Fire ranks first, and the count is of the alerts with this word (30a.6 rule 1)"
+  },
+  {
+   "id": "FE-207-21",
+   "fn": "groupHead",
+   "args": [
+    "$allOk"
+   ],
+   "expect": {
+    "key": "ok",
+    "n": 2,
+    "word": "OK",
+    "tone": "info",
+    "tip": "2 OK"
+   },
+   "note": "all OK: the cell is `2 OK`, with no /n"
+  },
+  {
+   "id": "FE-207-22",
+   "fn": "groupHead",
+   "args": [
+    []
+   ],
+   "expect": null,
+   "note": "a group with no alert has no cell"
+  },
+  {
+   "id": "FE-207-23",
+   "fn": "groupHead",
+   "args": [
+    "$leveled"
+   ],
+   "expect": {
+    "key": "firing",
+    "n": 3,
+    "word": "Crit",
+    "tone": "error",
+    "tip": "3 critical, 1 warning, 1 info, 2 OK"
+   },
+   "note": "a critical alert in error counts as Crit, as its badge"
+  },
+  {
+   "id": "FE-207-24",
+   "fn": "groupHead",
+   "args": [
+    "$warnOk"
+   ],
+   "expect": {
+    "key": "firing",
+    "n": 2,
+    "word": "Warn",
+    "tone": "warn",
+    "tip": "2 warning, 1 OK"
+   },
+   "note": "Warn: the first word that exists wins"
+  },
+  {
+   "id": "FE-207-25",
+   "fn": "groupHead",
+   "args": [
+    "$offOk"
+   ],
+   "expect": {
+    "key": "disabled",
+    "n": 1,
+    "word": "Off",
+    "tone": null,
+    "tip": "1 disabled, 2 OK"
+   },
+   "note": "Off ranks above OK"
+  },
+  {
+   "id": "FE-207-26",
+   "fn": "joinGapMs",
+   "args": [
+    5000,
+    1000
+   ],
+   "expect": 12500,
+   "note": "2.5 intervals when the interval is the longer"
+  },
+  {
+   "id": "FE-207-27",
+   "fn": "joinGapMs",
+   "args": [
+    5000,
+    10000
+   ],
+   "expect": 15000,
+   "note": "1.5 buckets when the bucket is wider than the interval"
+  },
+  {
+   "id": "FE-207-28",
+   "fn": "joinGapMs",
+   "args": [
+    null,
+    1000
+   ],
+   "expect": 1500,
+   "note": "an unknown interval gives 1.5 buckets"
+  },
+  {
+   "id": "FE-207-29",
+   "fn": "joinedLines",
+   "args": [
+    [
+     {
+      "name": "A",
+      "gapMs": 150000,
+      "points": [
+       [
+        0,
+        1
+       ],
+       [
+        60000,
+        2
+       ],
+       [
+        120000,
+        3
+       ]
+      ]
+     }
+    ],
+    {
+     "from": 0,
+     "to": 120000
+    }
+   ],
+   "expect": [
+    {
+     "name": "A",
+     "line": [
+      [
+       0,
+       1
+      ],
+      [
+       60000,
+       2
+      ],
+      [
+       120000,
+       3
+      ]
+     ],
+     "dots": []
+    }
+   ],
+   "note": "one segment that runs from edge to edge: no dot"
+  },
+  {
+   "id": "FE-207-30",
+   "fn": "joinedLines",
+   "args": [
+    [
+     {
+      "name": "A",
+      "gapMs": 150000,
+      "points": [
+       [
+        0,
+        1
+       ],
+       [
+        60000,
+        2
+       ],
+       [
+        120000,
+        3
+       ],
+       [
+        600000,
+        5
+       ],
+       [
+        660000,
+        6
+       ]
+      ]
+     },
+     {
+      "name": "B",
+      "gapMs": 150000,
+      "points": [
+       [
+        30000,
+        1
+       ],
+       [
+        90000,
+        3
+       ]
+      ]
+     }
+    ],
+    {
+     "from": 0,
+     "to": 700000
+    }
+   ],
+   "expect": [
+    {
+     "name": "A",
+     "line": [
+      [
+       0,
+       1
+      ],
+      [
+       30000,
+       1.5
+      ],
+      [
+       60000,
+       2
+      ],
+      [
+       90000,
+       2.5
+      ],
+      [
+       120000,
+       3
+      ],
+      [
+       600000,
+       5
+      ],
+      [
+       660000,
+       6
+      ]
+     ],
+     "dots": [
+      [
+       120000,
+       3
+      ],
+      [
+       600000,
+       5
+      ]
+     ]
+    },
+    {
+     "name": "B",
+     "line": [
+      [
+       30000,
+       1
+      ],
+      [
+       60000,
+       2
+      ],
+      [
+       90000,
+       3
+      ]
+     ],
+     "dots": [
+      [
+       90000,
+       3
+      ]
+     ]
+    }
+   ],
+   "note": "a gap of A has a dot at each end; the values of B inside a segment of A come on the straight line; B has the value 2 at 60000 on its own line"
+  },
+  {
+   "id": "FE-207-31",
+   "fn": "joinedLines",
+   "args": [
+    [
+     {
+      "name": "C",
+      "gapMs": 100000,
+      "points": [
+       [
+        0,
+        1
+       ],
+       [
+        500000,
+        2
+       ]
+      ]
+     }
+    ],
+    {
+     "from": 0,
+     "to": 600000
+    }
+   ],
+   "expect": [
+    {
+     "name": "C",
+     "line": [
+      [
+       0,
+       1
+      ],
+      [
+       500000,
+       2
+      ]
+     ],
+     "dots": [
+      [
+       0,
+       1
+      ],
+      [
+       500000,
+       2
+      ]
+     ]
+    }
+   ],
+   "note": "two values with no neighbour are two dots"
+  },
+  {
+   "id": "FE-207-32",
+   "fn": "joinedLines",
+   "args": [
+    [
+     {
+      "name": "D",
+      "gapMs": 150000,
+      "points": [
+       [
+        400000,
+        1
+       ],
+       [
+        460000,
+        2
+       ]
+      ]
+     }
+    ],
+    {
+     "from": 0,
+     "to": 500000
+    }
+   ],
+   "expect": [
+    {
+     "name": "D",
+     "line": [
+      [
+       400000,
+       1
+      ],
+      [
+       460000,
+       2
+      ]
+     ],
+     "dots": [
+      [
+       400000,
+       1
+      ]
+     ]
+    }
+   ],
+   "note": "an alert that starts late has a dot at its first value, and no dot at the live end"
   }
  ]
 }

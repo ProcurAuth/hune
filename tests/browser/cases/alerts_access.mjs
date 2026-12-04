@@ -141,7 +141,7 @@ export const cases = [
 
   {
     id: "B794",
-    name: "a read-only deployment: no New alert, Add alert or Rename; each group with Read-only files and Silence; the lock and Silence on each card; the builder in read mode; the Dry run refused; the row File",
+    name: "a read-only deployment: no New alert, Add alert or Rename; each group with no badge Read-only files and Silence; the lock and Silence on each card; the builder in read mode; the Dry run refused; the row File",
     server: "alertsro",
     timeout: 180000,
     async run(t) {
@@ -149,8 +149,8 @@ export const cases = [
       t.eq(s.json.alerting && s.json.alerting.enabled, true, "the module is on");
       const p = await openAlerts(t, "?open=all", { width: 1400, height: 1100 });
       t.eq(await p.exists(p.tid("alerts-new")), false, "no New alert");
-      const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => ({ id: g.dataset.folder, ro: g.querySelector(".ro-badge")?.textContent.trim(), silence: !!g.querySelector('[data-testid$="-silence"]'), add: !!g.querySelector('[data-testid$="-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-' + g.dataset.folder + '-control"]') }))`);
-      t.eq(groups, [{ id: "reports", ro: "Read-only files", silence: true, add: false, rename: false, control: false }], "each group: Read-only files and Silence");
+      const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => ({ id: g.dataset.folder, ro: !!g.querySelector(".ro-badge"), silence: !!g.querySelector('[data-testid$="-silence"]'), add: !!g.querySelector('[data-testid$="-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-' + g.dataset.folder + '-control"]') }))`);
+      t.eq(groups, [{ id: "reports", ro: false, silence: true, add: false, rename: false, control: false }], "each group: no badge Read-only files, and Silence");
       const cards = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].map((c) => ({ uid: c.dataset.testid.slice(11), lock: !!c.querySelector('.acard__acts .amark[aria-label$="change enabled in the file"]'), silence: c.querySelector('[data-testid$="-silence"]')?.getAttribute("aria-disabled") !== "true", control: c.querySelector('[data-testid$="-control"]')?.getAttribute("aria-disabled") === "true", badge: !!c.querySelector(".ro-badge") }))`);
       t.eq(cards.map((c) => [c.uid, c.lock, c.silence, c.control, c.badge]), [["nightly-export", true, true, true, false], ["report-pager", true, true, true, false]], "the lock and Silence, Disable dimmed, no badge");
       // The Silence of a group makes one folder silence.

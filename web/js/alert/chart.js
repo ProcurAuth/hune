@@ -6,10 +6,10 @@
 import { framesToFields } from "../frame.js";
 import { computeFieldConfig } from "../fields.js";
 import { baseDisplayNames, displayNames } from "../names.js";
-import { fallbackColor } from "../panels/series.js";
+import { QCHART_COUNT, fallbackColor } from "../panels/series.js";
 import { render } from "../panels/timeseries.js";
 import { clear, el, emptyState } from "../ui.js";
-import { durationText, keyText, laneBars, stripSegments, utcText } from "./model.js";
+import { durationText, joinedLines, keyText, laneBars, stripSegments, utcText } from "./model.js";
 
 /** The colour of each severity: the dashed line of a level and the dot of the level word (30a.8). */
 export const SEV_COLORS = Object.freeze({ info: "blue", warning: "yellow", critical: "red" });
@@ -22,12 +22,15 @@ const REGION_CLASS = { silenced: "silenced", disabled: "off", no_run: "none" };
 /** The colour of the line of series i: the series palette of the panels (9.16). */
 export const seriesColor = (i) => fallbackColor(i);
 
+// The chart of a group with a gap for each series (30a.6 rule 4): the lines are drawn from `joinedLines`, not from the null threshold of the panel.
+const joined = (spec) => Boolean(spec.lines && spec.series.length && spec.series.every((s) => Number.isFinite(s.gapMs) && s.gapMs > 0));
+
 // The options of a new time series panel (the column "New" of 9.19), with no legend: the key under the chart is the legend of the page.
 function panelOptions(spec) {
   const many = spec.series.length > 1;
   return {
     draw: "line", interpolation: spec.mode === "count" ? "step_after" : "linear", line_width: 1, fill_opacity: 0, show_points: spec.lines ? "never" : "auto", point_size: 5,
-    span_nulls: false, span_nulls_ms: Math.max(1, Math.round((spec.bucketMs || 0) * 1.5)), stacking: "none", y_scale: "linear",
+    span_nulls: false, ...(joined(spec) ? {} : { span_nulls_ms: Math.max(1, Math.round((spec.bucketMs || 0) * 1.5)) }), stacking: "none", y_scale: "linear",
     legend: { show: false, placement: "bottom", mode: "list", values: [] }, tooltip: { mode: many ? "multi" : "single" },
     thresholds_style: spec.mode === "count" ? "off" : "dashed",
   };
@@ -84,9 +87,20 @@ export function drawPlot(host, spec) {
   if (Number.isFinite(spec.gutter) && spec.gutter > 0) defaults.axis_width = spec.gutter;
   for (const s of spec.series) if (s.width === 2) overrides.push({ match: { by: "name", value: s.name }, set: { line_width: 2 } });
   // The chart of a group is lines only: no mark for a value, at any zoom. A series with one value has no line, so its value is one mark.
-  if (spec.lines) for (const s of spec.series) if (s.points.length < 2) overrides.push({ match: { by: "name", value: s.name }, set: { show_points: "always" } });
+  if (spec.lines && !joined(spec)) for (const s of spec.series) if (s.points.length < 2) overrides.push({ match: { by: "name", value: s.name }, set: { show_points: "always" } });
+  let drawn = spec.series;
+  if (joined(spec)) {
+    // The lines are straight segments. Their ends and the isolated values are the points of series that follow the lines. The palette gives a colour by
+    // the place of a series, so hidden series fill the places up to a multiple of its size: a point series then has the colour of its line.
+    const parts = joinedLines(spec.series, spec.range);
+    const fill = Math.ceil(parts.length / QCHART_COUNT) * QCHART_COUNT - parts.length;
+    const hidden = Array.from({ length: fill }, (_, k) => ({ name: `\u200b${k}`, points: [] }));
+    drawn = [...parts.map((p, i) => ({ ...spec.series[i], points: p.line })), ...hidden, ...parts.map((p) => ({ name: `${p.name} \u00b7`, points: p.dots }))];
+    for (const h of hidden) overrides.push({ match: { by: "name", value: h.name }, set: { hide_from: { legend: true, tooltip: true, viz: true } } });
+    for (const p of parts) overrides.push({ match: { by: "name", value: `${p.name} \u00b7` }, set: { draw: "points", show_points: "always", point_size: 5, hide_from: { legend: true, tooltip: true, viz: false } } });
+  }
   const fieldsSpec = { defaults, overrides };
-  const fields = computeFieldConfig(framesToFields(frameOf(spec.series)), fieldsSpec, "timeseries").fields;
+  const fields = computeFieldConfig(framesToFields(frameOf(drawn)), fieldsSpec, "timeseries").fields;
   const regions = (spec.regions || []).filter((r) => REGION_CLASS[r.kind]).map((r, i) => ({ id: `r${i}`, x0: r.from, x1: r.to, className: `ar ar--cover ar--${REGION_CLASS[r.kind]}` }));
   const records = [];
   if (spec.marks) {

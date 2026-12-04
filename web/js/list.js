@@ -6,8 +6,50 @@ import { dashboardPath, listSearch, parseSearch } from "./url_state.js";
 import { absoluteTime, bindMenu, button, clear, closeMenu, el, icon, notify, openMenu, uniqueId } from "./ui.js";
 import { STALE_CARD_TEXT, cardMarks, compareText, fold, groupByStore, groupDashboards, rootGroupCount, rootWritable } from "./stores.js";
 import { exportDashboard } from "./export_file.js";
+import { incidentSlot } from "./incident_slot.js";
 
 export { groupDashboards };
+
+// The open incidents for the button Alerts (9.7): all the pages of `GET /api/incidents?open=true` (30.15, 100 for each page). It gives the count and
+// the highest level. A failure gives null: the button shows "-", because unknown is not zero.
+export async function openIncidents(signal) {
+  const rank = { critical: 0, warning: 1, info: 2 };
+  let n = 0;
+  let worst = null;
+  let after = null;
+  do {
+    const page = await api.request("GET", `api/incidents${api.query({ open: "true", limit: 100, after })}`, { signal });
+    for (const inc of page.items || []) {
+      n += 1;
+      if (inc.level && (worst === null || rank[inc.level] < rank[worst])) worst = inc.level;
+    }
+    after = page.next || null;
+  } while (after);
+  return { n, worst };
+}
+
+// The button Alerts of the home page (9.7, 30a.3): a link to `alerts` with the bell, the word and the slot of the open incidents. It has one width,
+// whatever the count. It shows only while the session has `alerting.enabled` = `true`, as the row "Alerts" of the page switcher (9.6).
+function makeAlertsButton() {
+  const slot = incidentSlot();
+  slot.set({ n: 0, unknown: true });
+  const node = el("a", { class: "btn btn--tb alerts-btn", href: "alerts", dataset: { testid: "list-alerts" } }, icon("bell", 18), el("span", { class: "btn__label", text: "Alerts" }), slot.node);
+  node.setAttribute("aria-label", "Alerts, open incidents unknown");
+  node.setAttribute("data-tooltip", "Open incidents unknown");
+  const paint = (answer) => {
+    if (!answer) {
+      slot.set({ n: 0, unknown: true });
+      node.setAttribute("aria-label", "Alerts, open incidents unknown");
+      node.setAttribute("data-tooltip", "Open incidents unknown");
+      return;
+    }
+    slot.set({ n: answer.n, worst: answer.worst });
+    const text = answer.n === 0 ? "No open incident" : `${answer.n} open incident${answer.n === 1 ? "" : "s"}`;
+    node.setAttribute("aria-label", `Alerts, ${text.toLowerCase()}`);
+    node.setAttribute("data-tooltip", text);
+  };
+  return { node, paint };
+}
 
 const SORT_KEY = "hune.list.sort";
 
@@ -203,7 +245,13 @@ export async function mount(ctx) {
   const page = el("section", { class: "list-page" }, el("h1", { class: "visually-hidden", text: "Dashboards" }), status, body);
   main.append(page);
   header.setStart(filters);
-  header.setActions(newMenu);
+  const alertsOn = session.alerting && session.alerting.enabled === true;
+  const alertsButton = alertsOn ? makeAlertsButton() : null;
+  if (alertsButton) {
+    header.setActions(alertsButton.node, newMenu);
+    // The read never blocks the list: it runs after the page is drawn, and a failure shows "-".
+    openIncidents().then(alertsButton.paint, () => alertsButton.paint(null));
+  } else header.setActions(newMenu);
   filters.hidden = true;
 
   const editorCtx = () => ({ session, folders, root: folderRoot, dashboards: items, canCreateFolder: editing && folderAccess.create === true, navigate: ctx.navigate, reload: load });

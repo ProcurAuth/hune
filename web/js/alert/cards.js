@@ -4,15 +4,15 @@
 
 import { anchorPopup, append, badge, button, clear, el, emptyState, icon, notify, tooltip, uniqueId } from "../ui.js";
 import * as A from "./api.js";
+import { incidentSlot } from "../incident_slot.js";
 import { createChart, seriesColor, SEV_COLORS } from "./chart.js";
 import {
-  age, channelMarks, drawnSeries, emptyHint, escalationLine, filterValues, groupChartKind, groupCounts, groupSeries, isSilenced,
-  keyText, lengthText, levelWords, matches, noFilters, selectorText, stateBadge, stateLine, stateOf, stateWord, totalText,
+  age, channelMarks, drawnSeries, durationMs, emptyHint, joinGapMs, escalationLine, filterValues, groupChartKind, groupHead, groupSeries, isSilenced,
+  filterChips, keyText, lengthText, levelWords, matches, noFilters, selectorText, stateBadge, stateLine, stateOf, stateWord, totalText,
   utcText, valueText, wordIncident, worstWord, withoutChip,
 } from "./model.js";
 
 const LEVEL_RANK = { critical: 0, warning: 1, info: 2 };
-const STATE_TONE = { firing: "error", error: "info", ok: "ok", disabled: null, unknown: null };
 
 // --- small parts of a card, shared with the workspace ---------------------------------------------------------------------------------------
 
@@ -266,9 +266,8 @@ function bandRow(S, { item, inc }) {
 export function createBand(S) {
   const root = el("section", { class: "alerts-section incs", dataset: { testid: "alerts-band" } });
   // The toggle of the band is a chip of the filter row (30a.4): one node that paint() updates, so a focus on it stays across a paint.
-  const chipCount = el("span", { class: "afilters__inc-n" });
-  const chip = el("button", { type: "button", class: "btn btn--sm afilters__inc", dataset: { testid: "alerts-band-toggle" } },
-    el("span", { class: "afilters__inc-dot", "aria-hidden": "true" }), el("span", { text: "Open incidents" }), chipCount);
+  const slot = incidentSlot();
+  const chip = el("button", { type: "button", class: "btn btn--sm afilters__inc", dataset: { testid: "alerts-band-toggle" } }, el("span", { text: "Open incidents" }), slot.node);
   chip.addEventListener("click", () => { open = !open; paint(); });
   let open = true;
   let all = false;
@@ -289,9 +288,7 @@ export function createBand(S) {
     chip.setAttribute("aria-expanded", String(open));
     chip.setAttribute("aria-controls", listId);
     tooltip(chip, note || "No open incident");
-    chip.style.setProperty("--sev", worst ? `var(--viz-${SEV_COLORS[worst]})` : "var(--success)");
-    chipCount.textContent = unknown ? "?" : String(rows.length);
-    chipCount.className = `badge ${rows.length ? "badge--error" : unknown ? "badge--unknown" : "badge--ok"} afilters__inc-n`;
+    slot.set({ n: rows.length, worst: worst || null, unknown });
     const body = el("div", { class: "section__body", id: listId, hidden: !open });
     root.append(body);
     if (unknown) {
@@ -439,8 +436,8 @@ export function createFilters(S, onChange, chip = null) {
     });
     selectors[dim] = sel;
   }
-  const total = el("span", { class: "afilters__total afilters__total--end", role: "status", dataset: { testid: "alerts-total" } });
-  root.append(el("div", { class: "afilters__bar" }, el("label", { class: "afilters__q" }, icon("search", 16), q), selectors.state, selectors.group, selectors.channel, chip, total));
+  const total = el("span", { class: "afilters__total", role: "status", dataset: { testid: "alerts-total" } });
+  root.append(el("div", { class: "afilters__bar" }, el("label", { class: "afilters__q" }, icon("search", 16), q), selectors.state, selectors.group, selectors.channel, total, chip));
   const paint = () => {
     const labels = S.groupLabels();
     for (const [dim, sel] of Object.entries(selectors)) {
@@ -448,7 +445,9 @@ export function createFilters(S, onChange, chip = null) {
       sel.classList.toggle("is-set", S.view[dim].length > 0);
     }
     if (q.value !== S.view.q) q.value = S.view.q;
-    total.textContent = totalText(S.list.items, S.view, S.session.mode);
+    // The count shows only while a filter is on (30a.5): "4 of 18 alerts" tells that the list is cut. With no filter the chip is alone at the right.
+    total.textContent = filterChips(S.view).length ? totalText(S.list.items, S.view, S.session.mode) : "";
+    total.hidden = !total.textContent;
   };
   paint();
   return { el: root, paint, close: () => closeOpen && closeOpen() };
@@ -585,7 +584,8 @@ function groupSpec(S, folder, items, full, range) {
     marks[kindName] = marks[kindName].map((m) => ({ from: m.from, to: m.to, text: titles(m.uids) }));
   }
   const series = kind === "ratio"
-    ? made.series.map((s) => ({ key: s.uid, name: byUid[s.uid] ? byUid[s.uid].title : s.uid, width: 1, points: s.points }))
+    ? made.series.map((s) => ({ key: s.uid, name: byUid[s.uid] ? byUid[s.uid].title : s.uid, width: 1, points: s.points,
+      gapMs: joinGapMs(byUid[s.uid] ? durationMs(byUid[s.uid].every) : null, answer.bucket_ms) }))
     : [{ key: "count", name: "Alerts that fire or are in error", width: 1, points: made.series[0].points }];
   return {
     title: folder.title, key: `g-${folder.id}`, range, bucketMs: answer.bucket_ms, unit: "none", mode: kind, series, levels: null, countMax: items.length, lines: true,
@@ -752,22 +752,21 @@ export function groupCard(S, folder, allItems, open) {
       S.openGroups[folder.id] = isOpen;
       paintCards();
     });
-    const counts = groupCounts(items);
-    const countBox = el("span", { class: "gcard__counts" });
-    for (const c of counts) {
-      const b = badge(c.text, c.key === "firing" ? "error" : c.key === "error" ? "info" : null);
-      if (c.key === "unknown") b.classList.add("badge--unknown");
-      if (c.tip) {
-        b.tabIndex = 0;
-        b.setAttribute("data-tooltip", c.tip);
-      }
-      countBox.append(b);
+    // One cell at the left of the title, as the badge of a card (30a.6 rule 1): the highest word of the group, with the count of its alerts.
+    const head = groupHead(items);
+    let cell = null;
+    if (head) {
+      cell = badge(`${head.n} ${head.word}`, head.tone);
+      cell.classList.add("state", "gcard__n", `state--${head.key}`);
+      if (head.key === "unknown") cell.classList.add("badge--unknown");
+      cell.setAttribute("role", "img");
+      cell.setAttribute("aria-label", `${head.n} ${head.word}: ${head.tip}`);
+      cell.tabIndex = 0;
+      tooltip(cell, head.tip, "start");
     }
-    if (!counts.length) countBox.append(el("span", { class: "gcard__ok", role: "img", tabIndex: 0, "aria-label": "All alerts OK", "data-tooltip": "All alerts OK" }, el("span", { class: "fdot", style: { background: "var(--success)" } })));
-    if (folder.read_only) countBox.append(el("span", { class: "badge ro-badge", tabIndex: 0, "data-tooltip": `Files of the store ${folder.store}: Hune never writes them.` }, icon("lock", 12), el("span", { text: "Read-only files" })));
     const acts = el("span", { class: "gcard__acts" });
     if (folder.access && folder.access.write && !folder.read_only) acts.append(el("a", { class: "btn btn--sm", href: `alerts#new=${folder.id}`, dataset: { testid: `alert-group-${folder.id}-add` } }, icon("plus", 16), el("span", { class: "btn__label", text: "Add alert" })));
-    const top = el("div", { class: "gcard__top" }, toggle, countBox, acts);
+    const top = el("div", { class: "gcard__top" }, cell, toggle, acts);
     if (folder.access && folder.access.rename && !folder.read_only) {
       const rename = button(`Rename the group ${folder.title}`, { class: "btn btn--ghost btn--icon btn--sm" }, "edit", { iconOnly: true });
       rename.addEventListener("click", () => renameInPlace(S, folder, top, () => rename.focus()));

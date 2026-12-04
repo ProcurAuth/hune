@@ -463,6 +463,11 @@ html[data-theme-choice="light"] .theme-select__current > .theme-icon--light { di
 @media (prefers-reduced-motion: reduce) {
   .edit-switch__track, .edit-switch__thumb { transition: none; }
 }
+/* The slot of the open incidents (9.7, 30a.4): a dot and a count with room for three digits, at the right of the button or of the chip. */
+.inc-slot { display: inline-flex; align-items: center; gap: var(--space-6); margin-left: auto; }
+.inc-slot__dot { flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; }
+.inc-slot__n { min-width: calc(var(--space-24) + var(--space-12)); justify-content: center; font-variant-numeric: tabular-nums; }
+.alerts-btn { box-sizing: border-box; flex: none; width: calc(var(--space-80) * 2); justify-content: flex-start; }
 /* "Add" is a split button: the main part adds a panel, the small part opens the menu. The two parts touch (.tb-group). */
 .add-group { flex: none; }
 .add-main { width: var(--tb-add-w); justify-content: center; padding: 0 var(--space-8); }

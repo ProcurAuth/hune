@@ -138,7 +138,6 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 .gcard__toggle:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 .gcard__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A group with no alert that fires, is in error or is disabled: a green dot in place of the badges. */
-.gcard__ok { align-self: center; }
 @media (max-width: 1100px) {
   .gcard { grid-template-columns: minmax(0, 1fr); }
   .gcard .gcard__text { grid-column: 1; }
@@ -148,7 +147,8 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
    width, one alert for each line, with fixed columns (state, fired, last fired, last run). A long name ends with an ellipsis: a row never wraps. */
 .gcard__text { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; padding-right: var(--space-12); align-self: stretch; }
 .gcard__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-8); min-width: 0; min-height: var(--panel-head-h); }
-.gcard__counts { display: inline-flex; flex-wrap: wrap; gap: var(--space-4); }
+/* The cell of a group (30a.6 rule 1): the badge of a state with its count, one width for all the groups, at the left of the title. */
+.gcard__n { --state-w: calc(var(--space-80) + var(--space-8)); }
 .gcard__cols { display: flex; flex: 1; flex-direction: column; gap: var(--space-8); container-type: inline-size; }
 .gcard__ctls { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-8); }
 .gcard__ctls .arow__chans { margin-left: var(--space-4); padding-block: var(--space-2); }
@@ -273,10 +273,11 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 .afilters__sel.is-set .selector__text { color: var(--accent-text); }
 .afilters__total { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .afilters__total b { color: var(--text); }
-.afilters__total--end { margin-left: auto; }
+.afilters__total { margin-left: auto; }
 /* The chip of the open incidents (30a.4): the toggle of the band, in the filter row. The dot has the colour of the highest level. */
-.afilters__inc { gap: var(--space-8); }
-.afilters__inc-dot { flex: none; width: var(--space-8); height: var(--space-8); border-radius: 50%; background: var(--sev, var(--success)); }
+/* The chip is at the right end, and the count of the alerts is at its left while a filter is on. The chip has one width, whatever the count. */
+.afilters__inc { box-sizing: border-box; width: calc(var(--space-80) + var(--space-80) + var(--space-16)); justify-content: flex-start; margin-left: auto; }
+.afilters__total:not([hidden]) + .afilters__inc { margin-left: var(--space-12); }
 .alerts-stack > .empty--inline { margin: var(--space-8) auto; }
 .fmenu { max-width: calc(var(--space-80) * 4); }
 .fmenu .menu__item { padding-right: var(--space-12); }

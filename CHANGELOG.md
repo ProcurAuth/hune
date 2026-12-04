@@ -4,6 +4,26 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.2 - 2026-12-04
+
+This release adds the button "Alerts" to the home page. It also changes the filter row and the group cards of the alerts page. No key, route or document changes.
+
+### Added
+
+- The home page has the button "Alerts" at the left of "New", while the alert module is on. It is a link to `alerts`. It has a slot with a dot and the count of the open incidents. The button has one width for each count (30a.3).
+
+### Changed
+
+- The chip "Open incidents" is at the right end of the filter row, in place of the total. It has one width for each count. The count of the alerts shows at its left only while a filter is on (30a.4 and 30a.5).
+- The slot of the chip and of the button shows a green dot and `0` with no open incident. While PostgreSQL does not answer, it shows `-` with a dashed badge and a grey dot.
+- A group has one cell at the left of its title. It gives the highest word of its alerts and their count, as `2 Crit` or `4 OK`. The order is `Crit`, `Fire`, `Err`, `Warn`, `Info`, `Off`, `Unk` and `OK`. The tooltip gives the whole count (30a.6).
+- The group card has no badge "Read-only files" and no count for a silence. The lock on each alert card stays.
+- The merged chart of a group draws straight segments from value to value. Two values of one alert are joined up to 2.5 intervals apart. At a gap, the ends of a segment and the isolated values are dots (30a.6).
+
+### Fixed
+
+- The merged chart of a group showed dots, or nothing, when the alerts ran less often than the width of a bucket. Version 0.9.1 hid the dots, so the chart looked empty.
+
 ## 0.9.1 - 2026-12-03
 
 This release changes the look of the alert cards and of the state badge. No key, route or document changes.

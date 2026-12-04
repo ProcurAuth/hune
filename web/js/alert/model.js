@@ -466,27 +466,31 @@ export function parseHash(hash) {
 
 // --- FE-207: a group card, its chart and the strips (30a.6, 30a.8) -----------------------------------------------------------------------
 
-const COUNT_KEYS = [["firing", "Firing", "firing"], ["error", "Error", "in error"], ["disabled", "Disabled", "disabled"], ["unknown", "Unknown", "unknown"]];
-
 /** True when the alert has an active silence now (30.4 `silenced`). */
 export function isSilenced(item) {
   return Boolean(item.status && Array.isArray(item.status.silenced) && item.status.silenced.length);
 }
 
+// The words of the cell of a group, from the highest to the lowest (30a.6 rule 1): the first word that an alert of the group has wins.
+const HEAD_RANK = ["Crit", "Fire", "Err", "Warn", "Info", "Off", "Unk", "OK"];
+const HEAD_TIP = { Crit: "critical", Fire: "firing", Err: "in error", Warn: "warning", Info: "info", Off: "disabled", Unk: "unknown", OK: "OK" };
+
 /**
- * The badges of a group (30a.6, 30a.21): one for each problem state in the order Firing, Error, Disabled, Unknown, then Silenced. Each badge is
- * `{ key, n, total, text, tip }`. An empty list means the green dot "All alerts OK".
+ * The cell of a group (30a.6 rule 1): `{ key, n, word, tone, tip }`, or null for a group with no alert. `word` is the badge word (30a.7 rule 1) of the
+ * highest rank that an alert of the group has: Crit, Fire, Err, Warn, Info, Off, Unk, then OK. `n` counts the alerts with this word, with no total.
+ * `tip` counts all the words, as "2 critical, 3 warning, 4 OK".
  */
-export function groupCounts(items) {
-  const total = items.length;
-  const out = [];
-  for (const [key, word, tipWord] of COUNT_KEYS) {
-    const n = items.filter((item) => stateOf(item) === key).length;
-    if (n) out.push({ key, n, total, text: `${n}/${total} ${word}`, tip: `${n} of ${total} alerts ${tipWord}` });
+export function groupHead(items) {
+  const counts = new Map();
+  let first = null;
+  for (const item of items) {
+    const b = stateBadge(item);
+    counts.set(b.word, (counts.get(b.word) || 0) + 1);
+    if (!first || HEAD_RANK.indexOf(b.word) < HEAD_RANK.indexOf(first.word)) first = b;
   }
-  const silenced = items.filter(isSilenced).length;
-  if (silenced) out.push({ key: "silenced", n: silenced, total, text: `${silenced}/${total} Silenced`, tip: null });
-  return out;
+  if (!first) return null;
+  const tip = HEAD_RANK.filter((w) => counts.has(w)).map((w) => `${counts.get(w)} ${HEAD_TIP[w]}`).join(", ");
+  return { key: first.key, n: counts.get(first.word), word: first.word, tone: first.tone, tip };
 }
 
 /** The lowest level (level 1) of an alert with one value `above` or `below`, or null (30a.6). */
@@ -532,6 +536,58 @@ export function groupSeries(answer, itemsByUid, kind) {
     points.push([a, count]);
   }
   return { kind, series: [{ uid: "count", points }] };
+}
+
+/**
+ * The distance above which two values of one alert are not joined in the chart of a group (30a.6 rule 4): 2.5 intervals of the alert, and at least
+ * 1.5 buckets, because a bucket that holds a run has one value. `every` is the interval in ms (null when it is not known).
+ */
+export function joinGapMs(every, bucketMs) {
+  const bucket = Number.isFinite(bucketMs) && bucketMs > 0 ? bucketMs : 0;
+  return Math.max(Number.isFinite(every) && every > 0 ? 2.5 * every : 0, 1.5 * bucket);
+}
+
+/**
+ * The lines of the chart of a group (30a.6 rule 4). `series` is `[{ name, gapMs, points: [[at_ms, value]] }]`, `range` is `{ from, to }`. For each
+ * series the result has `line` and `dots`. Two neighbours that are `gapMs` apart or less make one straight segment: `line` holds the values of the
+ * series and, at the time of each value of another series that falls inside a segment, the value on the straight line (so the engine draws a segment
+ * with no change of its shape). Outside the segments `line` has no value. `dots` holds the two ends of each segment of 2 values or more, and the one
+ * value of a segment of 1 value. The first end stays free when the series starts within `gapMs` of the start of the range, and the last end when the
+ * series ends within `gapMs` of the end of the range: the line runs to the edge there.
+ */
+export function joinedLines(series, range) {
+  const times = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b);
+  return series.map((s) => {
+    const points = [...s.points].sort((a, b) => a[0] - b[0]);
+    const segments = [];
+    for (const p of points) {
+      const last = segments.length ? segments[segments.length - 1] : null;
+      if (last && p[0] - last[last.length - 1][0] <= s.gapMs) last.push(p);
+      else segments.push([p]);
+    }
+    const line = [];
+    const dots = [];
+    segments.forEach((seg, i) => {
+      const first = seg[0];
+      const end = seg[seg.length - 1];
+      if (seg.length === 1) {
+        line.push(first);
+        dots.push(first);
+        return;
+      }
+      let j = 0;
+      for (const at of times) {
+        if (at < first[0] || at > end[0]) continue;
+        while (j < seg.length - 2 && seg[j + 1][0] <= at) j += 1;
+        const [a, b] = [seg[j], seg[j + 1]];
+        const v = at === a[0] ? a[1] : at === b[0] ? b[1] : a[1] + ((b[1] - a[1]) * (at - a[0])) / (b[0] - a[0]);
+        line.push([at, v]);
+      }
+      if (!(i === 0 && first[0] - range.from <= s.gapMs)) dots.push(first);
+      if (!(i === segments.length - 1 && range.to - end[0] <= s.gapMs)) dots.push(end);
+    });
+    return { name: s.name, line, dots };
+  });
 }
 
 /** The priority of the kinds of the strip: a kind with a lower rank hides a kind with a higher rank. */

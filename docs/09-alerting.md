@@ -1,6 +1,6 @@
 # Part 9: Alerting
 
-Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.1 (21.2).
+Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.2 (21.2).
 
 Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
@@ -46,7 +46,7 @@ The module is not any of these things:
 
 ### 21.2 Status
 
-This part is the specification of the alert module of Hune 0.9.1. `implementation-status.md` gives the state of the code.
+This part is the specification of the alert module of Hune 0.9.2. `implementation-status.md` gives the state of the code.
 
 1. Rule 1.7 says that a feature needs a written requirement. This part is that requirement. The measure of 1.3 shows no use of alert rules (0 rules), so the requirement is a decision of the owner.
 2. Item 2 of 1.7 asks for rule lines in section 2 and numbered paragraphs. 21.5 gives the lines D90 to D99 and D170 to D179. Sections 21 to 33 and section 30a give the paragraphs.
@@ -5025,6 +5025,8 @@ The header is the bar of 9.6 with its six parts:
 - The selector is the joined menu of 9.6 with the same keys. Its menu is a tree: "Alerts", each group as a folder row with its alerts, then "New alert". In Settings the tree is "Alerts", then "Settings" with the channels. An alert row has the dot of its state word and the tooltip of 30a.21, as the selector has.
 - A search field is at the top of the menu, with 100 bytes at most. A typed character on a row goes to the field. A folder row opens while the search has a text, and when it holds the current page.
 - The selector of the dashboards (9.6) has the root row "Alerts" when the session has `alerting.enabled` = `true` (30.18). A choice of the row opens `alerts`. It is the way from the dashboards to this page (33.21).
+- The home page (9.7) has the button "Alerts" at the left of "New", while the session has `alerting.enabled` = `true`. It is a link to `alerts`. It has the bell, the word and the slot of the open incidents: a dot and a count, at its right end. The button has one width, so "New" does not move.
+- The slot reads all the pages of `GET /api/incidents?open=true` (30.15) after the list is drawn. The count is the number of items, and the dot has the colour of the highest level (30a.4). With no open incident, the slot shows a green dot and the count 0. If the read fails, it shows a grey dot and `-`, because unknown is not zero. The read never blocks the list.
 - The way back goes to the alerts page from a workspace and from Settings, and to the channels list from a channel. The alerts page then opens the group of the alert and scrolls it into view.
 - A choice of the selector, the way back and "New alert" ask first when the draft has changes (30a.15). The button "New alert" shows when one folder has `access.write` (27.14).
 - "More actions" has a dot when a channel needs attention: its last send failed, or a `notify` names it and `hune.hcl` does not have it. The tooltip then counts these channels.
@@ -5039,13 +5041,13 @@ The band is the first section of the page, under the filters. It shows only when
 - The band shows 10 rows. "Show all <n>" shows the others in place, and "Show the first 10" hides them again.
 - A click on a row opens the workspace. The link of the alert covers the row. The channel marks lie above the link, and a click on a mark opens nothing (30a.20).
 - With no open incident, the page reads `GET /api/incidents?open=false&order=closed&limit=1` for the last close (30.15). An empty first page gives the first sentence of the text only.
-- The toggle of the band is a chip in the filter row (30a.5), at the left of the total. The band has no title line. The chip shows the words "Open incidents" and a badge with the count of rows.
+- The toggle of the band is a chip at the right end of the filter row (30a.5). The band has no title line. The chip has the words "Open incidents" and the slot of 30a.3: a dot and a badge with the count of rows. The chip has one width, whatever the count.
 - The dot of the chip has the colour of the highest level of the rows. The tooltip of the chip counts the rows of each level. A click on the chip opens or closes the band. The band is open at the load.
-- The chip is absent when the band is absent. With no open incident, the chip shows the count 0, and the dot is green.
+- The chip is absent when the band is absent. With no open incident, the chip shows the count 0, and the dot is green. While PostgreSQL does not answer, it shows `-` with a dashed badge and a grey dot.
 
 ### 30a.5 The filters
 
-The filter row has the search field, the selectors State, Group and Channel, the chip "Open incidents" (30a.4) and the total at its right end. The page has no filter "Error name": the kind of an open incident is the state word.
+The filter row has the search field, the selectors State, Group and Channel, and the chip "Open incidents" (30a.4) at its right end. The total, as "4 of 18 alerts", shows at the left of the chip only while a filter is on. The page has no filter "Error name": the kind of an open incident is the state word.
 
 1. The search keeps the alerts whose title or uid holds the text. The comparison folds ASCII letters to lower case (30.4, `q`).
 2. A selector opens a joined menu with check marks (`role="listbox"`, `aria-multiselectable`). The menu stays open while the reader picks values.
@@ -5060,13 +5062,18 @@ A group is a folder (22.16). The page shows each group that holds an alert that 
 
 The page reads all the pages of `GET /api/alerts` (`limit=500`, then each `next`) and `GET /api/channels`, as 9.7 does. The groups come from the member `folders` of the first page (30.4, 27.14): the page never reads `GET /api/folders`. The button "Refresh" and each tick of the interval (9.9) read the list and the charts in view again.
 
-- The title is a button with a chevron that opens and closes the group. The counts follow the title: one badge for each problem state, in the order `Firing`, `Error`, `Disabled`, `Unknown`. A badge follows when an alert is silenced. A group with no badge shows a green dot.
-- A group of a read-only store has the badge "Read-only files". Its only action is Silence, with `access.silence` (27.15a, 30a.17).
+- The title is a button with a chevron that opens and closes the group. One cell is at the left of the chevron. It has the look of the badge of a state (30a.7 rule 1) and one width, so the cells line up from group to group.
+  1. The cell gives the highest word of the group and the count of the alerts that have it, as `2 Crit` or `4 OK`. There is no total and no `/n`.
+  2. The order is `Crit`, `Fire`, `Err`, `Warn`, `Info`, `Off`, `Unk` and `OK`. An alert in the state `Firing` or `Error` that has a level counts at its level.
+  3. The tooltip gives the whole count, as "2 critical, 3 warning, 4 OK". The cell has no part for a silence: the button Silence of the group shows it.
+- A group of a read-only store has no badge for it. Its only action is Silence, with `access.silence` (27.15a, 30a.17). The lock of each alert card tells that its file is read-only.
 - With `access.write` of the folder, the title line has "Add alert" (`#new=<folder id>`). With `access.rename` of the folder (30.4), it has "Rename the group". Rename makes the title an input in place, with "Save" and "Cancel", and sends `PUT api/folders/<id>` (10.7). The card has no "Delete": a folder holds dashboards too, and 10.7 deletes an empty folder only.
 - The controls: Silence (30a.17), Disable or Enable, the marks of the channels of the shown alerts, and the words of the chart. Disable sends the control route of 30.9 for each enabled alert, one request at a time, with the message `""`. Enable does the same for each disabled alert. Each request makes one version, and a failure names the alerts that stay (30a.21).
 - The legend is a table (`role="table"`) with the columns Alert, State, In breach and Last run. Each row has the colour key of its line. The row tooltip is the line of the alert (30a.7).
 - The merged chart reads `GET /api/alert-values?folder=<id>` (30.14), one read for each group card in view. It is "relative to limit" when the lowest level of each alert of the group has one value (`above` or `below`). Else the chart counts the alerts that fire or are in error, from the spans `firing` and `error` (24.9).
 - In the chart "relative to limit", a point of an alert is the point of the answer: its worst series in the bucket. For `above` the ratio is value / limit. For `below` it is limit / max(value, limit / 4). The line `1×` is a dashed red line, and the soft maximum is `1.2×`.
+- The lines of the chart "relative to limit" are straight segments from value to value, with no curve and no mark for a value. Two neighbour values of one alert are joined when they are 2.5 intervals (`every`) apart or less. The distance has a floor of 1.5 buckets, because a bucket that holds a run has one value.
+- At a gap, the line stops. The two ends of each segment have a dot, and a value with no neighbour is a dot. The first end has no dot when the alert starts within the distance of the start of the range. The last end has no dot when the alert ends within the distance of the end of the range.
 - The chart has one annotation kind for each of `Firing` and `Error`, whose text names the alerts. A state strip for each alert is under the chart, from the spans of the answer.
 
 ### 30a.7 Alert cards
@@ -5295,7 +5302,7 @@ The flags of each list item (27.14) decide which controls show. The server check
 - An element whose tooltip holds data takes the focus, or its accessible name holds the tooltip text. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The lane and the strip take the arrow keys, from one bar or segment to the next.
 - After a draw, the focus goes back to the same control. After an add, it goes to the first control of the new item: Source, the select of the kind, Severity, After, or the select "Add a channel…". After a removal, it goes to the "Add" button of the same kind, or to the select of the step for a channel.
 - The notices, the problem lists and the result of the Dry run use `aria-live="polite"`.
-- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 596 KB at most (610,304 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
+- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 601 KB at most (615,424 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
 - The root row "Alerts" of the selector of the dashboards (9.6) is code of the dashboard page. Its bytes count in the measure of that page, and a reviewed change raises its limit (9.30).
 - A chart draws when its card comes within one window height. The charts in view share one y gutter, the widest tick label, as `axis_width` (9.24). The page of 16 alerts in 4 groups draws in 300 ms or less after the list answer.
 - The page sends at most 4 reads of values, runs or folder values at a time (30.14). After `503 server_busy`, it waits for `Retry-After` and sends the read one more time.
@@ -5689,7 +5696,7 @@ The rules of 16.1 apply to each test of this section. These rules apply too:
 | Load | AL-L | 1,000 alerts beside the viewers of 16.16 (32.13) | `tests/load/alerting.sh` | `load`, by hand |
 | PostgreSQL failover | FA1 to FA6 | The test of 16.11 with alerting on (32.14) | `tests/failover/compose.yaml` | `failover` |
 | Front-end units | FE-203 to FE-209 | The pure functions of `web/js/alert/` (32.15) | browser test image | `frontend` |
-| Browser | B700 to B797 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
+| Browser | B700 to B799 | The pages of section 30a (32.16, 32.17) | `tests/compose/browser.yaml` | `browser` |
 
 ### 32.3 The conformance vectors and their files
 
@@ -6011,7 +6018,7 @@ The job `frontend` runs these tests with `node --test tests/frontend/` (16.10a).
 
 1. Each exported function of `alert/model.js` has one vector file. The test `alert_model_coverage.test.mjs` fails when a function has no file.
 2. The test `static_rules.test.mjs` gets two rules. No module of the dashboard page imports a module of `alert/`, and the workspace loads the editor modules with `import()` only (30a.1 rule 4).
-3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 596 KB at most (30a.20). The editor modules are not in the measure.
+3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 601 KB at most (30a.20). The editor modules are not in the measure.
 4. The tests of the panel editor run with `editor/query_area.js` and keep their texts and hooks (10.3, 30a.1 rule 2).
 
 ### 32.16 Browser tests of the alert pages
@@ -6060,7 +6067,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B709 | The selectors (30a.5 rules 2 to 4): the menu with check marks stays open; OR in a selector and AND across; the counts under the other filters; a value of count 0 is muted; `OK` has no count; the channels in byte order; the text "<Name>: <n>". |
 | B710 | A change of a filter shows and hides the cards, the legend rows and the groups in place. Only a group whose set of alerts changes draws its chart again: the draw counter of `data-chart` of each other group stays (30a.5 rule 5). |
 | B711 | The empty states (30a.5 rule 6): "No alert matches this filter" and "No alert matches these <n> filters"; the hint "Without <chip>, 1 alert matches: <title>, which is <state word>." for the filter of the fewest matches; "Remove <chip>" and "Clear the filters". With no alert: "No alert yet.", and in the mode `authzen` with no visible alert, "No alert is visible to you.". |
-| B712 | Group cards (30a.6): the groups in title order, closed at the load; the badges "<n>/<total> Firing", "Error", "Disabled" and "Unknown" in this order, with their tooltips; "<n>/<total> Silenced"; the dot "All alerts OK". The group of the volume has "Read-only files" with its tooltip, and Silence as its only action. |
+| B712 | Group cards (30a.6): the groups in title order, closed at the load. One cell for each group, at the left of the title: the highest word with the count of its alerts (`1 Crit`, `n OK`), and the whole count in its tooltip. The group of the volume has no badge "Read-only files", and Silence is its only action. |
 | B713 | Group actions (30a.6). "Add alert" opens `#new=<folder id>`. Rename makes an input with "Save" and "Cancel", the errors "Give a name." and "A group has this name.", the request `PUT api/folders/<id>` and the notice "The group <old> is now <new>.". An author with `alert.write` and no `dashboard.write` on the folder has no Rename. The card has no "Delete". |
 | B714 | Disable and Enable of a group (30a.6): one control request at a time for each enabled alert, each with a version; "Each alert of the group is disabled: one version for each alert."; each request with the message `""`; a refusal of `fake-pdp` for one alert gives "<k> alerts of <group> are not changed: <titles>.". |
 | B715 | The legend (30a.6): `role="table"` with "Alert", "State", "In breach" and "Last run"; the colour key of each row; "-" for a disabled, unknown, error or not scheduled alert; the tooltip of a row is the line of the alert. |
@@ -6143,9 +6150,11 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. The runs and the probes of the server do not count, as in B707. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 | B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock, Silence, and Disable dimmed. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
-| B795 | The merged chart of a group is lines only (30a.6): it marks no value on a range of 30 minutes and none on a range of 3 minutes. |
+| B795 | The merged chart of a group is straight segments (30a.6): each alert of the fixture is one run of 6 values or more. It has one dot at its start when the start is in the range. |
 | B796 | The strip of states (30a.8): the segment "No run yet" has a colour that is not the colour of OK. |
 | B797 | The shape of the cards (30a.7 rules 13 and 14). On the cards of the fixture, whatever their state, the badge, Silence, Disable (both with one width), the pencil or the lock, and the four cells are at the same place, and the cards of one row have one width. A reader with `alert.read` only has the same places, with the buttons dimmed and the lock "Read only: needs alert.write". A writer has the pencil "Edit the alert". |
+| B798 | The button "Alerts" of the home page (30a.3): a link to `alerts` at the left of "New", with the slot of the open incidents. The count is the count of the chip of the alerts page. The width is 160 px with open incidents and with none (the dot is green, the count is `0`). |
+| B799 | The home page of a server with alerting off has no button "Alerts" and runs no read of `GET /api/incidents` (30a.3). |
 
 ### 32.18 CI jobs and policy checks
 

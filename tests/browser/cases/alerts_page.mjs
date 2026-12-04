@@ -290,10 +290,12 @@ export const cases = [
       const chip = p.tid("alerts-band-toggle");
       t.eq(await textOf(p, `${chip} .badge`), String(rows.length), "the badge of the chip");
       t.eq(await p.attr(chip, "data-tooltip"), ["critical", "warning", "info"].filter((l) => levels[l]).map((l) => `${levels[l]} ${l}`).join(", "), "the tooltip of the chip");
-      // The chip is on the line of the search field and of the selectors, before the total.
-      const line = await p.eval(`(() => { const top = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top); return [top('[data-testid="alerts-band-toggle"]'), top('[data-testid="filter-state"]'), top('.afilters__q'), document.querySelector('[data-testid="alerts-band-toggle"]').nextElementSibling.dataset.testid]; })()`);
+      // The chip is on the line of the search field and of the selectors, at the right end of the row (30a.5). With no filter the total is hidden.
+      const line = await p.eval(`(() => { const top = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top); const chip = document.querySelector('[data-testid="alerts-band-toggle"]'); const bar = document.querySelector('.afilters__bar'); const total = document.querySelector('[data-testid="alerts-total"]'); return [top('[data-testid="alerts-band-toggle"]'), top('[data-testid="filter-state"]'), top('.afilters__q'), Math.round(bar.getBoundingClientRect().right - chip.getBoundingClientRect().right), total.hidden, Math.round(chip.getBoundingClientRect().width)]; })()`);
       t.assert(Math.abs(line[0] - line[1]) <= 8 && Math.abs(line[0] - line[2]) <= 8, "the chip is on the line of the filters: " + JSON.stringify(line));
-      t.eq(line[3], "alerts-total", "the chip is before the total");
+      t.assert(line[3] >= 0 && line[3] <= 2, "the chip is at the right end of the row: " + JSON.stringify(line));
+      t.eq(line[4], true, "no filter: no total");
+      t.eq(line[5], 176, "the chip has its fixed width, 11 rem");
       // "and <n> more" from members_open: six of eight series of api-latency in breach. Then each member clears and the row stays with
       // keep_firing_for of the fixture none... the incident closes: the row goes away.
       await setValues(t.ch, [["latency", "h4", 700], ["latency", "h5", 700], ["latency", "h6", 700]]);
@@ -403,13 +405,13 @@ export const cases = [
 
   {
     id: "B708",
-    name: "the search: the title or the uid with the ASCII fold, the placeholder, 100 bytes at most, the totals '<n> alerts' and '<k> of <n> alerts'",
+    name: "the search: the title or the uid with the ASCII fold, the placeholder, 100 bytes at most, the total '<k> of <n> alerts' while a filter is on, and none without a filter",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t, "?open=all");
       const total = await textOf(p, p.tid("alerts-total"));
-      t.assert(/^\d+ alerts$/.test(total), "the total: " + total);
-      const n = Number(total.split(" ")[0]);
+      t.eq(total, "", "no filter: no total");
+      const n = await p.eval(`document.querySelectorAll('[data-testid^="alert-card-"][data-state]').length`);
       t.eq(await p.attr(p.tid("alerts-search"), "placeholder"), "Search title or uid", "the placeholder");
       const shown = () => p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].filter((c) => !c.hidden && !c.closest("[hidden]")).map((c) => c.dataset.testid.slice(11)).sort()`);
       await p.fill(p.tid("alerts-search"), "LATENCY");
@@ -533,7 +535,7 @@ export const cases = [
       const q = await t.page();
       await q.goto(own.url + "alerts");
       await q.waitSel(q.tid("alerts-empty"));
-      t.eq([await textOf(q, `${q.tid("alerts-empty")} .empty__title`), await textOf(q, q.tid("alerts-total"))], ["No alert yet.", "No alert yet."], "no alert");
+      t.eq([await textOf(q, `${q.tid("alerts-empty")} .empty__title`), await textOf(q, q.tid("alerts-total"))], ["No alert yet.", ""], "no alert");
       const z = await t.page();
       await z.setHeaders(t.authz.headers("nobody"));
       await z.goto(t.servers.alertsaz.url + "alerts");
@@ -544,20 +546,25 @@ export const cases = [
 
   {
     id: "B712",
-    name: "the group cards: title order, closed at the load, the badges and their tooltips, Silenced, the dot 'All alerts OK', the volume group with Read-only files and Silence only",
+    name: "the group cards: title order, closed at the load, the one cell of each group with its tooltip, the volume group with no badge Read-only files and Silence only",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t);
       const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => [g.dataset.folder, g.querySelector(".gcard__name").textContent, g.querySelector(".gcard__toggle").getAttribute("aria-expanded")])`);
       t.eq(groups.map((g) => g[1]), ["API", "Databases", "Ingestion", "Reports", "Web"], "the groups in title order");
       t.assert(groups.every((g) => g[2] === "false"), "the groups are closed at the load");
-      const badges = (g) => p.eval(`[...document.querySelectorAll('[data-testid="alert-group-${g}"] .gcard__counts .badge')].map((b) => [b.textContent.trim(), b.getAttribute("data-tooltip")])`);
-      t.eq(await badges("api"), [["1/4 Firing", "1 of 4 alerts firing"]], "the badges of api");
-      t.eq(await badges("db"), [["2/7 Firing", "2 of 7 alerts firing"], ["1/7 Error", "1 of 7 alerts in error"], ["1/7 Disabled", "1 of 7 alerts disabled"]], "the badges of db, in the order Firing, Error, Disabled");
-      const ingest = await badges("ingest");
-      t.assert(/^\d\/4 Firing$/.test(ingest[0][0]) && ingest[ingest.length - 1][0] === "1/4 Silenced", "the badges of ingest end with Silenced: " + JSON.stringify(ingest));
-      t.eq([await p.attr(`${p.tid("alert-group-web")} .gcard__ok`, "aria-label"), await tipOf(p, `${p.tid("alert-group-web")} .gcard__ok`)], ["All alerts OK", "All alerts OK"], "the dot of a group of OK alerts");
-      t.eq(await badges("reports"), [["1/2 Error", "1 of 2 alerts in error"], ["1/2 Disabled", "1 of 2 alerts disabled"], ["Read-only files", "Files of the store main: Hune never writes them."]], "the volume group");
+      // One cell for each group (30a.6 rule 1): the highest word with the count of the alerts that have it, and the whole count in its tooltip.
+      const cell = (g) => p.eval(`(() => { const c = document.querySelectorAll('[data-testid="alert-group-${g}"] .gcard__n'); const b = c[0]; return { n: c.length, text: b && b.textContent.trim(), tip: b && b.getAttribute("data-tooltip"), label: b && b.getAttribute("aria-label"), first: !!b && b.nextElementSibling === document.querySelector('[data-testid="alert-group-${g}-toggle"]') }; })()`);
+      const api = await cell("api");
+      t.eq([api.n, api.text, api.tip, api.first], [1, "1 Crit", "1 critical, 3 OK", true], "the cell of api, at the left of the title");
+      const db = await cell("db");
+      t.eq([db.text, db.tip], ["1 Crit", "1 critical, 1 warning, 1 info, 1 disabled, 3 OK"], "the cell of db: the highest word, then the whole count");
+      const ingest = await cell("ingest");
+      t.assert(/^\d Crit$/.test(ingest.text) && /critical/.test(ingest.tip), "the cell of ingest: " + JSON.stringify(ingest));
+      const web = await cell("web");
+      t.assert(/^\d OK$/.test(web.text) && /^\d OK$/.test(web.tip), "a group of OK alerts: n OK, with no /n: " + JSON.stringify(web));
+      t.eq(await cell("reports"), { n: 1, text: "1 Crit", tip: "1 critical, 1 disabled", label: "1 Crit: 1 critical, 1 disabled", first: true }, "the volume group: one cell, an alert in error with a level counts at its level");
+      t.eq(await p.eval(`document.querySelectorAll('.gcard .ro-badge, .gcard__counts').length`), 0, "no badge Read-only files and no row of counts in a group");
       const acts = await p.eval(`(() => { const g = document.querySelector('[data-testid="alert-group-reports"]'); return { add: !!g.querySelector('[data-testid="alert-group-reports-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-reports-control"]'), silence: g.querySelector('[data-testid="alert-group-reports-silence"]')?.textContent.trim() }; })()`);
       t.eq(acts, { add: false, rename: false, control: false, silence: "Silence" }, "Silence is the only action of the volume group");
       t.eq(await p.exists(`${p.tid("alert-group-api")} [data-tooltip^="Rename the group"]`), true, "a group of the primary store has Rename");
@@ -952,6 +959,50 @@ export const cases = [
       await sleep(200);
       t.eq(await q.exists(q.tid("switcher-alerts")), false, "no row Alerts with alerting off");
       void a;
+    },
+  },
+
+  {
+    id: "B798",
+    name: "the button Alerts of the home page: a link to alerts, at the left of New, with the slot of the open incidents; one width with open incidents and with none (30a.3, 9.7)",
+    server: "alerts",
+    async run(t) {
+      const wait = async (p) => {
+        await p.waitSel(p.tid("list-alerts"));
+        await p.waitFor(`document.querySelector('[data-testid="list-alerts"] .inc-slot__n')?.textContent.trim() !== "-"`, { what: "the count" });
+      };
+      const state = (p) => p.eval(`(() => { const a = document.querySelector('[data-testid="list-alerts"]'); const n = a.querySelector(".inc-slot__n"); return { href: a.getAttribute("href"), text: a.querySelector(".btn__label").textContent, count: n.textContent.trim(), tip: a.getAttribute("data-tooltip"), width: Math.round(a.getBoundingClientRect().width), next: a.nextElementSibling && a.nextElementSibling.dataset.testid, dot: getComputedStyle(a.querySelector(".inc-slot__dot")).backgroundColor }; })()`);
+      const p = await t.page({ width: 1250, height: 700 });
+      await p.goto(t.url(""));
+      await wait(p);
+      const s = await state(p);
+      t.eq([s.href, s.text, s.next, s.width], ["alerts", "Alerts", "list-new-menu", 160], "a link to alerts, before New, 10 rem wide");
+      const page = await openAlerts(t);
+      t.eq(s.count, await textOf(page, `${page.tid("alerts-band-toggle")} .badge`), "the count of the alerts page");
+      t.eq(s.tip, `${s.count} open incidents`, "the tooltip");
+      // No incident at all: the count is 0, the dot is green and the width does not change.
+      const own = await t.ownAlertServer("homeband", { volumeAlerts: false });
+      const q = await t.page({ width: 1250, height: 700 });
+      await q.goto(own.url);
+      await wait(q);
+      const z = await state(q);
+      t.eq([z.count, z.tip, z.width], ["0", "No open incident", 160], "no incident: 0, the same width");
+      t.assert(z.dot !== s.dot, "the dot is not red with no incident");
+    },
+  },
+
+  {
+    id: "B799",
+    name: "the home page of a server with alerting off has no button Alerts and reads no incident (30a.3)",
+    async run(t) {
+      const s = await t.api.session();
+      t.eq(s.json.alerting && s.json.alerting.enabled, false, "the session of the server main");
+      const p = await t.page({ width: 1250, height: 700 });
+      await p.goto(t.url(""));
+      await p.waitSel(p.tid("list-new-menu"));
+      await p.idle();
+      t.eq(await p.exists(p.tid("list-alerts")), false, "no button");
+      t.eq(p.requests.filter((r) => /\/api\/incidents/.test(r.url)).length, 0, "no read of incidents");
     },
   },
 ];
