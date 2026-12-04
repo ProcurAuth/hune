@@ -55,9 +55,15 @@ async fn rd14_a_kill_of_the_process_during_a_walk_leaves_no_connection_and_no_ch
     assert!(proxy.wait_in_flight("SCAN", Duration::from_secs(30)).await, "no SCAN reached the server");
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!query.is_finished(), "the walk ended before the kill");
+    // A reply is late by 100 ms, and the process sends the next SCAN at once after it. A single look can fall between two commands, so the test
+    // waits for a SCAN in flight, and the kill follows at once.
+    assert!(proxy.wait_in_flight("SCAN", Duration::from_secs(5)).await, "no connection of the process has a command in flight");
     let open: Vec<usize> = proxy.open().iter().map(|c| c.id).collect();
-    assert!(!proxy.in_flight().is_empty(), "no connection of the process has a command in flight");
-    assert!(connections_of(&ro) >= 1, "the server shows the connection of the walk");
+    let start = Instant::now();
+    while connections_of(&ro) < 1 {
+        assert!(start.elapsed() < Duration::from_secs(5), "the server shows no connection of the walk");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 
     // The signal KILL.
     server.kill();

@@ -1321,8 +1321,10 @@ async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
     let embedded = whole.replace(r#""eq":"$v""#, r#""eq":"<${v}>""#);
     let mut tasks = tokio::task::JoinSet::new();
     let shared = std::sync::Arc::new((source, config, defs, whole, embedded, values));
+    let retries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     for worker in 0..8usize {
         let shared = std::sync::Arc::clone(&shared);
+        let retries = std::sync::Arc::clone(&retries);
         tasks.spawn(async move {
             let (source, config, defs, whole, embedded, values) = &*shared;
             let mut checked = 0;
@@ -1344,11 +1346,23 @@ async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
                         )
                     };
                     let groups = config.groups.clone().unwrap_or_default();
-                    let plan = try_plan_lists(text, defs, &request, FROM_MS, TO_MS, &config.topics, &groups)
-                        .unwrap_or_else(|e| panic!("seed {seed}, value {i}: refused: {e}"));
-                    let f = run_plan(source, plan, wide())
-                        .await
-                        .unwrap_or_else(|e| panic!("seed {seed}, value {i}: {e:?}"));
+                    // This case tests the values in the placeholders, not the broker. A broker that is busy with the other containers of a small
+                    // runner can miss an answer (`source_unavailable`). The query runs again for this error only, 3 times at most, and the
+                    // test prints the count. Any other error, and any wrong record, fails the test at once.
+                    let mut attempt = 0u32;
+                    let f = loop {
+                        let plan = try_plan_lists(text, defs, &request, FROM_MS, TO_MS, &config.topics, &groups)
+                            .unwrap_or_else(|e| panic!("seed {seed}, value {i}: refused: {e}"));
+                        match run_plan(source, plan, wide()).await {
+                            Ok(f) => break f,
+                            Err(SourceError::SourceUnavailable { .. }) if attempt < 3 => {
+                                attempt += 1;
+                                retries.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                tokio::time::sleep(Duration::from_millis(300 * u64::from(attempt))).await;
+                            }
+                            Err(e) => panic!("seed {seed}, value {i}: {e:?}"),
+                        }
+                    };
                     assert_eq!(texts(&f, "key"), std::slice::from_ref(&want), "seed {seed}, value {i} {:?}", values[i]);
                     checked += 1;
                 }
@@ -1361,5 +1375,6 @@ async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
         total += done.expect("a worker ended well");
     }
     assert_eq!(total, 4000);
+    println!("KF03 retries after source_unavailable: {}", retries.load(std::sync::atomic::Ordering::Relaxed));
     remove_topic(&name);
 }
