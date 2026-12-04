@@ -4,6 +4,14 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.3 - 2026-12-04
+
+This release fixes the merged chart of a group. No key, route or document changes.
+
+### Fixed
+
+- The merged chart of a group showed many dots on a range of 24 hours, and the lines had breaks. The server keeps the worst value of each bucket. So two neighbour values can be almost 2 buckets apart when all runs are present. The join distance had a floor of 1.5 buckets. It has a floor of 2 buckets now (30a.6).
+
 ## 0.9.2 - 2026-12-04
 
 This release adds the button "Alerts" to the home page. It also changes the filter row and the group cards of the alerts page. No key, route or document changes.

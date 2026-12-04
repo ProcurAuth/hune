@@ -51,7 +51,7 @@ export const cases = [
 
   {
     id: "B795",
-    name: "the merged chart of a group, mode ratio, is straight segments: each alert is one run of 6 values or more, with one dot at its start when the start is in the range (30a.6)",
+    name: "the merged chart of a group, mode ratio, is straight segments: each alert is one run of 6 values or more, with one dot at its start when the start is in the range, and values 360 s apart in a bucket of 200 s are joined (30a.6)",
     server: "alerts",
     async run(t) {
       const stats = (p) => p.eval(`(() => { const e = document.querySelector('[data-testid="alert-group-api-chart"] [data-series-stats]'); return e ? { marked: Number(e.dataset.pointsMarked), series: JSON.parse(e.dataset.seriesStats) } : null; })()`);
@@ -79,6 +79,30 @@ export const cases = [
         const least = query.includes("30m") ? 1 : 0;
         t.assert(dots.length === lines.length && dots.every(([, v]) => v.points >= least && v.points <= most), `at most one dot at the start of each alert on a range of ${label}: ` + JSON.stringify(dots));
       }
+      // The server keeps the worst value of each bucket, so two neighbour values are 180 s or 360 s apart in a bucket of 200 s (a read of the homelab on 24 hours).
+      // No run is missing there: the chart joins them, with no dot (rule 4: a floor of 2 buckets).
+      const p = await t.page({ width: 1400, height: 2400 });
+      const uids = ["api-latency", "api-errors", "api-burst", "api-uptime"];
+      const answer = { status: 200, headers: { "Content-Type": "application/json" }, body: "" };
+      p.fulfillWhen((r) => {
+        if (!/\/api\/alert-values\?/.test(r.url) || !/folder=api(&|$)/.test(r.url)) return false;
+        const q = new URL(r.url).searchParams;
+        const from = Number(q.get("from_ms")), to = Number(q.get("to_ms"));
+        const points = [];
+        for (let at = from + 60000, i = 0; at < to - 60000; at += i++ % 2 ? 360000 : 180000) points.push([at, 40 + (i % 5), null]);
+        answer.body = JSON.stringify({ folder: "api", from_ms: from, to_ms: to, bucket_ms: 200000, more: 0, truncated: false, read_from_ms: null,
+          alerts: uids.map((uid) => ({ uid, points, spans: [], spans_truncated: false })) });
+        return true;
+      }, answer);
+      await p.goto(t.url("alerts?from=now-24h&to=now"));
+      await p.waitSel(p.tid("alerts-page"));
+      await waitChart(p, "alert-group-api-chart");
+      await sleep(1000);
+      const j = await stats(p);
+      const jl = Object.entries(j.series).filter(([k]) => !k.endsWith(" \u00b7"));
+      const jd = Object.entries(j.series).filter(([k]) => k.endsWith(" \u00b7"));
+      t.assert(jl.length === 4 && jl.every(([, v]) => v.points >= 300), "four lines with the values of the answer: " + JSON.stringify(j.series));
+      t.assert(jd.every(([, v]) => v.points === 0), "no dot for values 180 s and 360 s apart in a bucket of 200 s: " + JSON.stringify(jd));
     },
   },
 

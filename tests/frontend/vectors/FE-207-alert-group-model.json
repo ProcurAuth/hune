@@ -1066,8 +1066,8 @@
     5000,
     10000
    ],
-   "expect": 15000,
-   "note": "1.5 buckets when the bucket is wider than the interval"
+   "expect": 20000,
+   "note": "2 buckets when the bucket is wider than the interval"
   },
   {
    "id": "FE-207-28",
@@ -1076,8 +1076,8 @@
     null,
     1000
    ],
-   "expect": 1500,
-   "note": "an unknown interval gives 1.5 buckets"
+   "expect": 2000,
+   "note": "an unknown interval gives 2 buckets"
   },
   {
    "id": "FE-207-29",
@@ -1350,6 +1350,83 @@
     }
    ],
    "note": "an alert that starts late has a dot at its first value, and no dot at the live end"
+  },
+  {
+   "id": "FE-207-33",
+   "fn": "joinGapMs",
+   "args": [
+    60000,
+    200000
+   ],
+   "expect": 400000,
+   "note": "an interval of 1 min and a bucket of 200 s (the chart of 24 hours of a group): 2 buckets"
+  },
+  {
+   "id": "FE-207-34",
+   "fn": "joinedLines",
+   "args": [
+    [
+     {
+      "name": "P",
+      "gapMs": 400000,
+      "points": [
+       [
+        0,
+        1
+       ],
+       [
+        180000,
+        2
+       ],
+       [
+        540000,
+        3
+       ],
+       [
+        780000,
+        4
+       ],
+       [
+        1140000,
+        5
+       ]
+      ]
+     }
+    ],
+    {
+     "from": 0,
+     "to": 1140000
+    }
+   ],
+   "expect": [
+    {
+     "name": "P",
+     "line": [
+      [
+       0,
+       1
+      ],
+      [
+       180000,
+       2
+      ],
+      [
+       540000,
+       3
+      ],
+      [
+       780000,
+       4
+      ],
+      [
+       1140000,
+       5
+      ]
+     ],
+     "dots": []
+    }
+   ],
+   "note": "the worst value of each bucket of 200 s: neighbours 360 s apart are one segment, with no dot"
   }
  ]
 }

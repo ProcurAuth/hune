@@ -1,6 +1,6 @@
 # Part 9: Alerting
 
-Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.2 (21.2).
+Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.3 (21.2).
 
 Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
@@ -46,7 +46,7 @@ The module is not any of these things:
 
 ### 21.2 Status
 
-This part is the specification of the alert module of Hune 0.9.2. `implementation-status.md` gives the state of the code.
+This part is the specification of the alert module of Hune 0.9.3. `implementation-status.md` gives the state of the code.
 
 1. Rule 1.7 says that a feature needs a written requirement. This part is that requirement. The measure of 1.3 shows no use of alert rules (0 rules), so the requirement is a decision of the owner.
 2. Item 2 of 1.7 asks for rule lines in section 2 and numbered paragraphs. 21.5 gives the lines D90 to D99 and D170 to D179. Sections 21 to 33 and section 30a give the paragraphs.
@@ -5072,7 +5072,7 @@ The page reads all the pages of `GET /api/alerts` (`limit=500`, then each `next`
 - The legend is a table (`role="table"`) with the columns Alert, State, In breach and Last run. Each row has the colour key of its line. The row tooltip is the line of the alert (30a.7).
 - The merged chart reads `GET /api/alert-values?folder=<id>` (30.14), one read for each group card in view. It is "relative to limit" when the lowest level of each alert of the group has one value (`above` or `below`). Else the chart counts the alerts that fire or are in error, from the spans `firing` and `error` (24.9).
 - In the chart "relative to limit", a point of an alert is the point of the answer: its worst series in the bucket. For `above` the ratio is value / limit. For `below` it is limit / max(value, limit / 4). The line `1×` is a dashed red line, and the soft maximum is `1.2×`.
-- The lines of the chart "relative to limit" are straight segments from value to value, with no curve and no mark for a value. Two neighbour values of one alert are joined when they are 2.5 intervals (`every`) apart or less. The distance has a floor of 1.5 buckets, because a bucket that holds a run has one value.
+- The lines of the chart "relative to limit" are straight segments from value to value, with no curve and no mark for a value. Two neighbour values of one alert are joined when they are 2.5 intervals (`every`) apart or less. The distance has a floor of 2 buckets. The server keeps one value for each bucket, so two neighbour values can be almost 2 buckets apart.
 - At a gap, the line stops. The two ends of each segment have a dot, and a value with no neighbour is a dot. The first end has no dot when the alert starts within the distance of the start of the range. The last end has no dot when the alert ends within the distance of the end of the range.
 - The chart has one annotation kind for each of `Firing` and `Error`, whose text names the alerts. A state strip for each alert is under the chart, from the spans of the answer.
 
@@ -6150,7 +6150,7 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B787 | The refresh (30a.6). The button "Refresh" and each tick of the interval read the list and the values of the charts in view again, and send no source query. The runs and the probes of the server do not count, as in B707. |
 | B793 | The way from the dashboards (9.6, 30a.3, 33.21). With `alerting.enabled = true`, the selector of a dashboard ends with the root row "Alerts" and the bell icon. Enter on the row opens `alerts`, and in edit mode with changes the leave warning of 10.2a comes first. With `alerting.enabled = false`, the menu has no such row. |
 | B794 | A read-only deployment (30a.19), with the second configuration of 32.16. The page has no "New alert", no "Add alert" and no Rename. Each group has "Read-only files" and Silence, and the Silence of a group makes one `folder` silence. Each card has the lock, Silence, and Disable dimmed. The builder is in read mode. The Dry run is not active, with "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.". The versions menu has the row "File". |
-| B795 | The merged chart of a group is straight segments (30a.6): each alert of the fixture is one run of 6 values or more. It has one dot at its start when the start is in the range. |
+| B795 | The merged chart of a group is straight segments (30a.6): each alert of the fixture is one run of 6 values or more, with one dot at its start when the start is in the range. Values 360 s apart in a bucket of 200 s are joined, with no dot. |
 | B796 | The strip of states (30a.8): the segment "No run yet" has a colour that is not the colour of OK. |
 | B797 | The shape of the cards (30a.7 rules 13 and 14). On the cards of the fixture, whatever their state, the badge, Silence, Disable (both with one width), the pencil or the lock, and the four cells are at the same place, and the cards of one row have one width. A reader with `alert.read` only has the same places, with the buttons dimmed and the lock "Read only: needs alert.write". A writer has the pencil "Edit the alert". |
 | B798 | The button "Alerts" of the home page (30a.3): a link to `alerts` at the left of "New", with the slot of the open incidents. The count is the count of the chip of the alerts page. The width is 160 px with open incidents and with none (the dot is green, the count is `0`). |

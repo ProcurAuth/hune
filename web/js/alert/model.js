@@ -540,11 +540,12 @@ export function groupSeries(answer, itemsByUid, kind) {
 
 /**
  * The distance above which two values of one alert are not joined in the chart of a group (30a.6 rule 4): 2.5 intervals of the alert, and at least
- * 1.5 buckets, because a bucket that holds a run has one value. `every` is the interval in ms (null when it is not known).
+ * 2 buckets. The server keeps one value for each bucket, the worst one, so two neighbour values can be almost 2 buckets apart when no run is missing.
+ * `every` is the interval in ms (null when it is not known).
  */
 export function joinGapMs(every, bucketMs) {
   const bucket = Number.isFinite(bucketMs) && bucketMs > 0 ? bucketMs : 0;
-  return Math.max(Number.isFinite(every) && every > 0 ? 2.5 * every : 0, 1.5 * bucket);
+  return Math.max(Number.isFinite(every) && every > 0 ? 2.5 * every : 0, 2 * bucket);
 }
 
 /**
