@@ -511,6 +511,8 @@ The document for `audience = "dashboards"`, `server.history` and `server.export`
       "description": "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version." },
     { "name": "dashboard.export", "resource_types": ["service", "folder", "dashboard"],
       "description": "Download the file of the current document of a dashboard." },
+    { "name": "dashboard.view_query", "resource_types": ["service", "folder", "dashboard"],
+      "description": "See the SQL text of the saved queries of a dashboard, also in a read-only store. A subject that can change the dashboard sees it too." },
     { "name": "dashboard.write", "resource_types": ["service", "folder", "dashboard"],
       "description": "Create, change, move, restore and delete dashboards. Create, rename and delete folders." },
     { "name": "source.query", "resource_types": ["service", "source"],
@@ -536,10 +538,10 @@ These rules make the document:
 
 - `server` is `access.identity.audience`.
 - The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when the PostgreSQL store is the primary store (27.2).
-- `dashboard.read` is always in `actions`. `dashboard.write` and `source.query` are in `actions` only when a store is the
+- `dashboard.read` and `dashboard.view_query` are always in `actions`. `dashboard.write` and `source.query` are in `actions` only when a store is the
   primary store (13.10). `dashboard.history` is in `actions` only when `server.history` is `true`. `dashboard.export` is in `actions`
   only when `server.export` is `true`. The order is `dashboard.read`, `dashboard.history`, `dashboard.export`,
-  `dashboard.write` and `source.query`. Hune sends no question for an action that it does not publish.
+  `dashboard.view_query`, `dashboard.write` and `source.query`. Hune sends no question for an action that it does not publish.
 - The two keys are the ceiling of the two actions, also in the mode `open`. The PDP can only restrict: when the key is
   `false`, Hune refuses the route and asks nothing (6.17). A policy that grants `dashboard.history` or
   `dashboard.export` on a resource gives nothing more than the key gives. The older policies grant neither action, so
@@ -559,7 +561,7 @@ These rules make the document:
 | P 5.2: `server` equals the `aud` of the tokens. | `server` is `access.identity.audience`, and P 9.4 checks `aud` against the same key. |
 | P 5.2: a type name has 1 to 32 characters, `a` to `z` first, then `a` to `z`, `0` to `9` or `_`, not `service`. | `folder`, `dashboard`, `source`. |
 | P 5.2 and P 4.1: the parents have no cycle and a depth of 4 at most. | Depths 1, 2 and 1. |
-| P 5.2: an action name has parts of `a` to `z`, `0` to `9` and `_`, with `.` between them. No action `access`. | `dashboard.read`, `dashboard.history`, `dashboard.export`, `dashboard.write`, `source.query`. |
+| P 5.2: an action name has parts of `a` to `z`, `0` to `9` and `_`, with `.` between them. No action `access`. | `dashboard.read`, `dashboard.history`, `dashboard.export`, `dashboard.view_query`, `dashboard.write`, `source.query`. |
 | P 5.2: `resource_types` of an action holds `service` or declared types, each one time. | Yes. |
 | P 5.2: each limit name of an action is declared, one time. | `max_rows` and `max_duration` are declared. |
 | P 5.2: a resource path is `<type>:<id>` segments, each id percent-encoded. | `source:<id>`. The id rule needs no encoding. |
@@ -679,8 +681,8 @@ Rules for the table:
   and exactly one of `panel` and `variable` (6.22). With `panel`, the query of the draft panel runs. With `variable`,
   the options query of the draft variable runs. With `uid`, the other permission is on N(uid). With `folder`, it is on
   F(f), with f the member `folder`.
-- Inspect (panel query row): when `server.query_inspect` is `true`, Hune asks one more question in one operation. The question is `source.query` on S(s), with s the source of the query that the request runs (4.15a). A subject can see the SQL of a query of one source and not of another. The other permission is `dashboard.write` on N(uid). A `false` answer, or an error, removes `sql` and does not change the status (6.20).
-- The read of a dashboard (6.14) asks `dashboard.read`, and it asks the display answer for `dashboard.write` too. The member `document` of the answer holds the SQL text only when this answer is `true`. A subject with `dashboard.read` and no `dashboard.write` gets the document with no member `sql`. This rule does not depend on `server.query_inspect`. The export and the history have their own actions, and they give the SQL (case B608).
+- Inspect (panel query row): when `server.query_inspect` is `true`, Hune asks one more question in one operation. The question is `source.query` on S(s), with s the source of the query that the request runs (4.15a). A subject can see the SQL of a query of one source and not of another. The other permission is `dashboard.write` on N(uid). When the answer is `false`, or for a dashboard of a read-only store, Hune asks again with `dashboard.view_query` on N(uid) as the other permission. A `false` answer to both, or an error, removes `sql` and does not change the status (6.20).
+- The read of a dashboard (6.14) asks `dashboard.read`, and it asks the display answer for `dashboard.write` too. When this answer is `false`, or for a dashboard of a read-only store, it asks the display answer for `dashboard.view_query` on N(uid). The member `document` of the answer holds the SQL text only when one of the two answers is `true`. A subject with `dashboard.read` and neither right gets the document with no member `sql`. This rule does not depend on `server.query_inspect`. The export and the history have their own actions, and they give the SQL (case B608).
 - A panel with several queries needs no new question. Each request of 6.20 runs one query and asks `dashboard.read` on N(uid), as before. The questions of the requests of one panel are equal. The cache and the one-flight rule of 11.27 make one call of the library for them. With `cache_ttl = "0s"` each request asks its own question, so the PDP gets one question for each request that the page sends (9.8d). The PDP does not see the ref or the source of the query.
 - The server refuses a hidden query after the question `dashboard.read` and before any byte to a source. It gives `400 bad_request` (6.20). A subject without `dashboard.read` gets `403`, so it learns nothing about the queries.
 - A query with a lookup (4.25b, 7.99) needs no new action. The sources that a document names include the member `source` of each `lookup`, also in a hidden query. Thus a create, a save and a restore ask `source.query` on the source of each lookup.
@@ -1266,7 +1268,7 @@ A configuration can have a primary store. Each other store is read-only (5.42). 
 5. In the mode `authzen`, Hune asks one question first: `dashboard.read` on `N(uid)`, or on `F(folder)` for a folder. The question uses no kept answer (11.27).
 6. When the PDP answers `false`, the answer is the `403 forbidden` of any other write of the route, with the member `action` equal to `dashboard.write` (11.30). The body does not show that the target is in a read-only store. The same holds for a uid or a folder that does not exist (11.23).
 7. When the PDP answers `true`, the answer is `403 read_only_store`. Hune never asks `dashboard.write` for the target. A grant of `dashboard.write` on the service, on a folder or on a dashboard of a read-only store changes nothing.
-8. The flag `access.write` of a folder and of a dashboard of a read-only store is `false`, with no question (11.25). The right to see the SQL needs `dashboard.write`. So nobody has it on a dashboard of a read-only store in the mode `authzen`.
+8. The flag `access.write` of a folder and of a dashboard of a read-only store is `false`, with no question (11.25). The right to see the SQL is `dashboard.write` or `dashboard.view_query`. A dashboard of a read-only store has no question for `dashboard.write`, so only `dashboard.view_query` decides.
 9. The action document is the same as for any configuration with a primary store (11.18). It names the actions by type of resource, not by store. For a resource of a read-only store, the actions that matter are `dashboard.read` and `source.query` of the query routes. Hune never uses `dashboard.write` for such a resource.
 
 The case K321 holds for a target of a read-only store. A subject with no right on it gets the same answer for a target that exists and for one that does not. 27.18 applies this rule to the alerts, with `alert.read` in place of `dashboard.read`.

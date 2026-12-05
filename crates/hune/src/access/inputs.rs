@@ -252,6 +252,12 @@ impl PepInputs {
                 &[],
             );
         }
+        builder = builder.action(
+            "dashboard.view_query",
+            &["service", "folder", "dashboard"],
+            "See the SQL text of the saved queries of a dashboard, also in a read-only store. A subject that can change the dashboard sees it too.",
+            &[],
+        );
         if self.writable {
             builder = builder
                 .action(

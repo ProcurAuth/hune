@@ -16,6 +16,8 @@
       "description": "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version." },
     { "name": "dashboard.export", "resource_types": ["service", "folder", "dashboard"],
       "description": "Download the file of the current document of a dashboard." },
+    { "name": "dashboard.view_query", "resource_types": ["service", "folder", "dashboard"],
+      "description": "See the SQL text of the saved queries of a dashboard, also in a read-only store. A subject that can change the dashboard sees it too." },
     { "name": "dashboard.write", "resource_types": ["service", "folder", "dashboard"],
       "description": "Create, change, move, restore and delete dashboards. Create, rename and delete folders." },
     { "name": "source.query", "resource_types": ["service", "source"],

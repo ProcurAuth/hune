@@ -503,7 +503,10 @@ async fn al_x17_al_x20_the_options_route() {
     let r = send(&h, "GET", "/.well-known/procurauth/actions", None, &Value::Null).await;
     let doc = r.json();
     let names: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dashboard.read", "dashboard.export", "alert.read", "alert.control", "channel.notify"]);
+    assert_eq!(
+        names,
+        ["dashboard.read", "dashboard.export", "dashboard.view_query", "alert.read", "alert.control", "channel.notify"]
+    );
     // With the module off, the two types are unknown types (27.15).
     let off_pdp = Pdp::start(|_| Ans::yes()).await;
     let off = Harness::start(|c| authzen(c, &off_pdp.url(), Duration::ZERO)).await;

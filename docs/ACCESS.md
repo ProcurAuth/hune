@@ -115,6 +115,7 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 | `dashboard.read` | service, folder, dashboard | `max_rows`, `max_duration` | List and open dashboards. Run their saved queries. |
 | `dashboard.history` | service, folder, dashboard | none | List the versions of a dashboard of the primary store. Read a version. Compare two versions. With `dashboard.write`, restore a version. Published only when `server.history` is `true`. |
 | `dashboard.export` | service, folder, dashboard | none | Download the file of the current document of a dashboard. Published only when `server.export` is `true`. |
+| `dashboard.view_query` | service, folder, dashboard | none | See the SQL text of the saved queries of a dashboard, also in a read-only store. `dashboard.write` gives it too. |
 | `dashboard.write` | service, folder, dashboard | none | Create, change, move, restore and delete dashboards. Change folders. |
 | `source.query` | service, source | `max_rows`, `max_duration` | Run a query that is not saved. Save a dashboard whose query uses the source. |
 | `alert.read` | service, folder, alert | none | List and open alerts. Read their versions, stored values, run log, incidents and silences. Not the result of a send. |
@@ -122,13 +123,15 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 | `alert.control` | service, folder, alert | none | Enable and disable an alert. Create and cancel the silences of an alert or of a folder. |
 | `channel.notify` | service, channel | none | Name the channel in an alert. Read the results of its sends. Send its test message. |
 
-When a store is the primary store, Hune publishes `dashboard.read`, `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
+Hune always publishes `dashboard.read` and `dashboard.view_query`. When a store is the primary store, Hune also publishes `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, `dashboard.view_query`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
 
 With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when the PostgreSQL store is the primary store. With `storage.read_only = true`, the alerts are read-only files, so Hune publishes `alert.read`, `alert.control` and `channel.notify` only. The alert actions have no ceiling.
 
 The two keys `server.history` and `server.export` are the ceiling of the two new actions, also in the mode `open`. When a key is `false`, Hune refuses the route (`403 history_disabled` or `403 export_disabled`). It asks no question.
 
-The PDP can only restrict what the key gives. A policy author adds `dashboard.history` and `dashboard.export` on each resource that must keep the history and the export. For example, add them on the service for an administrator. An older policy grants neither action. Its subjects lose the history and the export until the policy adds them. This is the fail-closed choice.
+The PDP can only restrict what the key gives. A policy author adds `dashboard.history` and `dashboard.export` on each resource that must keep the history and the export. For example, add them on the service for an administrator. An older policy grants neither action. Its subjects lose the history and the export until the policy adds them.
+
+The same holds for `dashboard.view_query`. A subject with `dashboard.read` only gets no SQL text until the policy adds this action. This is the fail-closed choice.
 
 Only the primary store has history. A dashboard of a read-only store answers `404 history_unavailable` to a subject that can read it, whatever the policy says. A subject that cannot read the dashboard gets the same refusal as for any other route.
 
@@ -163,6 +166,7 @@ Give each author the same ceilings on `dashboard.read` as on `source.query`. The
 Section 11.21 of the specification has the complete table. The questions are the same for each kind of source. These are the main rules.
 
 - A read route asks `dashboard.read` on the dashboard.
+- A read of a dashboard gives the SQL text of its queries only to a subject with `dashboard.write` or `dashboard.view_query` on it. The other subjects get the document with no SQL.
 - A history route asks `dashboard.read`, then `dashboard.history` on the dashboard. A restore asks `dashboard.write` with `dashboard.history` as another permission.
 - A read with `download=true` asks `dashboard.read`, then `dashboard.export`. The download of one version is part of the history: it asks `dashboard.read`, then `dashboard.history`.
 - A save, a restore or a create asks `source.query` on each source of the document, then `dashboard.write`. The check applies also when the SQL did not change.

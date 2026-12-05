@@ -22,6 +22,7 @@ const READ: &str = "dashboard.read";
 const WRITE: &str = "dashboard.write";
 const HISTORY: &str = "dashboard.history";
 const EXPORT: &str = "dashboard.export";
+const VIEW_QUERY: &str = "dashboard.view_query";
 const QUERY: &str = "source.query";
 
 /// The most questions of one page of a list (11.25).
@@ -336,61 +337,89 @@ pub fn lower_ceilings(a: &Ceilings, b: &Ceilings) -> Ceilings {
     Ceilings::from_pairs(pairs)
 }
 
+/// The right to see the SQL text of the saved queries of a dashboard, for the read of 6.14 (11.21).
+///
+/// `write` is the flag `dashboard.write` that the caller already holds: a subject that can write sees the SQL, and
+/// Hune asks no more. Else, in the mode `authzen`, one question `dashboard.view_query` on `N(uid)` decides, also for a
+/// dashboard of a read-only store. The mode `open` asks nothing: every subject sees the SQL. A failure of the PDP gives
+/// the error of 11.28, as for the flags.
+pub async fn view_query(ctx: &Ctx, folder: &str, uid: &str, write: bool) -> Result<bool, ApiError> {
+    if write {
+        return Ok(true);
+    }
+    let Some((access, who)) = parts(ctx)? else { return Ok(true) };
+    let node = access.tree().dashboard(folder, uid);
+    Ok(access.check_many(&who, vec![Operation::new(VIEW_QUERY, node)]).await?.into_iter().next().unwrap_or(false))
+}
+
+/// True when the dashboard `uid` is in a read-only store: nobody has `dashboard.write` on it (5.42).
+fn in_read_only_store(ctx: &Ctx, uid: &str) -> bool {
+    ctx.state.services().is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok_and(|u| s.store.uid_is_read_only(&u)))
+}
+
 /// The right to see the expanded SQL of a query (`server.query_inspect`). The mode
-/// `open` asks nothing: the key is the control. In the mode `authzen`, the subject needs the same two
-/// permissions as the preview of a saved dashboard: `source.query` on `S(source)` and
-/// `dashboard.write` on `N(uid)`. This is stricter than `dashboard.read`: a viewer gets the data, and
-/// an author gets the SQL too. A `false` answer, a failure of the PDP and a failure of a ceiling check all give `false`:
-/// the SQL is left out and the query answer stays valid.
+/// `open` asks nothing: the key is the control. In the mode `authzen`, the subject needs `source.query` on
+/// `S(source)` and the right to see the SQL of the dashboard: `dashboard.write` on `N(uid)`, or else
+/// `dashboard.view_query` on `N(uid)` (11.21). This is stricter than `dashboard.read`: a viewer gets the data, and
+/// a subject with the right to see the query gets the SQL too. A `false` answer, a failure of the PDP and a failure
+/// of a ceiling check all give `false`: the SQL is left out and the query answer stays valid.
 pub async fn query_inspect(ctx: &Ctx, folder: &str, uid: &str, source: &str) -> bool {
     if !ctx.state.config.server.query_inspect {
         return false;
     }
     let Ok(parts) = parts(ctx) else { return false };
     let Some((access, who)) = parts else { return true };
-    // A dashboard of a read-only store has no `dashboard.write` question (5.42), so nobody gets its SQL here.
-    let in_read_only_store = ctx
-        .state
-        .services()
-        .is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok_and(|u| s.store.uid_is_read_only(&u)));
-    if in_read_only_store {
-        return false;
+    let node = access.tree().dashboard(folder, uid);
+    // A dashboard of a read-only store has no `dashboard.write` question (5.42): only `dashboard.view_query` decides.
+    if !in_read_only_store(ctx, uid) {
+        let op = Operation::new(QUERY, access.tree().source(source)).also(WRITE, node.clone());
+        if access.check(&who, op).await.unwrap_or(false) {
+            return true;
+        }
     }
-    let op = Operation::new(QUERY, access.tree().source(source)).also(WRITE, access.tree().dashboard(folder, uid));
+    let op = Operation::new(QUERY, access.tree().source(source)).also(VIEW_QUERY, node);
     access.check(&who, op).await.unwrap_or(false)
 }
 
 /// The right to see the two texts of a query with a lookup (7.97, 11.21): the final text of A and the final text of B.
 ///
-/// The text of A needs `source.query` on S(A) and `dashboard.write` on N(uid), as `query_inspect` says. The text of B
-/// needs `source.query` on S(B) too. Hune asks the three questions in one operation: the other permissions
-/// `dashboard.write` on N(uid) and `source.query` on S(B) go in one Access Evaluations request, then the use. A `true`
-/// answer gives both texts. A `false` answer or an error leaves the text of B out. Then Hune asks the operation of
-/// `query_inspect` alone, with one other permission, so a refusal of S(B) removes only the text of B (7.97). When S(B)
-/// is S(A), the first operation is that of `query_inspect`, and Hune asks nothing more.
+/// The text of A needs `source.query` on S(A) and the right to see the SQL of the dashboard, as `query_inspect` says.
+/// The text of B needs `source.query` on S(B) too. Hune asks the three questions in one operation: the other
+/// permissions (the right to see the SQL on N(uid), and `source.query` on S(B)) go in one Access Evaluations request,
+/// then the use. A `true` answer gives both texts. A `false` answer or an error leaves the text of B out. Then Hune asks
+/// the operation of `query_inspect` alone, with one other permission, so a refusal of S(B) removes only the text of B
+/// (7.97). The pair with `dashboard.write` goes first, and the pair with `dashboard.view_query` follows when the
+/// text of A is still refused. When S(B) is S(A), the operation is that of `query_inspect`, and Hune asks nothing more.
 pub async fn lookup_inspect(ctx: &Ctx, folder: &str, uid: &str, source: &str, lookup: &str) -> (bool, bool) {
     if !ctx.state.config.server.query_inspect {
         return (false, false);
     }
     let Ok(parts) = parts(ctx) else { return (false, false) };
     let Some((access, who)) = parts else { return (true, true) };
-    let in_read_only_store = ctx
-        .state
-        .services()
-        .is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok_and(|u| s.store.uid_is_read_only(&u)));
-    if in_read_only_store {
-        return (false, false);
+    let node = access.tree().dashboard(folder, uid);
+    let mut rights = Vec::new();
+    if !in_read_only_store(ctx, uid) {
+        rights.push(WRITE);
     }
-    let base = Operation::new(QUERY, access.tree().source(source)).also(WRITE, access.tree().dashboard(folder, uid));
-    if lookup == source {
-        let both = access.check(&who, base).await.unwrap_or(false);
-        return (both, both);
+    rights.push(VIEW_QUERY);
+    for right in rights {
+        let base = Operation::new(QUERY, access.tree().source(source)).also(right, node.clone());
+        if lookup == source {
+            let both = access.check(&who, base).await.unwrap_or(false);
+            if both {
+                return (true, true);
+            }
+            continue;
+        }
+        let full = base.clone().also(QUERY, access.tree().source(lookup));
+        if access.check(&who, full).await.unwrap_or(false) {
+            return (true, true);
+        }
+        if access.check(&who, base).await.unwrap_or(false) {
+            return (true, false);
+        }
     }
-    let full = base.clone().also(QUERY, access.tree().source(lookup));
-    if access.check(&who, full).await.unwrap_or(false) {
-        return (true, true);
-    }
-    (access.check(&who, base).await.unwrap_or(false), false)
+    (false, false)
 }
 
 /// The dashboard of a preview.

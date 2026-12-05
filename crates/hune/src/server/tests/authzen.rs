@@ -911,6 +911,36 @@ async fn a_read_of_a_dashboard_gives_the_write_flag_of_the_pdp() {
     assert_eq!(r.json()["access"]["write"], true);
 }
 
+/// 6.14, 11.21: the SQL text of the read of a dashboard needs `dashboard.write` or `dashboard.view_query`.
+#[tokio::test]
+async fn a_read_of_a_dashboard_gives_the_sql_to_a_subject_with_write_or_view_query_only() {
+    let asked_view_query = |pdp: &Pdp| pdp.asked().iter().filter(|q| q.action == "dashboard.view_query").count();
+    // Read only: no SQL text, and one question `dashboard.view_query` on the dashboard.
+    let pdp = Pdp::start(grants(vec![("dashboard.read", "")])).await;
+    let h = start(&pdp, Duration::ZERO).await;
+    let r = rget(&h, "/api/dashboards/nodes", "user:alice").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!r.text().contains("\"sql\""), "{}", r.text());
+    assert_eq!(asked_view_query(&pdp), 1);
+    // Read and `dashboard.view_query`: the SQL text, and no right to write.
+    let pdp = Pdp::start(grants(vec![("dashboard.read", ""), ("dashboard.view_query", "folder:transit")])).await;
+    let h = start(&pdp, Duration::ZERO).await;
+    let r = rget(&h, "/api/dashboards/nodes", "user:alice").await;
+    assert_eq!(r.json()["access"]["write"], false);
+    assert!(r.text().contains("\"sql\""), "{}", r.text());
+    // The grant covers only one folder: a dashboard of another folder has no SQL text.
+    let r = rget(&h, "/api/dashboards/dash2", "user:alice").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(!r.text().contains("\"sql\""), "{}", r.text());
+    // Read and write: the SQL text, and Hune asks no question `dashboard.view_query`.
+    let pdp = Pdp::start(grants(vec![("dashboard.read", ""), ("dashboard.write", "")])).await;
+    let h = start(&pdp, Duration::ZERO).await;
+    let r = rget(&h, "/api/dashboards/nodes", "user:alice").await;
+    assert_eq!(r.json()["access"]["write"], true);
+    assert!(r.text().contains("\"sql\""), "{}", r.text());
+    assert_eq!(asked_view_query(&pdp), 0);
+}
+
 // ---- A45 and the action document ----------------------------------------------------------------
 
 #[tokio::test]
@@ -928,7 +958,17 @@ async fn the_action_document_has_the_same_bytes_at_each_read_and_asks_nothing() 
     let doc = a.json();
     assert_eq!(doc["server"], AUDIENCE);
     let names: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dashboard.read", "dashboard.history", "dashboard.export", "dashboard.write", "source.query"]);
+    assert_eq!(
+        names,
+        [
+            "dashboard.read",
+            "dashboard.history",
+            "dashboard.export",
+            "dashboard.view_query",
+            "dashboard.write",
+            "source.query"
+        ]
+    );
     assert_eq!(
         doc["resources"],
         json!([
@@ -951,7 +991,7 @@ async fn a142_the_keys_at_false_publish_no_action_and_ask_no_question() {
     .await;
     let doc = get(h.addr, "/.well-known/procurauth/actions").await.json();
     let names: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["dashboard.read", "dashboard.write", "source.query"]);
+    assert_eq!(names, ["dashboard.read", "dashboard.view_query", "dashboard.write", "source.query"]);
     pdp.clear();
     // The history routes and the restore: 403 history_disabled, for a uid that exists and for one that does not.
     let ifm = ("If-Match", "\"0000000000000000000000000000000000000000000000000000000000000000\"");

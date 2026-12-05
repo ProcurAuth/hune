@@ -4,6 +4,19 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.6 - 2026-12-05
+
+This release adds the action `dashboard.view_query`. It gives the right to see the SQL text of a dashboard. Older policies need an update to give this right to readers.
+
+### Added
+
+- The action `dashboard.view_query` on a service, a folder or a dashboard. The action document of Hune now holds it, always, after `dashboard.export`. A subject with this right gets the SQL text in `GET /api/dashboards/{uid}`, with no right to write. It also gives the expanded SQL of Inspect, with `source.query`. The mode `open` gives it to each subject.
+
+### Changed
+
+- The SQL text of `GET /api/dashboards/{uid}` needs `dashboard.write` or `dashboard.view_query`. Before, it needed `dashboard.write`. A dashboard of a read-only store has no question for `dashboard.write`, so only `dashboard.view_query` decides. A subject with `dashboard.write` needs no grant of the new action.
+- Inspect needs `source.query`, and `dashboard.write` or `dashboard.view_query`. The same rule holds for the second text of a query with a lookup.
+
 ## 0.9.5 - 2026-12-05
 
 This release makes the read of a dashboard smaller. No key, route or document changes.

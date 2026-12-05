@@ -218,6 +218,8 @@ fn the_document_of_11_18_for_two_sources() {
              "description": "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version."},
             {"name": "dashboard.export", "resource_types": ["service", "folder", "dashboard"],
              "description": "Download the file of the current document of a dashboard."},
+            {"name": "dashboard.view_query", "resource_types": ["service", "folder", "dashboard"],
+             "description": "See the SQL text of the saved queries of a dashboard, also in a read-only store. A subject that can change the dashboard sees it too."},
             {"name": "dashboard.write", "resource_types": ["service", "folder", "dashboard"],
              "description": "Create, change, move, restore and delete dashboards. Create, rename and delete folders."},
             {"name": "source.query", "resource_types": ["service", "source"],
@@ -252,18 +254,31 @@ fn dashboard_history_and_dashboard_export_are_published_only_when_their_key_is_t
     let both = inputs("dashboards", sources());
     assert_eq!(
         action_names(&both),
-        ["dashboard.read", "dashboard.history", "dashboard.export", "dashboard.write", "source.query"]
+        [
+            "dashboard.read",
+            "dashboard.history",
+            "dashboard.export",
+            "dashboard.view_query",
+            "dashboard.write",
+            "source.query"
+        ]
     );
     let mut no_history = inputs("dashboards", sources());
     no_history.history = false;
-    assert_eq!(action_names(&no_history), ["dashboard.read", "dashboard.export", "dashboard.write", "source.query"]);
+    assert_eq!(
+        action_names(&no_history),
+        ["dashboard.read", "dashboard.export", "dashboard.view_query", "dashboard.write", "source.query"]
+    );
     let mut no_export = inputs("dashboards", sources());
     no_export.export = false;
-    assert_eq!(action_names(&no_export), ["dashboard.read", "dashboard.history", "dashboard.write", "source.query"]);
+    assert_eq!(
+        action_names(&no_export),
+        ["dashboard.read", "dashboard.history", "dashboard.view_query", "dashboard.write", "source.query"]
+    );
     let mut neither = inputs("dashboards", sources());
     neither.history = false;
     neither.export = false;
-    assert_eq!(action_names(&neither), ["dashboard.read", "dashboard.write", "source.query"]);
+    assert_eq!(action_names(&neither), ["dashboard.read", "dashboard.view_query", "dashboard.write", "source.query"]);
     // The write actions and the resources never depend on the keys: a primary store always exists.
     let doc = neither.build_document().unwrap().to_value();
     assert_eq!(doc["resources"][0]["path"], "source:prod");
@@ -282,7 +297,7 @@ fn the_largest_document_follows_the_bounds_of_11_19() {
     let bytes = doc.to_value().to_string();
     assert!(bytes.len() < 64 * 1024, "{} bytes", bytes.len());
     let v: Value = serde_json::from_str(&bytes).unwrap();
-    assert_eq!(v["actions"].as_array().unwrap().len(), 5);
+    assert_eq!(v["actions"].as_array().unwrap().len(), 6);
     assert_eq!(v["resource_types"].as_array().unwrap().len(), 3);
     assert_eq!(v["limits"].as_array().unwrap().len(), 2);
     assert_eq!(v["resources"].as_array().unwrap().len(), 64);
@@ -684,6 +699,7 @@ fn a_file_with_no_primary_store_publishes_neither_write_nor_source_query() {
     let doc = i.build_document().expect("the document builds").to_value();
     let json = doc.to_string();
     assert!(json.contains("dashboard.read") && json.contains("dashboard.export"), "{json}");
+    assert!(json.contains("dashboard.view_query"), "{json}");
     assert!(!json.contains("dashboard.write") && !json.contains("source.query"), "{json}");
 }
 
@@ -771,6 +787,7 @@ fn al_x16_the_action_document_with_the_alert_module() {
             "dashboard.read",
             "dashboard.history",
             "dashboard.export",
+            "dashboard.view_query",
             "dashboard.write",
             "source.query",
             "alert.read",
@@ -812,7 +829,15 @@ fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
     let actions: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
     assert_eq!(
         actions,
-        ["dashboard.read", "dashboard.history", "dashboard.export", "alert.read", "alert.control", "channel.notify"]
+        [
+            "dashboard.read",
+            "dashboard.history",
+            "dashboard.export",
+            "dashboard.view_query",
+            "alert.read",
+            "alert.control",
+            "channel.notify"
+        ]
     );
 }
 
@@ -842,7 +867,7 @@ fn the_largest_document_passes_the_checks_of_11_19() {
     assert!(bytes < 65_536, "{bytes}");
     let value = doc.to_value();
     assert_eq!(value["resources"].as_array().unwrap().len(), 128);
-    assert_eq!(value["actions"].as_array().unwrap().len(), 9);
+    assert_eq!(value["actions"].as_array().unwrap().len(), 10);
 }
 
 /// The key of a fault of a channel names the channel (13.14): the channels come before the sources in the resources.

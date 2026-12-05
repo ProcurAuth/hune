@@ -201,7 +201,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D27 | Mode `open`: no authentication, no token, no PDP, subject `-`, ProcurAuth routes answer 404, `config.warning` at start, the two keys `server.history` and `server.export` give the ceiling of the history and of the export. | 11 |
 | D28 | Mode `authzen`: PEP on `procurauth-pep` and `procurauth-core` (git, full commit, `default-features = false`, vendored) with an own rustls `PdpTransport` on a bounded blocking pool. | 3.7, 11 |
 | D29 | Tree `service/folder/dashboard` and `service/source` (depth 2). With the alert module, also `service/folder/alert` and `service/channel`. Service id = `access.identity.audience`. | 11, 27.3 |
-| D30 | Actions `dashboard.read`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. With the alert module, also `alert.read`, `alert.write`, `alert.control` and `channel.notify`, with no ceiling. | 11, 27.5 |
+| D30 | Actions `dashboard.read`, `dashboard.view_query`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. With the alert module, also `alert.read`, `alert.write`, `alert.control` and `channel.notify`, with no ceiling. | 11, 27.5 |
 | D31 | PDP down: 503 `pdp_unavailable`, fail closed; kept answers serve until `cache_ttl`. An unknown uid gives no existence leak. | 11 |
 | D32 | `DataSource` trait. ClickHouse over HTTP(S) with an own thin client (`hyper`, `rustls`), format `JSONCompactEachRowWithNamesAndTypes`. | 8 |
 | D33 | Labelled blocks `clickhouse "<id>"` (1 to 64). Credentials from `password_env` or `password_file`. Real certificate checks. | 8, 13 |

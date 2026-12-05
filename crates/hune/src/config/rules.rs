@@ -1131,7 +1131,7 @@ fn store_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
     if read_only && server_true("server.query_inspect") {
         errors.push(contradiction(
             "storage.read_only, server.query_inspect",
-            "`server.query_inspect` (true) and `storage.read_only` (true): the SQL needs the right to write, and no store accepts a write; remove the key or give `false`"
+            "`server.query_inspect` (true) and `storage.read_only` (true): the SQL needs `source.query`, and Hune does not publish it when no store is the primary store; remove the key or give `false`"
                 .to_string(),
         ));
     }

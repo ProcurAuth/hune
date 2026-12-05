@@ -365,7 +365,7 @@ export const cases = [
 
   {
     id: "B608",
-    name: "the read of a dashboard gives no SQL text to a subject with no dashboard.write: the view keeps the etag, and the page shows the panels",
+    name: "the read of a dashboard gives no SQL text to a subject with neither dashboard.write nor dashboard.view_query: the view keeps the etag, and the page shows the panels",
     async run(t) {
       const a = await t.authzen();
       // The writer gets the stored document with its SQL, and the etag of the stored bytes.
@@ -387,6 +387,11 @@ export const cases = [
       t.assert(reader.json.names && Object.keys(reader.json.names).length > 0, "the names of the variables of each query stay");
       t.eq(reader.json.etag, reader.etag, "the member etag is the header ETag");
       t.eq(reader.etag, admin.etag, "the view keeps the etag of the document: the queries of the page name the document by it");
+      // The right dashboard.view_query gives the SQL with no right to write.
+      const querier = await a.call("querier", "GET", "api/dashboards/nodes");
+      t.eq([querier.status, querier.json.access.write], [200, false], "querier reads with no right to write");
+      t.assert(querier.text.includes('"sql"'), "the document of the querier holds the SQL");
+      t.eq(querier.etag, admin.etag, "same etag");
       const hit = await a.call("reader", "GET", "api/dashboards/nodes", { headers: { "If-None-Match": `"${reader.etag}"` } });
       t.eq(hit.status, 304, "the etag gives 304");
       // The page of the reader shows the panels: it runs the saved queries by name and never reads their text.

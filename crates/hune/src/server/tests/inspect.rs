@@ -3,7 +3,7 @@
 //!
 //! The rules under test: the key `false` never shows the SQL; the key `true` shows the SQL that the
 //! source got and nothing else; a configuration secret never shows; in the mode `authzen` only a
-//! subject that has `source.query` and `dashboard.write` gets the SQL.
+//! subject that has `source.query`, and `dashboard.write` or `dashboard.view_query`, gets the SQL.
 
 use super::api::{JSON, fill};
 use super::authzen_pdp::*;
@@ -312,6 +312,36 @@ async fn authzen_the_extra_question_has_the_two_permissions_of_the_preview() {
             ("source.query".to_owned(), "source:prod".to_owned()),
         ]
     );
+}
+
+#[tokio::test]
+async fn authzen_dashboard_view_query_gives_the_sql_without_dashboard_write() {
+    let fake = Fake::start(queries(FRAME_BODY)).await;
+    let pdp =
+        Pdp::start(grants(vec![("dashboard.read", ""), ("dashboard.view_query", ""), ("source.query", "")])).await;
+    let h = authzen_start(&pdp, &fake, true).await;
+    let e = authzen_etag(&h).await;
+    pdp.clear();
+    let r = authzen_post(&h, "/api/dashboards/nodes/panels/1/query", &panel_body(&e, json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["sql"], fake.queries().last().unwrap().sql().as_str());
+    // The write question comes first, and the view question follows when it is refused.
+    let mut asked: Vec<(String, String)> = pdp.asked().iter().map(|q| (q.action.clone(), q.short())).collect();
+    asked.sort();
+    assert_eq!(
+        asked,
+        vec![
+            ("dashboard.read".to_owned(), "folder:transit/dashboard:nodes".to_owned()),
+            ("dashboard.view_query".to_owned(), "folder:transit/dashboard:nodes".to_owned()),
+            ("dashboard.write".to_owned(), "folder:transit/dashboard:nodes".to_owned()),
+            ("source.query".to_owned(), "source:prod".to_owned()),
+        ]
+    );
+    // With neither right, the answer has the data and no SQL.
+    pdp.set_rules(grants(vec![("dashboard.read", ""), ("source.query", "")]));
+    let r = authzen_post(&h, "/api/dashboards/nodes/panels/1/query", &panel_body(&e, json!({}))).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert!(r.json().get("sql").is_none(), "{}", r.text());
 }
 
 #[tokio::test]
