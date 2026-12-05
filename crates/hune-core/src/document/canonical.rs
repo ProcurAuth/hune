@@ -262,6 +262,20 @@ pub(crate) fn to_format(out: Out, format: u32) -> Option<Out> {
     }
 }
 
+/// The value of a document for a viewer: the same members in the same order, with no member `sql` at any depth.
+///
+/// Only the typed writer makes the value, so the member `sql` appears at the places of the saved queries (4.5b, 4.8,
+/// 4.25b, 4.38) and nowhere else.
+pub(crate) fn without_sql(out: Out) -> Out {
+    match out {
+        Out::Obj(members) => {
+            Out::Obj(members.into_iter().filter(|(name, _)| *name != "sql").map(|(n, v)| (n, without_sql(v))).collect())
+        }
+        Out::Arr(items) => Out::Arr(items.into_iter().map(without_sql).collect()),
+        other => other,
+    }
+}
+
 /// Converts the value of a document of format 3 to the value of the same document in format 2.
 ///
 /// A document that the upgrade of format 1 makes has no member of format 3. Its format 2 form

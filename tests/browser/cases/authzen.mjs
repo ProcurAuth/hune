@@ -362,4 +362,46 @@ export const cases = [
       }
     },
   },
+
+  {
+    id: "B608",
+    name: "the read of a dashboard gives no SQL text to a subject with no dashboard.write: the view keeps the etag, and the page shows the panels",
+    async run(t) {
+      const a = await t.authzen();
+      // The writer gets the stored document with its SQL, and the etag of the stored bytes.
+      const admin = await a.call("admin", "GET", "api/dashboards/nodes");
+      t.eq([admin.status, admin.json.access.write], [200, true], "admin reads with the right to write");
+      t.assert(admin.text.includes('"sql"'), "the document of the writer holds the SQL");
+      t.eq(admin.json.etag, admin.etag, "the member etag is the header ETag");
+      // The reader gets the same document with no SQL: server.query_inspect (false) does not matter for this route.
+      const reader = await a.call("reader", "GET", "api/dashboards/nodes");
+      t.eq([reader.status, reader.json.access.write], [200, false], "reader reads with no right to write");
+      t.assert(!reader.text.includes('"sql"'), "no sql member in the answer of the reader");
+      t.assert(!reader.text.includes("SELECT") && !reader.text.includes("FROM "), "no SQL text in the answer of the reader");
+      t.eq(reader.json.document.title, admin.json.document.title, "same title");
+      t.eq(
+        reader.json.document.sections.map((x) => x.panels.map((q) => [q.id, q.type, q.title, q.data.source])),
+        admin.json.document.sections.map((x) => x.panels.map((q) => [q.id, q.type, q.title, q.data.source])),
+        "same panels: the page loses no member that it shows",
+      );
+      t.assert(reader.json.names && Object.keys(reader.json.names).length > 0, "the names of the variables of each query stay");
+      t.eq(reader.json.etag, reader.etag, "the member etag is the header ETag");
+      t.eq(reader.etag, admin.etag, "the view keeps the etag of the document: the queries of the page name the document by it");
+      const hit = await a.call("reader", "GET", "api/dashboards/nodes", { headers: { "If-None-Match": `"${reader.etag}"` } });
+      t.eq(hit.status, 304, "the etag gives 304");
+      // The page of the reader shows the panels: it runs the saved queries by name and never reads their text.
+      const p = await t.page();
+      await p.setHeaders(a.headers("reader"));
+      await p.goto(a.server.url + "d/nodes?" + t.range);
+      await waitPanelsReady(p, [1, 2, 3]);
+      const states = await panelStates(p);
+      t.assert(Object.keys(states).length >= 3, "the panels are on the page: " + JSON.stringify(states));
+      // The page of the writer still gets the SQL (the editor needs it).
+      const w = await t.page();
+      await w.setHeaders(a.headers("admin"));
+      await w.goto(a.server.url + "d/nodes?" + t.range);
+      await waitPanelsReady(w, [1, 2, 3]);
+      t.eq(await w.exists(w.tid("edit-toggle")), true, "admin has the edit toggle");
+    },
+  },
 ];

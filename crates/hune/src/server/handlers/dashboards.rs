@@ -342,6 +342,10 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     }
     let (store, read_only) = store_facts(services, &uid);
     let flags = gate::flags(&ctx, current.folder.as_str(), uid.as_str(), read_only).await?;
+    // A subject with no `dashboard.write` gets the view of the document: no SQL text (6.14, 5.36). A page that shows a
+    // dashboard runs the saved queries by name on the server and never reads their text. The view is a function of the
+    // document, so it keeps the etag of the document: the queries of the page name the document by this etag (7.15).
+    let body_bytes = if flags.write { trim_end(doc.bytes()) } else { trim_end(doc.view_bytes()) };
     let stale = if services.store.is_stale(&uid) { format!(",\"stale\":\"{STALE_CODE}\"") } else { String::new() };
     let q = |s: &str| Value::String(s.to_owned()).to_string();
     let head = format!(
@@ -361,9 +365,9 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     );
     // The names that each saved query names (6.14, 7.19): a pure function of the document, with no query.
     let names = doc.names_json();
-    let mut body = Vec::with_capacity(head.len() + doc.bytes().len() + names.len() + 10);
+    let mut body = Vec::with_capacity(head.len() + body_bytes.len() + names.len() + 10);
     body.extend_from_slice(head.as_bytes());
-    body.extend_from_slice(trim_end(doc.bytes()));
+    body.extend_from_slice(body_bytes);
     body.extend_from_slice(b",\"names\":");
     body.extend_from_slice(names.as_bytes());
     // The permitted keys of each `adhoc` variable (6.14, 4.10c): the keys of the document that the configured list of

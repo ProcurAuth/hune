@@ -516,6 +516,14 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - `stale` is the member of 6.12. It is present only when the dashboard shows its last valid state (5.44).
 - The member `document` is the document as a JSON value. Its member order is the canonical order, but the bytes of
   this answer are not the canonical bytes.
+- The member `document` has no SQL text when `access.write` is `false`. It has no member `sql`, at any depth: not in
+  `data.query`, not in `data.extra_queries`, not in a `lookup`, not in a variable of the kind `query` and not in an
+  annotation. Each other member stays. The page shows a dashboard from the names of 6.20, and the server runs the saved
+  queries by name, so the page needs no query text. The right to see the SQL is the right to write (11.21).
+- This rule does not depend on `server.query_inspect`. That key controls only the expanded `sql` of the answers of
+  the queries (6.20). The answer keeps the member `etag` of the document, because the queries of the page name the
+  document by it (7.15). The export (`download=true`) and the history are two other rights, and they give the SQL.
+  The case B608 checks the rule.
 - The member `names` gives the variable names that each saved query names. The page uses it to find the dependencies of
   the variables and the panels (9.10). The page does not scan a query text. The rules of `names` follow.
 - The member `names` is an object with three members: `panels`, `variables` and `annotations`. The three members are
