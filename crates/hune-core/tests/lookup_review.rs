@@ -185,6 +185,7 @@ fn lj11_the_size_of_the_answer_of_zero_keys_counts_the_null_fields() {
     // A frame of A with no column has no field and a size of 0.
     let empty = Frame {
         etag: None,
+        delta: false,
         query_id: "q".into(),
         interval_ms: None,
         columns: vec![],

@@ -34,6 +34,7 @@ the display filter.
 | `FE-01` | Date math: a time text to epoch milliseconds, in each zone | 9.9 |
 | `FE-02` | Options of a `query` variable: regex, duplicates, sort | 9.10 |
 | `FE-03` | Frame to fields | 9.12 |
+| `FE-208` | The delta codec of a column: the coded cells give the plain cells | 9.12, 7.16g |
 | `FE-04` | Display names | 9.13 |
 | `FE-05` | Field configuration and matchers | 9.14 |
 | `FE-06` | Units and decimals. The Rust copy of 28.11 reads the files too. | 9.15, 28.11 |
@@ -1783,6 +1784,10 @@ The request (7.7a). The member of the variable in `variables` is `{"filters": [{
 
 `frame.js` turns a frame (7.16) into an array of fields (`FE-03`). A field has `name`, `type`, `kind`, `values`,
 `labels` (`null` until long-to-wide) and `config` (9.14).
+
+The request of a panel query sends the header `X-Hune-Codec: delta` (6.3). `api.js` decodes each coded column of the answer
+with `frame_codec.js` at once (7.16g, `FE-208`). `frame.js` and the rest of the page thus read plain cells and never see the
+member `codec`. An answer that does not decode gives the error `source_bad_response`.
 
 | Kind | `values` | Extra member |
 |---|---|---|
@@ -5301,7 +5306,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,514 KB at most (1,550,336 bytes), before compression. The measure is 1,545,680 bytes in 122 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,521 KB at most (1,557,504 bytes), before compression. The measure is 1,553,336 bytes in 123 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;

@@ -478,7 +478,7 @@ pub fn output_size_without_b(a: &Frame, spec: &LookupSpec<'_>) -> u64 {
 /// A frame of A with no column stays as it is (7.95). A frame with columns but no key column also stays as
 /// it is: [`extract_keys`] refuses it before this call.
 pub fn without_b(a: Frame, spec: &LookupSpec<'_>) -> Frame {
-    let Frame { etag, query_id, interval_ms, columns, rows, stats } = a;
+    let Frame { etag, query_id, interval_ms, columns, rows, stats, delta } = a;
     let key_index = columns.iter().position(|c| c.name == spec.key);
     let mut out = Vec::with_capacity(columns.len() + spec.fields.len());
     for (i, column) in columns.into_iter().enumerate() {
@@ -487,7 +487,7 @@ pub fn without_b(a: Frame, spec: &LookupSpec<'_>) -> Frame {
             out.extend(spec.fields.iter().map(|f| Column::null_column(f.clone(), rows)));
         }
     }
-    Frame { etag, query_id, interval_ms, columns: out, rows, stats }
+    Frame { etag, query_id, interval_ms, columns: out, rows, stats, delta }
 }
 
 /// The source of one `fields` column of the output.
@@ -649,7 +649,7 @@ pub fn join(
             }
         });
     }
-    let Frame { etag, query_id, interval_ms, columns, rows, stats } = a;
+    let Frame { etag, query_id, interval_ms, columns, rows, stats, delta } = a;
     let mut out = Vec::with_capacity(columns.len() + fields.len());
     let mut fields = Some(fields);
     for (i, column) in columns.into_iter().enumerate() {
@@ -658,7 +658,7 @@ pub fn join(
             out.extend(fields.take().unwrap_or_default());
         }
     }
-    Ok(Frame { etag, query_id, interval_ms, columns: out, rows, stats })
+    Ok(Frame { etag, query_id, interval_ms, columns: out, rows, stats, delta })
 }
 
 /// What the answer keeps of the frame of B after the join: the members of the member `lookup` (7.95).

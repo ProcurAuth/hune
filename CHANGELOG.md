@@ -4,6 +4,18 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.4 - 2026-12-05
+
+This release closes a leak of SQL text to readers. It also makes the answers of the panel queries smaller. No key changes.
+
+### Security
+
+- The read of a dashboard (`GET /api/dashboards/{uid}`) gave the SQL text of each saved query to a subject that has `dashboard.read` only, also with `server.query_inspect = false`. The spec says that the right to see the SQL is the right to write. The answer now holds the document with no member `sql` when `access.write` is `false`. The member `etag` and the panels stay the same, so the page shows the dashboard as before. The export and the history have their own rights, and they still give the SQL (6.14, 11.21, case B608).
+
+### Added
+
+- The delta codec of the columns (7.16g). A request of a panel query can send the header `X-Hune-Codec: delta`. The server then writes a column of the kind `time`, `number` or `number_text` as its first value and the changes from it. It does this only when the result is smaller. The arithmetic is exact on decimal digits, and the server checks that the decoder gives each value back. The page sends the header and decodes the columns at once.
+
 ## 0.9.3 - 2026-12-04
 
 This release fixes the merged chart of a group. No key, route or document changes.

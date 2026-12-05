@@ -57,7 +57,10 @@ async fn rd14_a_kill_of_the_process_during_a_walk_leaves_no_connection_and_no_ch
     assert!(!query.is_finished(), "the walk ended before the kill");
     // A reply is late by 100 ms, and the process sends the next SCAN at once after it. A single look can fall between two commands, so the test
     // waits for a SCAN in flight, and the kill follows at once.
-    assert!(proxy.wait_in_flight("SCAN", Duration::from_secs(5)).await, "no connection of the process has a command in flight");
+    assert!(
+        proxy.wait_in_flight("SCAN", Duration::from_secs(5)).await,
+        "no connection of the process has a command in flight"
+    );
     let open: Vec<usize> = proxy.open().iter().map(|c| c.id).collect();
     let start = Instant::now();
     while connections_of(&ro) < 1 {

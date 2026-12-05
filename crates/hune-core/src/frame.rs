@@ -821,6 +821,9 @@ pub struct Frame {
     pub rows: usize,
     /// The statistics.
     pub stats: FrameStats,
+    /// `true`: the JSON writes each column that the delta codec makes smaller in the coded form (7.16a). The server sets it
+    /// when the request asks for it. The default is `false`.
+    pub delta: bool,
 }
 
 impl Frame {
@@ -843,6 +846,9 @@ impl Frame {
             out.push_str(",\"interval_ms\":");
             out.push_str(&i.to_string());
         }
+        // The coded form of each column that the codec makes smaller (7.16a). Only a request that asks for it has them.
+        let coded: Vec<Option<Vec<Option<String>>>> =
+            self.columns.iter().map(|c| if self.delta { crate::frame_delta::encode_column(c) } else { None }).collect();
         out.push_str(",\"columns\":[");
         for (i, c) in self.columns.iter().enumerate() {
             if i > 0 {
@@ -854,7 +860,11 @@ impl Frame {
             write_json_string(out, &c.type_text);
             out.push_str(",\"kind\":\"");
             out.push_str(c.kind.as_str());
-            out.push_str("\"}");
+            out.push('"');
+            if coded[i].is_some() {
+                out.push_str(",\"codec\":\"delta\"");
+            }
+            out.push('}');
         }
         out.push_str("],\"values\":[");
         for (i, c) in self.columns.iter().enumerate() {
@@ -862,6 +872,19 @@ impl Frame {
                 out.push(',');
             }
             out.push('[');
+            if let Some(cells) = &coded[i] {
+                for (j, cell) in cells.iter().enumerate() {
+                    if j > 0 {
+                        out.push(',');
+                    }
+                    match cell {
+                        Some(t) => write_json_string(out, t),
+                        None => out.push_str("null"),
+                    }
+                }
+                out.push(']');
+                continue;
+            }
             for (j, v) in c.values().enumerate() {
                 if j > 0 {
                     out.push(',');
@@ -1069,7 +1092,7 @@ impl FrameBuilder {
         for c in &mut self.columns {
             c.data.shrink();
         }
-        Frame { etag: None, query_id, interval_ms: None, columns: self.columns, rows: self.rows, stats }
+        Frame { etag: None, query_id, interval_ms: None, columns: self.columns, rows: self.rows, stats, delta: false }
     }
 }
 

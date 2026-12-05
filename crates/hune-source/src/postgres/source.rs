@@ -733,6 +733,7 @@ mod tests {
     fn empty_frame() -> Frame {
         Frame {
             etag: None,
+            delta: false,
             query_id: String::new(),
             interval_ms: None,
             columns: Vec::new(),

@@ -158,6 +158,7 @@ fn a_frame_with_no_column_and_no_row_gives_no_mark_and_with_rows_has_no_time() {
     // fault. A frame with no column and rows (no source gives one) keeps the reason `no_time` of rule 3.
     let mut f = Frame {
         etag: None,
+        delta: false,
         query_id: "q".into(),
         interval_ms: None,
         columns: Vec::new(),

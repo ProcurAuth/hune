@@ -21,7 +21,9 @@ fn count_sql(v: &Value) -> usize {
 /// The value with no member `sql`.
 fn strip(v: &Value) -> Value {
     match v {
-        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| *k != "sql").map(|(k, x)| (k.clone(), strip(x))).collect()),
+        Value::Object(m) => {
+            Value::Object(m.iter().filter(|(k, _)| *k != "sql").map(|(k, x)| (k.clone(), strip(x))).collect())
+        }
         Value::Array(a) => Value::Array(a.iter().map(strip).collect()),
         other => other.clone(),
     }

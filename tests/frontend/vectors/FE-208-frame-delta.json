@@ -1,0 +1,190 @@
+{
+ "id": "FE-208",
+ "paragraph": "7.16a (the delta codec of a column)",
+ "note": "Each vector gives the plain cells as texts, the kind, and the coded cells, or null when the column stays plain. A null cell stays null.",
+ "vectors": [
+  {
+   "name": "time-regular",
+   "kind": "time",
+   "plain": [
+    "1796308308",
+    "1796308368",
+    "1796308428",
+    "1796308488",
+    "1796308548"
+   ],
+   "coded": [
+    "1796308308",
+    "60",
+    "60",
+    "60",
+    "60"
+   ]
+  },
+  {
+   "name": "time-fraction",
+   "kind": "time",
+   "plain": [
+    "1796308308.125",
+    "1796308308.375",
+    "1796308308.625",
+    "1796308308.875"
+   ],
+   "coded": [
+    "1796308308.125",
+    "0.25",
+    "0.25",
+    "0.25"
+   ]
+  },
+  {
+   "name": "number-counter-null",
+   "kind": "number",
+   "plain": [
+    "500000",
+    null,
+    "500010",
+    "500025",
+    "500025",
+    "500040"
+   ],
+   "coded": [
+    "500000",
+    null,
+    "10",
+    "15",
+    "0",
+    "15"
+   ]
+  },
+  {
+   "name": "number-text-decimal",
+   "kind": "number_text",
+   "plain": [
+    "12.500000000",
+    "12.750000000",
+    "11.250000000",
+    "11.250000000",
+    "13.000000000"
+   ],
+   "coded": [
+    "12.500000000",
+    "0.25",
+    "-1.5",
+    "0",
+    "1.75"
+   ]
+  },
+  {
+   "name": "number-text-big-integer",
+   "kind": "number_text",
+   "plain": [
+    "18446744073709551000",
+    "18446744073709551010",
+    "18446744073709551020",
+    "18446744073709551030"
+   ],
+   "coded": [
+    "18446744073709551000",
+    "10",
+    "10",
+    "10"
+   ]
+  },
+  {
+   "name": "number-counter-down",
+   "kind": "number",
+   "plain": [
+    "1000059",
+    "1000041",
+    "1000030",
+    "1000012",
+    "1000000"
+   ],
+   "coded": [
+    "1000059",
+    "-18",
+    "-11",
+    "-18",
+    "-12"
+   ]
+  },
+  {
+   "name": "number-text-mixed-decimals",
+   "kind": "number_text",
+   "plain": [
+    "1.5",
+    "2",
+    "3",
+    "4"
+   ],
+   "coded": null
+  },
+  {
+   "name": "short-column",
+   "kind": "time",
+   "plain": [
+    "1796308308",
+    "1796308368",
+    "1796308428"
+   ],
+   "coded": null
+  },
+  {
+   "name": "noisy-floats",
+   "kind": "number",
+   "plain": [
+    "0.123456789",
+    "0.987654321",
+    "0.555555555",
+    "0.246813579"
+   ],
+   "coded": null
+  },
+  {
+   "name": "small-integers",
+   "kind": "number",
+   "plain": [
+    "-5",
+    "-3",
+    "-8",
+    "-8",
+    "2"
+   ],
+   "coded": null
+  },
+  {
+   "name": "exponent",
+   "kind": "number",
+   "plain": [
+    "1.5e-7",
+    "2.5e-7",
+    "3.5e-7",
+    "4.5e-7"
+   ],
+   "coded": null
+  },
+  {
+   "name": "kind-text",
+   "kind": "text",
+   "plain": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "coded": null
+  },
+  {
+   "name": "too-many-digits",
+   "kind": "number_text",
+   "plain": [
+    "1234567890123456789012345678901234567890",
+    "1234567890123456789012345678901234567891",
+    "1234567890123456789012345678901234567892",
+    "1234567890123456789012345678901234567893"
+   ],
+   "coded": null
+  }
+ ]
+}

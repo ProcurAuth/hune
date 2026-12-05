@@ -67,6 +67,7 @@ The API has no version prefix. The user interface ships in the same binary, so t
 | `X-Request-Id` | each route | Kept when it has 1 to 128 characters of `[A-Za-z0-9._:-]` (14.6). Else Hune makes a new id. |
 | `Sec-Fetch-Site`, `Origin` | `POST`, `PUT`, `PATCH`, `DELETE` | The cross-site guard of 12.7 reads them (6.28). No route takes `PATCH`, so it gets `405` at step 3 of 6.28. |
 | `Accept-Encoding` | `GET /static/...` only | With `server.compress_static = true`, a static file of a text type comes as its gzip copy when the header accepts gzip (9.3). Each other route ignores the header and sends no compressed answer. |
+| `X-Hune-Codec` | `POST /api/dashboards/{uid}/panels/{id}/query` | Optional. The only value is `delta`. It asks for the delta codec of the columns (7.16g). Another value, or a repeated header, gives `400 bad_request` before any work. Each other route ignores the header. |
 
 ### 6.4 Response headers
 
@@ -337,7 +338,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.9.3",
+  "version": "0.9.4",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -516,10 +517,10 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - `stale` is the member of 6.12. It is present only when the dashboard shows its last valid state (5.44).
 - The member `document` is the document as a JSON value. Its member order is the canonical order, but the bytes of
   this answer are not the canonical bytes.
-- The member `document` has no SQL text when `access.write` is `false`. It has no member `sql`, at any depth: not in
-  `data.query`, not in `data.extra_queries`, not in a `lookup`, not in a variable of the kind `query` and not in an
-  annotation. Each other member stays. The page shows a dashboard from the names of 6.20, and the server runs the saved
-  queries by name, so the page needs no query text. The right to see the SQL is the right to write (11.21).
+- The member `document` has no SQL text when `access.write` is `false`. It has no member `sql` at any depth. This holds for
+  `data.query`, `data.extra_queries`, a `lookup`, a variable of the kind `query` and an annotation. Each other member
+  stays. The page needs no query text, because the server runs the saved queries by name. The right to see the SQL is the
+  right to write (11.21).
 - This rule does not depend on `server.query_inspect`. That key controls only the expanded `sql` of the answers of
   the queries (6.20). The answer keeps the member `etag` of the document, because the queries of the page name the
   document by it (7.15). The export (`download=true`) and the history are two other rights, and they give the SQL.
@@ -2142,6 +2143,51 @@ The value column. Each query type has one value column, which a reader of the fr
 | `messages` | none: the frame has no scalar. |
 | `offsets` | `count` |
 | `lag` | `lag` |
+
+### 7.16g The delta codec of a column
+
+A request can ask the server to write a column of a frame as its first value and then the change from the previous value.
+Dates and counters change by small steps, so the changes are short texts that repeat. The codec is lossless.
+
+- The request header `X-Hune-Codec: delta` asks for the codec (6.3). Only the panel query (6.20) takes it. Without the
+  header, the answer is the plain frame of 7.16.
+- A column that the server codes has the member `codec` with the value `delta` in its item of `columns`. The array of
+  this column in `values` has one item for each row, in the order of the rows.
+- The first item that is not `null` is the first value, as the text of its digits. Each next item that is not `null` is a
+  text: the change from the previous value. The decoder adds each change to the previous value. A `null` stays `null` and
+  does not change the sum. A change is a decimal text with a minus sign when it is negative, such as `60`, `-1.5` or `0`.
+- The page adds the decimals with exact decimal arithmetic. It never adds doubles. The decoder gives the cells that the
+  plain answer has: a JSON number for `time` and `number`, and the exact text for `number_text`. A `number_text` text
+  has the decimals of the first value.
+- The server codes a column only when all these conditions are true:
+  1. The kind is `time`, `number` or `number_text`.
+  2. The column has 4 or more values that are not `null`.
+  3. Each value is a plain decimal that matches `^-?[0-9]+(\.[0-9]+)?$` with at most 36 digits. A value with an exponent
+     or the text `nan`, `inf` or `-inf` keeps the column plain.
+  4. For `number_text`, all values have the same number of decimals.
+  5. The coded cells, with their quote marks, are fewer bytes than the plain cells.
+  6. The decoder of this section, run on the coded cells, gives back each value. For `number_text` the text is the same.
+     For `time` and `number` the decimal value is the same.
+- A column that does not meet a condition stays plain, with no member `codec`. A page MUST accept both forms in one answer.
+- A page MUST treat the answer as a `source_bad_response` in two cases. A `codec` has another value than `delta`, or a
+  cell is not a decimal text. The page MUST NOT show a value that it did not decode.
+- The member `rows`, the member `stats` and the member `lookup` do not change. The frame of a lookup (7.97) and the
+  preview (6.22) are always plain.
+
+The tests are `FE-208` (the file `tests/frontend/vectors/FE-208-frame-delta.json`, which the Rust test reads too), the
+Rust test `frame_delta` and the case B609.
+
+The ClickHouse codecs are a guide for this choice. Hune applies a codec to the text of the JSON answer, not to the
+storage of a column:
+
+| ClickHouse codec | Data | Decision |
+|---|---|---|
+| `Delta` | Integers, times and counters | Done: the delta of this section, on exact decimals. It covers `time`, `number` and `number_text`. |
+| `DoubleDelta` | Times with a constant step | Not done. A constant step already gives one repeated cell, which a general codec removes. A measure on 2026-12-05 showed no gain after compression. |
+| `GCD` | Integers with a common divisor | Not done. The same measure showed no gain. |
+| `Gorilla`, `FPC` | Floats | Not done. They work on the bits of a float, and JSON has no binary form. A base64 text costs 33% more. The decimal delta already covers a float that has few decimals. |
+| `T64` | Integers of a small range | Not done. It trims bits, and a text has no fixed width. |
+| `LZ4`, `ZSTD`, `ZSTD(n)` | Any data | Not done in a column. A browser has no decoder for them in a JSON array. A general codec belongs to the HTTP `Content-Encoding` of the whole answer, which the edge of the deployment can do (12.8a). |
 
 ### 7.17 Other users of the engine
 
@@ -4677,7 +4723,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.3
+User-Agent: hune/0.9.4
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4718,7 +4764,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.3
+User-Agent: hune/0.9.4
 ```
 
 | Parameter | Value | Reason |

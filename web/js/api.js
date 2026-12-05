@@ -3,6 +3,7 @@
 
 import { boot } from "./config.js";
 import { notify } from "./ui.js";
+import { decodeFrame } from "./frame_codec.js";
 
 // An error of the API, or of the network (status 0, code "network_error").
 export class ApiError extends Error {
@@ -190,8 +191,15 @@ export async function dashboardDownload(uid, signal) {
 }
 
 // 6.20: the stored query of one panel. The body follows 6.20.
-export const panelQuery = (uid, panelId, body, signal) =>
-  request("POST", `api/dashboards/${enc(uid)}/panels/${enc(panelId)}/query`, { body, signal });
+// The header asks for the delta codec of the columns (7.16a). The page decodes each coded column at once, so a caller sees plain cells.
+export async function panelQuery(uid, panelId, body, signal) {
+  const answer = await request("POST", `api/dashboards/${enc(uid)}/panels/${enc(panelId)}/query`, { body, signal, headers: { "X-Hune-Codec": "delta" } });
+  try {
+    return decodeFrame(answer);
+  } catch {
+    throw new ApiError({ status: 200, code: "source_bad_response", message: "The answer of the query is not valid." });
+  }
+}
 
 // 6.21
 export const variableOptions = (uid, name, body, signal) =>

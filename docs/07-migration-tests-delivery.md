@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 2,
-  "hune_version": "0.9.3",
+  "hune_version": "0.9.4",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -2771,6 +2771,7 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B606 | The form of the graph (10.3h). The rows "Width field" and "Fit to width" write and remove their optional members, and the draft keeps the order of 4.33k. "Add query" adds the nodes query, and at two queries it is not active with its tooltip. The preview draws the nodes of the second query. |
 | B607 | The scale and the tile values of the treemap (9.19l). The fixture copies the panel "Memory by pod" of the operator: three Kubernetes nodes, their namespaces and their pods. The legend has the steps `< 70%`, `70%+` and `90%+` with the colours of the tiles. A tile of the full form and of the compact form shows its memory and its share of the limit when the line fits. The header strip of a node and of a namespace have the fills of 9.19l, and their text has 4.5:1 in both themes. A new theme gives the swatches their new colours. The page writes a screenshot of each theme at 1400 and 390 px, and it has no horizontal scroll. |
 | B608 | The read of a dashboard with no SQL for a subject with no `dashboard.write` (6.14, 11.21). The server runs in mode `authzen` with `server.query_inspect` equal to `false`. The subject `admin` reads the document with its SQL. The subject `reader` reads a document with no member `sql` and no SQL text. It has the same panels, the same names and the same etag. `If-None-Match` gives `304`. The page of the reader shows the panels 1, 2 and 3, and the page of `admin` has the edit toggle. |
+| B609 | The delta codec of a panel query (7.16g, 6.3). The panel has a SQL text that makes a time column, a counter of the type `UInt64`, a short decimal and a text. The request with `X-Hune-Codec: delta` gets the columns `t` and `counter` coded and the other two plain. The coded answer is 80% or less of the plain answer. The decoder of the page gives the plain values back, cell for cell. The value `zstd` of the header gives `400 bad_request`. The page sends the header in each panel query. |
 | B489 | The null cells and the mappings of the graph (9.19m, sections 3 and 4). An edge with a `null` cell in `label_field` has no label, and `no_value` gives no text to the label or to the card of a node. The card of an edge shows the text `null` for a `null` cell. A mapping with a text and no colour changes the text, and the circle, the line and the arrowhead keep the colour of the thresholds. |
 | B490 | The default calendar (4.33l, 9.19n). A year of 365 days with a value for each day, in both themes. The grid has the columns and rows of the zone and the week start, and the size of the cells follows the formula of section 3. The four steps of `greens` have the colours of 9.19e in both themes, and an empty day has the fill of `--surface-page`. The labels are 10 px at weight 600. The legend has the text "Less", four swatches of 12 px, "More" and "Max: <text>". `data-calendar` holds the first day, the last day and the size. The editor of the panel has the groups of 10.3h and has no group "Thresholds" and no group "Colour". |
 | B491 | The calculations (9.19n, section 2). The 12 test days with 1, 2, 3 or 4 rows, rows in time order and out of order, 0, negative values, `null` rows and a value of 1e9. Each of the 7 values of `calc` gives the value of the card for each day. Two rows with one time keep the earlier row. A value is not rounded. |
@@ -3786,7 +3787,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.9.3 /path/to/hune_0.9.3_linux_amd64
+docker build -t hune:0.9.4 /path/to/hune_0.9.4_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3797,7 +3798,7 @@ docker build -t hune:0.9.3 /path/to/hune_0.9.3_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.9.3
+    image: hune:0.9.4
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3959,7 +3960,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.9.3
+    image: hune:0.9.4
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4110,8 +4111,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.9.3 /path/to/hune_0.9.3_linux_amd64
-docker save hune:0.9.3 | sudo k3s ctr images import -
+docker build -t hune:0.9.4 /path/to/hune_0.9.4_linux_amd64
+docker save hune:0.9.4 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4340,7 +4341,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.9.3
+          image: hune:0.9.4
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:

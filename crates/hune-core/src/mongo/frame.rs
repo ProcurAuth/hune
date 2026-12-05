@@ -929,7 +929,15 @@ impl MongoFrameBuilder {
     pub fn finish(mut self, query_id: String, elapsed_ms: u64) -> Result<Frame, Fault> {
         let stats = FrameStats { elapsed_ms, read_rows: None, read_bytes: None, result_bytes: Some(self.bytes) };
         if self.cols.is_empty() {
-            return Ok(Frame { etag: None, query_id, interval_ms: None, columns: Vec::new(), rows: 0, stats });
+            return Ok(Frame {
+                etag: None,
+                query_id,
+                interval_ms: None,
+                columns: Vec::new(),
+                rows: 0,
+                stats,
+                delta: false,
+            });
         }
         let rows = self.rows;
         let mut types = Vec::with_capacity(self.cols.len());

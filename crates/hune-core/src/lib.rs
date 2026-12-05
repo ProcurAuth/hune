@@ -13,6 +13,7 @@ pub mod document;
 pub mod error;
 pub mod etag;
 pub mod frame;
+pub mod frame_delta;
 pub mod ids;
 pub mod kafka;
 pub mod limits;

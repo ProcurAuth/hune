@@ -107,6 +107,7 @@ fn frame_of(cols: &[Col]) -> Frame {
         // The frame of a MongoDB query with no row has no column (7.16c).
         return Frame {
             etag: None,
+            delta: false,
             query_id: "q".to_owned(),
             interval_ms: None,
             columns: Vec::new(),

@@ -1317,9 +1317,24 @@ fn add_text_member(json: &mut String, name: &str, value: &str) {
     json.push('}');
 }
 
+/// The request header that asks for the delta codec of the columns (6.3, 7.16a). The only value is `delta`.
+pub const CODEC_HEADER: &str = "x-hune-codec";
+
+/// Reads the header `X-Hune-Codec`. Absent: `false`. The value `delta` (exactly): `true`. Any other value, or a repeated
+/// header, gives `400 bad_request` before any work.
+fn wants_delta(headers: &http::HeaderMap) -> Result<bool, ApiError> {
+    let mut values = headers.get_all(CODEC_HEADER).iter();
+    let Some(first) = values.next() else { return Ok(false) };
+    if values.next().is_some() || first.as_bytes() != b"delta" {
+        return Err(ApiError::bad_request("The header X-Hune-Codec has one value: delta."));
+    }
+    Ok(true)
+}
+
 /// `POST /api/dashboards/{uid}/panels/{id}/query` (6.20, 7.2).
 pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let uid = path_uid(&ctx)?;
+    let delta = wants_delta(&req.headers)?;
     // The id is a canonical decimal text: `+5` and `05` name no panel, as in the annotation route.
     let panel_id = ctx
         .params
@@ -1425,7 +1440,8 @@ pub async fn panel_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         None
     };
     match run_query(&ctx, source, &info, expanded, effective_limits(&cfg, false, &grant.ceilings)).await {
-        Ok(frame) => {
+        Ok(mut frame) => {
+            frame.delta = delta;
             Ok(frame_response_for_query(frame, Some(etag.to_hex()), Some(interval_ms), shown.as_deref(), query_ref))
         }
         Err(f) => failure(f),
