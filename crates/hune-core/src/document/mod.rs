@@ -95,7 +95,10 @@ impl PartialEq for NamesCache {
 /// The bytes of the view of a document (6.14), made one time for a document. Like [`NamesCache`], the
 /// view is a pure function of the document. Two documents are equal with or without it.
 #[derive(Debug, Clone, Default)]
-struct ViewCache(std::sync::OnceLock<Vec<u8>>);
+struct ViewCache {
+    view: std::sync::OnceLock<Vec<u8>>,
+    compact: std::sync::OnceLock<Vec<u8>>,
+}
 
 impl PartialEq for ViewCache {
     fn eq(&self, _: &Self) -> bool {
@@ -104,15 +107,19 @@ impl PartialEq for ViewCache {
 }
 
 impl CanonicalDocument {
-    /// The canonical bytes of the view of the document: the document with no SQL text (6.14). A page that shows the
-    /// dashboard needs no query text, so a subject with no `dashboard.write` reads this form. The first call writes
-    /// the bytes. The next calls give the same bytes.
-    pub fn view_bytes(&self) -> &[u8] {
-        self.view_cached()
+    /// The compact bytes of the document, with no SQL text removed: the same JSON as [`Self::bytes`] with no layout (6.14).
+    /// The page parses the JSON and needs no indentation. The first call writes the bytes. The next calls give the same bytes.
+    pub fn compact_bytes(&self) -> &[u8] {
+        self.view.compact.get_or_init(|| canonical::compact(&self.bytes))
     }
 
-    fn view_cached(&self) -> &Vec<u8> {
-        self.view.0.get_or_init(|| canonical::write(&canonical::without_sql(canonical::document_out(&self.document))))
+    /// The compact bytes of the view of the document: the document with no SQL text (6.14). A page that shows the
+    /// dashboard needs no query text, so a subject with no `dashboard.write` reads this form. The view keeps the etag
+    /// of the document. The first call writes the bytes. The next calls give the same bytes.
+    pub fn view_bytes(&self) -> &[u8] {
+        self.view.view.get_or_init(|| {
+            canonical::compact(&canonical::write(&canonical::without_sql(canonical::document_out(&self.document))))
+        })
     }
 
     /// The JSON text of the member `names` of the answer of 6.14 (7.19). The first call reads the queries of

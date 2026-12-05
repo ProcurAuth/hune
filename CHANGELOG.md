@@ -4,6 +4,14 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.5 - 2026-12-05
+
+This release makes the read of a dashboard smaller. No key, route or document changes.
+
+### Changed
+
+- The member `document` of `GET /api/dashboards/{uid}` has no layout now: no indentation and no white space outside a string. The page parses the JSON, so it reads the same document. The answer is about 56% smaller on the worked example (6.14).
+
 ## 0.9.4 - 2026-12-05
 
 This release closes a leak of SQL text to readers. It also makes the answers of the panel queries smaller. No key changes.

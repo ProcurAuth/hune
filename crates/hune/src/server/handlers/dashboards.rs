@@ -345,7 +345,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     // A subject with no `dashboard.write` gets the view of the document: no SQL text (6.14, 5.36). A page that shows a
     // dashboard runs the saved queries by name on the server and never reads their text. The view is a function of the
     // document, so it keeps the etag of the document: the queries of the page name the document by this etag (7.15).
-    let body_bytes = if flags.write { trim_end(doc.bytes()) } else { trim_end(doc.view_bytes()) };
+    let body_bytes = if flags.write { doc.compact_bytes() } else { doc.view_bytes() };
     let stale = if services.store.is_stale(&uid) { format!(",\"stale\":\"{STALE_CODE}\"") } else { String::new() };
     let q = |s: &str| Value::String(s.to_owned()).to_string();
     let head = format!(

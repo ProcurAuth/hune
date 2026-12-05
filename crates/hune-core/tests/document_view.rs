@@ -38,7 +38,15 @@ fn check(bytes: &[u8], uid: &str, expect_sql_at_least: usize) {
     assert!(!String::from_utf8_lossy(doc.view_bytes()).contains("\"sql\""), "the bytes hold no sql key");
     assert_eq!(view, strip(&full), "the view is the document minus the sql members, with the same other members");
     assert_ne!(Etag::of(doc.view_bytes()), *doc.etag(), "the view bytes are not the stored bytes");
-    assert_eq!(doc.view_bytes().last(), Some(&b'\n'), "canonical layout: one line end at the end");
+    assert!(!doc.view_bytes().contains(&b'\n'), "the view is compact: no line end");
+    // The compact bytes of the document: the same JSON as the canonical bytes, with no layout.
+    let compact: Value = serde_json::from_slice(doc.compact_bytes()).unwrap();
+    assert_eq!(compact, full, "the compact document is the same JSON");
+    assert!(!doc.compact_bytes().contains(&b'\n'), "the compact document has no line end");
+    assert!(
+        doc.compact_bytes().len() * 10 < doc.bytes().len() * 6,
+        "the compact document is below 60% of the canonical bytes"
+    );
     assert_eq!(doc.view_bytes(), doc.view_bytes(), "the next call gives the same bytes");
 }
 

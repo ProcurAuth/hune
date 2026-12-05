@@ -262,6 +262,32 @@ pub(crate) fn to_format(out: Out, format: u32) -> Option<Out> {
     }
 }
 
+/// The compact form of canonical bytes: the same JSON with no byte of white space outside a string.
+///
+/// The canonical bytes are valid JSON, so a white space byte outside a string is layout only. The members keep their order.
+pub(crate) fn compact(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let (mut in_string, mut escaped) = (false, false);
+    for &b in bytes {
+        if in_string {
+            out.push(b);
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else if b == b'"' {
+            in_string = true;
+            out.push(b);
+        } else if !b.is_ascii_whitespace() {
+            out.push(b);
+        }
+    }
+    out
+}
+
 /// The value of a document for a viewer: the same members in the same order, with no member `sql` at any depth.
 ///
 /// Only the typed writer makes the value, so the member `sql` appears at the places of the saved queries (4.5b, 4.8,
@@ -1202,5 +1228,18 @@ mod tests {
         ]);
         let want = "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    null,\n    true\n  ]\n}\n";
         assert_eq!(String::from_utf8(write(&v)).unwrap(), want);
+    }
+}
+
+#[cfg(test)]
+mod compact_tests {
+    use super::compact;
+
+    #[test]
+    fn white_space_outside_a_string_goes_and_inside_a_string_stays() {
+        let text = b"{ \"a\": \"x  y \\\" z\\\\\",\n  \"b\": [ 1, 2 ],\n  \"c\": { } }\n";
+        assert_eq!(compact(text), b"{\"a\":\"x  y \\\" z\\\\\",\"b\":[1,2],\"c\":{}}".to_vec());
+        assert_eq!(compact(b""), Vec::<u8>::new());
+        assert_eq!(compact(b"\"\\\\\" \"b c\""), b"\"\\\\\"\"b c\"".to_vec());
     }
 }

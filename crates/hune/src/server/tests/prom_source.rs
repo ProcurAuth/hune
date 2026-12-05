@@ -121,7 +121,7 @@ async fn instant_true_on_a_prometheus_source_is_saved_and_read_back() {
     let r = put(&h, "nodes", &e0, &doc, &key()).await;
     assert_eq!(r.status, 200, "{}", r.text());
     let read = get(h.addr, "/api/dashboards/nodes").await;
-    assert!(read.text().contains("\"instant\": true"), "{}", read.text());
+    assert!(read.text().contains("\"instant\":true"), "{}", read.text());
 }
 
 #[tokio::test]

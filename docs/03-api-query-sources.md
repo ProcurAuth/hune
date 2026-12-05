@@ -338,7 +338,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.9.4",
+  "version": "0.9.5",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -516,7 +516,8 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - `read_only` and `store` are the members of 6.12. The page opens the editor read-only when `read_only` is `true`.
 - `stale` is the member of 6.12. It is present only when the dashboard shows its last valid state (5.44).
 - The member `document` is the document as a JSON value. Its member order is the canonical order, but the bytes of
-  this answer are not the canonical bytes.
+  this answer are not the canonical bytes. The answer has no layout: no indentation and no white space outside a string.
+  The page parses the JSON, so it reads the same document. The example above shows the layout for the reader only.
 - The member `document` has no SQL text when `access.write` is `false`. It has no member `sql` at any depth. This holds for
   `data.query`, `data.extra_queries`, a `lookup`, a variable of the kind `query` and an annotation. Each other member
   stays. The page needs no query text, because the server runs the saved queries by name. The right to see the SQL is the
@@ -4723,7 +4724,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.4
+User-Agent: hune/0.9.5
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4764,7 +4765,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.4
+User-Agent: hune/0.9.5
 ```
 
 | Parameter | Value | Reason |

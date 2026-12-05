@@ -176,9 +176,13 @@ async fn a103_a_document_with_the_two_kinds_is_saved_and_read_back_with_the_same
     let start = first.find("\"document\":").unwrap() + "\"document\":".len();
     let document = first[start..first.rfind(",\"names\":").unwrap()].trim();
     let canonical = hune_core::document::validate(document.as_bytes(), None).unwrap();
-    // The envelope holds the canonical bytes without the last line end.
-    let bytes = String::from_utf8(canonical.bytes().to_vec()).unwrap();
-    assert_eq!(bytes.trim_end(), document, "the stored bytes are the canonical bytes");
+    // The envelope holds the compact form of the canonical bytes: the same JSON with no layout (6.14).
+    let same = |a: &str, b: &[u8]| {
+        serde_json::from_str::<serde_json::Value>(a).unwrap() == serde_json::from_slice::<serde_json::Value>(b).unwrap()
+    };
+    assert!(same(document, canonical.bytes()), "the document is the stored document");
+    assert!(!document.contains('\n'), "the document has no layout");
+    assert_eq!(document.as_bytes(), canonical.compact_bytes(), "the document is the compact canonical form");
     assert_eq!(etag_of(&got), canonical.etag().to_string());
     // A second save of the read-back bytes gives the same etag and the same bytes.
     let r = put_doc(&h, &serde_json::from_str(document).unwrap(), "").await;
