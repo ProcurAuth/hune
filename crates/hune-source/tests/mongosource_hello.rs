@@ -48,7 +48,7 @@ const ALL: [(&str, &str); 14] = [
     ("FUNCTION_REGION", "hune-marker-gcp"),
     ("VERCEL", "hune-marker-vercel"),
     ("VERCEL_REGION", "hune-marker-vregion"),
-    ("KUBERNETES_SERVICE_HOST", "10.9.8.7"),
+    ("KUBERNETES_SERVICE_HOST", "10.9.9.7"),
     ("OTEL_RUST_INSTRUMENTATION_MONGODB_ENABLED", "true"),
 ];
 

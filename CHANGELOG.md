@@ -4,6 +4,28 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.9 - 2026-12-06
+
+This release makes the PostgreSQL database when it does not exist. It also changes the layout of the alert page and of the alert builder. No key is added.
+
+### Added
+
+- A superuser owner role makes the database of `storage.postgres` or of `alerting.postgres` when it does not exist. The role opens the database `postgres` and sends `CREATE DATABASE` with the encoding `UTF8`. Hune writes the event `store.schema.database_created`.
+- No key controls this action. An owner role that is not a superuser gets a refusal that names `storage.postgres.owner.user` before any change.
+
+### Changed
+
+- The title row of an alert is one line on a laptop screen. It shows the name, the state, the silence button, the read-only mark and the channels.
+- The builder of a read-only alert shows the fields and the JSON. It has no read-only mark, no Dry run and no Save.
+- The JSON switch is at the right end of the toolbar, before Dry run. The version stays at the left.
+- The JSON mode hides the options pane. The JSON area has the full width and the full height of its text, and the whole page scrolls.
+- The key of the chart shows the levels and the states in a column at the left of the plot. The series are in a row under the state bar, above the run lane. The marks of the runs are under the lane.
+- A failed run is red in the run lane and in its mark.
+
+### Security
+
+- Hune makes a database only for a superuser owner role. It never makes a role.
+
 ## 0.9.8 - 2026-12-06
 
 This release lets one PostgreSQL role be the owner role and the application role. No key is added.
