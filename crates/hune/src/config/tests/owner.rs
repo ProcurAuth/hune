@@ -253,52 +253,22 @@ fn the_owner_password_takes_the_variable() {
 }
 
 #[test]
-fn c37_the_owner_user_differs_from_the_user_of_the_store() {
+fn the_owner_user_can_be_the_user_of_the_store() {
     let fx = Fx::new();
-    // The same role in two forms: the file of the store holds `app`, and the owner names `app` in the file.
+    // One role for both (5.25, item 2): C37 is unused. The same role in two forms loads in each mode.
     let text = owner_with(&fx, OWNER_USER_LINE, "      user              = \"app\"\n");
-    let error = fx.one(&text);
-    assert_eq!(
-        error,
-        "storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` (\"app\") equals `storage.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role"
-    );
-    // The same role through the files: the effective values are compared.
+    assert!(fx.load(&text).is_ok());
+    // The same role through the files.
     let same_file = fx.substitute("/run/secrets/pg/username");
     let text = fx.distributed().replace(&fx.substitute("/run/secrets/pg-owner/username"), &same_file);
-    assert!(
-        fx.one(&text)
-            .starts_with("storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` (\"app\")")
-    );
-    // A variable gives the same role too.
-    let text = owner_with(&fx, OWNER_USER_LINE, "      user_env          = \"OWNER_ROLE\"\n");
-    let errors = fx.load_env(&text, &[("OWNER_ROLE", "app")]).err().unwrap();
-    assert_eq!(errors.len(), 1, "{errors:#?}");
-    // Two different roles pass.
-    assert!(fx.load_env(&text, &[("OWNER_ROLE", "owner")]).is_ok());
-    assert!(fx.load(&fx.distributed()).is_ok());
-}
-
-#[test]
-fn c37_is_skipped_by_a_read_mode_that_does_not_read_the_users() {
-    let fx = Fx::new();
-    // Both users come from the same file, but the mode `Nothing` reads no file: no value is known, so C37 cannot run.
-    let same_file = fx.substitute("/run/secrets/pg/username");
-    let text = fx.distributed().replace(&fx.substitute("/run/secrets/pg-owner/username"), &same_file);
-    assert!(fx.load_mode_of(&text, ReadMode::Nothing).is_ok());
-    for mode in [ReadMode::StoreCommands, ReadMode::ImportWrite] {
-        // The block `storage` is read: C37 runs.
-        assert!(has(
-            &fx.load_mode_of(&text, mode).err().unwrap(),
-            "storage.postgres.owner.user, storage.postgres.user:"
-        ));
+    assert!(fx.load(&text).is_ok());
+    for mode in [ReadMode::Nothing, ReadMode::StoreCommands, ReadMode::ImportWrite] {
+        assert!(fx.load_mode_of(&text, mode).is_ok(), "{mode:?}");
     }
-    // With the value in the file, the mode `Nothing` compares the two values.
-    let text = owner_with(&fx, OWNER_USER_LINE, "      user              = \"app\"\n");
-    let text = text.replace(
-        &fx.substitute("    user_file           = \"/run/secrets/pg/username\"\n"),
-        "    user                = \"app\"\n",
-    );
-    assert!(has(&fx.load_mode_of(&text, ReadMode::Nothing).err().unwrap(), "storage.postgres.owner.user"));
+    // A variable gives the same role too, and a different role loads as before.
+    let text = owner_with(&fx, OWNER_USER_LINE, "      user_env          = \"OWNER_ROLE\"\n");
+    assert!(fx.load_env(&text, &[("OWNER_ROLE", "app")]).is_ok());
+    assert!(fx.load_env(&text, &[("OWNER_ROLE", "owner")]).is_ok());
 }
 
 #[test]

@@ -78,6 +78,7 @@ impl PgTestConfig {
             poll_interval: Duration::from_secs(1),
             history_keep,
             check_role: false,
+            shared_owner: false,
         }
     }
 

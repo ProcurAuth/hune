@@ -69,6 +69,9 @@ pub struct PgOptions {
     pub history_keep: u32,
     /// `true` for `serve`: the start checks include step 6 of 5.29 (the role).
     pub check_role: bool,
+    /// `true` when the owner role of the block is this role: one role does the schema work and the service (5.25,
+    /// item 2). The check of step 6 of 5.29 then lets the role own the Hune tables.
+    pub shared_owner: bool,
 }
 
 impl fmt::Debug for PgOptions {
@@ -86,6 +89,7 @@ impl fmt::Debug for PgOptions {
             .field("poll_interval", &self.poll_interval)
             .field("history_keep", &self.history_keep)
             .field("check_role", &self.check_role)
+            .field("shared_owner", &self.shared_owner)
             .finish()
     }
 }

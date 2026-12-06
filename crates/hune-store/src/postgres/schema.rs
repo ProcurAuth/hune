@@ -1103,15 +1103,8 @@ async fn check_powers(
 /// The role checks of step 6 of the start sequence. The powers of the owner role are checked in `lock_schema`.
 async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Result<(), SchemaError> {
     let map = |e: tokio_postgres::Error| db_error(&e, Phase::Check, owner);
-    if owner.user == app.user {
-        return Err(SchemaError::refused(
-            KEY_OWNER,
-            format!(
-                "{KEY_OWNER} = {}: the owner role is the application role ({KEY_APP}); the two roles must differ",
-                owner.user
-            ),
-        ));
-    }
+    // One role can be both roles (5.25, item 2): no check of the membership between the two roles applies to it.
+    let same = owner.user == app.user;
     let row = c.query_one(O9, &[&app.user]).await.map_err(map)?;
     let exists: bool = row.try_get(0).map_err(|e| internal("O9", &e))?;
     if !exists {
@@ -1124,14 +1117,15 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
         ));
     }
     let su_app = check_powers(c, "application", KEY_APP, &app.user, owner).await?;
-    // `pg_has_role` is true for a superuser and any role: with one superuser, the membership between the two roles
-    // has no meaning, because the superuser has the rights of the other role anyway.
+    // `pg_has_role` is true for a superuser and any role, and for a role and itself. With one superuser, or with one
+    // role for both, the membership between the two roles has no meaning: the superuser has the rights of the other
+    // role anyway, and the one role is the owner.
     let su_owner =
         is_superuser(&c.query(ROLE_POWERS, &[&owner.user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?);
-    let one_superuser = su_app || su_owner;
+    let skip_membership = su_app || su_owner || same;
     let owner_in_app: Option<bool> = row.try_get(1).map_err(|e| internal("O9", &e))?;
     let app_in_owner: Option<bool> = row.try_get(2).map_err(|e| internal("O9", &e))?;
-    if owner_in_app == Some(true) && !one_superuser {
+    if owner_in_app == Some(true) && !skip_membership {
         return Err(SchemaError::refused(
             KEY_OWNER,
             format!(
@@ -1140,7 +1134,7 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
-    if app_in_owner == Some(true) && !one_superuser {
+    if app_in_owner == Some(true) && !skip_membership {
         return Err(SchemaError::refused(
             KEY_APP,
             format!(
@@ -1203,7 +1197,7 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
-    if app_member && !su_app {
+    if app_member && !su_app && !same {
         return Err(SchemaError::refused(
             KEY_APP,
             format!(
@@ -1297,7 +1291,7 @@ fn acl_object(kind: &str, name: &str) -> String {
 /// rights of the application role. It is pure, so the unit tests check it. An entry that a role other than the
 /// owner of the object gave to the application role does not count: the revoke of that role removes it, and
 /// the statements give the right again.
-fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>, same: bool) -> Vec<String> {
     let who = |g: &Option<String>| g.as_ref().map_or_else(|| "PUBLIC".to_owned(), |n| quote_ident(n));
     let mut out = vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC".to_owned()];
     // Each grantee that is neither the owner nor the application role loses each right.
@@ -1309,6 +1303,10 @@ fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<St
         }
         let cols = r.column.as_ref().map_or_else(String::new, |c| format!(" ({})", quote_ident(c)));
         out.push(format!("REVOKE ALL{cols} ON {} FROM {} CASCADE", r.object, who(&r.grantee)));
+    }
+    // With one role for both, the role owns each object and keeps its rights: it has no exact list.
+    if same {
+        return out;
     }
     // The application role has its exact list.
     let app_q = quote_ident(app);
@@ -1348,14 +1346,17 @@ fn grant_statements(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<St
 /// The problems of the ACL entries after the grants: a grantee that is neither the owner of the object, the owner
 /// role nor the application role keeps a right, or the application role has a right outside its list, or has
 /// a column right or a grant option, or has a right that another role gave, or lacks a right of its list.
-/// An empty list means the exact list.
-fn grant_problems(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+/// An empty list means the exact list. With `same` (one role for both), only a grantee other than the role is a
+/// problem, and there is no list for the role.
+fn grant_problems(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<String>>, same: bool) -> Vec<String> {
     let who = |g: &Option<String>| g.as_ref().map_or_else(|| "PUBLIC".to_owned(), |n| show_name(n));
     let mut out = Vec::new();
     for r in rows {
         let col = r.column.as_ref().map_or_else(String::new, |c| format!(" ({})", show_name(c)));
         if r.grantee.as_deref() != Some(app) {
             out.push(format!("{} keeps {}{col} on {}", who(&r.grantee), r.privilege, escape(&r.object)));
+        } else if same {
+            continue;
         } else if r.column.is_some()
             || r.grantable
             || !r.by_owner
@@ -1363,6 +1364,9 @@ fn grant_problems(app: &str, rows: &[AclRow], wanted: &BTreeMap<String, Vec<Stri
         {
             out.push(format!("{} has {}{col} on {} outside its list", show_name(app), r.privilege, escape(&r.object)));
         }
+    }
+    if same {
+        return out;
     }
     for (object, list) in wanted {
         for p in list {
@@ -1426,7 +1430,8 @@ async fn apply_grants(
     let me: String = c.query_one(O16, &[]).await.map_err(map)?.try_get(0).map_err(|e| internal("O16", &e))?;
     let rows = read_acl(c, Phase::Grants, owner).await?;
     let wanted = wanted_rights(plan, &app.database);
-    let mut statements = grant_statements(&app.user, &rows, &wanted);
+    let same = owner.user == app.user;
+    let mut statements = grant_statements(&app.user, &rows, &wanted, same);
     // The default privileges of the owner role in the schema public give nothing to another role.
     for r in c.query(O18, &[]).await.map_err(map)? {
         let kind: String = r.try_get(0).map_err(|e| internal("O18", &e))?;
@@ -1445,7 +1450,7 @@ async fn apply_grants(
         ));
     }
     c.batch_execute(&statements.join(";\n")).await.map_err(map)?;
-    let problems = grant_problems(&app.user, &read_acl(c, Phase::Grants, owner).await?, &wanted);
+    let problems = grant_problems(&app.user, &read_acl(c, Phase::Grants, owner).await?, &wanted, same);
     if problems.is_empty() {
         return Ok(());
     }
@@ -1746,10 +1751,24 @@ mod tests {
     }
 
     #[test]
+    fn one_role_for_both_has_no_list_and_only_other_grantees_count() {
+        let wanted = wanted();
+        // The role keeps its rights as the owner: no revoke and no grant for it.
+        let own = vec![row("TABLE", "hune_schema", None, Some("app"), "INSERT", false)];
+        assert_eq!(grant_statements("app", &own, &wanted, true), vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC"]);
+        assert!(grant_problems("app", &own, &wanted, true).is_empty());
+        // Another grantee still loses each right, and still counts as a problem.
+        let other = vec![row("TABLE", "hune_schema", None, Some("other"), "SELECT", false)];
+        let s = grant_statements("app", &other, &wanted, true);
+        assert!(s.contains(&"REVOKE ALL ON TABLE public.\"hune_schema\" FROM \"other\" CASCADE".to_owned()), "{s:?}");
+        assert_eq!(grant_problems("app", &other, &wanted, true).len(), 1);
+    }
+
+    #[test]
     fn grants_are_the_exact_list() {
         let wanted = wanted();
         // Nothing granted yet: one grant for each object.
-        let s = grant_statements("app", &[], &wanted);
+        let s = grant_statements("app", &[], &wanted, false);
         assert_eq!(s[0], "REVOKE CREATE ON SCHEMA public FROM PUBLIC");
         assert!(s.contains(&"GRANT USAGE ON SCHEMA public TO \"app\"".to_owned()), "{s:?}");
         assert!(s.contains(&"GRANT CONNECT ON DATABASE \"hune\" TO \"app\"".to_owned()), "{s:?}");
@@ -1758,7 +1777,10 @@ mod tests {
             s.contains(&"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.\"hune_folders\" TO \"app\"".to_owned())
         );
         // Everything granted: only the revoke of the first statement stays.
-        assert_eq!(grant_statements("app", &exact_rows(), &wanted), vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC"]);
+        assert_eq!(
+            grant_statements("app", &exact_rows(), &wanted, false),
+            vec!["REVOKE CREATE ON SCHEMA public FROM PUBLIC"]
+        );
     }
 
     /// The server returns the plain name `hune_folders`, and the wanted list quotes it. Both keys come from one
@@ -1769,7 +1791,7 @@ mod tests {
         assert!(wanted().contains_key(&acl_object("TABLE", "hune_folders")));
         let rows = exact_rows();
         assert!(rows.iter().any(|r| r.object == "TABLE public.\"hune_folders\""), "{rows:?}");
-        assert!(grant_problems("app", &rows, &wanted()).is_empty());
+        assert!(grant_problems("app", &rows, &wanted(), false).is_empty());
         // A name with a quote or an upper case letter stays the same key.
         assert_eq!(acl_object("TABLE", "A\"b"), "TABLE public.\"A\"\"b\"");
     }
@@ -1787,7 +1809,7 @@ mod tests {
             row("DATABASE", "hune", None, None, "CONNECT", false),
             row("DATABASE", "hune", None, Some("app"), "CREATE", false),
         ];
-        let s = grant_statements("app", &rows, &wanted);
+        let s = grant_statements("app", &rows, &wanted, false);
         let has = |t: &str| s.iter().any(|x| x == t);
         assert!(has("REVOKE GRANT OPTION FOR SELECT ON TABLE public.\"hune_schema\" FROM \"app\" CASCADE"), "{s:?}");
         assert!(has("REVOKE INSERT ON TABLE public.\"hune_schema\" FROM \"app\" CASCADE"), "{s:?}");
@@ -1810,25 +1832,29 @@ mod tests {
         let at = rows.iter().position(|r| r.object.ends_with("\"hune_schema\"")).unwrap();
         rows[at].by_owner = false;
         rows.push(row("TABLE", "hune_schema", None, Some("peer"), "SELECT", true));
-        let s = grant_statements("app", &rows, &wanted);
+        let s = grant_statements("app", &rows, &wanted, false);
         let revoke = s.iter().position(|x| x == "REVOKE ALL ON TABLE public.\"hune_schema\" FROM \"peer\" CASCADE");
         let grant = s.iter().position(|x| x == "GRANT SELECT ON TABLE public.\"hune_schema\" TO \"app\"");
         assert!(revoke.is_some() && grant.is_some() && revoke < grant, "{s:?}");
-        assert!(grant_problems("app", &rows[..rows.len() - 1], &wanted).iter().any(|p| p.contains("outside its list")));
+        assert!(
+            grant_problems("app", &rows[..rows.len() - 1], &wanted, false)
+                .iter()
+                .any(|p| p.contains("outside its list"))
+        );
     }
 
     /// The check after the grants names each right that stays.
     #[test]
     fn the_check_after_the_grants_finds_each_right_that_stays() {
         let wanted = wanted();
-        assert!(grant_problems("app", &exact_rows(), &wanted).is_empty());
+        assert!(grant_problems("app", &exact_rows(), &wanted, false).is_empty());
         let mut rows = exact_rows();
         rows.push(row("SCHEMA", "public", None, None, "USAGE", false));
         rows.push(row("TABLE", "hune_folders", Some("title"), Some("peer"), "UPDATE", false));
         rows.push(row("TABLE", "hune_schema", None, Some("app"), "INSERT", false));
         rows.push(row("TABLE", "hune_schema", None, Some("app"), "TRUNCATE", false));
         rows.push(row("DATABASE", "hune", None, Some("app"), "CREATE", false));
-        let p = grant_problems("app", &rows, &wanted);
+        let p = grant_problems("app", &rows, &wanted, false);
         assert!(p.iter().any(|x| x == "PUBLIC keeps USAGE on SCHEMA public"), "{p:?}");
         assert!(p.iter().any(|x| x.starts_with("peer keeps UPDATE (title)")), "{p:?}");
         assert!(p.iter().any(|x| x.contains("INSERT on TABLE public.\"hune_schema\" outside its list")), "{p:?}");
@@ -1838,7 +1864,7 @@ mod tests {
         let mut rows = exact_rows();
         rows.retain(|r| !(r.object.contains("hune_versions") && r.privilege == "DELETE"));
         rows.iter_mut().find(|r| r.object.contains("hune_schema")).unwrap().grantable = true;
-        let p = grant_problems("app", &rows, &wanted);
+        let p = grant_problems("app", &rows, &wanted, false);
         assert!(p.iter().any(|x| x.contains("lacks DELETE on TABLE public.\"hune_versions\"")), "{p:?}");
         assert!(p.iter().any(|x| x.contains("SELECT on TABLE public.\"hune_schema\" outside its list")), "{p:?}");
     }
@@ -1852,7 +1878,7 @@ mod tests {
         assert_eq!(w.get("FUNCTION public.hune_a(integer)"), Some(&vec!["EXECUTE".to_owned()]));
         assert!(!w.contains_key("FUNCTION public.hune_b()"));
         let rows = vec![row("FUNCTION", "public.hune_b()", None, None, "EXECUTE", false)];
-        let s = grant_statements("app", &rows, &w);
+        let s = grant_statements("app", &rows, &w, false);
         assert!(s.contains(&"REVOKE ALL ON FUNCTION public.hune_b() FROM PUBLIC CASCADE".to_owned()), "{s:?}");
         assert!(s.contains(&"GRANT EXECUTE ON FUNCTION public.hune_a(integer) TO \"app\"".to_owned()), "{s:?}");
     }
@@ -1893,6 +1919,7 @@ mod tests {
             "app",
             &[row("TABLE", "hune_schema", None, Some("pe\ner"), "SELECT", false)],
             &BTreeMap::new(),
+            false,
         );
         assert!(p.iter().all(|x| !x.contains('\n')), "{p:?}");
     }
@@ -2036,6 +2063,7 @@ mod tests {
             poll_interval: Duration::from_secs(1),
             history_keep: 1,
             check_role: false,
+            shared_owner: false,
         };
         assert_eq!(conn::build_config(&app).get_channel_binding(), ChannelBinding::Prefer);
         assert_eq!(conn::build_owner_config(&app, &owner).get_channel_binding(), ChannelBinding::Prefer);

@@ -905,8 +905,7 @@ async fn owner_without_a_right_is_refused() {
     ctx.finish().await;
 }
 
-/// The owner role is a member of the application role, the application role is a member of the owner role, or both
-/// are one role: refused.
+/// The owner role is a member of the application role, or the application role is a member of the owner role: refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn members_of_each_other_are_refused() {
@@ -926,15 +925,54 @@ async fn members_of_each_other_are_refused() {
         &["member of the owner role", "must be separate"],
     );
     admin.client.batch_execute(&format!("REVOKE \"{o}\" FROM \"{a}\"")).await.unwrap();
-    // The two keys name one role.
+    // Without the memberships, the start works.
+    ctx.prepare(&ctx.db).await.unwrap();
+    ctx.finish().await;
+}
+
+/// One role for both (5.25, item 2): the owner role is the application role. The schema work passes and is idempotent.
+/// The role keeps its rights as the owner of each table, and no other role has a right. `serve` opens only when the
+/// options say that the owner is this role (5.29, step 6). A role that is a member of the shared role is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn one_role_for_both_does_the_schema_work_and_serves() {
+    let ctx = Ctx::new("onerole").await;
     let mut app = ctx.app_options(&ctx.db);
     app.user = ctx.owner.clone();
     app.password = Some(PW.to_owned());
-    let e = prepare_schema_with(&app, &ctx.owner_options(), &SchemaPlan::current(), &mut |_| {}).await.unwrap_err();
-    assert_eq!((e.kind, e.key), (SchemaErrorKind::Refused, "storage.postgres.owner.user"), "{e}");
-    assert!(e.message.contains("is the application role"), "{e}");
-    // Without the memberships, the start works.
-    ctx.prepare(&ctx.db).await.unwrap();
+    for _ in 0..2 {
+        prepare_schema_with(&app, &ctx.owner_options(), &SchemaPlan::current(), &mut |_| {}).await.expect("one role");
+    }
+    // A grantee other than the role gets nothing, and the role keeps its rights.
+    let admin = ctx.admin(&ctx.db).await;
+    let rows = admin
+        .client
+        .query(
+            "SELECT 1 FROM pg_class c, LATERAL aclexplode(c.relacl) a WHERE c.relname = 'hune_folders' AND a.grantee <> c.relowner",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(rows.is_empty(), "no other grantee on a table");
+    let me = ctx.as_owner(&ctx.db).await;
+    me.client.batch_execute("SELECT count(*) FROM hune_folders").await.expect("the owner reads its table");
+    // `serve` with the options of a shared role.
+    let e = PgStore::open(app.clone()).await.expect_err("the role owns the tables and the options say nothing");
+    assert!(e.message.contains("owns the Hune tables"), "{e}");
+    app.shared_owner = true;
+    let store = AnyStore::Postgres(PgStore::open(app.clone()).await.expect("shared role"));
+    store.create_folder(&fid("f"), &FolderTitle::parse("Folder").unwrap()).await.unwrap();
+    store.create(&fid("f"), &doc("d1", "First"), VersionKind::Create, &meta(1)).await.unwrap();
+    drop(store);
+    // A member of the shared role gets its rights: refused.
+    let member = format!("hs{}_onerole_m", std::process::id());
+    let sql = format!("DROP ROLE IF EXISTS \"{member}\"; CREATE ROLE \"{member}\" LOGIN IN ROLE \"{}\"", ctx.owner);
+    ctx.admin("postgres").await.client.batch_execute(&sql).await.unwrap();
+    let r = prepare_schema_with(&app, &ctx.owner_options(), &SchemaPlan::current(), &mut |_| {}).await;
+    expect_refused(r.map(|()| Vec::new()), "storage.postgres.user", &[&member, "member of the application role"]);
+    ctx.admin("postgres").await.client.batch_execute(&format!("DROP ROLE \"{member}\"")).await.unwrap();
+    drop(admin);
+    drop(me);
     ctx.finish().await;
 }
 

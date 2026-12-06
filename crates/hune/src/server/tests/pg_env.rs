@@ -91,7 +91,7 @@ fn var(name: &str) -> String {
 /// The two roles of 5.25.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
-    /// The owner role: it owns the database and makes the schema. As `storage.postgres.user` it breaks C37.
+    /// The owner role: it owns the database and makes the schema. As `storage.postgres.user` it makes one role for both (5.25, item 2).
     Owner,
     /// The application role: `serve` and the other commands.
     App,

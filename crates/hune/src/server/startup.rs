@@ -66,6 +66,7 @@ fn connection_options(conn: &PostgresConnection, block: &str, check_role: bool) 
         poll_interval: std::time::Duration::ZERO,
         history_keep: NO_HISTORY_KEEP,
         check_role,
+        shared_owner: conn.owner.user == conn.user,
     })
 }
 

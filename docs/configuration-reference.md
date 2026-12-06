@@ -151,7 +151,7 @@ The owner role of the PostgreSQL store. Hune uses it at start to create or upgra
 |---|---|---|---|---|---|---|---|
 | `storage.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | absent (local), `"hune-pg-rw"` (distributed) | The host of the owner connection. Give the primary server itself, never a pooler. |
 | `storage.postgres.owner.port` | an integer from 1 to 65535 | no | V | always | never | absent (local), `5432` (distributed) | The port of the owner connection. |
-| `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | absent (local), `user_file = "/run/secrets/pg-owner/username"` (distributed) | The name of the owner role: the role that owns the database. It differs from `storage.postgres.user` (C37). |
+| `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | absent (local), `user_file = "/run/secrets/pg-owner/username"` (distributed) | The name of the owner role: the role that owns the database. It can be the same role as `storage.postgres.user`. |
 | `storage.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | always | never | absent (local), `password_file = "/run/secrets/pg-owner/password"` (distributed) | The password of the owner role. |
 | `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | absent (local), `"120s"` (distributed) | The longest statement of the schema work. The owner session uses `storage.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `storage.postgres.schema_lock_timeout` (C38). |
 
@@ -478,7 +478,7 @@ The owner role of the state database. The leader loop of `serve` uses it to crea
 |---|---|---|---|---|---|---|---|
 | `alerting.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | the block `alerting.postgres` exists | never | `"hune-alerting-rw"` | The host of the owner connection. Give the primary server itself, never a pooler. |
 | `alerting.postgres.owner.port` | an integer from 1 to 65535 | no | V | the block `alerting.postgres` exists | never | `5432` | The port of the owner connection. |
-| `alerting.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | the block `alerting.postgres` exists | never | `user_file = "/run/secrets/alerting-pg-owner/username"` | The name of the owner role: the role that owns the database. It differs from `alerting.postgres.user` (C102). |
+| `alerting.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | the block `alerting.postgres` exists | never | `user_file = "/run/secrets/alerting-pg-owner/username"` | The name of the owner role: the role that owns the database. It can be the same role as `alerting.postgres.user`. |
 | `alerting.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | the block `alerting.postgres` exists | never | `password_file = "/run/secrets/alerting-pg-owner/password"` | The password of the owner role. |
 | `alerting.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | the block `alerting.postgres` exists | never | `"120s"` | The longest statement of the schema work. The owner session uses `alerting.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `alerting.postgres.schema_lock_timeout` (C103). |
 

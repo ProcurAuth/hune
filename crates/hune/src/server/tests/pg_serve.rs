@@ -585,20 +585,20 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.database");
 }
 
-/// The application role as the owner role is a refusal of the schema work (the owner is a member of itself). The
-/// message names `storage.postgres.owner.user`. C37 stops the same file before it runs.
+/// One role for both (5.25, item 2): the owner role is the application role. The schema work passes, `serve` starts
+/// and is ready, and the store works. No contradiction names the two users.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
-async fn pg_serve_refuses_the_owner_role_as_the_application_role() {
+async fn pg_serve_starts_with_the_owner_role_as_the_application_role() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_owner");
-    let (result, logger) = try_start(pg_config(&env, &db, Role::Owner, false)).await;
-    let e = result.err().expect("the start fails");
-    assert_eq!(e.step, "store.open");
-    assert!(e.error.starts_with("storage.postgres.owner.user"), "{}", e.error);
-    let events = events_of(&logger);
-    assert_eq!(find(&events, "server.start_failed")["error"], e.error.as_str());
-    assert_eq!(count(&events, "store.sync_failed"), 0, "a refused role is permanent: no retry");
+    let mut h = start_pg(pg_config(&env, &db, Role::Owner, false)).await;
+    assert_eq!(get(h.ops, "/readyz").await.status, 200);
+    let events = events_of(&h.logger);
+    assert_eq!(count(&events, "store.schema.refused"), 0);
+    assert_eq!(count(&events, "store.sync_failed"), 0);
+    assert_eq!(schema_events(&h.logger), ["store.schema.plan", "store.schema.created"], "{events:?}");
+    assert_eq!(h.stop().await, 0);
 }
 
 /// Drops the sixteen tables of schema 4 (26.4 rule 1).

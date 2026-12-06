@@ -1243,7 +1243,7 @@ fn version_prints_the_version_and_reads_no_file() {
     let out = hune(&["version"], &[]);
     assert_eq!(out.status.code(), Some(0));
     let line = text(&out.stdout);
-    assert!(line.starts_with("hune 0.9.7 "), "{line}");
+    assert!(line.starts_with("hune 0.9.8 "), "{line}");
     assert_eq!(line.lines().count(), 1);
 }
 
@@ -1292,19 +1292,13 @@ fn a_store_without_the_block_owner_stops_check_config_and_print_config_with_the_
 }
 
 #[test]
-fn the_owner_user_of_the_store_user_stops_check_config_with_c37_and_a_short_statement_timeout_with_c38() {
+fn the_owner_user_can_be_the_store_user_and_a_short_statement_timeout_stops_check_config_with_c38() {
     let s = Setup::new();
+    // One role for both (5.25, item 2): C37 is unused, so the file loads.
     let same_role = s.config_text("distributed.hcl").replace(&s.path("pg-owner-user"), &s.path("pg-user"));
-    let config = s.write("c37.hcl", &same_role);
+    let config = s.write("same-role.hcl", &same_role);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(
-        text_of(&out.stderr).starts_with(
-            "storage.postgres.owner.user, storage.postgres.user: `storage.postgres.owner.user` (\"app\") equals"
-        ),
-        "{}",
-        text_of(&out.stderr)
-    );
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
     let short = s.config_text("distributed.hcl").replace("statement_timeout = \"120s\"", "statement_timeout = \"30s\"");
     let config = s.write("c38.hcl", &short);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);

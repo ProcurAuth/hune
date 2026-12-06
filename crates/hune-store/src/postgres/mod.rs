@@ -522,7 +522,7 @@ impl PgStore {
         if superuser {
             return Ok(());
         }
-        if owner {
+        if owner && !o.shared_owner {
             return Err(PgOpenError {
                 kind: PgOpenErrorKind::RoleRefused,
                 message: format!(

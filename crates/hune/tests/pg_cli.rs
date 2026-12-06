@@ -574,12 +574,10 @@ fn pg_serve_binary_makes_the_schema_runs_the_api_and_refuses_the_owner_role() {
     let config = log.iter().find(|e| e["event"] == "server.config").unwrap();
     assert_eq!(config["config"]["storage.postgres.owner.password"], "<hidden>");
     assert_eq!(config["config"]["storage.postgres.owner.user"], env.owner_user.as_str());
-    // The owner role as the user of the application: C37 stops the start at the load of the file.
+    // The owner role as the user of the application is one role for both (5.25, item 2): the file loads.
     let owner_serve = env.write_config(&d, "owner-serve.hcl", &db, Role::Owner, false, (free_port(), free_port()));
-    let out = run_path("serve", &owner_serve, &[]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).contains("storage.postgres.owner.user"), "{}", text(&out.stderr));
-    assert!(!names(&events(&out.stdout)).contains(&"server.ready"));
+    let out = run_path("check-config", &owner_serve, &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
 /// A refusal of the schema work stops the process with 1 at once: `store.schema.refused` with the key,
@@ -904,11 +902,10 @@ fn pg_export_import_and_restore() {
     assert_eq!(exported[".history/nodes/3.json"], want["transit/nodes.json"], "the restored version");
     exported.retain(|k, _| !k.starts_with(".history/"));
     assert_same_tree(&want, &exported, "export after restore");
-    // The owner role as the user of the application: C37 stops the command at the load of the file.
+    // The owner role as the user of the application is one role for both (5.25, item 2): the command runs.
     let owner = env.write_config(&d, "owner1.hcl", &db1, Role::Owner, false, (18080, 19090));
     let out = run_path("export", &owner, &["--to", d.join("by-owner").to_str().unwrap()]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).contains("storage.postgres.owner.user"), "{}", text(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
 /// A row of format 1 on PostgreSQL (4.42): the commands read it in memory. `export` and `copy-store` show the

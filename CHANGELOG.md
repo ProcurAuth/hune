@@ -4,6 +4,20 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.8 - 2026-12-06
+
+This release lets one PostgreSQL role be the owner role and the application role. No key is added.
+
+### Changed
+
+- The owner role of `storage.postgres` and of `alerting.postgres` can be the same role as the application role. The checks C37 and C102 are gone: a file with the same user for both loads. The role can be a superuser.
+- With one role, the schema work makes no check of membership between the two roles. It keeps the rights of the role as the owner of each table. The exact list of rights for the application role does not apply. It still revokes each right of each other grantee. A role that is a member of the shared role is refused (5.25, 5.28).
+- `serve` accepts a role that owns the Hune tables only when the owner role of the block is that role. With two roles, the refusal stays (5.29, step 6).
+
+### Security
+
+- One role for both is a known risk. A flaw in a query of Hune, or the password of the role, then lets a person change the schema, as the owner role can. Use two roles where it is possible.
+
 ## 0.9.7 - 2026-12-06
 
 This release accepts a superuser role for the PostgreSQL store, for the state database of the alerts and for a PostgreSQL source. No key changes.

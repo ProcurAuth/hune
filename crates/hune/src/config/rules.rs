@@ -213,7 +213,7 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
 
     // C2, C10 and C30 to C36: the stores.
     store_rules(c, &mut errors);
-    // C37 and C38: the owner block of the PostgreSQL store.
+    // C38: the owner block of the PostgreSQL store.
     postgres_owner_rules(c, "storage.postgres", &mut errors);
 
     // C28 and C29: the repeat limits of the dashboard. A key that is absent has its default (13.7).
@@ -424,7 +424,7 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
         )),
         _ => {}
     }
-    // C102 and C103: the owner block of the state database, as C37 and C38.
+    // C103: the owner block of the state database, as C38.
     postgres_owner_rules(c, "alerting.postgres", errors);
     // C104: `plain_http` of a `portal` or `webhook` channel and the scheme of its URL, as C5.
     for label in &labels {
@@ -1256,24 +1256,10 @@ fn store_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// The owner block of a Hune database: C37 and C38 for `storage.postgres`, C102 and C103 for `alerting.postgres`
-/// (29.8). The first rule compares the effective values of the two users, and a read mode that does not read a user
-/// value skips it, as C20 does. The second rule uses the values of the file only.
+/// The owner block of a Hune database: C38 for `storage.postgres` and C103 for `alerting.postgres` (29.8). The rule
+/// uses the values of the file only. C37 and C102 are unused: the owner role can be the role of `serve`.
 fn postgres_owner_rules(c: &Checked, block: &str, errors: &mut Vec<ConfigError>) {
     let key = |name: &str| format!("{block}.{name}");
-    let (owner_user, user) = (key("owner.user"), key("user"));
-    // C37 and C102: the owner role is not the role of `serve`. The role of `serve` has no right to change the schema.
-    if let (Some(owner), Some(app)) = (text(c, &owner_user), text(c, &user))
-        && owner == app
-    {
-        errors.push(contradiction(
-            &format!("{owner_user}, {user}"),
-            format!(
-                "`{owner_user}` ({}) equals `{user}`; the role of `serve` must not own the schema and must not change it; give the owner its own role",
-                quote(owner)
-            ),
-        ));
-    }
     // C38 and C103: the wait for the schema lock is one statement of the owner session.
     let (statement_key, lock_key) = (key("owner.statement_timeout"), key("schema_lock_timeout"));
     if let (Some(Value::DurationMs(statement)), Some(Value::DurationMs(lock))) =

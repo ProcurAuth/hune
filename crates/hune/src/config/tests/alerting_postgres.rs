@@ -353,29 +353,28 @@ fn al_k14_the_forms_of_29_6() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K03: C102 and C103.
+// AL-K03: C103.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn al_k14_c102_the_owner_role_is_not_the_role_of_serve_with_two_forms_that_give_one_user() {
+fn al_k14_the_owner_role_can_be_the_role_of_serve_with_two_forms_that_give_one_user() {
     let fx = Fx::new();
     let text = fx.read_only();
-    let message = "alerting.postgres.owner.user, alerting.postgres.user: `alerting.postgres.owner.user` (\"app_role\") equals `alerting.postgres.user`; the role of `serve` must not own the schema and must not change it; give the owner its own role";
-    // A value in the file and a variable.
+    // One role for both (5.25, item 2): C102 is unused. A value in the file and a variable.
     let one = set(&text, "alerting.postgres.user", "\"app_role\"");
     let one = set(
         &rename(&one, "alerting.postgres.owner.user_file", "user_env"),
         "alerting.postgres.owner.user_env",
         "\"OWNER_ROLE\"",
     );
-    assert_eq!(fx.load_env(&one, &[("OWNER_ROLE", "app_role")]).unwrap_err(), [message]);
+    assert!(fx.load_env(&one, &[("OWNER_ROLE", "app_role")]).is_ok());
     assert!(fx.load_env(&one, &[("OWNER_ROLE", "owner_role")]).is_ok());
     // Two files with the same content.
     std::fs::write(fx.dir.path().join("same-role"), "app_role\n").unwrap();
     let files = text
         .replace(&fx.path("apg-user"), &fx.path("same-role"))
         .replace(&fx.path("apg-owner-user"), &fx.path("same-role"));
-    assert_eq!(fx.errors(&files), [message]);
+    assert_eq!(fx.errors(&files), Vec::<String>::new());
 }
 
 #[test]
@@ -558,8 +557,7 @@ fn al_k15_health_the_store_commands_and_import_grafana_read_no_value_of_the_bloc
         // The forms still apply to a value that the mode does not read.
         let errors = load_mode(&fx, &set(&text, "alerting.postgres.password_file", "\"relative\""), mode).unwrap_err();
         assert!(has(&errors, "alerting.postgres.password: expected an absolute path"), "{mode:?}");
-        // C102 compares the effective users. Two values of the file give C102 in each mode, and a user that the mode
-        // does not read skips it.
+        // The same user for the owner and for `serve` loads in each mode (C102 is unused).
         let owner_same = rename(
             &set(&text, "alerting.postgres.owner.user_file", "\"same\""),
             "alerting.postgres.owner.user_file",
@@ -568,8 +566,7 @@ fn al_k15_health_the_store_commands_and_import_grafana_read_no_value_of_the_bloc
         assert!(load_mode(&fx, &owner_same, mode).is_ok(), "{mode:?}");
         let both_same =
             rename(&set(&owner_same, "alerting.postgres.user_env", "\"same\""), "alerting.postgres.user_env", "user");
-        let errors = load_mode(&fx, &both_same, mode).unwrap_err();
-        assert!(has(&errors, "alerting.postgres.owner.user, alerting.postgres.user:"), "{mode:?}: {errors:#?}");
+        assert!(load_mode(&fx, &both_same, mode).is_ok(), "{mode:?}");
     }
     // `serve`, `check-config` and `print-config` read each value and the CA file.
     let errors = fx.errors(&text);

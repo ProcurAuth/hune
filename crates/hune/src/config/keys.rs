@@ -547,7 +547,7 @@ static KEYS: [KeyDesc; 253] = [
     KeyDesc::new(
         "storage.postgres.owner.user",
         text(1, 63, TextRule::NoControl),
-        "The name of the owner role: the role that owns the database. It differs from `storage.postgres.user` (C37).",
+        "The name of the owner role: the role that owns the database. It can be the same role as `storage.postgres.user`.",
     )
     .forms(Forms::Vef)
     .refs(Ref::Absent, Ref::File("/run/secrets/pg-owner/username")),
@@ -1615,7 +1615,7 @@ static KEYS: [KeyDesc; 253] = [
     KeyDesc::new(
         "alerting.postgres.owner.user",
         text(1, 63, TextRule::NoControl),
-        "The name of the owner role: the role that owns the database. It differs from `alerting.postgres.user` (C102).",
+        "The name of the owner role: the role that owns the database. It can be the same role as `alerting.postgres.user`.",
     )
     .forms(Forms::Vef)
     .necessary(STATE_NECESSARY)
