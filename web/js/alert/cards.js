@@ -73,7 +73,7 @@ const lineOf = (S, item) => {
 /** The escalation line of the incident of the state word (30a.7 rule 5), or null. */
 export function escalationNode(S, item) {
   const esc = escalationLine(wordIncident(item), item.notify, S.now());
-  return esc ? lineNode({ kind: "esc", text: esc.text, tip: esc.tip, share: null }, "rec--sm") : null;
+  return esc ? lineNode({ kind: "esc", text: esc.text, tip: esc.tip, share: null }, "rec--sm ws__rec") : null;
 }
 
 const capital = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);

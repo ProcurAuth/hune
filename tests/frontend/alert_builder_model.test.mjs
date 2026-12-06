@@ -181,10 +181,8 @@ test("the refusals and the tooltips of the Dry run (30a.14, 30a.21)", () => {
   assert.equal(M.dryRunRefusal({ problems: [1, 2], missing }), "Refused: fix the 2 problems first.");
   assert.equal(M.dryRunRefusal({ missing }), "Refused: you have no source.query on metrics (query B). The Dry run shows values that a panel shows: it needs the same right.");
   assert.equal(M.dryRunRefusal({}), "");
-  assert.deepEqual(M.dryRunButton({ canWrite: false, readOnlyFile: true, editing: true }), { active: false, tip: "Dry run is not possible on a read-only file. Copy the JSON into a folder of the primary store." });
-  assert.equal(M.dryRunButton({ canWrite: false, readOnlyFile: true, editing: false }).tip, "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store.");
-  assert.equal(M.dryRunButton({ canWrite: false, readOnlyFile: false, editing: true }).tip, "Dry run needs alert.write and source.query");
-  assert.equal(M.dryRunButton({ canWrite: true, readOnlyFile: false, editing: true }).active, true);
+  assert.equal(M.dryRunButton({ canWrite: false }).tip, "Dry run needs alert.write and source.query");
+  assert.equal(M.dryRunButton({ canWrite: true }).active, true);
   const e = (code, extra = {}) => ({ status: 403, code, extra });
   assert.equal(M.dryRunErrorText(e("forbidden"), missing), M.sourceRefusal(missing));
   assert.equal(M.dryRunErrorText(e("ceiling_exceeded")), "Refused: a query passed a ceiling of your source.query grant.");

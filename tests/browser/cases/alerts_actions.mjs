@@ -323,7 +323,7 @@ export const cases = [
 
   {
     id: "B728",
-    name: "the title row: the words, Read-only, the reason, the line and the escalation line, sticky; a Disable with changes keeps them and the next Save sends the new etag; Delete",
+    name: "the title row: one line at 1366 px with the name (h1) first, the words, Silence, Read-only, the reason, the line and the escalation line, sticky; a Disable with changes keeps them and the next Save sends the new etag; Delete",
     server: "alerts",
     timeout: 200000,
     async run(t) {
@@ -332,6 +332,24 @@ export const cases = [
       const top = await p.eval(`(() => { const r = document.querySelector('[data-testid="alert-title-row"]'); return { words: r.querySelector(".gcard__st").textContent, ser: r.querySelector(".ws__ser")?.textContent, esc: r.querySelector(".rec--esc")?.textContent, pos: getComputedStyle(r).position, marks: r.querySelectorAll(".chan").length }; })()`);
       t.eq([top.words, top.ser, top.pos, top.marks], ["Crit", "3 of 8 series in breach", "sticky", 4], "the title row of a firing alert");
       t.assert(re(`^Step 1 of 3 sent ${AGE} ago; next in ${AGE}\\.$`).test(top.esc), "the escalation line: " + top.esc);
+      // One line at 1366 px: the name is the h1 and the first item, Silence is in the row and not in the actions, and each item has the same middle.
+      const q = await openAlert(t, "api-latency", { width: 1366, height: 768 });
+      await q.waitSel(`${q.tid("alert-title-row")} .rec--esc`);
+      const one = await q.eval(`(() => {
+        const row = document.querySelector('[data-testid="alert-title-row"] .ws__title');
+        const mid = (e) => { const b = e.getBoundingClientRect(); return Math.round(b.top + b.height / 2); };
+        const items = [...row.children].filter((e) => e.offsetParent !== null && !e.matches(".ws__acts"));
+        const acts = row.querySelector(".ws__acts");
+        return {
+          first: row.firstElementChild.tagName + "." + row.firstElementChild.className, name: row.firstElementChild.textContent, height: Math.round(row.getBoundingClientRect().height),
+          mids: [...new Set([...items, ...acts.children].map(mid))], silenceIn: [...row.children].some((e) => e.matches('[data-testid="alert-silence"]')),
+          silenceInActs: !!acts.querySelector('[data-testid="alert-silence"]'), esc: row.querySelector(".rec--esc").getAttribute("data-tooltip") || "", h1: document.querySelectorAll('[data-testid="alert-workspace"] h1').length,
+          selector: document.querySelector('[data-testid="header-switcher"] .selector__text').textContent,
+        };
+      })()`);
+      t.eq([one.first, one.name, one.silenceIn, one.silenceInActs, one.h1, one.selector], ["H1.ws__name", "API latency p95", true, false, 1, "Alerts"], "the h1 is the first item of the row, Silence is in the row");
+      t.assert(one.mids.length === 1 && one.height <= 40, "the title row is one line at 1366 px: " + JSON.stringify({ mids: one.mids, height: one.height }));
+      t.assert(/^Step 1, after 0m: /.test(one.esc), "the escalation text has its whole tooltip: " + one.esc);
       await p.goto(t.url("alerts#alert=db-lag"));
       await p.waitSel(`${p.tid("alert-title-row")} .ws__why`);
       t.assert(/^Query A failed: /.test(await textOf(p, `${p.tid("alert-title-row")} .ws__why`)), "the reason");

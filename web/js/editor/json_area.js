@@ -5,6 +5,8 @@
 // the guides of the indent, the band of the line of the caret with its number in the strong colour, the box on the bracket of the caret and on its
 // pair, the wavy line under the first syntax error, and the marks of the gutter for the lines that differ from the saved text. It has no folding
 // and no minimap.
+// With the option `grow`, the frame has the height of its text (the property `--rows` is the number of lines) and the text area does not scroll
+// in the vertical direction: the page scrolls, and the caret row comes into view by itself.
 // After a change of `input.value` from code, call `paint()`; typing repaints by itself.
 // `setBase(getText)` turns on the change marks: the gutter marks each line that differs from the text that `getText()` gives (the saved
 // document), and `paintMarks()` draws them again. `setError(line, column)` marks a syntax error: the line number in the gutter and the wavy line.
@@ -24,7 +26,7 @@ const MARKS_DELAY = 120;
 
 const KIND_CLASS = { key: "jt-key", str: "jt-str", num: "jt-num", bool: "jt-bool", null: "jt-null", punct: "jt-punct", err: "jt-err" };
 
-export function createJsonArea({ label, testid, tall = false }) {
+export function createJsonArea({ label, testid, tall = false, grow = false }) {
   // The gutter is a frame with a fixed height. The numbers and the marks are in boxes that move with the scroll position of the text area.
   const nums = el("pre", { class: "jarea__nums" });
   const activeNum = el("div", { class: "jarea__active-num", hidden: true });
@@ -41,7 +43,10 @@ export function createJsonArea({ label, testid, tall = false }) {
   const deco = el("div", { class: "jarea__deco", "aria-hidden": "true" }, guide, matchA, matchB);
   // The text area is under the layer: its selection shows under the coloured text, as in VS Code. The layer and the deco do not take the pointer.
   const body = el("div", { class: "jarea__body" }, band, input, layer, deco);
-  const root = el("div", { class: `jframe${tall ? " jframe--tall" : ""}` }, gutter, body);
+  // The mark of the caret row: a box of one row that the page scrolls into view in the mode `grow`.
+  const caretMark = el("div", { class: "jarea__caret-mark", hidden: !grow, "aria-hidden": "true" });
+  if (grow) body.append(caretMark);
+  const root = el("div", { class: `jframe${tall ? " jframe--tall" : ""}${grow ? " jframe--grow" : ""}` }, gutter, body);
   const layerIn = layer.firstChild;
   let count = 0;
   let lines = [];
@@ -56,6 +61,7 @@ export function createJsonArea({ label, testid, tall = false }) {
   let marksTimer = 0;
   let caretFrame = 0;
   let caretRow = -1;
+  let reveal = false; // a change of the text: the page shows the caret row, also when the row stays
 
   // The text of the rows [first, last), with a span for each token. The white space at the start of a line is a box with the guides of the indent.
   function drawRows(from, to) {
@@ -103,6 +109,11 @@ export function createJsonArea({ label, testid, tall = false }) {
     left = input.scrollLeft;
     height = input.clientHeight || height;
   }
+  // The mode `grow`: the frame is as high as the text, so the drawn rows are all the rows.
+  function growHeight() {
+    root.style.setProperty("--rows", String(count));
+    height = count * ROW + 2 * 8;
+  }
 
   // Draws the rows again when the visible rows come near the border of the drawn rows, or when `force` says the text changed.
   function drawWindow(force) {
@@ -131,6 +142,10 @@ export function createJsonArea({ label, testid, tall = false }) {
     if (lines.length !== count) {
       count = lines.length;
       nums.textContent = Array.from({ length: count }, (_, i) => String(i + 1)).join("\n");
+    }
+    if (grow) {
+      growHeight();
+      reveal = true;
     }
     drawWindow(true);
     place();
@@ -195,12 +210,16 @@ export function createJsonArea({ label, testid, tall = false }) {
     const caret = input.selectionDirection === "backward" ? start : end;
     const row = rowOf(scan, caret);
     const empty = start === end;
-    if (row !== caretRow) {
+    const moved = row !== caretRow;
+    if (moved) {
       caretRow = row;
       band.style.setProperty("--r", String(row));
       activeNum.style.setProperty("--r", String(row));
       activeNum.textContent = String(row + 1);
+      caretMark.style.setProperty("--r", String(row));
     }
+    if (grow && (moved || reveal) && document.activeElement === input) caretMark.scrollIntoView({ block: "nearest" });
+    reveal = false;
     band.hidden = !empty;
     activeNum.hidden = false;
     matchA.hidden = true;

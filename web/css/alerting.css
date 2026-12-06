@@ -27,19 +27,17 @@
 .chan--lg { width: var(--space-32); height: var(--space-32); border-radius: var(--r-md); color: var(--text); }
 .chan--lg .icon { width: var(--icon-lg); height: var(--icon-lg); }
 
-/* The key under the chart of the workspace: a list legend of Hune (panel-chart.css, in a .panel__plot) whose items are not buttons. A key of a
-   state of the strips is a block of the strip (8 px high); the states go to the right end. */
+/* The key of the chart of the workspace: a list legend of Hune (panel-chart.css, in a .panel__plot) whose items are not buttons. A key of a
+   state of the strips is a block of the strip (8 px high). */
 .legend-row { flex: none; }
 .legend-row .chartCore__legendItem { cursor: default; }
 .legend-row .chartCore__legendItem:hover { border-color: transparent; }
 .legend-row .chartCore__legendItem i.lg { height: var(--space-8); border-radius: var(--space-2); }
-.legend-row__states { display: inline-flex; flex-wrap: wrap; gap: var(--space-4) 0; margin-left: auto; }
 
 .muted-note { color: var(--muted); font-size: var(--fs-sm); }
 
 /* The selector of the header (switcher.js, base.css .location): a state dot in place of the icon, and a search field on top of its joined menu.
    The field stays in place; the tree under it scrolls. */
-.sw-lead { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--icon-md); height: var(--icon-md); }
 .swmenu { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .swmenu__search { position: relative; flex: none; padding: var(--space-4); border-bottom: 1px solid var(--border); }
 .swmenu__search > .icon { position: absolute; top: 50%; left: var(--space-12); transform: translateY(-50%); color: var(--muted); pointer-events: none; }
@@ -207,9 +205,15 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 /* The workspace of one alert, in the page in place of the groups. The title row and the form of a silence stay at the top while the
    page scrolls. The chart takes the whole width; under it the tabs Builder and History. */
 .ws { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; }
-.ws__top { position: sticky; top: calc(-1 * var(--page-pad)); z-index: var(--z-sticky); display: flex; flex-direction: column; gap: var(--space-8); margin: calc(-1 * var(--page-pad)) calc(-1 * var(--page-pad)) 0; padding: var(--page-pad) var(--page-pad) var(--space-10); border-bottom: 1px solid var(--border); background: var(--surface-page); }
+.ws__top { position: sticky; top: calc(-1 * var(--page-pad)); z-index: var(--z-sticky); display: flex; flex-direction: column; gap: 0; margin: calc(-1 * var(--page-pad)) calc(-1 * var(--page-pad)) 0; padding: var(--page-pad) var(--page-pad) var(--space-8); border-bottom: 1px solid var(--border); background: var(--surface-page); }
 .ws__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); min-width: 0; }
-.ws__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-left: auto; }
+.ws__acts { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-left: auto; }
+/* The title row of a saved alert is one line on a laptop screen (1366 px): the name (the h1) first, a long name ends with an ellipsis, then the state,
+   the words, Silence, the read-only mark, the channels and the lines. The lines take the free room and end with an ellipsis; their tooltip has the
+   whole text. When less than 160 px is left, a line goes to the second row. */
+.ws__name { flex: 0 1 auto; min-width: min(100%, calc(var(--space-80) * 2 + var(--space-32))); max-width: min(100%, calc(var(--space-80) * 5 + var(--space-32))); margin: 0; overflow: hidden; font-size: var(--fs-xl); font-weight: var(--fw-semibold); line-height: var(--lh-base); text-overflow: ellipsis; white-space: nowrap; }
+.ws__title .ws__rec { flex: 1 1 calc(var(--space-80) * 2); margin: 0; }
+.ws__title .ws__rec .rec__t { white-space: nowrap; }
 .panel__title code { font-size: var(--fs-sm); }
 .ws-chart__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); min-height: var(--panel-head-h); padding: var(--space-4) var(--space-8) var(--space-4) var(--space-12); }
 .ws-chart__body, .ws-chart > .avoid, .ws-chart > .ws-chart__empty { margin: 0 var(--panel-pad) var(--panel-pad); }
@@ -360,7 +364,6 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 .rec__bar { position: relative; flex: 1 0 var(--space-32); max-width: var(--space-80); height: var(--space-6); overflow: hidden; border-radius: var(--r-pill); background: var(--hover-tint); }
 .rec__bar i { position: absolute; inset: 0 auto 0 0; border-radius: var(--r-pill); background: var(--success); }
 .rec--sm { margin-top: var(--space-2); font-size: var(--fs-xs); }
-.ws__rec { margin-top: 0; }
 .ws__ser { color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .ws__why { color: var(--info); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
@@ -468,18 +471,18 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 /* ---------- The workspace of an alert: the lane of the runs, the tabs Builder and History, the builder and the JSON view ---------- */
 
 /* The lane of the runs under the strip of the states: one bar for each run on the axis of the plot (the height is the duration). A run in
-   error is blue with a dot; a slow run is yellow with a cap; the last run has an outline. */
+   error is red with a dot; a slow run is yellow with a cap; the last run has an outline. */
 .aruns { position: relative; height: calc(var(--space-24) + var(--space-2)); margin-top: var(--space-4); padding-left: var(--pl, 0); width: calc(var(--pl, 0px) + var(--pw, 100%)); max-width: 100%; box-sizing: border-box; }
 .aruns:empty { display: none; }
 .aruns__k { position: absolute; right: calc(100% - var(--pl, 0px) + var(--space-6)); bottom: 0; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .aruns__none { display: flex; align-items: flex-end; height: 100%; color: var(--muted); font-size: var(--fs-xs); box-shadow: inset 0 -1px 0 var(--border); }
 .aruns__svg { display: block; overflow: visible; box-shadow: inset 0 -1px 0 var(--border); cursor: crosshair; }
 .aruns__svg rect { fill: color-mix(in srgb, var(--muted) 65%, var(--surface-raised)); }
-.aruns__svg rect.inc, .aruns__svg circle { fill: var(--info); }
+.aruns__svg rect.inc, .aruns__svg circle { fill: var(--danger); }
 .aruns__svg rect.slow, .aruns__svg rect.cap { fill: var(--warning); }
 .aruns__svg rect.now { stroke: var(--text); stroke-width: 1; }
 .lg-runs b { display: inline-block; width: var(--space-4); height: var(--space-10); border-radius: 1px; background: color-mix(in srgb, var(--muted) 65%, var(--surface-raised)); }
-.lg-runs b.lg-run--inc { background: var(--info); }
+.lg-runs b.lg-run--inc { background: var(--danger); }
 .lg-runs b.lg-run--slow { background: var(--warning); box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--warning); }
 
 /* The tabs Builder and History under the chart, and the panel of the open tab. */
@@ -600,3 +603,37 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
    transparent edge that makes its hit area 24 px high. */
 .rec[tabindex], .gcard__mode[tabindex], .acard__more[tabindex] { min-height: var(--space-24); }
 .astrip__bar { box-sizing: content-box; margin-block: calc(-1 * var(--space-8)); border-block: var(--space-8) solid transparent; background-clip: padding-box; }
+
+/* The key of the chart of the workspace (30a.8): a column at the left of the plot with the Levels and the States, each group with its title. The
+   row of the series is under the strips, above the lane. The row of the marks of the runs is under the lane. The box keeps --pl and --pw (chart.js),
+   so the two rows have the offset of the plot. The column of the key is 176 px wide. */
+.ws-chart .achart-box--side { display: grid; grid-template-columns: calc(var(--space-80) * 2 + var(--space-16)) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: var(--space-12); }
+.ws-chart .achart-box--side > .legend-col:not(.legend-col--runs):not(.legend-col--series) { grid-column: 1; grid-row: 1 / -1; }
+.ws-chart .achart-box--side > .achart { grid-column: 2; grid-row: 1; }
+.ws-chart .achart-box--side > .astrips { grid-column: 2; grid-row: 2; }
+.ws-chart .achart-box--side > .legend-col--series { grid-column: 2; grid-row: 3; align-self: start; }
+.ws-chart .achart-box--side > .aruns { grid-column: 2; grid-row: 4; }
+.ws-chart .achart-box--side > .legend-col--runs { grid-column: 2; grid-row: 5; align-self: start; }
+.ws-chart .legend-col { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-12); min-width: 0; margin-top: 0; padding-left: 0; }
+.ws-chart .legend-col__group { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.ws-chart .legend-col__h { margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-eyebrow); text-transform: uppercase; }
+.ws-chart .legend-col .chartCore__legendItem { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-6); min-width: 0; }
+.ws-chart .legend-col .chartCore__legendItem > span:not(.lg-breach) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-chart .legend-col i.lg { flex: none; }
+.ws-chart .legend-col .lg-breach { flex: 1 0 100%; padding-left: calc(var(--icon-sm) + var(--space-6)); font-size: var(--fs-xs); }
+.ws-chart .legend-col--runs, .ws-chart .legend-col--series { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); margin-top: var(--space-4); padding-left: var(--pl, 0); }
+.ws-chart .legend-col--runs .chartCore__legendItem, .ws-chart .legend-col--series .chartCore__legendItem { flex-wrap: nowrap; white-space: nowrap; }
+.ws-chart .legend-col--series .lg-breach { flex: none; padding-left: 0; }
+.ws-chart .achart-box--side .aruns__k { display: none; }
+/* 1024 px or less: the column of the key goes above the chart, in a row. */
+@media (max-width: 1024px) {
+  .ws-chart .achart-box--side { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto auto; }
+  .ws-chart .achart-box--side > .legend-col:not(.legend-col--runs):not(.legend-col--series) { grid-column: 1; grid-row: 1; flex-direction: row; flex-wrap: wrap; gap: var(--space-4) var(--space-24); margin-bottom: var(--space-8); }
+  .ws-chart .achart-box--side > .achart { grid-column: 1; grid-row: 2; }
+  .ws-chart .achart-box--side > .astrips { grid-column: 1; grid-row: 3; }
+  .ws-chart .achart-box--side > .legend-col--series { grid-column: 1; grid-row: 4; }
+  .ws-chart .achart-box--side > .aruns { grid-column: 1; grid-row: 5; }
+  .ws-chart .achart-box--side > .legend-col--runs { grid-column: 1; grid-row: 6; }
+  .ws-chart .legend-col__group { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
+  .ws-chart .legend-col__h { margin: 0; }
+}

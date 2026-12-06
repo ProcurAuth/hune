@@ -204,9 +204,9 @@ function createPage(ctx) {
 
   function paintHeader() {
     const view = S.hash.view;
-    const title = view === "alert" ? (S.byUid.get(S.hash.uid) || { title: S.hash.uid }).title : view === "new" ? "New alert" : view === "channels" ? "Settings" : view === "channel" ? S.hash.channel : "Alerts";
-    const item = view === "alert" ? S.byUid.get(S.hash.uid) : null;
-    const lead = item ? el("span", { class: "sw-lead" }, el("span", { class: "fdot", style: { background: STATE_DOT[stateOf(item)] } })) : icon(view === "channels" || view === "channel" ? "settings" : view === "new" ? "plus" : "bell", 16);
+    // The name of an alert is the h1 of its title row (30a.8): the selector shows the word Alerts.
+    const title = view === "new" ? "New alert" : view === "channels" ? "Settings" : view === "channel" ? S.hash.channel : "Alerts";
+    const lead = icon(view === "channels" || view === "channel" ? "settings" : view === "new" ? "plus" : "bell", 16);
     const trigger = el("button", { type: "button", class: "selector switcher", title, "aria-haspopup": "menu", "aria-expanded": "false", dataset: { testid: "header-switcher" } },
       lead, el("span", { class: "selector__text", dir: "auto", text: title }), icon("chevron-down", 16));
     trigger.addEventListener("click", () => {

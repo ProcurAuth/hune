@@ -351,12 +351,14 @@ export function createChartSet() {
  * One chart of the page: the box `el` with the plot, the strips and the lane. `testid` names the box (32.16). `load(signal)` reads the data and
  * gives the spec of drawPlot with `strips` (`[{ name, spans, color }]`) and `runs` (the answer of the runs route, or null); it runs when the
  * chart comes in view, and again at `reload()`. `empty(spec)` gives an empty-state node in place of the plot, or null.
+ * The workspace gives three key nodes (30a.8): `side` at the left of the plot, `under` between the strips and the lane, and `marks` under the lane.
+ * The box keeps `--pl` and `--pw` of the plot, so the two rows have the offset of the strips.
  */
-export function createChart(set, { testid, cls = "", load, lane = false, onOpen = null }) {
+export function createChart(set, { testid, cls = "", load, lane = false, onOpen = null, side = null, under = null, marks = null }) {
   const host = el("div", { class: "achart panel__plot" });
   const strips = el("div", { class: "astrips" });
   const runs = lane ? el("div", { class: "aruns", dataset: { testid: "alert-runs" } }) : null;
-  const box = el("div", { class: `achart-box ${cls}`.trim(), dataset: { testid } }, host, strips, runs);
+  const box = el("div", { class: `achart-box ${side ? "achart-box--side " : ""}${cls}`.trim(), dataset: { testid } }, side, host, strips, under, runs, marks);
   if (onOpen) host.addEventListener("click", (event) => {
     if (event.detail > 0 && !host.dataset.dragged) onOpen(event);
   });
@@ -424,6 +426,8 @@ export function createChart(set, { testid, cls = "", load, lane = false, onOpen 
         const plot = plotBox(host);
         if (!plot) return;
         if (!measured) chart.natural = Math.round(plot[0]);
+        box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
+        box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
         drawStrips(strips, spec.strips || [], spec.range, plot);
         if (runs) drawLane(runs, spec.runs, plot, spec.laneText || {});
       };

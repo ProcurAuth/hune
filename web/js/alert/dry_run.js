@@ -75,7 +75,7 @@ function pagedTable({ caption, columns, rows, testid }) {
  */
 export function createDryRun(ctx) {
   const state = ctx.dryRunState;
-  const rights = dryRunButton({ canWrite: ctx.canWrite, readOnlyFile: ctx.readOnlyFile, editing: ctx.session.editing === true });
+  const rights = dryRunButton({ canWrite: ctx.canWrite });
   const button = el("button", { type: "button", class: "btn btn--icon", "aria-label": "Dry run", "data-tooltip": rights.tip, "data-tooltip-align": "end", dataset: { testid: "alert-dry-run" } }, icon("play", 16));
   if (!rights.active) button.setAttribute("aria-disabled", "true");
   const chip = el("button", { type: "button", class: "ab-chip", hidden: true, "data-tooltip-align": "start", dataset: { testid: "alert-dry-run-chip" } });

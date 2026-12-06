@@ -136,7 +136,7 @@ try {
 
   // 4. Read mode: the volume alert.
   await open("?case=volume");
-  ok(!(await ev(`!!document.querySelector("[data-testid=alert-save]")`)) && (await text("[data-testid=alert-read-note]")).includes("Read-only file reports/nightly-export.alert.json"), "read mode: no Save, the note");
+  ok(!(await ev(`!!document.querySelector("[data-testid=alert-save], [data-testid=alert-dry-run], [data-testid=alert-read-note]")`)), "read mode: no Save, no Dry run, no note");
   ok((await ev(`${q("[data-testid=alert-dry-run]")}.getAttribute("data-tooltip")`)).startsWith("Dry run is not possible on a read-only file. Copy the JSON"), "the Dry run tooltip of a read-only file");
   ok((await reqs("validate")) === 0, "read mode sends no validate");
   await open("?case=readonly-deploy");

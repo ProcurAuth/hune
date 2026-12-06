@@ -44,7 +44,6 @@ test("AP-09: the layouts that the builder and the workspace dropped have no rule
   for (const c of ["bopts", "bsec", "bq__head", "bx__kind", "bdry__grid", "bnotify", "bsteps", "ws-script", "ws-acts", "chan-chip", "vmenu", "vm__row", "ed-probs", "ed-gm", "edh__sec"]) {
     assert.doesNotMatch(css, new RegExp(`\\.${c}(?![\\w-])`), `.${c} has a rule`);
   }
-  assert.equal((css.match(/^\.sw-lead\b/gm) || []).length, 1, ".sw-lead has two rules");
   assert.equal((css.match(/^\.amark\b/gm) || []).length, 1, ".amark has two rules");
 });
 

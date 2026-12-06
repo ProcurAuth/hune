@@ -347,11 +347,8 @@ export function dryRunRefusal({ json = null, problems = [], missing = [] }) {
   return "";
 }
 
-/** The tooltip of the button Dry run (30a.21), and if the button is active. */
-export function dryRunButton({ canWrite, readOnlyFile, editing }) {
-  if (readOnlyFile) {
-    return { active: false, tip: editing ? "Dry run is not possible on a read-only file. Copy the JSON into a folder of the primary store." : "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store." };
-  }
+/** The tooltip of the button Dry run (30a.21), and if the button is active. A read-only alert has no button (30a.9). */
+export function dryRunButton({ canWrite }) {
   if (!canWrite) return { active: false, tip: "Dry run needs alert.write and source.query" };
   return { active: true, tip: "Dry run: runs the queries and the expressions once on the server. Nothing is stored or sent." };
 }

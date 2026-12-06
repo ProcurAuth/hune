@@ -56,7 +56,7 @@ async function settle(p, ms = 1600) {
 export const cases = [
   {
     id: "B734",
-    name: "the layout of the tab Builder: the tabs with '<n> open', the keys, History not active for a new alert, the draft state with role status, one column at 1100 px",
+    name: "the layout of the tab Builder: the tabs with '<n> open', the keys, History not active for a new alert, the draft state with role status, one toolbar row with JSON before Dry run, one column at 1100 px",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "api-latency", { width: 1500, height: 1000 });
@@ -73,8 +73,20 @@ export const cases = [
       await p.press("ArrowLeft");
       await p.waitFor(`document.querySelector('[data-testid="alert-tab-builder"]').getAttribute("aria-selected") === "true"`, { what: "ArrowLeft" });
       t.eq([await stateText(p), await p.attr('[data-testid="alert-actions"] .ab-state-text', "role")], ["No changes", "status"], "No changes, role status");
+      // One toolbar row: the versions, the draft state, then Discard (with changes), JSON, Dry run and Save; the JSON switch is the last control before Dry run.
+      const bar = async () => p.eval(`(() => {
+        const items = [...document.querySelectorAll('[data-testid="alert-actions"] button')].filter((e) => e.offsetParent !== null);
+        return { ids: items.map((e) => e.dataset.testid), tops: [...new Set(items.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)))], rect: items.map((e) => Math.round(e.getBoundingClientRect().left)) };
+      })()`);
+      let row = await bar();
+      t.eq(row.ids, ["alert-versions", "alert-json-switch", "alert-dry-run", "alert-save"], "the toolbar with no change");
+      t.eq(row.tops.length, 1, "one row at 1500 px: " + JSON.stringify(row.tops));
+      t.assert(row.rect.every((x, i) => i === 0 || x > row.rect[i - 1]), "the controls go from left to right in this order");
+      t.eq(await p.exists(".ab-area-actions"), false, "no actions cell");
       await p.fill(p.tid("alert-title"), "API latency p95 changed");
       await p.waitFor(`document.querySelector('[data-testid="alert-actions"] .ab-state-text').textContent === "Unsaved changes"`, { what: "Unsaved changes" });
+      row = await bar();
+      t.eq(row.ids, ["alert-versions", "alert-discard", "alert-json-switch", "alert-dry-run", "alert-save"], "the toolbar with changes: Discard, JSON, Dry run, Save");
       // A new alert: History is not active, with its tooltip, and the state is "Not saved yet".
       const q = await openNew(t);
       t.eq([await q.attr(q.tid("alert-tab-history"), "aria-disabled"), await tipOf(q, q.tid("alert-tab-history"))], ["true", "No history yet: the alert is not saved"], "History of a new alert");
@@ -83,7 +95,7 @@ export const cases = [
       const r = await openAlert(t, "api-latency", { width: 1100, height: 1000 });
       await waitBuilder(r);
       const order = await r.eval(`(() => {
-        const parts = [["actions", '[data-testid="alert-actions"]'], ["toolbar", ".ab-toolbar"], ["queries", '[data-testid="alert-builder"] .ab-section'], ["options", '[data-testid="alert-options"]']];
+        const parts = [["toolbar", ".ab-toolbar"], ["queries", '[data-testid="alert-builder"] .ab-section'], ["options", '[data-testid="alert-options"]']];
         return parts.map(([n, s]) => { const e = document.querySelector(s); const b = e.getBoundingClientRect(); return [n, Math.round(b.left), Math.round(b.top)]; });
       })()`);
       t.assert(order.every((x, i) => i === 0 || x[2] > order[i - 1][2]), "one column at 1100 px, in the order of 30a.9: " + JSON.stringify(order));
@@ -93,16 +105,15 @@ export const cases = [
 
   {
     id: "B735",
-    name: "read mode of the volume alert: 'Read-only file <path>', no control that changes the draft, no Save and no Discard, 'Alert JSON, read-only', the versions, the Dry run not active",
+    name: "read mode of the volume alert: no read-only note, no control that changes the draft, no Save, no Discard and no Dry run, 'Alert JSON, read-only', the versions",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "nightly-export", { width: 1500, height: 1000 });
       await waitBuilder(p);
-      t.eq(await textOf(p, p.tid("alert-read-note")), "Read-only file reports/nightly-export.alert.json", "the read note");
-      t.eq([await p.exists(p.tid("alert-save")), await p.exists(p.tid("alert-discard"))], [false, false], "no Save and no Discard");
+      t.eq([await p.exists(p.tid("alert-read-note")), await p.exists(".ab-note"), await p.exists(".ab-area-note")], [false, false, false], "no read-only note");
+      t.eq([await p.exists(p.tid("alert-save")), await p.exists(p.tid("alert-discard")), await p.exists(p.tid("alert-dry-run"))], [false, false, false], "no Save, no Discard and no Dry run");
       const editable = await p.eval(`[...document.querySelectorAll('[data-testid="alert-builder"] input, [data-testid="alert-builder"] select, [data-testid="alert-builder"] textarea')].filter((e) => !e.disabled && !e.readOnly && e.getAttribute("aria-disabled") !== "true" && !e.closest("[hidden]") && e.type !== "search").map((e) => e.dataset.testid || e.getAttribute("aria-label") || e.tagName)`);
       t.eq(editable, [], "no control that changes the draft");
-      t.eq([await p.attr(p.tid("alert-dry-run"), "aria-disabled"), await tipOf(p, p.tid("alert-dry-run"))], ["true", "Dry run is not possible on a read-only file. Copy the JSON into a folder of the primary store."], "the Dry run of a volume alert");
       await p.click(p.tid("alert-json-switch"));
       await p.waitSel(JSON_AREA);
       t.eq([await p.attr(JSON_AREA, "aria-label"), await p.eval(`document.querySelector('${JSON_AREA}').readOnly`)], ["Alert JSON, read-only", true], "the JSON area");
@@ -411,7 +422,7 @@ export const cases = [
 
   {
     id: "B753",
-    name: "the JSON view: the canonical text, a valid object applies at once, 'Fix the JSON first: line <L>:<C>.' and 'The JSON must be an object.' stop the way back, a duplicate member",
+    name: "the JSON view: the options pane is hidden, the area has the height of its text with no scroll of its own and the page scrolls, the canonical text, a valid object applies at once, 'Fix the JSON first: line <L>:<C>.' and 'The JSON must be an object.' stop the way back, a duplicate member",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "api-errors", { width: 1500, height: 1100 });
@@ -420,6 +431,24 @@ export const cases = [
       const stored = (await alertApi(t.server).get("api-errors")).json.document;
       t.eq(Object.keys(d), Object.keys(stored), "the canonical order of the members");
       t.eq(JSON.parse(await p.eval(`document.querySelector('${JSON_AREA}').value`)), stored, "the document of the JSON view is the stored document");
+      // The options pane is hidden and the area is as wide as the grid and as high as its text: no scroll bar of its own, the page scrolls.
+      const view = await p.eval(`(() => {
+        const input = document.querySelector('${JSON_AREA}');
+        const frame = input.closest(".jframe");
+        const grid = document.querySelector(".ab-grid");
+        const main = document.querySelector("#app-main");
+        const rows = input.value.split("\\n").length;
+        return {
+          json: grid.classList.contains("ab-grid--json"), options: getComputedStyle(document.querySelector(".ab-area-options")).display, optionsInDom: !!document.querySelector('[data-testid="alert-options"]'),
+          overflowY: getComputedStyle(input).overflowY, inner: input.scrollHeight <= input.clientHeight + 1, rows,
+          frameH: Math.round(frame.getBoundingClientRect().height), widthGap: Math.round(grid.getBoundingClientRect().width - frame.getBoundingClientRect().width),
+          pageScrolls: main.scrollHeight > main.clientHeight, dryAfter: !!(grid.compareDocumentPosition(document.querySelector('[data-testid="alert-dry-run-result"]')) & Node.DOCUMENT_POSITION_FOLLOWING),
+        };
+      })()`);
+      t.eq([view.json, view.options, view.optionsInDom, view.overflowY, view.inner], [true, "none", true, "hidden", true], "the options pane is hidden and the area has no vertical scroll");
+      t.assert(Math.abs(view.frameH - (view.rows * 20 + 16 + 2)) <= 1, "the area has the height of its text: " + JSON.stringify(view));
+      t.assert(view.widthGap <= 1, "the area has the whole width: " + view.widthGap);
+      t.eq([view.pageScrolls, view.dryAfter], [true, true], "the page scrolls and the Dry run result stays under the area");
       // A valid object applies at once: the state says Unsaved changes, with no Apply button.
       await setJson(p, { ...stored, title: "Changed in the JSON" });
       await p.waitFor(`document.querySelector('[data-testid="alert-actions"] .ab-state-text').textContent === "Unsaved changes"`, { what: "the change applies" });

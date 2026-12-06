@@ -527,7 +527,7 @@ export function mountBuilder(host) {
   // --- the JSON view (30a.13 rules 7 to 10) -------------------------------------------------------------------------------------------------
 
   function jsonSection() {
-    const frame = createJsonArea({ label: `Alert JSON${readOnly ? ", read-only" : ""}`, testid: "alert-json", tall: true });
+    const frame = createJsonArea({ label: `Alert JSON${readOnly ? ", read-only" : ""}`, testid: "alert-json", tall: true, grow: true });
     frame.input.value = S.jsonText !== null ? S.jsonText : prettyJson(S.draft);
     frame.input.readOnly = readOnly;
     frame.paint();
@@ -1009,7 +1009,9 @@ export function mountBuilder(host) {
 
   // --- the layout (30a.9) -----------------------------------------------------------------------------------------------------------------
 
-  function actionsRow() {
+  // The parts of the one toolbar row (30a.9): the problem count, the chip of the last Dry run and the state of the draft; Discard, JSON, Dry run and
+  // Save. A read-only alert has no Dry run, no Save and no Discard: its row has only the versions and JSON.
+  function toolbarParts() {
     const count = el("button", { type: "button", class: "ab-count-btn", "data-tooltip": "Next problem (F8)", dataset: { testid: "alert-problems" }, on: { click: nextProblem } });
     const state = el("span", { class: "ab-state-text", role: "status" });
     const away = el("p", { class: "ab-away", hidden: true });
@@ -1018,9 +1020,11 @@ export function mountBuilder(host) {
     const askBox = el("div", { class: "ab-actions__ask" });
     discardBtn.addEventListener("click", () => askBox.replaceChildren(ask(S.isNew ? "Discard the new alert?" : "Discard the changes?", "Keep", "Discard", discard, { danger: true })));
     const left = el("div", { class: "ab-actions__left" }, count, ...(dry ? [dry.chip] : []), state);
+    const sw = el("button", { type: "button", class: "btn btn--sm", "aria-pressed": String(S.jsonView), dataset: { testid: "alert-json-switch", focus: "alert-json-switch" }, on: { click: () => setJsonView(!S.jsonView) } }, icon("code", 16), el("span", { text: "JSON" }));
     const right = el("div", { class: "ab-actions__right" });
     if (!readOnly) right.append(discardBtn);
-    right.append(el("div", { class: "ab-actions__group", role: "group", "aria-label": "Save and Dry run" }, ...(dry ? [dry.button] : []), ...(readOnly ? [] : [saveBtn])));
+    right.append(sw);
+    if (!readOnly) right.append(el("div", { class: "ab-actions__group", role: "group", "aria-label": "Dry run and Save" }, ...(dry ? [dry.button] : []), saveBtn));
     paintStateFn = () => {
       const all = allProblems();
       const text = readOnly ? "" : problemCountText(all);
@@ -1037,10 +1041,10 @@ export function mountBuilder(host) {
       away.hidden = !(S.checkFailing && !readOnly);
       away.textContent = `The server does not check the draft now.${S.lastAnswerAt ? ` The problems are from ${clockTime(S.lastAnswerAt)} UTC.` : ""}`;
     };
-    return { row: el("div", { class: "ab-actions", dataset: { testid: "alert-actions" } }, left, right, askBox), away };
+    return { left, right, askBox, away };
   }
 
-  function toolbar() {
+  function toolbar(parts) {
     const disabled = S.isNew || (!readOnlyFile && !(S.base.access && S.base.access.history === true));
     const versions = el("button", { type: "button", class: "btn btn--sm ab-versions", "aria-haspopup": "true", "aria-expanded": "false", dataset: { testid: "alert-versions", focus: "alert-versions" } },
       icon("history", 16), el("span", { text: versionsText({ alert: S.isNew ? null : S.base, compare: S.compare ? S.compare.n : null }) }), icon("chevron-down", 14));
@@ -1048,15 +1052,11 @@ export function mountBuilder(host) {
     versions.addEventListener("click", () => {
       if (!disabled) openVersions(versions);
     });
-    const sw = el("button", { type: "button", class: "btn btn--sm", "aria-pressed": String(S.jsonView), dataset: { testid: "alert-json-switch", focus: "alert-json-switch" }, on: { click: () => setJsonView(!S.jsonView) } }, icon("code", 16), el("span", { text: "JSON" }));
     const err = el("p", { class: "field-error ab-switch-error", role: "alert", text: S.switchError, hidden: !S.switchError });
-    return el("div", { class: "ab-toolbar" }, el("div", { class: "ab-toolbar__bar", role: "toolbar", "aria-label": "Builder tools" }, versions, el("span", { class: "ab-spacer" }), sw), err);
-  }
-
-  function readNote() {
-    if (!readOnly) return null;
-    const text = readOnlyFile ? `Read-only file ${S.base.folder}/${S.base.uid}.alert.json` : "Read only: needs alert.write";
-    return el("p", { class: "ab-note", dataset: { testid: "alert-read-note" } }, icon("lock", 16), el("span", { text }));
+    return el("div", { class: "ab-toolbar" },
+      el("div", { class: "ab-toolbar__bar", role: "toolbar", "aria-label": "Builder tools", dataset: { testid: "alert-actions" } },
+        versions, ...(readOnly ? [] : [parts.left]), el("span", { class: "ab-spacer" }), parts.right, parts.askBox),
+      parts.away, err);
   }
 
   function context() {
@@ -1133,7 +1133,6 @@ export function mountBuilder(host) {
       host,
       api,
       canWrite,
-      readOnlyFile,
       isNew: S.isNew,
       uid: uid(),
       folder: () => S.folder,
@@ -1146,7 +1145,7 @@ export function mountBuilder(host) {
       flush: flushAll,
       showServerProblems,
     });
-    const { row, away } = actionsRow();
+    const parts = toolbarParts();
     const docList = el("ul", { class: "ab-problems", "aria-live": "polite", hidden: true });
     lists.set("document", docList);
     let main;
@@ -1156,12 +1155,9 @@ export function mountBuilder(host) {
     else main = el("div", { class: "ab-cards" }, querySection(), expressionsSection(ctx));
     const pane = optionsPane(ctx);
     groups = pane.groups;
-    const note = readNote();
     root.replaceChildren(
-      el("div", { class: "ab-grid" },
-        el("div", { class: "ab-area-actions" }, row, away),
-        ...(note ? [el("div", { class: "ab-area-note" }, note)] : []),
-        el("div", { class: "ab-area-toolbar" }, toolbar(), docList),
+      el("div", { class: `ab-grid${S.jsonView && !S.conflict && !S.compare ? " ab-grid--json" : ""}` },
+        el("div", { class: "ab-area-toolbar" }, toolbar(parts), docList),
         el("div", { class: "ab-area-main" }, main),
         el("div", { class: "ab-area-options" }, pane.el)),
       dry.card);

@@ -124,7 +124,7 @@ export const cases = [
 
   {
     id: "B730",
-    name: "the lines of the levels: one dashed line for each value of each level in the colour of its severity, two for within; the key with the series, '+<n> series', the levels, the runs and the states",
+    name: "the lines of the levels: one dashed line for each value of each level in the colour of its severity, two for within; the key with the series and '+<n> series' under the strip, the levels and the states at the left, the marks of the runs under the lane",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "api-latency", { width: 1400, height: 1000 });
@@ -133,10 +133,28 @@ export const cases = [
       const key = await textsOf(p, `${p.tid("alert-key")} .chartCore__legendItem`);
       t.assert(key.slice(0, 5).every((k, i) => k.startsWith(c.series[i].key)), "the key lists the drawn series: " + JSON.stringify(key));
       t.assert(key[0].endsWith("in breach, critical"), "a series in breach in the key: " + key[0]);
-      for (const k of ["+3 series", "warning above 300 ms", "critical above 500 ms", "runs (height: duration)", "failed run", "slow", "Firing", "Error", "Silenced", "Disabled", "No run yet"]) t.assert(key.includes(k), `the key has ${k}: ${JSON.stringify(key)}`);
+      t.assert(key.includes("+3 series"), `the key has +3 series: ${JSON.stringify(key)}`);
+      t.eq(key.length, 6, "the row of the series has the 5 series and '+3 series' only");
+      // The column at the left has the Levels and the States, with their titles; the marks of the runs are under the lane.
+      const side = await textsOf(p, `${p.tid("alert-key-side")} .legend-col__h, ${p.tid("alert-key-side")} .chartCore__legendItem`);
+      t.eq(side, ["Levels", "warning above 300 ms", "critical above 500 ms", "States", "Firing", "Error", "Silenced", "Disabled", "No run yet"], "the column of the levels and the states");
+      t.eq(await textsOf(p, `${p.tid("alert-key-runs")} .chartCore__legendItem`), ["runs (height: duration)", "failed run", "slow"], "the marks of the runs");
       // The colours of the severities: the threshold colours of the panels (yellow, red).
-      const colours = await p.eval(`[...document.querySelectorAll('[data-testid="alert-key"] .lg-limit')].map((e) => e.className)`);
+      const colours = await p.eval(`[...document.querySelectorAll('[data-testid="alert-key-side"] .lg-limit')].map((e) => e.className)`);
       t.eq(colours, ["lg lg-limit lg-limit--warning", "lg lg-limit lg-limit--critical"], "the keys of the levels");
+      // The places: the column of the levels and the states is at the left of the plot; under the plot, in this order, the strip, the row of the series,
+      // the lane and the row of the marks of the runs. The row of the series has the offset of the plot.
+      const place = (sel) => p.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); const b = e.getBoundingClientRect(); return { left: Math.round(b.left), right: Math.round(b.right), top: Math.round(b.top), bottom: Math.round(b.bottom) }; })()`);
+      const [sideBox, plot, strip, series, lane, marks] = await Promise.all([p.tid("alert-key-side"), `${p.tid("alert-chart")} .achart`, p.tid("alert-strip"), p.tid("alert-key"), p.tid("alert-runs"), p.tid("alert-key-runs")].map(place));
+      t.assert(sideBox.right <= plot.left, "the column of the key is at the left of the plot: " + JSON.stringify({ sideBox, plot }));
+      t.assert(plot.bottom <= strip.top + 1 && strip.bottom <= series.top + 1 && series.bottom <= lane.top + 1 && lane.bottom <= marks.top + 1, "the strip, the series, the lane and the marks of the runs go down in this order: " + JSON.stringify({ plot, strip, series, lane, marks }));
+      t.assert(series.left === plot.left && lane.left === plot.left, "the rows under the plot start at the left edge of the plot column");
+      t.eq(await p.eval(`getComputedStyle(document.querySelector('[data-testid="alert-key"]')).paddingLeft === getComputedStyle(document.querySelector('[data-testid="alert-strip"]')).paddingLeft`), true, "the row of the series has the offset of the strip");
+      // 1024 px or less: the column of the key goes above the chart.
+      const narrow = await openAlert(t, "api-latency", { width: 1024, height: 900 });
+      await waitChart(narrow, "alert-chart");
+      const above = await narrow.eval(`(() => { const s = document.querySelector('[data-testid="alert-key-side"]').getBoundingClientRect(); const c = document.querySelector('[data-testid="alert-chart"] .achart').getBoundingClientRect(); return { sideBottom: Math.round(s.bottom), chartTop: Math.round(c.top), sideLeft: Math.round(s.left), chartLeft: Math.round(c.left) }; })()`);
+      t.assert(above.sideBottom <= above.chartTop && above.sideLeft === above.chartLeft, "the column of the key is above the chart at 1024 px: " + JSON.stringify(above));
       await p.goto(t.url("alerts#alert=ingest-batch"));
       const w = await waitChart(p, "alert-chart");
       t.eq(w.levels, [{ severity: "warning", value: 10, dashed: true }, { severity: "warning", value: 20, dashed: true }], "two lines for within");
@@ -206,8 +224,22 @@ export const cases = [
       t.assert(bars.every((b) => b.failed), "each run of db-lag failed");
       t.eq(bars.filter((b) => b.last).length, 1, "one last run");
       t.assert(bars[bars.length - 1].last, "the last bar is the last run");
-      t.eq(await p.count(`${p.tid("alert-runs")} rect.inc`), bars.length, "the failed runs are blue");
+      t.eq(await p.count(`${p.tid("alert-runs")} rect.inc`), bars.length, "the failed runs have the class inc");
       t.assert((await p.count(`${p.tid("alert-runs")} circle`)) === bars.length, "a dot on each failed run");
+      // A failed run is red: the bar, the dot and the mark of the key have the colour of --danger (the state Error stays blue).
+      const red = await p.eval(`(() => {
+        const probe = document.createElement("i");
+        probe.style.color = "var(--danger)";
+        document.body.append(probe);
+        const danger = getComputedStyle(probe).color;
+        probe.remove();
+        const fill = (sel) => getComputedStyle(document.querySelector(sel)).fill;
+        const mark = getComputedStyle(document.querySelector('[data-testid="alert-key-runs"] .lg-run--inc')).backgroundColor;
+        const error = getComputedStyle(document.querySelector('[data-testid="alert-key-side"] .lg--error')).backgroundColor;
+        return { danger, bar: fill('[data-testid="alert-runs"] rect.inc'), dot: fill('[data-testid="alert-runs"] circle'), mark, error };
+      })()`);
+      t.eq([red.bar, red.dot, red.mark], [red.danger, red.danger, red.danger], "a failed run is red in the lane and in the key: " + JSON.stringify(red));
+      t.assert(red.error !== red.danger, "the state Error stays blue: " + JSON.stringify(red));
       t.eq(await p.count(`${p.tid("alert-runs")} rect.now`), 1, "the outline of the last run");
       await p.focus(`${p.tid("alert-runs")} .aruns__area`);
       await p.press("End");

@@ -18,7 +18,7 @@ async function asSubject(t, sub, path, opts = {}) {
 export const cases = [
   {
     id: "B754",
-    name: "the refusals of the Dry run: a source with no source.query gives its refusal in the card and no request; with no access.write the button is not active",
+    name: "the refusals of the Dry run: a source with no source.query gives its refusal in the card and no request; with no access.write the button is absent",
     server: "alerts",
     servers: ["alertsaz"],
     async run(t) {
@@ -32,7 +32,7 @@ export const cases = [
       t.eq(p.requests.filter((r) => r.url.endsWith("api/alerts/dry-run")).length, before, "no request");
       const v = await asSubject(t, "viewer", "alerts#alert=api-errors");
       await waitBuilder(v);
-      t.eq([await v.attr(v.tid("alert-dry-run"), "aria-disabled"), await tipOf(v, v.tid("alert-dry-run"))], ["true", "Dry run needs alert.write and source.query"], "no access.write");
+      t.eq(await v.exists(v.tid("alert-dry-run")), false, "no Dry run with no access.write");
     },
   },
 
@@ -129,9 +129,9 @@ export const cases = [
       t.assert((await p.count('[data-testid^="alert-card-"][data-state]')) >= 10, "the cards show");
       await p.goto(t.servers.alertsaz.url + "alerts#alert=api-latency");
       await waitBuilder(p);
-      t.eq(await textOf(p, p.tid("alert-read-note")), "Read only: needs alert.write", "the builder in read mode");
+      t.eq(await p.exists(p.tid("alert-read-note")), false, "the builder in read mode has no note");
       t.eq([await p.exists(p.tid("alert-delete")), await p.exists(p.tid("alert-control")), await p.exists(p.tid("alert-silence")), await p.exists(p.tid("alert-save"))], [false, false, false, false], "no Delete, Disable, Silence or Save");
-      t.eq(await p.attr(p.tid("alert-dry-run"), "aria-disabled"), "true", "the Dry run is not active");
+      t.eq(await p.exists(p.tid("alert-dry-run")), false, "no Dry run");
       // The server agrees: a save of the viewer is refused.
       const a = alertApi(t.servers.alertsaz, () => t.authz.headers("viewer"));
       const g = await a.get("api-latency");
@@ -141,7 +141,7 @@ export const cases = [
 
   {
     id: "B794",
-    name: "a read-only deployment: no New alert, Add alert or Rename; each group with no badge Read-only files and Silence; the lock and Silence on each card; the builder in read mode; the Dry run refused; the row File",
+    name: "a read-only deployment: no New alert, Add alert or Rename; each group with no badge Read-only files and Silence; the lock and Silence on each card; the builder in read mode with no Dry run; the row File",
     server: "alertsro",
     timeout: 180000,
     async run(t) {
@@ -163,8 +163,7 @@ export const cases = [
       // The builder in read mode, the Dry run refused, the row File.
       await p.goto(t.url("alerts#alert=report-pager"));
       await waitBuilder(p);
-      t.eq(await textOf(p, p.tid("alert-read-note")), "Read-only file reports/report-pager.alert.json", "the read note");
-      t.eq([await p.attr(p.tid("alert-dry-run"), "aria-disabled"), await tipOf(p, p.tid("alert-dry-run"))], ["true", "Dry run is not possible on a read-only file. Check the alert on a Hune with a PostgreSQL primary store."], "the Dry run of a read-only deployment");
+      t.eq([await p.exists(p.tid("alert-read-note")), await p.exists(p.tid("alert-dry-run")), await p.exists(p.tid("alert-save"))], [false, false, false], "no note, no Dry run and no Save in a read-only deployment");
       await p.click(p.tid("alert-versions"));
       await p.waitSel(p.tid("alert-versions-menu"));
       t.eq(await textsOf(p, `${p.tid("alert-versions-menu")} .ab-vrow__n`), ["File"], "the row File");

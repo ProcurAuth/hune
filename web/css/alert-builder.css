@@ -4,25 +4,26 @@
 
 .ab { display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
 
-/* The layout (30a.9): the left column (about 70 %) has the toolbar and the query area, the right column (about 30 %) the actions row and the
-   options pane. At 1100 px or less, one column: the actions row, the read note, the toolbar, the query area, the options pane (30a.20). */
+/* The layout (30a.9): one toolbar row over the two columns. Under the row, the left column (about 70 %) has the query area and the right column
+   (about 30 %) the options pane. At 1100 px or less, one column: the toolbar, the query area, the options pane (30a.20). In the JSON mode, the
+   options pane is hidden and the JSON area takes the whole width. */
 .ab-grid {
   display: grid; grid-template-columns: minmax(0, 7fr) minmax(300px, 3fr); align-items: start; gap: var(--space-12) var(--space-24);
-  grid-template-areas: "note note" "toolbar actions" "main options";
+  grid-template-areas: "toolbar toolbar" "main options";
 }
-.ab-area-actions { grid-area: actions; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.ab-area-note { grid-area: note; }
 .ab-area-toolbar { grid-area: toolbar; display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .ab-area-main { grid-area: main; min-width: 0; }
 .ab-area-options { grid-area: options; min-width: 0; }
+.ab-grid--json { grid-template-columns: minmax(0, 1fr); grid-template-areas: "toolbar" "main"; }
+.ab-grid--json .ab-area-options { display: none; }
 @media (max-width: 1100px) {
-  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "note" "toolbar" "main" "options"; }
+  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "toolbar" "main" "options"; }
 }
 
-/* The actions row: the problem count, the chip of the last Dry run and the state of the draft at the left; Discard, Dry run and Save at the right. */
-.ab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
-.ab-actions__left { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-width: 0; }
-.ab-actions__right { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-8); margin-left: auto; }
+/* The toolbar row: the versions, the problem count, the chip of the last Dry run and the state of the draft at the left; Discard, JSON, Dry run
+   and Save at the right. */
+.ab-actions__left { display: flex; flex: 0 1 auto; align-items: center; gap: var(--space-8); min-width: 0; }
+.ab-actions__right { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-8); }
 .ab-actions__group { display: inline-flex; gap: var(--space-4); }
 .ab-actions__ask { flex: 1 0 100%; }
 .ab-actions__ask:empty { display: none; }
@@ -43,14 +44,12 @@
 .ab-away { margin: 0; color: var(--warning); font-size: var(--fs-sm); }
 .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 
-/* The toolbar: the versions button at the left, the switch "JSON" at the right. */
 .ab-toolbar { display: flex; flex-direction: column; gap: var(--space-4); }
-.ab-toolbar__bar { display: flex; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
+.ab-toolbar__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--control-h); }
 .ab-versions { max-width: 100%; min-width: 0; }
 .ab-versions > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-spacer { flex: 1 1 auto; }
 .ab-switch-error { margin: 0; }
-.ab-note { display: flex; align-items: center; gap: var(--space-8); margin: 0; padding: var(--space-8) var(--space-12); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--info-bg); font-size: var(--fs-sm); }
 
 /* The sections and the cards of the queries and the expressions (30a.10, 30a.11). */
 .ab-cards { display: flex; flex-direction: column; gap: var(--space-24); }
@@ -203,7 +202,7 @@
 /* Print: the draft on paper with no controls of the page. */
 @media print {
   .ab-actions__right, .ab-toolbar, .qarea__add, .ab-addrow, .ab-levels__add, .ab-escalation > .btn, .ab-pop { display: none; }
-  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "actions" "note" "toolbar" "main" "options"; }
+  .ab-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "toolbar" "main" "options"; }
 }
 /* The JSON view: the textarea has no outline (editor.css), so its box shows the focus ring (30a.20, 9.26). */
 .ab-json .jframe:focus-within { outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }

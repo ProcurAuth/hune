@@ -27,13 +27,14 @@ export function createWorkspace(S, hash) {
   const isNew = hash.view === "new";
   const uid = isNew ? null : hash.uid;
   const root = el("div", { class: "ws", dataset: { testid: "alert-workspace" } });
-  const nameNode = el("h1", { class: "page-name", id: uniqueId("ws-name") });
+  // The h1 of a saved alert is the first item of its title row (30a.8).
+  const nameNode = el("h1", { class: isNew ? "page-name" : "ws__name", id: uniqueId("ws-name") });
   const top = el("div", { class: "ws__top", dataset: { testid: "alert-title-row" } });
   const silHost = el("div", { class: "sil-host" });
   const chartPanel = el("section", { class: "panel ws-chart" });
   const tabsBox = el("div", { class: "ws-tabs" });
   const tabPanel = el("div", { class: "ws-tp" });
-  root.append(nameNode, top, chartPanel, tabsBox, tabPanel);
+  root.append(...(isNew ? [nameNode] : []), top, chartPanel, tabsBox, tabPanel);
   top.after(silHost);
   let alertAnswer = null;
   let builder = null;
@@ -59,9 +60,16 @@ export function createWorkspace(S, hash) {
     nameNode.textContent = title;
     const row = el("div", { class: "ws__title" });
     if (!isNew) {
+      nameNode.title = title;
       const words = seriesWords(it);
-      append(row, [stateWords(it), silencedMark(it), words ? el("span", { class: "ws__ser", text: words }) : null, ...readOnlyMarks(it).slice(0, 1)]);
+      append(row, [nameNode, stateWords(it), silencedMark(it), words ? el("span", { class: "ws__ser", text: words }) : null]);
       if (stateOf(it) === "error" && it.status.reason) row.append(el("span", { class: "ws__why", text: it.status.reason }));
+      if (ask === null && it.access && it.access.silence && it.status) {
+        const sil = button("Silence", { "aria-expanded": String(Boolean(silenceForm)), dataset: { testid: "alert-silence" } }, "bell-off", { size: "sm" });
+        sil.addEventListener("click", () => toggleSilence(sil));
+        row.append(sil);
+      }
+      append(row, [...readOnlyMarks(it).slice(0, 1), marksNode(S, it, wordIncident(it)), lineNode(lineFor(it), "ws__rec"), escalationNode(S, it)]);
     }
     const acts = el("div", { class: "ws__acts" });
     if (ask === "delete") {
@@ -74,27 +82,17 @@ export function createWorkspace(S, hash) {
         button("Discard and leave", { class: "btn btn--danger btn--sm", on: { click: () => { const go = leaveGo; ask = null; leaveGo = null; if (builder && builder.removeDraft) builder.removeDraft(); if (go) go(); } } }),
         button("Stay", { class: "btn btn--sm", on: { click: () => { ask = null; leaveGo = null; paintTop(); } } }));
     } else if (!isNew) {
-      if (it.access && it.access.silence && it.status) {
-        const sil = button("Silence", { "aria-expanded": String(Boolean(silenceForm)), dataset: { testid: "alert-silence" } }, "bell-off", { size: "sm" });
-        sil.addEventListener("click", () => toggleSilence(sil));
-        acts.append(sil);
-      }
       const ctl = controlButton(S, it, (answer) => {
         if (builder && builder.applyControl) builder.applyControl(answer);
         S.reload();
       }, "alert-control");
       if (ctl) acts.append(ctl);
       if (!it.read_only && it.access && it.access.write) acts.append(button("Delete", { class: "btn btn--sm", dataset: { testid: "alert-delete" }, on: { click: () => { ask = "delete"; paintTop(); top.querySelector("[data-testid='alert-delete-confirm']")?.focus(); } } }, "trash", { size: "sm" }));
-      const ro = readOnlyMarks(it);
-      if (ro.length) acts.append(ro[1]);
     }
     row.append(acts);
     top.append(row);
     // A new alert has no state: its title row shows only for the question of a leave (30a.15).
     top.hidden = isNew && ask === null;
-    if (!isNew) {
-      append(top, [lineNode(lineFor(it), "ws__rec"), escalationNode(S, it), marksNode(S, it, wordIncident(it))]);
-    }
   }
 
   // The question of Delete ends (Cancel, Escape): the focus goes back to Delete, which the repaint replaced.
@@ -173,13 +171,18 @@ export function createWorkspace(S, hash) {
       return;
     }
     const body = el("div", { class: "ws-chart__body" });
-    const key = el("div", { class: "legend-row", dataset: { testid: "alert-key" } });
+    const side = el("div", { class: "legend-row legend-col", dataset: { testid: "alert-key-side" } });
+    const key = el("div", { class: "legend-row legend-col legend-col--series", dataset: { testid: "alert-key" } });
+    const marks = el("div", { class: "legend-row legend-col legend-col--runs", dataset: { testid: "alert-key-runs" } });
     chart = createChart(S.set, {
       testid: "alert-chart",
       lane: true,
+      side,
+      under: key,
+      marks,
       load: async (signal) => {
         const range = S.range();
-        const points = Math.min(10000, Math.max(60, Math.round(body.clientWidth || 800)));
+        const points = Math.min(10000, Math.max(60, Math.round((chart && chart.host.clientWidth) || body.clientWidth || 800)));
         const [values, runs] = await Promise.all([
           A.alertValues(it.uid, { from_ms: range.from, to_ms: range.to, max_points: points, max_series: 5 }, signal),
           A.alertRuns(it.uid, { from_ms: range.from, to_ms: range.to, max_points: points }, signal),
@@ -189,34 +192,38 @@ export function createWorkspace(S, hash) {
         spec.runs = runs;
         const off = stateOf(it) === "disabled" ? "No run in the period: the alert is disabled." : it.status && !it.status.scheduled ? "No run in the period: the alert is not scheduled." : "No run in the period.";
         spec.laneText = { none: off, maxMs: S.session.alerting.max_evaluation_time_ms || 0 };
-        paintKey(key, it, spec, values, runs);
+        paintKey({ side, key, marks }, it, spec, values);
         return spec;
       },
     });
     chart.el.querySelector(".astrips").dataset.testid = "alert-strip";
-    body.append(chart.el, key);
+    body.append(chart.el);
     chartPanel.append(body);
   }
 
-  // The key under the chart (30a.8): the drawn series, "+<n> series", the levels, the marks of the runs and the states.
-  function paintKey(key, it, spec, values) {
+  // The key of the chart (30a.8): the levels and the states at the left, the series under the strips, the marks of the runs under the lane.
+  function paintKey({ side, key, marks }, it, spec, values) {
+    clear(side);
     clear(key);
+    clear(marks);
     const newest = new Map((values.series || []).map((s) => [s.key, (s.points || []).length ? s.points[s.points.length - 1][2] : null]));
     spec.series.forEach((s, i) => key.append(seriesKey(s.key, i, newest.get(s.key) || null)));
     const more = moreSeries(spec.more);
     if (more) key.append(el("span", { class: "chartCore__legendItem", tabIndex: 0, "data-tooltip": "Not drawn: the chart draws 5 series", text: more.text }));
+    const group = (title) => el("div", { class: "legend-col__group", role: "group", "aria-label": title }, el("p", { class: "legend-col__h", text: title }));
+    const levels = group("Levels");
     for (const step of it.steps || []) {
-      key.append(el("span", { class: "chartCore__legendItem" }, el("i", { class: `lg lg-limit lg-limit--${step.severity}` }), el("span", { text: levelWords([step], it.unit) })));
+      levels.append(el("span", { class: "chartCore__legendItem" }, el("i", { class: `lg lg-limit lg-limit--${step.severity}` }), el("span", { text: levelWords([step], it.unit) })));
     }
-    const max = S.session.alerting.max_evaluation_time_ms || 0;
-    key.append(el("span", { class: "chartCore__legendItem lg-runs" }, el("b"), el("span", { text: "runs (height: duration)" })),
-      el("span", { class: "chartCore__legendItem lg-runs" }, el("b", { class: "lg-run--inc" }), el("span", { text: "failed run" })),
-      el("span", { class: "chartCore__legendItem lg-runs", tabIndex: 0, "data-tooltip": `More than half of alerting.max_evaluation_time (${durationText(max)})` }, el("b", { class: "lg-run--slow" }), el("span", { text: "slow" })));
-    const states = el("span", { class: "legend-row__states" });
+    const states = group("States");
     for (const [kind, cls] of [["firing", "firing"], ["error", "error"], ["silenced", "silenced"], ["disabled", "off"], ["no_run", "none"]]) {
       states.append(el("span", { class: "chartCore__legendItem" }, el("i", { class: `lg lg--${cls}` }), el("span", { text: KIND_WORDS[kind] })));
     }
-    key.append(states);
+    side.append(...((it.steps || []).length ? [levels] : []), states);
+    const max = S.session.alerting.max_evaluation_time_ms || 0;
+    marks.append(el("span", { class: "chartCore__legendItem lg-runs" }, el("b"), el("span", { text: "runs (height: duration)" })),
+      el("span", { class: "chartCore__legendItem lg-runs" }, el("b", { class: "lg-run--inc" }), el("span", { text: "failed run" })),
+      el("span", { class: "chartCore__legendItem lg-runs", tabIndex: 0, "data-tooltip": `More than half of alerting.max_evaluation_time (${durationText(max)})` }, el("b", { class: "lg-run--slow" }), el("span", { text: "slow" })));
   }
 
   // --- the tabs (30a.9) ---------------------------------------------------------------------------------------------------------------------

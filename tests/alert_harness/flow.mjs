@@ -83,7 +83,7 @@ try {
 
   // 30a.3, 30a.8: the workspace, the selector, the way back.
   await load("alerts#alert=disk-free", "normal", 2500);
-  ok(await has("[data-testid='alert-workspace']") && (await text("[data-testid='header-switcher'] .selector__text")) === "Disk free under 15%", "#alert=<uid> opens the workspace, the selector names it");
+  ok(await has("[data-testid='alert-workspace']") && (await text("[data-testid='alert-title-row'] h1")) === "Disk free under 15%", "#alert=<uid> opens the workspace, the h1 of the title row names it");
   const spans = await ev(`JSON.parse(document.querySelector("[data-testid='alert-strip']").dataset.spans)`);
   ok(spans.some((s) => s.kind === "firing") && spans.some((s) => s.kind === "ok"), "the strip has its segments in data-spans");
   ok((await ev(`JSON.parse(document.querySelector("[data-testid='alert-runs']").dataset.runs).length`)) > 10, "the lane of the runs has its bars in data-runs");

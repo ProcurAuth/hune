@@ -123,6 +123,11 @@
    above and below, and the area takes what the bar and the list of errors leave (the panel editor fills the page in the same way). */
 .jeditor { display: flex; flex-direction: column; height: max(320px, calc(100dvh - var(--header-h) - 2 * var(--page-pad))); min-height: 0; }
 .jeditor > .jframe--tall { flex: 1 1 auto; height: auto; min-height: 160px; }
+/* The mode `grow` of the JSON area (json_area.js): the frame has the height of its text, --rows lines of one row, the padding and the border. The text
+   area does not scroll in the vertical direction: the page scrolls. The mark of the caret row is the place that the page brings into view. */
+.jframe.jframe--grow { height: calc(var(--rows, 1) * var(--json-row) + var(--space-16) + 2px); }
+.jframe--grow .jarea__input { overflow-y: hidden; }
+.jarea__caret-mark { position: absolute; top: calc(var(--space-8) + var(--r, 0) * var(--json-row)); left: 0; width: 1px; height: var(--json-row); scroll-margin-block: var(--space-64) var(--space-16); pointer-events: none; }
 .jeditor > .ebar, .jeditor > .errors { flex: none; }
 /* The JSON area has no ring and no change of border when it has the focus, as the editor of VS Code: the caret, the number of the active line and its band show the focus, and the marks of the gutter stay clear. */
 /* The gutter has no border, as in VS Code: the numbers are in the muted blue-grey of the editor, and the number of the line of the caret has the strong colour. */

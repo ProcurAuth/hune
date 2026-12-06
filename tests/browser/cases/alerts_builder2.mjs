@@ -316,13 +316,13 @@ export const cases = [
 
   {
     id: "B775",
-    name: "the volume alert: 'Read-only' with its tooltip, the lock, no Disable, Delete or Save, Silence stays, the facts 'disabled' with no file name; on the card, the lock, no badge, Disable dimmed, one Disabled segment over the period",
+    name: "the volume alert: 'Read-only' with its tooltip, no lock, no Disable, Delete or Save, Silence stays, the facts 'disabled' with no file name; on the card, the lock, no badge, Disable dimmed, one Disabled segment over the period",
     server: "alerts",
     async run(t) {
       const p = await openAlert(t, "nightly-export", { width: 1400, height: 1000 });
       await p.waitSel(`${p.tid("alert-title-row")} .ro-badge`);
       t.eq([await textOf(p, `${p.tid("alert-title-row")} .ro-badge`), await tipOf(p, `${p.tid("alert-title-row")} .ro-badge`)], ["Read-only", "File of the store main: Hune never writes it."], "Read-only with its tooltip");
-      t.eq(await p.attr(`${p.tid("alert-title-row")} .amark[aria-label^="Read-only file"]`, "data-tooltip"), "Read-only file reports/nightly-export.alert.json: change enabled in the file", "the lock");
+      t.eq(await p.exists(`${p.tid("alert-title-row")} .amark[aria-label^="Read-only file"]`), false, "no lock in the title row");
       t.eq([await p.exists(p.tid("alert-control")), await p.exists(p.tid("alert-delete")), await p.exists(p.tid("alert-save")), await p.exists(p.tid("alert-silence"))], [false, false, false, true], "no Disable, Delete or Save; Silence stays");
       await waitChart(p, "alert-chart");
       await p.waitFor(`!!document.querySelector('[data-testid="alert-strip"]').dataset.spans`, { what: "the strip" });

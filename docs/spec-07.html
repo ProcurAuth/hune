@@ -1046,7 +1046,7 @@ kubectl -n hune create secret generic hune-clickhouse \
 kubectl -n hune create secret generic hune-edge --from-file=jwks.json=/path/to/edge-jwks.json
 kubectl -n hune create secret generic hune-pdp \
   --from-file=token=/path/to/pdp_token --from-file=ca.crt=/path/to/pdp_ca.pem</code></pre></div>
-<p>The platform makes the database and the two roles of 5.25. Hune makes neither. The two roles go in the <code>spec</code> of the <code>Cluster</code> of the operator. Neither role is a superuser:</p>
+<p>The platform makes the database and the two roles of 5.25. Hune makes no role. It makes the database only for a superuser owner role (5.28). The two roles go in the <code>spec</code> of the <code>Cluster</code> of the operator. Neither role is a superuser:</p>
 <div class="code-wrap"><span class="label">yaml</span><pre data-copy tabindex="0" aria-label="Code example: yaml"><code>spec:
   managed:
     roles:
