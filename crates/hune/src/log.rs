@@ -371,6 +371,12 @@ impl Logger {
                     .field("wal_lsn", wal_lsn.as_str())
                     .emit();
             }
+            SchemaEvent::DatabaseCreated { database } => {
+                self.event(level, "store.schema.database_created")
+                    .field("block", block)
+                    .field("database", database.as_str())
+                    .emit();
+            }
             SchemaEvent::Created { to, min_reader, duration_ms } => {
                 self.event(level, "store.schema.created")
                     .field("block", block)

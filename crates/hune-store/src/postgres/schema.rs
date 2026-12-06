@@ -119,6 +119,12 @@ pub enum SchemaEvent {
         /// `pg_current_wal_lsn()` at the moment of the plan, before the first change.
         wal_lsn: String,
     },
+    /// The owner role made the database of the block, which did not exist (`store.schema.database_created`).
+    /// It comes before the plan.
+    DatabaseCreated {
+        /// The name of the database.
+        database: String,
+    },
     /// The run made the full schema in an empty database (`store.schema.created`).
     Created {
         /// The schema number that the run made.
@@ -1543,6 +1549,64 @@ fn millis(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The database that the owner role opens to make the database of the block (5.28, step 1).
+const MAINTENANCE_DATABASE: &str = "postgres";
+/// Tells if the owner session is a superuser.
+const CREATE_DB_SUPERUSER: &str = "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user";
+
+/// Makes the database `app.database` with a session of the owner role on the maintenance database. The statement is
+/// outside a transaction. A database that another process made at the same time (`42P04`) is not an error. Only a
+/// superuser owner role makes the database: any other owner role is refused with a message that names the key.
+async fn create_database(
+    app: &PgOptions,
+    owner: &PgOwnerOptions,
+    tls: &conn::Tls,
+    on_event: &mut (dyn FnMut(SchemaEvent) + Send),
+) -> Result<(), SchemaError> {
+    let mut maintenance = app.clone();
+    maintenance.database = MAINTENANCE_DATABASE.to_owned();
+    let direct = conn::connect_owner(&maintenance, owner, tls).await.map_err(|e| {
+        let mut err = connect_error(&e, &maintenance, owner);
+        if err.kind == SchemaErrorKind::Refused && err.key != KEY_TLS {
+            err = SchemaError {
+                kind: SchemaErrorKind::Refused,
+                key: KEY_DATABASE,
+                message: format!(
+                    "{KEY_DATABASE} = {}: the database does not exist, and the owner role {} cannot open the database {MAINTENANCE_DATABASE} to make it: {}",
+                    app.database,
+                    owner.user,
+                    describe(&e)
+                ),
+                sqlstate: err.sqlstate,
+            };
+        }
+        err
+    })?;
+    // `CREATEDB` is a power that the check of 5.25 refuses for the owner role, so only a superuser role makes the
+    // database. The refusal comes before any change.
+    let row = direct.client.query_one(CREATE_DB_SUPERUSER, &[]).await.map_err(|e| db_error(&e, Phase::Read, owner))?;
+    let superuser: bool = row.try_get(0).map_err(|e| internal("CREATE_DB_SUPERUSER", &e))?;
+    if !superuser {
+        return Err(SchemaError::refused(
+            KEY_OWNER,
+            format!(
+                "{KEY_OWNER} = {}: the database {} does not exist, and Hune makes a database only with a superuser owner role; make the database with the owner role as its owner (5.25)",
+                owner.user,
+                show_name(&app.database)
+            ),
+        ));
+    }
+    let sql = format!("CREATE DATABASE {} ENCODING 'UTF8' TEMPLATE template0", quote_ident(&app.database));
+    match direct.client.batch_execute(&sql).await {
+        Ok(()) => {
+            on_event(SchemaEvent::DatabaseCreated { database: app.database.clone() });
+            Ok(())
+        }
+        Err(e) if e.code().is_some_and(|c| c.code() == "42P04") => Ok(()),
+        Err(e) => Err(db_error(&e, Phase::Read, owner)),
+    }
+}
+
 /// Makes or upgrades the schema, with one attempt. It never retries: the caller tries again after a
 /// `Temporary` error. The sequence is the one of the start of `serve`, `import` and `copy-store`.
 pub async fn prepare_schema(
@@ -1563,7 +1627,15 @@ pub async fn prepare_schema_with(
 ) -> Result<(), SchemaError> {
     let tls = conn::build_tls(&app.sslmode).map_err(|e| SchemaError::refused(KEY_TLS, e.message))?;
     // Step 1: one direct session of the owner role.
-    let direct = conn::connect_owner(app, owner, &tls).await.map_err(|e| connect_error(&e, app, owner))?;
+    // A database that does not exist (3D000) is made by the owner role, then the session opens again (5.28, step 1).
+    let direct = match conn::connect_owner(app, owner, &tls).await {
+        Ok(direct) => direct,
+        Err(e) if e.code().is_some_and(|c| c.code() == "3D000") => {
+            create_database(app, owner, &tls, on_event).await?;
+            conn::connect_owner(app, owner, &tls).await.map_err(|e| connect_error(&e, app, owner))?
+        }
+        Err(e) => return Err(connect_error(&e, app, owner)),
+    };
     let c = &direct.client;
     let map = |phase: Phase| move |e: tokio_postgres::Error| db_error(&e, phase, owner);
     // Step 2 (S2): a primary that takes writes.

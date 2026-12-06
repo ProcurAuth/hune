@@ -562,11 +562,12 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     let events = events_of(&logger);
     assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.owner.user");
     assert_eq!(count(&events, "store.schema.waiting"), 0);
-    // No such database: SQLSTATE 3D000.
+    // No such database (SQLSTATE 3D000) and an owner role that is not a superuser: the owner role cannot make it.
     let (result, logger) = try_start(pg_config(&env, "vgw_no_such_database", Role::App, false)).await;
     let e = result.err().expect("no database").error;
-    assert!(e.starts_with("storage.postgres.database") && e.contains("3D000"), "{e}");
-    assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.database");
+    assert!(e.starts_with("storage.postgres.owner.user") && e.contains("does not exist"), "{e}");
+    assert!(e.contains("superuser owner role"), "{e}");
+    assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.owner.user");
     // A CA that did not sign the certificate.
     let mut bad_ca = pg_config(&env, &empty, Role::App, true);
     let wrong_ca = std::env::var("HUNE_PGW_WRONG_CA_FILE").expect("HUNE_PGW_WRONG_CA_FILE");

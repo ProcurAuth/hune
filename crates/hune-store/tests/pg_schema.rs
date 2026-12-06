@@ -269,6 +269,7 @@ fn kinds(events: &[SchemaEvent]) -> Vec<&'static str> {
             SchemaEvent::Created { .. } => "created",
             SchemaEvent::Migrated { .. } => "migrated",
             SchemaEvent::Current { .. } => "current",
+            SchemaEvent::DatabaseCreated { .. } => "database_created",
         })
         .collect()
 }
@@ -1061,6 +1062,74 @@ async fn a_superuser_is_accepted_as_owner_role_and_as_application_role() {
     admin.client.batch_execute(&format!("REVOKE \"{group}\" FROM \"{}\"", ctx.app)).await.unwrap();
     admin.client.batch_execute(&format!("DROP ROLE \"{group}\"")).await.unwrap();
     ctx.prepare(&ctx.db).await.unwrap();
+    drop(admin);
+    ctx.finish().await;
+}
+
+/// SP-89: a database that does not exist is made by the owner role when it is a superuser. The owner role owns the
+/// new database, the encoding is UTF8, the event comes before the plan, and a second run finds the database. An
+/// owner role that is not a superuser, also one with `CREATEDB`, is refused before any change (5.28, step 1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn a_missing_database_is_made_by_a_superuser_owner_role() {
+    let mut ctx = Ctx::new("mkdb").await;
+    let admin = ctx.admin("postgres").await;
+    let exists = |name: String| {
+        let admin = &admin;
+        async move {
+            let row =
+                admin.client.query_one("SELECT count(*) FROM pg_database WHERE datname = $1", &[&name]).await.unwrap();
+            row.get::<_, i64>(0) == 1
+        }
+    };
+    // Not a superuser, with or without CREATEDB: refused, and nothing is made.
+    let first = format!("hs{}_mkdb_first", std::process::id());
+    ctx.dbs.push(first.clone());
+    for attr in ["NOCREATEDB", "CREATEDB"] {
+        admin.client.batch_execute(&format!("ALTER ROLE \"{}\" {attr}", ctx.owner)).await.unwrap();
+        expect_refused(
+            ctx.prepare(&first).await,
+            "storage.postgres.owner.user",
+            &["superuser owner role", &first, "does not exist"],
+        );
+        assert!(!exists(first.clone()).await, "a refused run makes no database ({attr})");
+    }
+    // A superuser: the database, then the plan and the schema.
+    admin.client.batch_execute(&format!("ALTER ROLE \"{}\" NOCREATEDB SUPERUSER", ctx.owner)).await.unwrap();
+    let events = ctx.prepare(&first).await.expect("the owner role makes the database");
+    let names: Vec<&str> = events
+        .iter()
+        .map(|e| match e {
+            SchemaEvent::DatabaseCreated { .. } => "database_created",
+            SchemaEvent::Plan { .. } => "plan",
+            SchemaEvent::Created { .. } => "created",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(names, ["database_created", "plan", "created"], "{events:?}");
+    assert!(matches!(&events[0], SchemaEvent::DatabaseCreated { database } if *database == first), "{events:?}");
+    let row = admin
+        .client
+        .query_one(
+            "SELECT pg_get_userbyid(datdba), pg_encoding_to_char(encoding) FROM pg_database WHERE datname = $1",
+            &[&first],
+        )
+        .await
+        .unwrap();
+    assert_eq!((row.get::<_, String>(0), row.get::<_, String>(1)), (ctx.owner.clone(), "UTF8".to_owned()));
+    // The second run finds the database: no database event.
+    let again = ctx.prepare(&first).await.expect("the second run");
+    assert!(again.iter().all(|e| !matches!(e, SchemaEvent::DatabaseCreated { .. })), "{again:?}");
+    // The application role works on the new database.
+    let app = ctx.as_app(&first).await;
+    app.client.query_one("SELECT count(*) FROM public.hune_dashboards", &[]).await.expect("the application role reads");
+    drop(app);
+    // A name that needs quotes.
+    let odd = format!("hs{}_mkdb \"odd\"", std::process::id());
+    ctx.dbs.push(odd.clone());
+    let events = ctx.prepare(&odd).await.expect("a quoted name");
+    assert!(matches!(&events[0], SchemaEvent::DatabaseCreated { database } if *database == odd), "{events:?}");
+    assert!(exists(odd).await);
     drop(admin);
     ctx.finish().await;
 }

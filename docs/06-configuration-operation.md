@@ -1851,6 +1851,7 @@ the fields of this table.
 | `store.lock_unsupported` | warn | The file system of the volume has no `flock`, and the writer continues (section 5). | `path`, `errno` |
 | `store.query_failed` | warn | PostgreSQL gives a SQLSTATE that section 5 does not map. | `request_id`, `op`, `sqlstate` |
 | `store.schema.plan` | info | In the transaction of the schema work, after the checks and before the first change (14.12). A run that a check refuses, and a wait for the lock, write no plan. | `from` (the schema number that the work read under the lock, 0 when none), `to` (the number of the binary), `min_reader`, `steps` (the schema numbers of the steps to apply, separated by commas, and empty when none), `wal_lsn` (the result of `pg_current_wal_lsn()` at this moment) |
+| `store.schema.database_created` | info | The schema work made the database, which did not exist (5.28, step 1). One line, before the plan. | `block`, `database` |
 | `store.schema.created` | info | The schema work made the full schema in an empty database. One line, after the commit. | `from` (0), `to`, `min_reader`, `duration_ms` |
 | `store.schema.migrated` | info | The schema work applied one step. One line for each step, after the commit. | `from` (the number before the step; the first line has the locked number), `to`, `step`, `duration_ms` |
 | `store.schema.current` | info | The schema work changed nothing: the schema has the number of the binary, or a higher number inside the window. | `from` (the number in the database), `to` (the same number), `min_reader`, `binary` (the number of the binary), `duration_ms` |
@@ -2073,13 +2074,18 @@ is a failed check of the certificate or of its name. They are errors of the conf
 #### The schema work
 
 The schema work makes and upgrades the schema of the PostgreSQL store (5.28). It is part of the binary: no command, no
-Job and no init container does it. The platform makes the database and the two roles. The owner role owns the database.
-Hune never makes a role or a database. The work runs one attempt at a time:
+Job and no init container does it. The platform makes the two roles and the database. The owner role owns the database.
+
+Hune never makes a role. It makes the database only when the database does not exist and the owner role is a superuser.
+
+The work runs one attempt at a time:
 
 1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`.
    The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. With
    `verify-full`, the connection requires channel binding (5.23, item 6). Refuse a standby, a read only session and an
    encoding other than `UTF8`.
+   - The database can be absent (`3D000`). A superuser owner role then makes it from the database `postgres`.
+   - Hune writes `store.schema.database_created`. Any other owner role is refused.
 2. Begin a transaction at the level `READ COMMITTED`. Set `lock_timeout` to `storage.postgres.schema_lock_timeout`. Take
    the advisory lock `pg_advisory_xact_lock` as the first query. Hune waits for the lock. It never tries and leaves.
 3. Check that the owner role has none of the powers of 5.25, item 1, and that it owns the database. The check of the

@@ -3780,7 +3780,7 @@ Step 4 makes the twelve tables of the alert module and their indexes. 26.3 gives
 
 ### 5.25 PostgreSQL: roles and rights
 
-The platform makes the database and the two roles. Hune never makes a role or a database. Each role has its own block in the configuration file (13.18):
+The platform makes the two roles. Hune never makes a role. The platform also makes the database. When the database does not exist, Hune makes it for a superuser owner role (5.28, step 1). Each role has its own block in the configuration file (13.18):
 
 | Role | Configuration | Used for | Rights |
 |---|---|---|---|
@@ -3988,6 +3988,12 @@ The schema work is one attempt. It never tries again by itself (the caller does,
    - `client_connection_check_interval = 1000`, `tcp_keepalives_idle = 10`, `tcp_keepalives_interval = 5`, `tcp_keepalives_count = 3` and `tcp_user_timeout = 10000`. With these values, the server ends the session of a dead client within seconds, also during a lock wait.
    - On PostgreSQL 17 and later: `transaction_timeout = 0`. A value on the role never stops the schema work.
    - The session itself requires channel binding when `sslmode` is `verify-full`. A server that does not use it is refused (5.23, item 6).
+   - The open can fail with SQLSTATE `3D000`: the database does not exist. Then do these actions in this order:
+     - Open one session as the owner role on the database `postgres`, with the same host, port and TLS settings.
+     - When the owner role is not a superuser, refuse. `CREATEDB` is a power of 5.25, item 1, so it does not help. The message names `storage.postgres.owner.user`.
+     - Send `CREATE DATABASE` with the name of `storage.postgres.database`, `ENCODING 'UTF8'` and `TEMPLATE template0`. The statement is outside a transaction. The owner role owns the new database.
+     - Write `store.schema.database_created`. Open the first session again. A database that another process made at the same time (`42P04`) is not an error.
+   - No key controls this action. A superuser owner role makes the database when it does not exist.
 2. Check that the session is on the primary: `pg_is_in_recovery()` is false and `transaction_read_only` is off. If not, refuse. The message names `storage.postgres.owner.host` and says that the owner connection MUST reach the primary.
 3. Send P1. When the encoding is not `UTF8`, refuse. The message names `storage.postgres.database`.
 4. Send `BEGIN ISOLATION LEVEL READ COMMITTED` and `SET LOCAL lock_timeout` with the value of `storage.postgres.schema_lock_timeout`. Then do these actions in this order:
@@ -4044,7 +4050,8 @@ When the schema work refuses, the message names the key, the value and the reaso
 | Cause | Key that the message names | Class |
 |---|---|---|
 | The login of the owner role fails (class `28`), or the owner role has no `CONNECT` on the database (`42501`) | `storage.postgres.owner.user` | Refusal |
-| The database does not exist (`3D000`) | `storage.postgres.database` | Refusal |
+| The database does not exist (`3D000`), and the owner role cannot open the database `postgres` | `storage.postgres.database` | Refusal |
+| The database does not exist (`3D000`), and the owner role is not a superuser | `storage.postgres.owner.user` | Refusal |
 | The check of the certificate fails | `storage.postgres.tls.ca_file` | Refusal |
 | A connection that fails for another cause | `storage.postgres.owner.host` | Temporary |
 | A connection to a standby, or a read-only session (step 2) | `storage.postgres.owner.host` | Refusal |
@@ -4108,6 +4115,7 @@ Events (14.7):
 | Event | Level | Fields | When |
 |---|---|---|---|
 | `store.schema.plan` | info | `from`, `to`, `min_reader`, `steps`, `wal_lsn` | In the transaction, after the checks and before the first change (step 6) |
+| `store.schema.database_created` | info | `block`, `database` | After `CREATE DATABASE`, before the first session opens again (step 1) |
 | `store.schema.created` | info | `from` (0), `to`, `min_reader`, `duration_ms` | After the commit of row 1 |
 | `store.schema.migrated` | info | `from`, `to`, `step`, `duration_ms` | After the commit, for each step of row 2. `from` of the first line is the locked N. |
 | `store.schema.current` | info | `from` (N), `to` (N), `min_reader`, `binary` (M), `duration_ms` | After the commit of row 3 or row 4 |
@@ -4387,6 +4395,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-86 | `p17_a_server_without_channel_binding_refuses_the_owner_session_and_lets_the_pool_open`: the `hostssl` method `password`, then `trust` | The owner session is refused with the key `storage.postgres.owner.host`, no SQLSTATE and no secret in the message. The pool opens and `check_schema` works. |
 | SP-87 | `a_superuser_is_accepted_as_owner_role_and_as_application_role`: a superuser owner role, a superuser application role, and a superuser with the other attributes | The schema work passes each time. A role that is a member of a superuser role is still refused, and the owner role stays different from the application role. |
 | SP-88 | `one_role_for_both_does_the_schema_work_and_serves`: the owner role is the application role | The schema work passes two times. No other grantee has a right on a table. `serve` opens when the options name one role for both, and it refuses a role that owns the tables when they do not. A role that is a member of the shared role is refused. |
+| SP-89 | `a_missing_database_is_made_by_a_superuser_owner_role`: the database does not exist | An owner role that is not a superuser, also one with `CREATEDB`, is refused with the key `storage.postgres.owner.user`, and no database exists. A superuser owner role makes the database: the owner role owns it, the encoding is `UTF8`, the events are `database_created`, `plan` and `created`, and the application role reads it. A second run writes no `database_created`. A name with a double quote works. |
 
 The unit tests of the crate `hune-store` check the lints and the DML fixtures: `the_schema_files_pass_the_transactional_lint`, `the_steps_from_4_pass_the_expand_only_lint`, `the_transactional_lint_refuses_each_forbidden_statement`, `the_expand_only_lint_refuses_the_rest` and `the_expand_only_lint_refuses_each_hole`, `the_expand_only_lint_refuses_the_forms_of_a_new_table_that_copy_or_change_the_kind` and `the_expand_only_lint_checks_the_type_and_the_options_of_a_new_column` (each with negative cases), `channel_binding_is_required_for_the_owner_session_with_tls_only`, `the_fixture_of_schema_3_is_the_set_of_statements_of_the_binary` and `the_fixture_of_schema_2_has_the_statements_of_the_old_binary`. The tests of `serve` on PostgreSQL are in `crates/hune/src/server/tests/pg_serve.rs` (`tests/ci/pgwire.sh`). They check the events `store.schema.*`, the wait, the refusals and the exit codes of 5.28 and 14.12.
 

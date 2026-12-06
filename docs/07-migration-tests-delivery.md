@@ -4135,7 +4135,7 @@ kubectl -n hune create secret generic hune-pdp \
   --from-file=token=/path/to/pdp_token --from-file=ca.crt=/path/to/pdp_ca.pem
 ```
 
-The platform makes the database and the two roles of 5.25. Hune makes neither. The two roles go in the `spec` of the
+The platform makes the database and the two roles of 5.25. Hune makes no role. It makes the database only for a superuser owner role (5.28). The two roles go in the `spec` of the
 `Cluster` of the operator. Neither role is a superuser:
 
 ```yaml

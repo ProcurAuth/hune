@@ -1831,7 +1831,7 @@ each check of 8.12, with the database `analytics`.
 
 ### 12.13 The PostgreSQL account
 
-- The platform makes the database and the two roles. Hune never makes a role or a database (5.25).
+- The platform makes the two roles. Hune never makes a role. It makes the database only for a superuser owner role (5.25, 5.28).
 - The pool of every process uses the application role. It has `CONNECT` on the database and only `SELECT`, `INSERT`,
   `UPDATE` and `DELETE` on the tables of Hune. It reads `hune_schema` only. This role cannot change the schema.
 - The schema work at start uses the owner role (5.28). It connects directly to the primary, with the block
