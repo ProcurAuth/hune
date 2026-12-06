@@ -107,7 +107,6 @@ async fn pg_probe_a_hardened_role_has_no_advice() {
 #[ignore = "needs a PostgreSQL container: run tests/ci/pg-probe.sh"]
 async fn pg_probe_each_forbidden_attribute_fails_r1() {
     for (role, attribute) in [
-        ("probe_super", "SUPERUSER"),
         ("probe_createrole", "CREATEROLE"),
         ("probe_createdb", "CREATEDB"),
         ("probe_replication", "REPLICATION"),
@@ -116,6 +115,17 @@ async fn pg_probe_each_forbidden_attribute_fails_r1() {
         let report = probe_of(role, "probe_db").await;
         expect_fail(&report, Check::R1, attribute);
     }
+}
+
+#[tokio::test]
+#[ignore = "needs a PostgreSQL container: run tests/ci/pg-probe.sh"]
+async fn pg_probe_a_superuser_is_up_with_the_advice_a5_only() {
+    let report = probe_of("probe_super", "probe_db").await;
+    assert_eq!(report.failure, None, "a superuser passes R1 and skips R2 to R9");
+    assert_eq!(names(&report), ["A5"]);
+    assert_eq!(report.advice[0].names, ["superuser"]);
+    let probe = finish(SourceState::Unknown, &Outcome::Checked(report));
+    assert_eq!(probe.state, SourceState::Up);
 }
 
 #[tokio::test]

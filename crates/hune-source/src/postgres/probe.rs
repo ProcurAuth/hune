@@ -243,7 +243,8 @@ pub(crate) struct RoleAttributes {
     pub bypassrls: bool,
 }
 
-/// R1: the attributes of the role. It needs one row with five `false`.
+/// R1: the attributes of the role. It needs one row. A superuser passes: it has every right, so the other four
+/// attributes and the checks R2 to R9 have no meaning for it (8a.12). Another role needs five `false`.
 pub(crate) fn check_r1(rows: &[RoleAttributes]) -> Result<(), Failure> {
     let [row] = rows else {
         return Err(Failure::text(
@@ -251,6 +252,9 @@ pub(crate) fn check_r1(rows: &[RoleAttributes]) -> Result<(), Failure> {
             format!("pg_roles gave {} rows for the current role, and one row is necessary.", rows.len()),
         ));
     };
+    if row.superuser {
+        return Ok(());
+    }
     let attributes: Vec<&str> = [
         (row.superuser, "SUPERUSER"),
         (row.createrole, "CREATEROLE"),
@@ -299,6 +303,8 @@ pub(crate) enum AdviceCheck {
     A3,
     /// `temp_file_limit` is `-1`.
     A4,
+    /// The role is a superuser.
+    A5,
 }
 
 impl AdviceCheck {
@@ -309,6 +315,7 @@ impl AdviceCheck {
             AdviceCheck::A2 => "A2",
             AdviceCheck::A3 => "A3",
             AdviceCheck::A4 => "A4",
+            AdviceCheck::A5 => "A5",
         }
     }
 
@@ -324,6 +331,9 @@ impl AdviceCheck {
             AdviceCheck::A3 => "The role can call a function that the grammar refuses. Revoke EXECUTE from PUBLIC.",
             AdviceCheck::A4 => {
                 "temp_file_limit is -1: a query can fill the disk with temporary files. Set temp_file_limit for the role."
+            }
+            AdviceCheck::A5 => {
+                "The role is a superuser. A flaw in a query of Hune gives each right on the server. Use a role with SELECT grants only."
             }
         }
     }
@@ -367,6 +377,11 @@ pub(crate) fn advice_a3(functions: &[String]) -> Option<Advice> {
 /// A4: `temp_file_limit` has the value `-1`.
 pub(crate) fn advice_a4(value: &str) -> Option<Advice> {
     (value.trim() == "-1").then(|| Advice { check: AdviceCheck::A4, names: vec!["temp_file_limit=-1".to_owned()] })
+}
+
+/// A5: the role is a superuser. The probe skips R2 to R9 for it (8a.12) and gives this advice only.
+pub(crate) fn advice_a5(superuser: bool) -> Option<Advice> {
+    superuser.then(|| Advice { check: AdviceCheck::A5, names: vec!["superuser".to_owned()] })
 }
 
 /// Gives the advice of `current` that is new or has other names than in `previous`. The caller
@@ -522,6 +537,10 @@ pub(crate) async fn run_checks<C: GenericClient + Sync>(
     if let Err(f) = check_r1(&attributes) {
         return Ok(report(f));
     }
+    // A superuser passes R1 and has every right: R2 to R9 and the advice A1 to A4 would fail for it by design.
+    if attributes.first().is_some_and(|a| a.superuser) {
+        return Ok(Report { version_num, failure: None, advice: advice_a5(true).into_iter().collect() });
+    }
 
     if let Err(f) = check_names(Check::R2, &names(client, sql::R2, &[]).await?) {
         return Ok(report(f));
@@ -664,7 +683,6 @@ mod tests {
     #[test]
     fn r1_fails_for_each_attribute() {
         let cases = [
-            (RoleAttributes { superuser: true, ..plain() }, "SUPERUSER"),
             (RoleAttributes { createrole: true, ..plain() }, "CREATEROLE"),
             (RoleAttributes { createdb: true, ..plain() }, "CREATEDB"),
             (RoleAttributes { replication: true, ..plain() }, "REPLICATION"),
@@ -675,8 +693,23 @@ mod tests {
             assert_eq!(f.check, Check::R1);
             assert!(f.detail.starts_with("R1: ") && f.detail.contains(name), "{}", f.detail);
         }
-        let f = check_r1(&[RoleAttributes { superuser: true, createdb: true, ..plain() }]).unwrap_err();
-        assert!(f.detail.contains("SUPERUSER, CREATEDB"), "{}", f.detail);
+        let f = check_r1(&[RoleAttributes { createdb: true, bypassrls: true, ..plain() }]).unwrap_err();
+        assert!(f.detail.contains("CREATEDB, BYPASSRLS"), "{}", f.detail);
+    }
+
+    #[test]
+    fn r1_passes_for_a_superuser_with_any_other_attribute() {
+        let all =
+            RoleAttributes { superuser: true, createrole: true, createdb: true, replication: true, bypassrls: true };
+        assert_eq!(check_r1(&[RoleAttributes { superuser: true, ..plain() }]), Ok(()));
+        assert_eq!(check_r1(&[all]), Ok(()));
+    }
+
+    #[test]
+    fn a5_is_the_advice_of_a_superuser_only() {
+        assert_eq!(advice_a5(false), None);
+        let a = advice_a5(true).expect("advice");
+        assert_eq!((a.check(), a.names.as_slice()), ("A5", &["superuser".to_owned()][..]));
     }
 
     #[test]

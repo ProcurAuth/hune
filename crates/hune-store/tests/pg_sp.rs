@@ -625,7 +625,7 @@ async fn sp_16_byte_order() {
     ex.end().await.unwrap();
 }
 
-/// SP-17: `serve` with the owner role, a member of it, a `NOINHERIT` member, a superuser: refused.
+/// SP-17: `serve` with the owner role, a member of it, a `NOINHERIT` member: refused. A superuser starts.
 /// With the application role: it starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
@@ -650,14 +650,14 @@ async fn sp_17_roles() {
     results.push(("owner", opts_of(&cfg.owner_user, &cfg.owner_password)));
     results.push(("member", opts_of(&member, "memberpw")));
     results.push(("noinherit member", opts_of(&noinherit, "memberpw")));
-    results.push(("superuser", opts_of(&cfg.admin_user, &cfg.admin_password)));
     for (what, o) in results {
         let e = PgStore::open(o).await.expect_err(what);
         assert_eq!(e.kind, PgOpenErrorKind::RoleRefused, "SP-17 {what}: {e}");
-        assert!(e.message.contains("is a superuser or owns the Hune tables"), "{e}");
+        assert!(e.message.contains("owns the Hune tables"), "{e}");
         assert!(e.message.contains("(5.25, 12.13)"), "{e}");
     }
     PgStore::open(cfg.app_options(&db, 100)).await.expect("SP-17: the application role starts");
+    PgStore::open(opts_of(&cfg.admin_user, &cfg.admin_password)).await.expect("SP-17: a superuser starts");
     // The other commands do not check the role: the owner role opens without `check_role`.
     let mut o = opts_of(&cfg.owner_user, &cfg.owner_password);
     o.check_role = false;

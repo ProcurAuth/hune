@@ -1,6 +1,6 @@
 # Part 9: Alerting
 
-Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.6 (21.2).
+Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.7 (21.2).
 
 Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
@@ -46,7 +46,7 @@ The module is not any of these things:
 
 ### 21.2 Status
 
-This part is the specification of the alert module of Hune 0.9.6. `implementation-status.md` gives the state of the code.
+This part is the specification of the alert module of Hune 0.9.7. `implementation-status.md` gives the state of the code.
 
 1. Rule 1.7 says that a feature needs a written requirement. This part is that requirement. The measure of 1.3 shows no use of alert rules (0 rules), so the requirement is a decision of the owner.
 2. Item 2 of 1.7 asks for rule lines in section 2 and numbered paragraphs. 21.5 gives the lines D90 to D99 and D170 to D179. Sections 21 to 33 and section 30a give the paragraphs.

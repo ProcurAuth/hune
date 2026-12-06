@@ -4,6 +4,19 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.7 - 2026-12-06
+
+This release accepts a superuser role for the PostgreSQL store, for the state database of the alerts and for a PostgreSQL source. No key changes.
+
+### Changed
+
+- The owner role and the application role of the PostgreSQL store can be a superuser. A superuser has every right, so no check of a power applies to it. The two roles stay two roles. A role that is not a superuser keeps each check, also when it is a member of a superuser role. The refusal of `serve` for a role that owns a Hune table stays (5.25, 5.29).
+- A PostgreSQL source can use a superuser role. The probe passes R1 and skips R2 to R9. It gives the new advice A5 one time for each change, and the state stays `up` (8a.12, 8a.13).
+
+### Security
+
+- A superuser role is a known risk. A flaw in a query of Hune, or the password of the role, then gives each right on the PostgreSQL server. Use a role with the four rights of 5.25, or with `SELECT` grants only, where it is possible.
+
 ## 0.9.6 - 2026-12-05
 
 This release adds the action `dashboard.view_query`. It gives the right to see the SQL text of a dashboard. Older policies need an update to give this right to readers.

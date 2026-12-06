@@ -960,18 +960,11 @@ async fn no_application_role_is_refused() {
     ctx.finish().await;
 }
 
-/// The owner role is a superuser or has BYPASSRLS: refused. A wrong password is refused with the key of the user.
+/// The owner role has BYPASSRLS: refused. A wrong password is refused with the key of the user.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
-async fn owner_superuser_bypassrls_and_wrong_password_are_refused() {
+async fn owner_bypassrls_and_wrong_password_are_refused() {
     let ctx = Ctx::new("super").await;
-    let mut owner = ctx.owner_options();
-    owner.user = ctx.cfg.admin_user.clone();
-    owner.password = Some(ctx.cfg.admin_password.clone());
-    let e =
-        prepare_schema_with(&ctx.app_options(&ctx.db), &owner, &SchemaPlan::current(), &mut |_| {}).await.unwrap_err();
-    assert_eq!((e.kind, e.key), (SchemaErrorKind::Refused, "storage.postgres.owner.user"), "{e}");
-    assert!(e.message.contains("superuser"), "{e}");
     ctx.admin("postgres").await.client.batch_execute(&format!("ALTER ROLE \"{}\" BYPASSRLS", ctx.owner)).await.unwrap();
     expect_refused(ctx.prepare(&ctx.db).await, "storage.postgres.owner.user", &["BYPASSRLS"]);
     ctx.admin("postgres")
@@ -987,6 +980,50 @@ async fn owner_superuser_bypassrls_and_wrong_password_are_refused() {
     assert_eq!((e.kind, e.key), (SchemaErrorKind::Refused, "storage.postgres.owner.user"), "{e}");
     assert!(!e.message.contains("not the password"), "{e}");
     ctx.prepare(&ctx.db).await.unwrap();
+    ctx.finish().await;
+}
+
+/// A superuser is accepted as the owner role, as the application role and as both (5.25, item 1). The two roles stay
+/// two roles. A superuser has every power, so no check of a power applies to it. A role that is not a superuser and
+/// is a member of a superuser role is still refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn a_superuser_is_accepted_as_owner_role_and_as_application_role() {
+    let ctx = Ctx::new("susp").await;
+    let alter = |role: &str, what: &str| format!("ALTER ROLE \"{role}\" {what}");
+    let admin = ctx.admin("postgres").await;
+    // The owner role is a superuser.
+    admin.client.batch_execute(&alter(&ctx.owner, "SUPERUSER")).await.unwrap();
+    ctx.prepare(&ctx.db).await.expect("a superuser owner role");
+    // The application role is a superuser too.
+    admin.client.batch_execute(&alter(&ctx.app, "SUPERUSER")).await.unwrap();
+    ctx.prepare(&ctx.db).await.expect("two superusers");
+    // Only the application role is a superuser, with the other power attributes of the bootstrap role.
+    admin.client.batch_execute(&alter(&ctx.owner, "NOSUPERUSER")).await.unwrap();
+    admin.client.batch_execute(&alter(&ctx.app, "CREATEROLE CREATEDB REPLICATION BYPASSRLS")).await.unwrap();
+    ctx.prepare(&ctx.db).await.expect("a superuser application role with each attribute");
+    // The two roles stay two roles.
+    let mut same = ctx.owner_options();
+    same.user = ctx.app.clone();
+    same.password = Some(PW.to_owned());
+    let e =
+        prepare_schema_with(&ctx.app_options(&ctx.db), &same, &SchemaPlan::current(), &mut |_| {}).await.unwrap_err();
+    assert_eq!((e.kind, e.key), (SchemaErrorKind::Refused, "storage.postgres.owner.user"), "{e}");
+    // A role without SUPERUSER that is a member of a superuser role keeps the refusal.
+    admin
+        .client
+        .batch_execute(&alter(&ctx.app, "NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS"))
+        .await
+        .unwrap();
+    let group = format!("hs{}_susp_g", std::process::id());
+    admin.client.batch_execute(&format!("DROP ROLE IF EXISTS \"{group}\"")).await.unwrap();
+    admin.client.batch_execute(&format!("CREATE ROLE \"{group}\" NOLOGIN SUPERUSER")).await.unwrap();
+    admin.client.batch_execute(&format!("GRANT \"{group}\" TO \"{}\"", ctx.app)).await.unwrap();
+    expect_refused(ctx.prepare(&ctx.db).await, "storage.postgres.user", &[&group, "SUPERUSER"]);
+    admin.client.batch_execute(&format!("REVOKE \"{group}\" FROM \"{}\"", ctx.app)).await.unwrap();
+    admin.client.batch_execute(&format!("DROP ROLE \"{group}\"")).await.unwrap();
+    ctx.prepare(&ctx.db).await.unwrap();
+    drop(admin);
     ctx.finish().await;
 }
 

@@ -510,20 +510,24 @@ impl PgStore {
         window_verdict(found, reader, m)
     }
 
-    /// Step 6 of 5.29: the role is not a superuser and owns no Hune table (D76, P30).
+    /// Step 6 of 5.29: a superuser passes with no other check, because it has every right. Another role owns no Hune
+    /// table, has no power and has no right that is not a role attribute (D76, P30).
     async fn check_role_rights(&self, obj: &Object) -> Result<(), PgOpenError> {
         let o = &self.inner.opts;
         let row = cl_opt(obj, sql::P30, &[]).await.map_err(start_failure)?;
         let (superuser, owner) = match row {
-            Some(r) => (r.try_get::<_, bool>(0).unwrap_or(true), r.try_get::<_, bool>(1).unwrap_or(true)),
-            None => (true, true),
+            Some(r) => (r.try_get::<_, bool>(0).unwrap_or(false), r.try_get::<_, bool>(1).unwrap_or(true)),
+            None => (false, true),
         };
-        if superuser || owner {
+        if superuser {
+            return Ok(());
+        }
+        if owner {
             return Err(PgOpenError {
                 kind: PgOpenErrorKind::RoleRefused,
                 message: format!(
-                    "storage.postgres: the role {} is a superuser or owns the Hune tables; serve needs a role \
-                     with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)",
+                    "storage.postgres: the role {} owns the Hune tables; serve needs a role with only SELECT, INSERT, \
+                     UPDATE and DELETE (5.25, 12.13)",
                     o.user
                 ),
             });

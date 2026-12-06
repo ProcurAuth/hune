@@ -338,7 +338,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.9.6",
+  "version": "0.9.7",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -4724,7 +4724,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.6
+User-Agent: hune/0.9.7
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4765,7 +4765,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.6
+User-Agent: hune/0.9.7
 ```
 
 | Parameter | Value | Reason |
@@ -5477,7 +5477,7 @@ The checks R3 to R8 look at the login role and at each role that it is a member 
 | Check | Statement | It passes when |
 |---|---|---|
 | R0 | `SELECT current_setting('server_version_num')::int, current_setting('default_transaction_read_only'), current_setting('standard_conforming_strings'), current_setting('client_encoding'), current_setting('TimeZone'), current_setting('search_path')` | The values are an integer, `on`, `on`, `UTF8`, `UTC`, and the key `search_path` with the blanks removed. |
-| R1 | `SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = current_user` | One row with five `false`. |
+| R1 | `SELECT rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = current_user` | One row. The first value is `true` (a superuser), or the five values are `false`. A superuser has every right, so R2 to R9 and the advice A1 to A4 do not run for it. |
 | R2 | `SELECT r.rolname FROM pg_roles r WHERE r.rolname <> current_user AND pg_has_role(current_user, r.oid, 'MEMBER') AND (r.rolname LIKE 'pg\_%' OR r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls) LIMIT 5` | No row. |
 | R3 | `SELECT n.nspname FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp\_%' AND EXISTS (SELECT 1 FROM pg_roles m WHERE pg_has_role(current_user, m.oid, 'MEMBER') AND has_schema_privilege(m.oid, n.oid, 'CREATE')) LIMIT 5`, and `SELECT 'database' WHERE EXISTS (SELECT 1 FROM pg_roles m WHERE pg_has_role(current_user, m.oid, 'MEMBER') AND has_database_privilege(m.oid, current_database(), 'CREATE'))` | No row from both. |
 | R4 | `SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%' AND EXISTS (SELECT 1 FROM pg_roles m WHERE pg_has_role(current_user, m.oid, 'MEMBER') AND (has_table_privilege(m.oid, c.oid, 'INSERT') OR has_table_privilege(m.oid, c.oid, 'UPDATE') OR has_table_privilege(m.oid, c.oid, 'DELETE') OR has_table_privilege(m.oid, c.oid, 'TRUNCATE') OR has_table_privilege(m.oid, c.oid, 'REFERENCES') OR has_table_privilege(m.oid, c.oid, 'TRIGGER'))) LIMIT 5` | No row. |
@@ -5495,6 +5495,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 | A2 | `SELECT 'temp' WHERE has_database_privilege(current_user, current_database(), 'TEMPORARY')` | The role can make temporary tables, if a session is read-write. |
 | A3 | `SELECT p.oid::regprocedure::text FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND (p.proname IN ('pg_sleep', 'pg_sleep_for', 'pg_sleep_until', 'pg_notify') OR p.proname LIKE 'pg\_advisory\_%' OR p.proname LIKE 'pg\_try\_advisory\_%' OR p.proname LIKE 'query\_to\_xml%' OR p.proname LIKE 'cursor\_to\_xml%') AND has_function_privilege(current_user, p.oid, 'EXECUTE') LIMIT 5` | The role can call a function that the grammar refuses. Revoke `EXECUTE` from `PUBLIC`. |
 | A4 | `SELECT current_setting('temp_file_limit')` | The value is `-1`: a query can fill the disk with temporary files. Set `temp_file_limit` for the role. |
+| A5 | The value `rolsuper` of R1 | The role is a superuser. A flaw in a query of Hune gives each right on the server. Use a role with `SELECT` grants only. A5 is the only advice for a superuser. |
 
 | State | When |
 |---|---|
@@ -5514,8 +5515,8 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 The role of the source is the real security boundary of this kind. This paragraph is the only contract of the role, and 12.19 refers to it. The role MUST have:
 
-- a dedicated login role, which is not the role of the store (13.14, C20) and not a superuser;
-- none of the attributes `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION` and `BYPASSRLS` (R1);
+- a dedicated login role, which is not the role of the store (13.14, C20);
+- none of the attributes `CREATEROLE`, `CREATEDB`, `REPLICATION` and `BYPASSRLS` (R1), unless the role is a superuser. A superuser passes R1 and skips R2 to R9. The probe then gives the advice A5. This is a known risk: only the grammar and the read-only session then keep a query from a write;
 - no membership, direct or indirect, in a role whose name starts with `pg_`, and none in a role with one of these attributes (R2). This excludes `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend` and the other predefined roles. A membership in a plain role is possible. The checks R3 to R8 then apply to this role too, with or without `INHERIT`;
 - no `CREATE` privilege on the database or on a schema (R3);
 - no `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES` or `TRIGGER` privilege on a table, a view or a foreign table (R4);
@@ -5595,7 +5596,7 @@ The table gives each hazard, what the client does, and what closes it on the ser
 | SQL text in a string (`ts_stat`, `ts_rewrite`, `crosstab`, `connectby`, `xpath_table`) | Refused functions | `EXECUTE` revoked (R7). The functions run the text with the rights of the role, so a refused function can hide inside. |
 | Writes to the log of the server, also in a read-only transaction (`pg_logical_emit_message`) | Refused function | `EXECUTE` revoked (R7) |
 | Memory and disk of the server | Cap on rows and bytes | `temp_file_limit`, `work_mem` (A4) |
-| Session state (`SET`, `set_config`, `RESET`) | First word; refused function; `DISCARD ALL` after each query; setup check | The parameters that only a superuser can set are not changeable by the role |
+| Session state (`SET`, `set_config`, `RESET`) | First word; refused function; `DISCARD ALL` after each query; setup check | The parameters that only a superuser can set are not changeable by the role. A superuser role can change them, and the advice A5 shows it. |
 | Signals to other sessions (`pg_cancel_backend`, `pg_terminate_backend`) | Refused functions | No membership of `pg_signal_backend` (R2). The sessions of the same role need no right, and `PUBLIC` can run both functions: `EXECUTE` revoked (R7). |
 | Locks and notifications (`LOCK`, `FOR UPDATE`, `pg_advisory_lock`, `NOTIFY`, `pg_notify`) | First word; refused words and functions; read-only transaction | `EXECUTE` revoked (A3) |
 | Capacity of connections | `max_concurrent`, admission | `CONNECTION LIMIT` of the role |

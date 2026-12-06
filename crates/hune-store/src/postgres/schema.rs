@@ -1067,15 +1067,27 @@ pub(super) fn first_right(rows: &[Row], user: &str) -> Option<(String, &'static 
     Some((text, "must not have it"))
 }
 
-/// The refusal of a role that has a power: the role, the key and the attribute.
+/// Whether the rows of [`ROLE_POWERS`] show that the role itself is a superuser. A superuser has every right, so the
+/// other power checks have no meaning for it (5.25, item 1).
+pub(super) fn is_superuser(rows: &[Row]) -> bool {
+    rows.iter().any(|r| {
+        r.try_get::<_, String>(0).is_ok_and(|k| k == "own") && r.try_get::<_, String>(2).is_ok_and(|a| a == "SUPERUSER")
+    })
+}
+
+/// The refusal of a role that has a power: the role, the key and the attribute. A superuser passes. The result is
+/// `true` for a superuser.
 async fn check_powers(
     c: &Client,
     who: &str,
     key: &'static str,
     user: &str,
     owner: &PgOwnerOptions,
-) -> Result<(), SchemaError> {
+) -> Result<bool, SchemaError> {
     let rows = c.query(ROLE_POWERS, &[&user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?;
+    if is_superuser(&rows) {
+        return Ok(true);
+    }
     if let Some((text, rule)) = first_power(&rows) {
         return Err(SchemaError::refused(key, format!("{key} = {user}: the {who} role {text}; the {who} role {rule}")));
     }
@@ -1084,7 +1096,7 @@ async fn check_powers(
         Some((text, rule)) => {
             Err(SchemaError::refused(key, format!("{key} = {user}: the {who} role {text}; the {who} role {rule}")))
         }
-        None => Ok(()),
+        None => Ok(false),
     }
 }
 
@@ -1111,10 +1123,15 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
-    check_powers(c, "application", KEY_APP, &app.user, owner).await?;
+    let su_app = check_powers(c, "application", KEY_APP, &app.user, owner).await?;
+    // `pg_has_role` is true for a superuser and any role: with one superuser, the membership between the two roles
+    // has no meaning, because the superuser has the rights of the other role anyway.
+    let su_owner =
+        is_superuser(&c.query(ROLE_POWERS, &[&owner.user]).await.map_err(|e| db_error(&e, Phase::Check, owner))?);
+    let one_superuser = su_app || su_owner;
     let owner_in_app: Option<bool> = row.try_get(1).map_err(|e| internal("O9", &e))?;
     let app_in_owner: Option<bool> = row.try_get(2).map_err(|e| internal("O9", &e))?;
-    if owner_in_app == Some(true) {
+    if owner_in_app == Some(true) && !one_superuser {
         return Err(SchemaError::refused(
             KEY_OWNER,
             format!(
@@ -1123,7 +1140,7 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
-    if app_in_owner == Some(true) {
+    if app_in_owner == Some(true) && !one_superuser {
         return Err(SchemaError::refused(
             KEY_APP,
             format!(
@@ -1186,7 +1203,7 @@ async fn check_roles(c: &Client, app: &PgOptions, owner: &PgOwnerOptions) -> Res
             ),
         ));
     }
-    if app_member {
+    if app_member && !su_app {
         return Err(SchemaError::refused(
             KEY_APP,
             format!(
