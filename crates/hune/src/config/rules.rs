@@ -378,6 +378,50 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
             _ => {}
         }
     }
+    // C105: a channel of the type `discord` has the key `webhook_url`, or the bot form: `base_url` and `bot_token`, and
+    // `channel_id` when the file fixes the channel.
+    for block in c.blocks().iter().filter(|b| b.path == "channel") {
+        let Some(label) = block.label.as_deref() else { continue };
+        if text_in(c, label, "channel.type") != Some("discord") {
+            continue;
+        }
+        let name = |key: &str| format!("channel {}.{key}", quote(label));
+        let has = |key: &str| c.get_in(label, &format!("channel.{key}")).is_some();
+        let given: Vec<&str> = ["base_url", "bot_token", "channel_id"].into_iter().filter(|key| has(key)).collect();
+        if has("webhook_url") {
+            if !given.is_empty() {
+                let mut keys = vec![name("webhook_url")];
+                keys.extend(given.iter().map(|key| name(key)));
+                errors.push(contradiction(
+                    &keys.join(", "),
+                    format!(
+                        "`{}` and the bot keys {}: give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both",
+                        name("webhook_url"),
+                        given.iter().map(|key| format!("`{}`", name(key))).collect::<Vec<_>>().join(", ")
+                    ),
+                ));
+            }
+        } else if given.is_empty() {
+            errors.push(ConfigError::at(
+                block.display.clone(),
+                "missing attribute; give `webhook_url`, or `base_url` and `bot_token`",
+                block.line,
+            ));
+        } else {
+            let missing: Vec<String> =
+                ["base_url", "bot_token"].into_iter().filter(|key| !has(key)).map(|key| format!("`{key}`")).collect();
+            if !missing.is_empty() {
+                errors.push(ConfigError::at(
+                    block.display.clone(),
+                    format!(
+                        "missing attribute {}; the bot form of the type discord needs `base_url` and `bot_token`",
+                        missing.join(", ")
+                    ),
+                    block.line,
+                ));
+            }
+        }
+    }
     // C100: the CA file of the channels exists when the file has a channel with TLS (28.2 rule 2), and only then.
     let labels = c.labels("channel");
     let with_tls = labels.iter().filter(|label| channel_has_tls(c, stage, label)).count();

@@ -229,6 +229,7 @@ async fn assert_no_state(h: &super::pg::PgHooks) {
         "hune_alert_outbox",
         "hune_alert_transitions",
         "hune_alert_silences",
+        "hune_alert_channel_targets",
     ] {
         let n: i64 =
             admin.client.query_one(&format!("SELECT count(*) FROM public.{t}"), &[]).await.expect("count").get(0);

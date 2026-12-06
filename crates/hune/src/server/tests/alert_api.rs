@@ -119,7 +119,12 @@ pub(super) fn read_only(c: &mut Config) {
 struct Double(std::sync::atomic::AtomicUsize);
 
 impl TestSender for Double {
-    fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
+    fn send<'a>(
+        &'a self,
+        _channel: &'a ChannelConfig,
+        _at: hune_core::time::UtcMillis,
+        _destination: Option<&'a str>,
+    ) -> TestFuture<'a> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async { Attempt { failure: None, status: Some(200), remote_code: None, targets: None } })
     }
@@ -143,7 +148,7 @@ fn silence_body() -> Value {
 }
 
 /// The routes of 30.3 with one sample path each, with each method of 6.2.
-const PATHS: [&str; 16] = [
+const PATHS: [&str; 18] = [
     "/api/alerts",
     "/api/alerts/validate",
     "/api/alerts/dry-run",
@@ -159,6 +164,8 @@ const PATHS: [&str; 16] = [
     "/api/silences",
     "/api/channels",
     "/api/channels/ops/sends",
+    "/api/channels/ops/targets",
+    "/api/channels/ops/target",
     "/api/alerts/x/y/z",
 ];
 
@@ -319,7 +326,12 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
 struct Failing;
 
 impl TestSender for Failing {
-    fn send<'a>(&'a self, _channel: &'a ChannelConfig, _at: hune_core::time::UtcMillis) -> TestFuture<'a> {
+    fn send<'a>(
+        &'a self,
+        _channel: &'a ChannelConfig,
+        _at: hune_core::time::UtcMillis,
+        _destination: Option<&'a str>,
+    ) -> TestFuture<'a> {
         Box::pin(async {
             Attempt {
                 failure: Some(Failure { class: Class::Status, retry: false }),
@@ -505,7 +517,15 @@ async fn al_x17_al_x20_the_options_route() {
     let names: Vec<&str> = doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["dashboard.read", "dashboard.export", "dashboard.view_query", "alert.read", "alert.control", "channel.notify"]
+        [
+            "dashboard.read",
+            "dashboard.export",
+            "dashboard.view_query",
+            "alert.read",
+            "alert.control",
+            "channel.notify",
+            "alert.channel.write"
+        ]
     );
     // With the module off, the two types are unknown types (27.15).
     let off_pdp = Pdp::start(|_| Ans::yes()).await;

@@ -60,6 +60,8 @@ pub enum RouteId {
     ChannelsList,
     ChannelSends,
     ChannelTest,
+    ChannelTargets,
+    ChannelTargetPut,
 }
 
 impl RouteId {
@@ -90,6 +92,8 @@ impl RouteId {
                 | RouteId::ChannelsList
                 | RouteId::ChannelSends
                 | RouteId::ChannelTest
+                | RouteId::ChannelTargets
+                | RouteId::ChannelTargetPut
         )
     }
 }
@@ -707,6 +711,28 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
+    spec(
+        R::ChannelTargets,
+        Get,
+        "GET /api/channels/{name}/targets",
+        &[Lit("api"), Lit("channels"), Param("name"), Lit("targets")],
+        false,
+        B::None,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::ChannelTargetPut,
+        Put,
+        "PUT /api/channels/{name}/target",
+        &[Lit("api"), Lit("channels"), Param("name"), Lit("target")],
+        true,
+        B::Small,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
     spec(R::PageList, Get, "GET /", &[], false, B::None, None, false, false),
     spec(R::PageAlerts, Get, "GET /alerts", &[Lit("alerts")], false, B::None, None, false, false),
     spec(R::PageDashboard, Get, "GET /d/*", &[Lit("d"), Param("uid")], false, B::None, None, false, false),
@@ -850,9 +876,9 @@ mod tests {
     #[test]
     fn route_table_has_the_routes_of_6_9() {
         let apis = ROUTES.iter().filter(|r| r.label.contains("/api/") || r.label.contains(".well-known")).count();
-        // 21 routes of 6.9 and the 23 routes of 30.3, and the pages and the static files.
-        assert_eq!(apis, 44);
-        assert_eq!(ROUTES.len(), 49);
+        // 21 routes of 6.9 and the 25 routes of 30.3, and the pages and the static files.
+        assert_eq!(apis, 46);
+        assert_eq!(ROUTES.len(), 51);
         for r in ROUTES {
             assert!(r.label.starts_with(match r.verb {
                 Get => "GET ",
@@ -899,6 +925,7 @@ mod tests {
                 "POST /api/silences",
                 "DELETE /api/silences/{id}",
                 "POST /api/channels/{name}/test",
+                "PUT /api/channels/{name}/target",
             ]
         );
         for r in ROUTES.iter().filter(|r| r.id.is_alert()) {

@@ -116,3 +116,42 @@ export const cardCells = (p, uid) => p.eval(`[...document.querySelectorAll('[dat
 
 /** The tooltip of the state badge of a card: the full state words, then the state line and the escalation line (30a.7 rule 5). */
 export const stateTip = (p, uid) => p.attr(`[data-testid="alert-card-${uid}"] .acard__name .state`, "data-tooltip");
+
+/** The servers of the fake bot of `discordBot`: the first has 16 channels, so its list scrolls. */
+export const BOT_GUILDS = [
+  { id: "100", name: "Ops Alerts", channels: ["general", "deploys", "incidents", "on-call", "platform", "database", "backups", "network", "security", "billing", "releases", "support", "hune-test", "hune-alerts", "random", "status"].map((name, i) => ({ id: String(200 + i), name })) },
+  { id: "101", name: "Staging", channels: ["general", "hune-staging", "qa"].map((name, i) => ({ id: String(300 + i), name })) },
+];
+
+/** The id of a channel of `BOT_GUILDS` by its name, in the server `guild` (the first by default). */
+export const botChannel = (name, guild = 0) => BOT_GUILDS[guild].channels.find((c) => c.name === name);
+
+/**
+ * Makes the channel team-discord a Discord channel with a bot for the page `p`, as 30.17 gives it: the list of the channels, the targets and the
+ * choice answer with fixed bodies. The real server has the webhook form only, and a test never connects to Discord. Call it before `p.goto`.
+ * `variant`: "set" (the choice is #hune-alerts), "none", "config", "readonly", "token" (Discord refuses the token), "noserver", "gone" (the
+ * saved channel left the list) or "busy". The choice of `pick` (a name of the first server) gets the answer 200. It returns the function that
+ * removes the rules.
+ */
+export async function discordBot(t, p, variant, { pick = "deploys" } = {}) {
+  const real = (await alertApi(t.server).channels()).json;
+  const saved = (name, id, guild = "Ops Alerts") => ({ kind: "bot", source: "state", id, label: `${guild} › #${name}`, changed_by: "alice", changed_at: "2026-12-05T14:32:00.000Z", writable: variant !== "readonly" });
+  const destination = {
+    set: saved("hune-alerts", botChannel("hune-alerts").id), readonly: saved("hune-alerts", botChannel("hune-alerts").id), busy: saved("hune-alerts", botChannel("hune-alerts").id),
+    gone: saved("old-alerts", "999", "Old Server"),
+    config: { kind: "bot", source: "config", id: "111111111111111111", label: null, changed_by: null, changed_at: null, writable: false },
+  }[variant] || { kind: "bot", source: "none", id: null, label: null, changed_by: null, changed_at: null, writable: true };
+  const answer = (status, body, headers = {}) => ({ status, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const fail = (status, code, extra = {}, headers = {}) => answer(status, { error: { code, message: "x", retryable: status === 503, ...extra } }, headers);
+  const list = { ...real, items: real.items.map((i) => (i.name === "team-discord" ? { ...i, destination } : i)) };
+  const targets = variant === "token" ? fail(502, "channel_failed", { channel: "team-discord", reason: "status", status: 401, remote_code: null })
+    : variant === "busy" ? fail(503, "server_busy", {}, { "Retry-After": "3" }) : answer(200, { guilds: variant === "noserver" ? [] : BOT_GUILDS });
+  const chosen = botChannel(pick);
+  const put = answer(200, { channel: "team-discord", destination: { ...saved(pick, chosen.id), changed_by: "bob", changed_at: "2026-12-06T10:00:00.000Z" } });
+  const stops = [
+    p.fulfillWhen((r) => r.method === "GET" && r.url.endsWith("api/channels"), answer(200, list)),
+    p.fulfillWhen((r) => r.method === "GET" && r.url.endsWith("api/channels/team-discord/targets"), targets),
+    p.fulfillWhen((r) => r.method === "PUT" && r.url.endsWith("api/channels/team-discord/target"), put),
+  ];
+  return () => stops.forEach((stop) => stop());
+}

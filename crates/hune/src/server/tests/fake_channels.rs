@@ -137,8 +137,12 @@ pub struct FakeHttp {
     requests: Arc<Mutex<Vec<Request>>>,
     script: Arc<Mutex<VecDeque<Reply>>>,
     fallback: Arc<Mutex<Reply>>,
+    routes: Arc<Mutex<Routes>>,
     task: JoinHandle<()>,
 }
+
+/// The answers of the fake server by request target, with the query: `GET /a?b=1`.
+type Routes = Vec<(String, Reply)>;
 
 impl Drop for FakeHttp {
     fn drop(&mut self) {
@@ -155,11 +159,12 @@ impl FakeHttp {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let script = Arc::new(Mutex::new(VecDeque::new()));
         let fallback = Arc::new(Mutex::new(fallback));
+        let routes: Arc<Mutex<Routes>> = Arc::new(Mutex::new(Vec::new()));
         let acceptor = tls.then(acceptor);
-        let (r, s, f) = (requests.clone(), script.clone(), fallback.clone());
+        let (r, s, f, t) = (requests.clone(), script.clone(), fallback.clone(), routes.clone());
         let task = tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                let (r, s, f, acceptor) = (r.clone(), s.clone(), f.clone(), acceptor.clone());
+                let (r, s, f, t, acceptor) = (r.clone(), s.clone(), f.clone(), t.clone(), acceptor.clone());
                 tokio::spawn(async move {
                     let io = match acceptor {
                         Some(a) => match a.accept(tcp).await {
@@ -168,16 +173,24 @@ impl FakeHttp {
                         },
                         None => SrvIo::Plain(tcp),
                     };
-                    serve_http(io, r, s, f).await;
+                    serve_http(io, r, s, f, t).await;
                 });
             }
         });
-        FakeHttp { addr, requests, script, fallback, task }
+        FakeHttp { addr, requests, script, fallback, routes, task }
     }
 
     /// The answer of the next request.
     pub fn push(&self, reply: Reply) {
         lock(&self.script).push_back(reply);
+    }
+
+    /// The answer of each request to the target `path` (with its query), in place of a pushed answer and of the
+    /// fallback. A later call for the same target replaces the answer.
+    pub fn route(&self, path: &str, reply: Reply) {
+        let mut routes = lock(&self.routes);
+        routes.retain(|(p, _)| p != path);
+        routes.push((path.to_owned(), reply));
     }
 
     /// The answer of each request after the pushed answers.
@@ -201,6 +214,7 @@ async fn serve_http(
     requests: Arc<Mutex<Vec<Request>>>,
     script: Arc<Mutex<VecDeque<Reply>>>,
     fallback: Arc<Mutex<Reply>>,
+    routes: Arc<Mutex<Routes>>,
 ) {
     let mut buf = Vec::new();
     let head_end = loop {
@@ -239,7 +253,9 @@ async fn serve_http(
         headers,
         body,
     });
-    let mut reply = lock(&script).pop_front().unwrap_or_else(|| lock(&fallback).clone());
+    let target = first.get(1).copied().unwrap_or("");
+    let routed = lock(&routes).iter().find(|(p, _)| p == target).map(|(_, r)| r.clone());
+    let mut reply = routed.or_else(|| lock(&script).pop_front()).unwrap_or_else(|| lock(&fallback).clone());
     loop {
         match reply {
             Reply::Delay(d, next) => {

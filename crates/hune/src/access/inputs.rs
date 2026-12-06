@@ -115,6 +115,8 @@ mod alert_texts {
     pub const CONTROL: &str = "Enable and disable an alert. Create and cancel the silences of an alert, or of a folder. It gives no right to change an alert.";
     pub const NOTIFY: &str =
         "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message.";
+    pub const CHANNEL_WRITE: &str =
+        "Choose the Discord destination of this channel, and list the Discord channels that its bot can use.";
 }
 
 impl PepInputs {
@@ -285,12 +287,10 @@ impl PepInputs {
             if alerting.alert_writable {
                 builder = builder.action("alert.write", alert_types, alert_texts::WRITE, &[]);
             }
-            builder = builder.action("alert.control", alert_types, alert_texts::CONTROL, &[]).action(
-                "channel.notify",
-                &["service", "channel"],
-                alert_texts::NOTIFY,
-                &[],
-            );
+            builder = builder
+                .action("alert.control", alert_types, alert_texts::CONTROL, &[])
+                .action("channel.notify", &["service", "channel"], alert_texts::NOTIFY, &[])
+                .action("alert.channel.write", &["service", "channel"], alert_texts::CHANNEL_WRITE, &[]);
         }
         let max_rows = self.sources.iter().map(|s| s.max_rows).max().unwrap_or(1).max(1);
         let max_seconds = self.sources.iter().map(|s| s.max_seconds).max().unwrap_or(1).max(1);

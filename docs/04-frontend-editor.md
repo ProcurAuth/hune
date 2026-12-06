@@ -51,10 +51,10 @@ the display filter.
 | `FE-17` | Line diff | 10.15 |
 | `FE-200` | Long-to-wide of the frames of an alert: the member `wide` of each case | 9.22, 23.12 |
 | `FE-202` | The value text of an alert message: the list `cases` | 9.15, 28.11 |
-| `FE-203` | The state word, the level word and the line of an alert | 30a.7 |
+| `FE-203` | The state word, the level word and the line of an alert, and the Destination of a Discord channel | 30a.7, 30a.18 |
 | `FE-204` | The escalation line, its tooltip and the channel marks | 30a.7 |
 | `FE-205` | The ages, the durations and the times of the alert pages | 30a.21 |
-| `FE-206` | The filters of the alerts page: the match, the counts, the empty state and the URL | 30a.5 |
+| `FE-206` | The filters of the alerts page: the match, the counts, the empty state and the URL, and the filter of the Destination | 30a.5, 30a.18 |
 | `FE-207` | The counts of a group, the kind of its chart and the ratio "relative to limit" | 30a.6 |
 | `FE-208` | The series to draw, the text "+N series" and the worst series | 30a.7 |
 | `FE-209` | The place of a problem, the Required words, the order of F8 and the tooltip of Save | 30a.13 |
@@ -196,7 +196,7 @@ web/
                              nodes.js  tokens_ch.js  tokens_pg.js  tokens_promql.js  tokens_my.js  sql_tree.js  json_tree.js  format.js  structure.js
     alert/                   the alert pages (30a.1), loaded only on the route /alerts:
                              page.js  model.js  cards.js  chart.js  workspace.js  builder.js  expressions.js
-                             options.js  dry_run.js  history.js  channels.js  api.js
+                             options.js  dry_run.js  history.js  channels.js  destination.js  api.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -5316,7 +5316,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
   - a minifier.
 - The measure counts the bytes before compression, and it stays so. With `server.compress_static = true` (9.3), the browser gets fewer bytes. On 2026-11-15, the 997,047 bytes of the measure gave 333,765 bytes with the gzip of Hune (33.5 %).
 - The measure counts each module that the page can load, also with `import()`, except the editor. The modules of section 10 load only on demand.
-- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 601 KB at most (615,424 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
+- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 627 KB at most (642,048 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
 - No module of the dashboard page imports a module of `alert/` (30a.1). The test `static_rules.test.mjs` checks it.
 - The registry of the previews (9.11) loads each family module with `import()` and a quoted path, so the measure counts the 12 modules. The load on demand does not lower the measure.
   - The static closure of `dashboard.js` no longer holds the families. It has 62 files and 806,386 bytes, in place of 82 files and 1,036,040 bytes.
@@ -5472,7 +5472,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 | `api.js` | 207 | The member `retry_after` of an error, from the header `Retry-After` (30a.20) |
 | `panels/timeseries.js` | 145 | The option `regions` of the engine, which only the alert pages give (30a.8) |
 
-- `alert/page.js` and its static closure, with the chart engine, have 610,701 bytes in 39 files: the limit of 30a.20 is 601 KB (615,424 bytes). The modules of `alert/` have 218,459 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
+- `alert/page.js` and its static closure, with the chart engine, have 637,091 bytes in 41 files: the limit of 30a.20 is 627 KB (642,048 bytes). The modules of `alert/` have 241,336 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
 - The tab Builder (30a.9 to 30a.15) adds no byte to the page and to the static closure. `alert/workspace.js` loads `alert/builder.js` with `import()` only, and the editor modules load on demand.
 - `alert/builder.js` and its static closure have 915,053 bytes in 73 files. Of these, 755,121 bytes in 58 files are not in the closure of `alert/page.js`.
 - The changes of the service graph and of the treemap (D180 to D184) add 18,738 bytes to the page with their comments. They add 343 bytes to the static closure. The modules of the two types load with `import()`, so only two shared modules are in the closure.

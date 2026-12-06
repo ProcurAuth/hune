@@ -56,6 +56,8 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         RouteId::ChannelsList => channels::list(ctx, req).await,
         RouteId::ChannelSends => channels::sends(ctx, req).await,
         RouteId::ChannelTest => channels::test(ctx, req).await,
+        RouteId::ChannelTargets => channels::targets(ctx, req).await,
+        RouteId::ChannelTargetPut => channels::put_target(ctx, req).await,
         _ => Err(ApiError::internal()),
     }
 }

@@ -6,7 +6,23 @@ import { alertApi, prepareMetrics, setValues, startAlertServer } from "../lib/al
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { HSCROLL, TARGETS, scan, selfTest } from "../lib/a11y_scan.mjs";
 import { startTcpProxy } from "../lib/tcp_proxy.mjs";
-import { chartOf, clearNotices, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
+import { chartOf, clearNotices, discordBot, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
+
+let botStop = null;
+
+/** The Destination of team-discord with a bot (30a.18): the answers of the server are fixed (`discordBot`), the page loads again, and `open` opens the menu. */
+const bot = (variant, open) => async (p, t) => {
+  if (botStop) botStop();
+  t.allow(p, /Failed to load resource: the server responded with a status of 502/);
+  botStop = await discordBot(t, p, variant);
+  await p.reload();
+  await p.waitSel(p.tid("dest-select"));
+  await p.waitFor(`document.querySelector('[data-testid="dest-retry"]') || document.querySelector('[data-testid="dest-select"]').getAttribute("aria-disabled") === null`, { what: "the list is loaded" });
+  if (open) {
+    await p.click(p.tid("dest-select"));
+    await p.waitSel(p.tid("dest-menu"));
+  }
+};
 
 /** The views of B779 and B780: a name, the address, and the selector that says the view is ready. */
 const VIEWS = [
@@ -17,13 +33,15 @@ const VIEWS = [
   ["new alert", "alerts#new=api", '[data-testid="alert-builder"] [data-testid="alert-actions"]'],
   ["channels", "alerts#channels", '[data-testid="channel-coverage"]'],
   ["channel page", "alerts#channel=ops-telegram", '[data-testid="channel-page"] .chan-sends'],
+  ["channel page, Discord bot", "alerts#channel=team-discord", '[data-testid="channel-destination"]', bot("set", true)],
+  ["channel page, Discord token refused", "alerts#channel=team-discord", '[data-testid="channel-destination"]', bot("token", false)],
 ];
 
 async function openView(t, p, [, path, ready, then]) {
   await p.goto(t.url(path));
   await p.waitSel(ready, { timeout: 20000 });
   await p.idle();
-  if (then) await then(p);
+  if (then) await then(p, t);
   await sleep(400);
 }
 

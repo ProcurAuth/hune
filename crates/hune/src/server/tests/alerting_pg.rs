@@ -544,7 +544,7 @@ async fn al_p24_a_schema_outside_the_window_stops_the_pod_at_the_next_check() {
     let fake = fake_cpu(cell(1.0)).await;
     let h = read_only_pod(&env, &db, env.port, &fake, |root| write_alert_file(root, "cpu-w", true)).await;
     wait_leader(&h, Duration::from_secs(15)).await;
-    env.admin(&db, "UPDATE hune_schema SET version = 5, min_reader = 5");
+    env.admin(&db, "UPDATE hune_schema SET version = 6, min_reader = 6");
     let mut exit = h.state().failure_exit_signal();
     tokio::time::timeout(Duration::from_secs(5), exit.wait_for(|asked| *asked)).await.expect("exit asked").unwrap();
     let refused = named(&h, "store.schema.refused");

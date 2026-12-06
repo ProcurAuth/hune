@@ -15,6 +15,8 @@ pub const MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT: usize = 1;
 pub const MAX_INFLIGHT_CHART_READS: usize = 8;
 /// The most channel tests in flight on one instance (30.21).
 pub const MAX_INFLIGHT_CHANNEL_TESTS: usize = 4;
+/// The most reads of the Discord targets in flight on one instance (30.21).
+pub const MAX_INFLIGHT_CHANNEL_DISCOVERIES: usize = 2;
 /// The most series of the member `series` of a status, and of `members` of an open incident (30.4).
 pub const MAX_STATUS_SERIES: usize = 5;
 /// The largest `max_series` of the values route (30.14).
@@ -71,6 +73,7 @@ mod tests {
             ("MAX_INFLIGHT_DRY_RUNS", "4 for each instance; 1 for each subject"),
             ("MAX_INFLIGHT_CHART_READS", "8 for each instance"),
             ("MAX_INFLIGHT_CHANNEL_TESTS", "4 for each instance; 1 for each channel"),
+            ("MAX_INFLIGHT_CHANNEL_DISCOVERIES", "2 for each instance; 1 for each channel"),
             ("MAX_STATUS_SERIES", "5"),
             ("MAX_VALUE_SERIES", "50"),
             ("MAX_CHART_POINTS", "10,000"),
@@ -97,6 +100,7 @@ mod tests {
         assert_eq!(MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT, 1);
         assert_eq!(MAX_INFLIGHT_CHART_READS, 8);
         assert_eq!(MAX_INFLIGHT_CHANNEL_TESTS, 4);
+        assert_eq!(MAX_INFLIGHT_CHANNEL_DISCOVERIES, 2);
         assert_eq!(MAX_STATUS_SERIES, 5);
         assert_eq!(MAX_VALUE_SERIES, 50);
         assert_eq!(MAX_CHART_POINTS, n("10,000"));
@@ -112,5 +116,23 @@ mod tests {
         assert_eq!(MAX_Q_BYTES, 100);
         assert!(spec.contains("| `TEST_MIN_SPACING` | 10 s |"));
         assert_eq!(TEST_MIN_SPACING, Duration::from_secs(10));
+        // The constants of the discovery (26.2) against the module that holds them.
+        use crate::alerting::channels::discord as d;
+        for (name, value) in [
+            ("DISCOVERY_MAX_GUILDS", "100 guilds"),
+            ("DISCOVERY_MAX_CHANNELS", "1,000 channels"),
+            ("DISCOVERY_RESPONSE_MAX", "2,097,152 bytes"),
+            ("DISCOVERY_BUDGET", "30 s"),
+            ("DISCOVERY_RETRY_AFTER_MAX", "60 s"),
+            ("DISCOVERY_MIN_SPACING", "5 s"),
+        ] {
+            let row = format!("| `{name}` | {value} |");
+            assert!(spec.contains(&row), "26.2 has no row {row}");
+        }
+        assert_eq!((d::DISCOVERY_MAX_GUILDS, d::DISCOVERY_MAX_CHANNELS), (100, 1_000));
+        assert_eq!(d::DISCOVERY_RESPONSE_MAX, 2_097_152);
+        assert_eq!(d::DISCOVERY_BUDGET, Duration::from_secs(30));
+        assert_eq!(d::DISCOVERY_RETRY_AFTER_MAX, 60);
+        assert_eq!(d::DISCOVERY_MIN_SPACING, Duration::from_secs(5));
     }
 }

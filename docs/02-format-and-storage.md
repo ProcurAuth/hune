@@ -3696,7 +3696,7 @@ The schema has a number. The binary has the schema number M (4 in this version) 
 Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25). The files are in the form below, byte for byte.
 
 ```sql
--- The Hune schema, version 4, for an empty database.
+-- The Hune schema, version 5, for an empty database.
 -- Each name is qualified. The runner writes the version row of hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
@@ -3744,9 +3744,9 @@ CREATE TABLE public.hune_versions (
 );
 ```
 
-The file `base.sql` holds the statements of step 4 (26.3) after the statements above. The schema work writes the version row, because the files never write it. After the base, it inserts the row with `version` M, `min_reader` K and `updated_at` `now()`. After a step, it updates the row with `version` M, `updated_at` `now()` and `min_reader` equal to the higher of the stored K' and K. A schema below 3 has no K', so `min_reader` is K. The table `hune_schema` has one row.
+The file `base.sql` holds the statements of step 4 (26.3) and of step 5 (26.3a) after the statements above. The schema work writes the version row, because the files never write it. After the base, it inserts the row with `version` M, `min_reader` K and `updated_at` `now()`. After a step, it updates the row with `version` M, `updated_at` `now()` and `min_reader` equal to the higher of the stored K' and K. A schema below 3 has no K', so `min_reader` is K. The table `hune_schema` has one row.
 
-The base is the result of the released steps 1 to 3 and of step 4. A database of an older number gets the steps that it lacks. These are the steps:
+The base is the result of the released steps 1 to 3, of step 4 and of step 5. A database of an older number gets the steps that it lacks. These are the steps:
 
 ```sql
 -- Step 2 of the Hune schema: a dashboard can have no folder.
@@ -3757,6 +3757,7 @@ ALTER TABLE public.hune_versions ALTER COLUMN folder_id DROP NOT NULL;
 -- lowest schema number that a binary can have to use this schema.
 ALTER TABLE public.hune_schema ADD COLUMN min_reader integer CHECK (min_reader >= 1);
 Step 4 makes the twelve tables of the alert module and their indexes. 26.3 gives its statements, and 26.4 gives its rules.
+Step 5 makes one table for the Discord channel that a person chooses. 26.3a gives its statement.
 ```
 
 1. The column `document` holds the canonical bytes as `text`, not `jsonb`. `jsonb` keeps the last of two duplicate members, changes the order of members and changes the bytes. The etag would then differ from the volume.
@@ -3784,7 +3785,7 @@ The platform makes the two roles. Hune never makes a role. The platform also mak
 
 | Role | Configuration | Used for | Rights |
 |---|---|---|---|
-| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the sixteen tables of schema 4 (26.4). Has `CREATE` on the database and `CREATE` on the schema `public`. |
+| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the seventeen tables of schema 5 (26.4). Has `CREATE` on the database and `CREATE` on the schema `public`. |
 | Application role (example `hune_app`) | Keys `storage.postgres.user` and `password_*` | The pool: every query of the process | `CONNECT` on the database and the exact list of grants below. It cannot change the schema. |
 
 The platform runs this SQL one time, for example as the bootstrap of the database cluster:
@@ -3806,7 +3807,7 @@ At each start, the schema work gives the rights as an exact list. The list is pa
    - `CONNECT` on the database and `USAGE` on the schema `public`.
    - `SELECT` on `public.hune_schema`.
    - `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `public.hune_folders`, `public.hune_dashboards` and `public.hune_versions`.
-   - The rights of the twelve tables of step 4, as the table of 26.7 gives them.
+   - The rights of the twelve tables of step 4 and of the table of step 5, as the table of 26.7 gives them.
    - `EXECUTE` on a function, only when the plan of the binary says so (5.24, item 14).
 
    The application role gets no right on a sequence.
@@ -4307,10 +4308,10 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 
 | Id | Test | Pass criterion |
 |---|---|---|
-| SP-01 | The open of the store on an empty database | `NoSchema`. The message says that a start of `serve`, `import` or `copy-store` with a binary of schema number 4 makes the schema. It names no command. |
-| SP-02 | A binary of schema number 4 on schema 3; N of 7 with K' of 3; N of 7 with K' of 7 | `SchemaOlder` with the numbers; the open works; `SchemaNewer`, and the schema work refuses with "outside the window" and the numbers |
+| SP-01 | The open of the store on an empty database | `NoSchema`. The message says that a start of `serve`, `import` or `copy-store` with a binary of schema number 5 makes the schema. It names no command. |
+| SP-02 | A binary of schema number 5 on schema 4 and on schema 3; N of 7 with K' of 3; N of 7 with K' of 7 | `SchemaOlder` with the numbers; the open works; `SchemaNewer`, and the schema work refuses with "outside the window" and the numbers |
 | SP-03 | Database encoding `SQL_ASCII` | The open gives `Encoding`. The schema work refuses with the key `storage.postgres.database`. Both messages say "database encoding is SQL_ASCII; Hune needs UTF8". |
-| SP-04 | The schema work on an empty database, two times | The first run writes the plan (from 0, to 4) and `created`. The second run writes the plan (from 4) and `current`. The application role reads `hune_schema`, has the four rights on the three other tables, and has the rights of 26.7 on the twelve tables of step 4. The open works. |
+| SP-04 | The schema work on an empty database, two times | The first run writes the plan (from 0, to 5) and `created`. The second run writes the plan (from 5) and `current`. The application role reads `hune_schema`, has the four rights on the three other tables, and has the rights of 26.7 on the twelve tables of step 4 and on the table of step 5. The open works. |
 | SP-05 | Two schema works at the same time on an empty database with a slow base; a session that holds the schema lock | Exactly one `created` and one `current`. With the held lock: a temporary error with SQLSTATE `55P03` after the lock timeout. After the release, the work ends. |
 | SP-06 | A step that fails (a division by zero in step 5) | A refusal that names step 5 and the SQLSTATE `22012`. The version stays 4 and the table of the step does not exist. The next run applies a good step 5. |
 | SP-07 | Direct inserts that break a `CHECK` (bad uid, bad etag, document of 4 MiB plus 1 byte, `delete` with a document, bad kind, message of 501 characters) | PostgreSQL refuses each one with SQLSTATE `23514`. A document of exactly 4 MiB works. |
@@ -4327,10 +4328,10 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-18 | The open with a wrong password; with an absent database; with a wrong CA; on a node in recovery, then on a primary | Permanent errors three times; for the last case, the open waits and then starts |
 | SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load`, `poll` and `get` give an invalid entry with one error `not_permitted` that names the column. A write on the row gives `Conflict`. |
 | SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 4, no step, a valid LSN) and `created`. The version row is 4 and 3. The owner role owns the tables. The application role opens the store. |
-| SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 4 | The schema and the version row do not change. The grants run again. |
+| SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 5 | The schema and the version row do not change. The grants run again. |
 | SP-22 | `older_store_with_rows_is_upgraded`: a store that the released SQL made, at schema 1 and at schema 2, with rows | The plan lists the steps. One `migrated` for each step. The rows keep their bytes. The catalog and the grants equal those of a new store. |
-| SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 to 3 and of step 4 |
-| SP-24 | `newer_version_inside_the_window_is_current_without_grants`: an old binary on N of 4 with K' of 3 | `plan` and `current` (`binary` 3). The schema, the version row and the grants do not change. The old binary opens the store. A binary of schema 4 runs the grants. |
+| SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 to 3, of step 4 and of step 5 |
+| SP-24 | `newer_version_inside_the_window_is_current_without_grants`: an old binary on N of 5 with K' of 3 | `plan` and `current` (`binary` 3). The schema, the version row and the grants do not change. The old binary opens the store. A binary of schema 5 runs the grants. |
 | SP-25 | `outside_the_window_is_refused`: N of 5 with K' of 4 | The work refuses with the key `storage.postgres.database` and gives N, K' and M. The open gives `SchemaNewer`. The rows do not change. |
 | SP-26 | `partial_schema_is_refused`: tables with no `hune_schema`; `min_reader` null at N of 3; a missing table; a missing version row | Each case is a refusal that says "partial Hune schema". The work repairs nothing. |
 | SP-27 | `foreign_objects_are_refused`: a foreign object in the schema `public`, with and without a Hune schema | The work refuses and names the object. It makes nothing beside it. |
@@ -4351,7 +4352,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-42 | `the_application_role_cannot_do_ddl`: `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE` and a write to `hune_schema` | Each statement fails with SQLSTATE `42501` |
 | SP-43 | `extension_objects_are_not_user_objects`: `citext` and `hstore` in the schema `public` | The work makes the schema. A second run finds it current. |
 | SP-44 | `grants_are_the_exact_list` | `PUBLIC` has no right on the schema. A foreign role loses its right on a table. The application role has exactly its list, and `hune_schema` is `SELECT` only. The default privileges and the column rights are gone. |
-| SP-45 | `the_dml_of_the_previous_schemas_runs_on_the_new_schemas`: the compat test | The DML fixtures of the schemas 2, 3 and 4 run as the application role on schema 4, and on a schema 5 that an expand-only step made (26.17). They also run on schema 2. |
+| SP-45 | `the_dml_of_the_previous_schemas_runs_on_the_new_schemas`: the compat test | The DML fixtures of the schemas 2, 3, 4 and 5 run as the application role on schema 5, and on a schema 6 that an expand-only step made (26.17). They also run on schema 2. |
 | SP-46 | `the_dml_run_fails_when_a_column_changes_its_type` | The compat run fails when a column changes its type |
 | SP-47 | `check_schema_lock_wait_is_temporary`: a DDL waits behind a long reader and the read of `check_schema` waits behind the DDL | A wait, not a refusal. The process does not stop. |
 | SP-48 | `open_lock_wait_is_temporary`: the same wait at the open | `Temporary` |
@@ -4372,7 +4373,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-63 | `p3_the_acl_of_the_database_is_the_exact_list` | The application role has `CONNECT` only. A foreign role has no right. `PUBLIC` has no `TEMPORARY` and no `CONNECT`. |
 | SP-64 | `p3_a_large_object_is_a_user_object` | A large object makes a database not empty, and it is foreign beside a Hune schema |
 | SP-65 | `p4_a_revoke_without_authority_does_not_pass`: the owner role is a member of the owner of the schema `public` without `INHERIT` | The start is refused and the work makes nothing |
-| SP-66 | `p5_a_second_start_runs_no_grant_on_the_tables` | The `xmin` and the ACL of the sixteen tables stay the same. The application role keeps its list. |
+| SP-66 | `p5_a_second_start_runs_no_grant_on_the_tables` | The `xmin` and the ACL of the seventeen tables stay the same. The application role keeps its list. |
 | SP-67 | `p5b_a_right_that_a_peer_gave_is_given_again_by_the_owner` | After the start, the application role has exactly its list, and the owner role gave each right |
 | SP-68 | `p6_each_kind_of_foreign_object_is_refused_and_named` | Each kind makes an empty database not empty, and is refused beside a Hune schema. The message names it. |
 | SP-69 | `p6_a_hune_table_that_has_been_changed_is_refused`: a trigger, a rule, a policy, a row security flag, an extra column, a changed default | A refusal that names the change |

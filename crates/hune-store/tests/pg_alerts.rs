@@ -215,6 +215,16 @@ fn base_rows() -> BTreeMap<&'static str, Vec<(&'static str, String)>> {
             ("cancelled_by", "NULL"),
         ]),
     );
+    m.insert(
+        "hune_alert_channel_targets",
+        r(&[
+            ("channel", "'chat-discord'"),
+            ("target_id", "'123456789012345678'"),
+            ("target_label", "'Acme Ops > #alerts'"),
+            ("changed_by", "'u'"),
+            ("changed_at", T0),
+        ]),
+    );
     m
 }
 
@@ -274,6 +284,7 @@ fn cases() -> Vec<Case> {
     let o = "hune_alert_outbox";
     let t = "hune_alert_transitions";
     let si = "hune_alert_silences";
+    let g = "hune_alert_channel_targets";
     vec![
         case(a, "document_check", &[("document", BIG_DOC)]),
         case(a, "etag_check", &[("etag", "'x'")]),
@@ -423,6 +434,10 @@ fn cases() -> Vec<Case> {
         case(si, "series_key_check", &[("series_key", LONG_KEY)]),
         case(si, "series_key_check1", &[("series_key", "'nokey'")]),
         case(si, "uid_check", &[("uid", "'A'")]),
+        case(g, "changed_by_check", &[("changed_by", "''")]),
+        case(g, "channel_check", &[("channel", "'Chat'")]),
+        case(g, "target_id_check", &[("target_id", "'12a'")]),
+        case(g, "target_label_check", &[("target_label", "''")]),
     ]
 }
 
@@ -496,7 +511,7 @@ async fn al_t04_each_check_of_step_4_refuses_a_bad_row() {
     let mut covered: BTreeSet<String> = cases.iter().map(|(t, k, _)| format!("{t}_{k}")).collect();
     covered.extend(SHADOWED.iter().map(|(t, k, _)| format!("{t}_{k}")));
     assert_eq!(in_db, covered, "AL-T04: one case for each CHECK of step 4");
-    assert_eq!(in_db.len(), 149, "AL-T04: the CHECKs of 26.3");
+    assert_eq!(in_db.len(), 153, "AL-T04: the CHECKs of 26.3 and 26.3a");
     for (table, constraint, changes) in &cases {
         let sql = insert(table, &base[table], changes);
         let got = try_row(c, &sql).await;
@@ -582,6 +597,7 @@ async fn al_t03_the_rights_of_the_application_role() {
         ("hune_alert_outbox", true),
         ("hune_alert_transitions", false),
         ("hune_alert_silences", true),
+        ("hune_alert_channel_targets", true),
     ] {
         for right in ["SELECT", "INSERT", "UPDATE", "DELETE"] {
             if update || right != "UPDATE" {
@@ -589,7 +605,7 @@ async fn al_t03_the_rights_of_the_application_role() {
             }
         }
     }
-    assert_eq!(got, want, "AL-T03: the ACLs of the twelve tables equal 26.7, and PUBLIC has no right");
+    assert_eq!(got, want, "AL-T03: the ACLs of the thirteen tables equal 26.7, and PUBLIC has no right");
     let mut c = tokio_postgres::Config::new();
     c.host(&cfg.host).port(cfg.port).user(&cfg.app_user).password(&cfg.app_password).dbname(&db);
     let (client, conn) = c.connect(tokio_postgres::NoTls).await.expect("the application role");
@@ -639,11 +655,15 @@ async fn al_t06_a_changed_table_of_step_4_is_refused() {
         ("CREATE POLICY p_x ON public.hune_alert_silences USING (true)", "policy p_x on public.hune_alert_silences"),
         (
             "ALTER TABLE public.hune_alert_runs ADD COLUMN extra integer",
-            "public.hune_alert_runs does not match schema 4",
+            "public.hune_alert_runs does not match schema 5",
+        ),
+        (
+            "ALTER TABLE public.hune_alert_channel_targets ADD COLUMN extra integer",
+            "public.hune_alert_channel_targets does not match schema 5",
         ),
         (
             "ALTER TABLE public.hune_alert_values ALTER COLUMN level SET DEFAULT 'info'",
-            "public.hune_alert_values does not match schema 4",
+            "public.hune_alert_values does not match schema 5",
         ),
     ] {
         let db = backend().new_database().await;

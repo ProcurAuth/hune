@@ -49,6 +49,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 - A person who holds a grant of `dashboard.read` and reads the rows that the saved SQL reads. The data limits come from the account of the source.
 - A denial of service that needs an authorized person to ask for work that the documented limits already bound.
 - A person with `alert.write`, `source.query` and `channel.notify` who sends the data of a source to the readers of a channel (section 31.7 of the specification).
+- A person with `alert.channel.write` who points the messages of a Discord channel with a bot to another channel that the bot can use (T194 in section 31.5 of the specification).
 
 ## Known limits
 

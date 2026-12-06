@@ -743,7 +743,17 @@ fn alerting_config(
                 bot_token: c.secret("channel.bot_token")?,
                 chat_id: c.text("channel.chat_id")?,
             },
-            "discord" => ChannelKind::Discord { webhook_url: c.secret("channel.webhook_url")? },
+            "discord" => ChannelKind::Discord {
+                target: if c.opt("channel.webhook_url").is_some() {
+                    DiscordTarget::Webhook { url: c.secret("channel.webhook_url")? }
+                } else {
+                    DiscordTarget::Bot {
+                        base_url: c.text("channel.base_url")?,
+                        bot_token: c.secret("channel.bot_token")?,
+                        channel_id: c.opt_text("channel.channel_id")?,
+                    }
+                },
+            },
             "email" => ChannelKind::Email {
                 smtp_host: c.text("channel.smtp_host")?,
                 smtp_port: c.int16("channel.smtp_port")?,

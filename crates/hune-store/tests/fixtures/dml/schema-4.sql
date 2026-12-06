@@ -2,7 +2,7 @@
 -- and the statements A5 to A26 of the alert documents with their three helper statements), frozen. A unit test of
 -- hune-store compares each entry with the constant of the binary.
 -- Format: see schema-2.sql (the parameter and result types are those that the binary of schema 4 uses). A schema step
--- of number 5 or more adds a new file of this kind.
+-- of number 5 or more adds a new file of this kind. Step 5 added schema-5.sql.
 
 -- @stmt P1
 -- @result server_encoding:text

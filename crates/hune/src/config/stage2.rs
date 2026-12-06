@@ -436,6 +436,11 @@ pub fn valid_chat_id(text: &str) -> bool {
     (1..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `channel "<name>".channel_id` (29.7): `^[0-9]{1,20}$`.
+pub fn valid_channel_id(text: &str) -> bool {
+    (1..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// `channel "<name>".group` (29.5): 1 to 64 characters of `a-z`, `0-9`, `-` and `_`.
 pub fn valid_portal_group(text: &str) -> bool {
     (1..=64).contains(&text.len())
@@ -530,7 +535,19 @@ fn check_alerting_key(key: &ResolvedKey, checked: &Checked, stage: &mut Stage2) 
         "channel.base_url" if channel_type == Some("portal") => {
             url(stage, ChannelPath::None, ChannelScheme::HttpsOrHttp)
         }
+        // The bot form of `discord` needs a path with the version of the API, and no `/` at its end: Hune adds
+        // `/channels/<id>/messages` to it.
+        "channel.base_url" if channel_type == Some("discord") && text.ends_with('/') => Some(format!(
+            "expected {}, found {}",
+            channel_url_rule(ChannelPath::Necessary, ChannelScheme::Https),
+            quote(text)
+        )),
+        "channel.base_url" if channel_type == Some("discord") => {
+            url(stage, ChannelPath::Necessary, ChannelScheme::Https)
+        }
         "channel.base_url" => url(stage, ChannelPath::None, ChannelScheme::Https),
+        "channel.channel_id" => (!valid_channel_id(text))
+            .then(|| format!("expected a channel id that matches ^[0-9]{{1,20}}$, found {}", quote(text))),
         "channel.url" => url(stage, ChannelPath::Optional, ChannelScheme::HttpsOrHttp),
         "channel.webhook_url" => url(stage, ChannelPath::Necessary, ChannelScheme::Https),
         "channel.chat_id" => (!valid_chat_id(text)).then(|| {

@@ -7,7 +7,9 @@ use super::alert_api::{closed_state_database, fill, read_only};
 use super::fake_channels::{CA, FakeHttp, FakeSmtp, OTHER_CA, Reply, SmtpMode};
 use super::harness::{Harness, call, test_timing};
 use crate::alerting::channels::{Attempt, Channels, Class, Outgoing};
-use crate::config::{AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, PortalRecipient, Secret, SmtpTls};
+use crate::config::{
+    AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, DiscordTarget, PortalRecipient, Secret, SmtpTls,
+};
 use hune_core::alert::message::{AlertFacts, ChannelType, Keys, RowFacts, email_message, message_text};
 use hune_core::alert::state::{IncidentKind, Listed, Message, RowKind, Word};
 use hune_core::alert::{Level, LevelIs, Severity};
@@ -79,8 +81,18 @@ fn telegram(base_url: &str) -> ChannelKind {
     }
 }
 
+fn discord_bot(base_url: &str) -> ChannelKind {
+    ChannelKind::Discord {
+        target: DiscordTarget::Bot {
+            base_url: base_url.to_owned(),
+            bot_token: Secret::new(BOT_TOKEN.to_owned()),
+            channel_id: Some("123456789012345678".to_owned()),
+        },
+    }
+}
+
 fn discord(url: &str) -> ChannelKind {
-    ChannelKind::Discord { webhook_url: Secret::new(url.to_owned()) }
+    ChannelKind::Discord { target: DiscordTarget::Webhook { url: Secret::new(url.to_owned()) } }
 }
 
 fn email(host: &str, port: u16, tls: SmtpTls) -> ChannelKind {
@@ -98,7 +110,7 @@ fn email(host: &str, port: u16, tls: SmtpTls) -> ChannelKind {
 /// Sends one attempt of `text` through a channel of the kind `kind`.
 async fn send(kind: ChannelKind, ca: Option<&[u8]>, text: &str) -> Attempt {
     let channels = Channels::new(&keys_with(vec![channel("c", kind)], ca)).unwrap();
-    channels.get("c").unwrap().send(&Outgoing { text, key: KEY, at: at() }).await
+    channels.get("c").unwrap().send(&Outgoing { text, key: KEY, at: at(), destination: None }).await
 }
 
 fn class(a: &Attempt) -> Option<(Class, bool)> {
@@ -227,6 +239,37 @@ async fn al_c04_discord_sends_the_escaped_text_with_no_mention_and_no_embed() {
     assert_eq!(j["content"], text.as_str());
     assert_eq!(j["allowed_mentions"], serde_json::json!({"parse": []}));
     assert_eq!(j["flags"], 4);
+}
+
+/// The bot form of the type `discord` (28.7): the same body as the webhook, a request to the channel, and the
+/// header `Authorization: Bot <token>`.
+#[tokio::test]
+async fn al_c04a_discord_with_a_bot_sends_the_same_body_to_the_channel_with_the_bot_header() {
+    let fake = FakeHttp::start(true, Reply::status(200, r#"{"id":"1","channel_id":"123456789012345678"}"#)).await;
+    let (_, m) = message(true);
+    let text = text_of(ChannelType::Discord, &m);
+    let a = send(discord_bot(&fake.url(true, "/api/v10")), Some(CA), &text).await;
+    assert_eq!((class(&a), a.status), (None, Some(200)));
+    let r = &fake.requests()[0];
+    assert_eq!(r.path, "/api/v10/channels/123456789012345678/messages");
+    assert_eq!(r.header("authorization"), Some(format!("Bot {BOT_TOKEN}").as_str()));
+    assert_eq!(r.header("content-type"), Some("application/json"));
+    assert_eq!(r.header("user-agent"), Some(format!("hune/{}", env!("CARGO_PKG_VERSION")).as_str()));
+    let j = r.json();
+    assert_eq!(j["content"], text.as_str());
+    assert_eq!(j["allowed_mentions"], serde_json::json!({"parse": []}));
+    assert_eq!(j["flags"], 4);
+    // A refusal of the bot gives the status and the remote code, as the webhook does (28.9).
+    for (status, code, retry) in
+        [(401, 0, false), (403, 50013, false), (404, 10003, false), (429, 0, true), (502, 0, true)]
+    {
+        let body =
+            if code == 0 { r#"{"message":"x"}"#.to_owned() } else { format!(r#"{{"code":{code},"message":"x"}}"#) };
+        fake.push(Reply::status(status, &body));
+        let a = send(discord_bot(&fake.url(true, "/api/v10")), Some(CA), &text).await;
+        assert_eq!(class(&a), Some((Class::Status, retry)), "{status}");
+        assert_eq!(a.remote_code, (code != 0).then(|| code.to_string()), "{status}");
+    }
 }
 
 fn auth_line() -> String {
@@ -417,9 +460,9 @@ async fn al_c17_plain_http_portal_and_webhook_need_no_ca_and_never_give_tls() {
     // No channel uses TLS, so the keys have no CA file (C100).
     let keys = keys_with(vec![channel("p", portal_kind.clone()), channel("w", webhook_kind.clone())], None);
     let channels = Channels::new(&keys).unwrap();
-    let a = channels.get("p").unwrap().send(&Outgoing { text: "t", key: KEY, at: at() }).await;
+    let a = channels.get("p").unwrap().send(&Outgoing { text: "t", key: KEY, at: at(), destination: None }).await;
     assert_eq!((class(&a), a.targets), (None, Some(1)));
-    let a = channels.get("w").unwrap().send(&Outgoing { text: "{}", key: KEY, at: at() }).await;
+    let a = channels.get("w").unwrap().send(&Outgoing { text: "{}", key: KEY, at: at(), destination: None }).await;
     assert_eq!(class(&a), None);
     let rs = fake.requests();
     assert_eq!(rs[0].header("authorization"), Some(format!("Bearer {PORTAL_KEY}").as_str()));
@@ -428,7 +471,7 @@ async fn al_c17_plain_http_portal_and_webhook_need_no_ca_and_never_give_tls() {
     assert_eq!(rs[1].path, "/v1/alerts");
     // A retry works as with TLS: a 502 is tried again.
     fake.push(Reply::status(502, ""));
-    let a = channels.get("w").unwrap().send(&Outgoing { text: "{}", key: KEY, at: at() }).await;
+    let a = channels.get("w").unwrap().send(&Outgoing { text: "{}", key: KEY, at: at(), destination: None }).await;
     assert_eq!(class(&a), Some((Class::Status, true)));
     // A closed port gives `connect`, and a name that does not resolve gives `dns`: never `tls`.
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();

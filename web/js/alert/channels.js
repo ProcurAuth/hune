@@ -1,10 +1,11 @@
 // Settings > Channels (30a.18): the list of the channels, the names that the reader cannot see, the coverage of the groups and the warnings;
-// and the page of one channel with "Send a test", "Used by" and "Delivery". The pages never read or write hune.hcl and never show a secret: they
-// show the members of `GET /api/channels` and of the sends route (30.17), which hold none.
+// and the page of one channel with "Send a test", the Destination of a Discord channel, "Used by" and "Delivery". The pages never read or write hune.hcl and
+// never show a secret: they show the members of `GET /api/channels` and of the sends route (30.17), which hold none.
 
-import { badge, button, clear, el, icon, tooltip } from "../ui.js";
+import { badge, button, clear, el, icon, tooltip, uniqueId } from "../ui.js";
 import * as A from "./api.js";
 import { stateWords } from "./cards.js";
+import { createDestination } from "./destination.js";
 import { age, channelType, durationText, utcText } from "./model.js";
 
 const SEV_RANK = { info: 1, warning: 2, critical: 3 };
@@ -200,6 +201,7 @@ export function createChannelPage(S, name) {
   let failures = null;
   let destroyed = false;
   const channel = () => (S.channels.items || []).find((c) => c.name === name);
+  const dest = createDestination(S, name, { onChange: () => paint(), onSaved: () => { testResult = null; } });
 
   async function sendTest(btn) {
     btn.setAttribute("aria-busy", "true");
@@ -209,6 +211,7 @@ export function createChannelPage(S, name) {
     } catch (error) {
       const now = utcText(S.now(), "hms");
       if (error && error.code === "server_busy") testResult = { ok: false, text: `Wait ${error.extra && error.extra.retry_after ? error.extra.retry_after : 1} s before the next test.` };
+      else if (error && error.code === "no_destination") testResult = { ok: false, text: "Test not sent: no Discord channel is chosen." };
       else if (error && error.code === "channel_failed") testResult = { ok: false, text: `Test failed at ${now}: ${error.message}.` };
       else testResult = { ok: false, text: `The request failed: ${(error && error.code) || "network_error"}.` };
     } finally {
@@ -303,18 +306,30 @@ export function createChannelPage(S, name) {
   }
 
   function paint() {
-    if (destroyed) return;
+    if (destroyed || dest.holdPaint()) return;
     const c = channel();
     clear(root);
     if (!c) return;
     const t = channelType(c.type);
+    const v = dest.view();
     const test = button("Send a test", { class: "btn btn--sm", dataset: { testid: "channel-test" } }, "send", { size: "sm" });
     tooltip(test, c.type === "portal" ? "Sends a real TEST message: the phones of the group get it" : "Sends a real TEST message");
-    test.addEventListener("click", () => sendTest(test));
-    const title = el("div", { class: "ws__title" }, chanMark(S, name, true), el("h1", { class: "ch-title", text: name }), badge(t.word), c.label ? el("span", { class: "muted-note", text: c.label }) : null,
-      el("div", { class: "ws__acts" }, test));
+    test.addEventListener("click", () => {
+      if (test.getAttribute("aria-disabled") !== "true") sendTest(test);
+    });
+    const acts = el("div", { class: "ws__acts" }, test);
+    // A choice that is not saved, or no choice, turns the test off. The reason shows at the left of the button (30a.18).
+    if (v && v.why) {
+      const why = uniqueId("dch-why");
+      test.setAttribute("aria-disabled", "true");
+      test.setAttribute("aria-describedby", why);
+      acts.prepend(el("span", { class: "dch-why", id: why, text: v.why }));
+    }
+    const title = el("div", { class: "ws__title" }, chanMark(S, name, true), el("h1", { class: "ch-title", text: name }), badge(t.word), c.label ? el("span", { class: "muted-note", text: c.label }) : null, acts);
     root.append(title);
+    if (v) root.append(dest.line());
     if (testResult) root.append(el("p", { class: `chan-test chan-test--${testResult.ok ? "ok" : "bad"}`, role: "status", text: testResult.text }));
+    if (v) root.append(dest.card());
     root.append(el("div", { class: "ws__cols" }, usedByCard(c), deliveryCard(c)));
   }
 
@@ -340,6 +355,7 @@ export function createChannelPage(S, name) {
     },
     destroy() {
       destroyed = true;
+      dest.destroy();
     },
   };
 }

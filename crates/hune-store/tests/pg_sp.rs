@@ -52,7 +52,7 @@ async fn sp_01_empty_database() {
     let e = PgStore::open(cfg.app_options(&db, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::NoSchema, "{e}");
     assert!(e.message.contains("the database has no Hune schema"), "{e}");
-    assert!(e.message.contains("serve, import or copy-store") && e.message.contains("schema number 4"), "{e}");
+    assert!(e.message.contains("serve, import or copy-store") && e.message.contains("schema number 5"), "{e}");
     assert!(!e.message.contains("migrate-store"), "{e}");
 }
 
@@ -62,12 +62,26 @@ async fn sp_01_empty_database() {
 async fn sp_02_schema_version() {
     let cfg = config();
     let db = backend().new_database().await;
-    // A test binary with M = 5 on a database at 4: older.
-    let e = PgStore::open_expecting(cfg.app_options(&db, 100), 5).await.unwrap_err();
+    // A test binary with M = 6 on a database at 5: older.
+    let e = PgStore::open_expecting(cfg.app_options(&db, 100), 6).await.unwrap_err();
+    assert_eq!(e.kind, PgOpenErrorKind::SchemaOlder, "{e}");
+    assert!(e.message.contains("schema number 5 is lower than the schema number 6"), "{e}");
+    assert!(!e.message.contains("migrate-store"), "{e}");
+    // A binary of schema number 5 on schema 4 (SP-02): older. The base of schema 4 ends before step 5.
+    let four = backend().fresh_name();
+    cfg.empty_database(&four).await;
+    let mut plan4 = SchemaPlan::current();
+    plan4.base =
+        hune_store::postgres::schema::BASE_SQL.split("\n-- Step 5 of the Hune schema").next().unwrap().to_owned();
+    plan4.steps.retain(|st| st.version <= 4);
+    plan4.version = 4;
+    plan4.tables.retain(|t| t.since <= 4);
+    plan4.fingerprints.retain(|f| f.since <= 4);
+    prepare_schema_with(&cfg.app_options(&four, 100), &cfg.owner_options(), &plan4, &mut |_| {}).await.unwrap();
+    let e = PgStore::open(cfg.app_options(&four, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::SchemaOlder, "{e}");
     assert!(e.message.contains("schema number 4 is lower than the schema number 5"), "{e}");
-    assert!(!e.message.contains("migrate-store"), "{e}");
-    // A binary of schema number 4 on schema 3 (SP-02): older.
+    // A binary of schema number 5 on schema 3 (SP-02): older.
     let three = backend().fresh_name();
     cfg.empty_database(&three).await;
     let mut plan3 = SchemaPlan::current();
@@ -80,8 +94,8 @@ async fn sp_02_schema_version() {
     prepare_schema_with(&cfg.app_options(&three, 100), &cfg.owner_options(), &plan3, &mut |_| {}).await.unwrap();
     let e = PgStore::open(cfg.app_options(&three, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::SchemaOlder, "{e}");
-    assert!(e.message.contains("schema number 3 is lower than the schema number 4"), "{e}");
-    // N = 7 and K = 3: this binary (M = 4) is inside the window.
+    assert!(e.message.contains("schema number 3 is lower than the schema number 5"), "{e}");
+    // N = 7 and K = 3: this binary (M = 5) is inside the window.
     let admin = cfg.admin(&db).await;
     admin.client.execute("UPDATE hune_schema SET version = 7 WHERE id", &[]).await.unwrap();
     PgStore::open(cfg.app_options(&db, 100)).await.expect("SP-02 inside the window");
@@ -90,7 +104,7 @@ async fn sp_02_schema_version() {
     let e = PgStore::open(cfg.app_options(&db, 100)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::SchemaNewer, "{e}");
     assert!(e.message.contains("schema number 7") && e.message.contains("min_reader is 7"), "{e}");
-    assert!(e.message.contains("this binary has schema number 4"), "{e}");
+    assert!(e.message.contains("this binary has schema number 5"), "{e}");
     let mut events = Vec::new();
     let e =
         prepare_schema(&cfg.app_options(&db, 100), &cfg.owner_options(), &mut |ev| events.push(ev)).await.unwrap_err();
@@ -125,11 +139,11 @@ async fn sp_04_prepare_twice() {
     let db = backend().fresh_name();
     cfg.empty_database(&db).await;
     let first = cfg.prepare(&db).await.unwrap();
-    assert!(matches!(first[0], SchemaEvent::Plan { from: 0, to: 4, .. }), "{first:?}");
-    assert!(matches!(first[1], SchemaEvent::Created { to: 4, min_reader: 3, .. }), "{first:?}");
+    assert!(matches!(first[0], SchemaEvent::Plan { from: 0, to: 5, .. }), "{first:?}");
+    assert!(matches!(first[1], SchemaEvent::Created { to: 5, min_reader: 3, .. }), "{first:?}");
     let second = cfg.prepare(&db).await.unwrap();
-    assert!(matches!(second[0], SchemaEvent::Plan { from: 4, to: 4, .. }), "{second:?}");
-    assert!(matches!(second[1], SchemaEvent::Current { version: 4, min_reader: 3, binary: 4, .. }), "{second:?}");
+    assert!(matches!(second[0], SchemaEvent::Plan { from: 5, to: 5, .. }), "{second:?}");
+    assert!(matches!(second[1], SchemaEvent::Current { version: 5, min_reader: 3, binary: 5, .. }), "{second:?}");
     // The application role reads hune_schema only, and has the four rights on the other tables.
     let admin = cfg.admin(&db).await;
     let app = &cfg.app_user;
@@ -154,7 +168,8 @@ async fn sp_04_prepare_twice() {
             assert!(has(t, r).await, "{t} {r}");
         }
     }
-    // The rights of 26.7 on the twelve tables of step 4: the tables that only get rows have no UPDATE.
+    // The rights of 26.7 on the twelve tables of step 4 and the table of step 5: the tables that only get rows have no
+    // UPDATE.
     for t in [
         "hune_alerts",
         "hune_alert_versions",
@@ -168,6 +183,7 @@ async fn sp_04_prepare_twice() {
         "hune_alert_outbox",
         "hune_alert_transitions",
         "hune_alert_silences",
+        "hune_alert_channel_targets",
     ] {
         let append =
             matches!(t, "hune_alert_versions" | "hune_alert_run_log" | "hune_alert_values" | "hune_alert_transitions");
@@ -181,12 +197,12 @@ async fn sp_04_prepare_twice() {
     drop(store);
 }
 
-/// A plan with the version 5 and one step 5 (an expand-only step) that runs `body` after it makes a table.
-fn plan_with_step_5(body: &str) -> SchemaPlan {
+/// A plan with the version 6 and one step 6 (an expand-only step) that runs `body` after it makes a table.
+fn plan_with_step_6(body: &str) -> SchemaPlan {
     let mut plan = SchemaPlan::current();
-    plan.version = 5;
-    plan.steps.push(SchemaStep { version: 5, sql: format!("CREATE TABLE public.hune_sp (id integer); {body}") });
-    plan.tables.push(SchemaTable { since: 5, name: "hune_sp".to_owned(), app_privileges: Vec::new() });
+    plan.version = 6;
+    plan.steps.push(SchemaStep { version: 6, sql: format!("CREATE TABLE public.hune_sp (id integer); {body}") });
+    plan.tables.push(SchemaTable { since: 6, name: "hune_sp".to_owned(), app_privileges: Vec::new() });
     plan
 }
 
@@ -246,24 +262,24 @@ async fn sp_05_lock_held_by_a_session() {
 async fn sp_06_failing_step() {
     let cfg = config();
     let db = backend().new_database().await;
-    let plan = plan_with_step_5("SELECT 1 / 0;");
+    let plan = plan_with_step_6("SELECT 1 / 0;");
     let e =
         prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &plan, &mut |_| {}).await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
-    assert!(e.message.contains("division by zero") && e.message.contains("step 5"), "{e}");
+    assert!(e.message.contains("division by zero") && e.message.contains("step 6"), "{e}");
     assert_eq!(e.sqlstate.as_deref(), Some("22012"));
     let admin = cfg.admin(&db).await;
     let v: i32 = admin.client.query_one("SELECT version FROM hune_schema WHERE id", &[]).await.unwrap().get(0);
-    assert_eq!(v, 4, "SP-06 version");
+    assert_eq!(v, 5, "SP-06 version");
     let t: bool = admin.client.query_one("SELECT to_regclass('public.hune_sp') IS NOT NULL", &[]).await.unwrap().get(0);
     assert!(!t, "SP-06 the table of the failed step must not exist");
-    // The lock is free: the next run applies the good step 5 only.
-    let ok = plan_with_step_5("");
+    // The lock is free: the next run applies the good step 6 only.
+    let ok = plan_with_step_6("");
     let mut events = Vec::new();
     prepare_schema_with(&cfg.app_options(&db, 100), &cfg.owner_options(), &ok, &mut |ev| events.push(ev))
         .await
         .unwrap();
-    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Migrated { from: 4, to: 5, step: 5, .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Migrated { from: 5, to: 6, step: 6, .. })), "{events:?}");
 }
 
 /// SP-07: direct inserts that break a `CHECK` are refused.

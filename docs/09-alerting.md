@@ -1,6 +1,6 @@
 # Part 9: Alerting
 
-Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.9 (21.2).
+Part 9 of the Hune specification (see `01-overview.md`). It gives the alert module of Hune 0.9.10 (21.2).
 
 Section 33 lists the open items and the decisions of the owner. The text applies each decision, and the recommended option of each open item. This document uses ASD-STE100 Simplified Technical English. The key words MUST, MUST NOT, SHOULD and MAY are as RFC 2119 and RFC 8174 define them, when they are in capital letters. Part 9 uses the section numbers 21 to 33 and 30a. A bare paragraph number below 21 (for example `7.4` or `4.37`) names a paragraph of Parts 1 to 8.
 
@@ -13,7 +13,7 @@ Section 33 lists the open items and the decisions of the owner. The text applies
 | 23 | Queries and expressions | 23.1 The data path of an alert; 23.2 Refs and their order; 23.3 The alert query; 23.4 Members and forms that an alert query refuses; 23.5 The range of an alert query; 23.6 The interval rule and `max_data_points`; 23.7 The checks of a query at save; 23.8 From a frame to a ref: the types `series` and `numbers`; 23.9 The rule for `time_series`; 23.10 The rule for `table`; 23.11 The conversion of numbers; 23.12 The shared vectors of the two copies; 23.13 The expression kinds; 23.14 Reduce; 23.15 Math: values, operators and the join of labels; 23.16 Math: the grammar and its limits; 23.17 Math: the functions; 23.18 Resample; 23.19 Threshold and its levels; 23.20 The condition; 23.21 Static types; 23.22 The checks at save; 23.23 Parse limits and run budgets; 23.24 What the model does not have; 23.25 The validation codes of an alert; 23.26 The run codes of the expressions; 23.27 Conformance vectors: the document validator (AL-V); 23.28 Conformance vectors: the expressions (AL-G); 23.29 Conformance vectors: the Math parser (AL-Q) |
 | 24 | The run of an alert | 24.1 The steps of a run; 24.2 The clock and the range of a run; 24.3 Admission, concurrency and deadlines; 24.4 Attribution of an alert query; 24.5 The three classes of a run; 24.6 The series key; 24.7 The failure options; 24.8 Keep the last state on an alert with no state; 24.9 Stored values and levels; 24.10 The run record and the run log; 24.11 The dry run; 24.12 The run codes and the reason texts; 24.13 Examples |
 | 25 | Incidents, levels and escalation | 25.1 Purpose and terms; 25.2 The life of a series; 25.3 The incident member `run` of an `error` incident; 25.4 Identity of an incident; 25.5 Open and close; 25.6 Join and leave; 25.7 The level of an incident; 25.8 The escalation steps; 25.9 Pairs and the dedup rules; 25.10 The messages; 25.11 The grouping window; 25.12 The repeat; 25.13 Silences; 25.14 Effect of an edit, a disable, a delete and a move; 25.15 Transitions recorded; 25.16 The state word and the lines of an alert; 25.17 Conformance vectors: the state machine (AL-M); 25.18 Scenarios |
-| 26 | The state of alerting | 26.1 What the state is and who writes it; 26.1a The state database; 26.2 Constants of the module; 26.3 The DDL of schema step 4; 26.4 Rules of the DDL; 26.5 The lint S4 on step 4; 26.6 The change list and the folder rule; 26.7 Rights of the application role; 26.8 Hot reads and indexes; 26.9 Retention and bounds; 26.10 The leader; 26.11 The scheduler; 26.12 The write of one run; 26.13 The outbox and the dispatcher; 26.14 Failover and consistency; 26.15 PostgreSQL away; 26.16 Readiness; 26.17 The rolling update; 26.18 Start and stop; 26.19 Events; 26.20 Metrics |
+| 26 | The state of alerting | 26.1 What the state is and who writes it; 26.1a The state database; 26.2 Constants of the module; 26.3 The DDL of schema step 4; 26.3a The DDL of schema step 5; 26.4 Rules of the DDL; 26.5 The lint S4 on step 4; 26.6 The change list and the folder rule; 26.7 Rights of the application role; 26.8 Hot reads and indexes; 26.9 Retention and bounds; 26.10 The leader; 26.11 The scheduler; 26.12 The write of one run; 26.13 The outbox and the dispatcher; 26.14 Failover and consistency; 26.15 PostgreSQL away; 26.16 Readiness; 26.17 The rolling update; 26.18 Start and stop; 26.19 Events; 26.20 Metrics |
 | 27 | Access | 27.1 Principle; 27.2 When Hune publishes the actions; 27.3 The resource tree; 27.4 The chain of ancestors and the two storage backends; 27.5 The action document; 27.6 The meaning of each action; 27.7 Where Hune checks; 27.8 The questions of each route; 27.9 The pre-pass of a document; 27.10 The control route and the silences; 27.11 What a reader of `alert.read` sees; 27.12 The channel routes, the validate route and the dry run; 27.13 The unknown-uid rule for alerts; 27.14 The display filter; 27.15 The options route; 27.15a The flags of the alert page; 27.16 The PDP down, slow or wrong; 27.17 The mode `open`; 27.18 A write into a read-only store; 27.19 Errors of the access layer; 27.20 Bounds that are not keys |
 | 28 | Channels and notifications | 28.1 Channel types; 28.2 Rules for all types; 28.3 The message text; 28.4 Type `portal`; 28.5 Type `webhook`; 28.6 Type `telegram`; 28.7 Type `discord`; 28.8 Type `email`; 28.9 The send, the retry and the states of a row; 28.10 The test send; 28.11 The value text of a message; 28.12 Conformance vectors: the message texts (AL-N) |
 | 29 | Configuration keys and contradictions | 29.1 Rules for these keys; 29.2 Reading order; 29.3 Blocks; 29.4 Key table: alerting; 29.4a Key table: alerting.postgres; 29.5 Key table: channel; 29.6 Keys that accept `_env` and `_file`; 29.7 Checks of values after the key table; 29.8 Contradictions; 29.9 Warnings; 29.10 print-config, print-reference and the start log; 29.11 The reference rows and the example files; 29.12 Subcommands |
@@ -46,7 +46,7 @@ The module is not any of these things:
 
 ### 21.2 Status
 
-This part is the specification of the alert module of Hune 0.9.9. `implementation-status.md` gives the state of the code.
+This part is the specification of the alert module of Hune 0.9.10. `implementation-status.md` gives the state of the code.
 
 1. Rule 1.7 says that a feature needs a written requirement. This part is that requirement. The measure of 1.3 shows no use of alert rules (0 rules), so the requirement is a decision of the owner.
 2. Item 2 of 1.7 asks for rule lines in section 2 and numbered paragraphs. 21.5 gives the lines D90 to D99 and D170 to D179. Sections 21 to 33 and section 30a give the paragraphs.
@@ -68,8 +68,8 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 2.1 (D5, D6, D12, D14, D19, D29, D30, D54, D62, D66, D73; D90-D99, D170-D179) | Decisions name the module. |
 | 3.1, 3.2, 3.4 R6, 3.5 to 3.9, 3.16 | Tools carry alerts; the command `check-files`; crates hold Math parser and leader; channel TLS; leader loop, run and send tasks, 24 routes, catalog. |
 | 4.1, 4.3, 4.5b, 4.15 rule 1, 4.35 to 4.38, 4.42 item 13 | Alert kind, alert uid and channel name, time range; alert limits, validation steps, five codes, canonical form, format. |
-| 5.1 to 5.11, 5.17, 5.19, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; `check-files` opens each volume read-only; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 4 with twelve tables; the state database of `alerting.postgres` (26.1a); rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
-| 6.3, 6.4, 6.6, 6.8 to 6.11, 6.24, 6.25, 6.27, 6.28 | Headers, idempotency, Retry-After, Location; four codes and eleven alert causes; 23 API rows; session member, folder delete, shell of /alerts; body limits, permits; step 3 gives alerting_disabled. |
+| 5.1 to 5.11, 5.17, 5.19, 5.21 to 5.28, 5.30, 5.33, 5.36 to 5.44 | Store trait carries the kind; `check-files` opens each volume read-only; enable and disable versions; MAX_ALERTS; volume files `.alert.json` and `.history-alert`; no pooler; schema 5 with thirteen tables; the state database of `alerting.postgres` (26.1a); rights, P30, delete_folder, S4; suite per kind; the tools and the stores carry alerts. |
+| 6.3, 6.4, 6.6, 6.8 to 6.11, 6.24, 6.25, 6.27, 6.28 | Headers, idempotency, Retry-After, Location; seven codes and eleven alert causes; 25 API rows; session member, folder delete, shell of /alerts; body limits, permits; step 3 gives alerting_disabled. |
 | 7.3, 7.4, 7.16f, 7.17, 7.18, 7.57, 7.88, 7.99 | Run reads the clock; D from max_data_points; profile "alert"; the sentences on alert rules of a frame go; no lookup. |
 | 8.1, 8.8, 8.9, 8.10, 8a.11, 8b.11 | Kinds alert and alert_dry_run, no subject, deadline. |
 | 9.1 to 9.3, 9.5, 9.6, 9.15, 9.22, 9.26, 9.29, 9.30 | Vector ids FE-200 to FE-209; modules; path `alerts`; root row "Alerts" of the selector; Rust copies of the value text and of the long-to-wide; accessibility, hooks, budget of the page. |
@@ -85,7 +85,7 @@ The configuration files, the tests and the generated reference (13.21) change wi
 | 20.1, 20.2 | Terms of 21.6; references RFC 2047, 3339, 3463, 3834, 5234, 8785. |
 | README.md, SECURITY.md | Alerts area, tree, nine parts; coverage, out of scope, URL tokens. |
 | CONFIGURATION.md | Blocks, example, Alerting section, commands. |
-| ACCESS.md | Tree, four actions, questions, unknown uid, filter, options, logs, checklist. |
+| ACCESS.md | Tree, five actions, questions, unknown uid, filter, options, logs, checklist. |
 | SECURITY-MODEL.md, OPERATIONS.md | Boundaries, protections, limits; health, logs, stop, alerting, `check-files`, upgrade, problems. |
 | ARCHITECTURE.md, SPECIFICATION.md, implementation-status.md | Routes, stores, alerts section, crates; Part 9 row; status row. |
 
@@ -125,7 +125,7 @@ The table has the form of section 2. A line of this table does not replace its r
 | # | Decision | Section |
 |---|---|---|
 | D90 | Alerts are Part 9, a minor version. An alert is a closed JSON document of alert format 1 and a second document kind of the one `Store` trait. Its folder is its group. | 22.1, 22.14 |
-| D91 | Only the PostgreSQL primary store writes alerts. A volume file `<uid>.alert.json` is read-only. With `storage.read_only = true`, the block `alerting.postgres` names the state database, and a volume primary store is refused. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.3 |
+| D91 | Only the PostgreSQL primary store writes alerts. A volume file `<uid>.alert.json` is read-only. With `storage.read_only = true`, the block `alerting.postgres` names the state database, and a volume primary store is refused. Schema step 4 adds twelve tables, and step 5 adds one. Both are expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.3, 26.3a |
 | D92 | An alert has 1 to 8 queries. Each query is the panel query object of 4.15 with the alert profile of the same validator, on each source kind of section 8. | 23.3, 23.4 |
 | D93 | An alert query has no variable, no `hide` and no `lookup`, and `max_data_points` is mandatory. The leader computes the range from the frozen start of the run, an exception to 7.3. | 23.4, 23.5, 24.2 |
 | D94 | An alert has 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold. An expression reads only earlier refs, and a ref that feeds nothing is a save error. | 23.13, 23.22 |
@@ -137,13 +137,14 @@ The table has the form of section 2. A line of this table does not replace its r
 | D170 | An alert has at most one open incident of each kind, `firing` and `error`. The members of a `firing` incident are its series. Its level is the highest level of its members in the state `firing`. | 25.3, 25.4, 25.7 |
 | D171 | `notify` holds 1 to 4 escalation steps. A step goes out at the opening plus its delay plus `alerting.group_window`, when the incident is open and no silence covers it. A skipped step never goes out later. | 25.8 |
 | D172 | A rise of the level sends one RAISED message to the channels that the incident reached. A fall sends nothing. RECOVERED goes to the channels that got a message, and no silence stops it. No acknowledgement exists. | 25.7, 25.10 |
-| D173 | Channels are the named blocks `channel "<name>"` of `hune.hcl`: `portal`, `webhook`, `telegram`, `discord` and `email`. A secret comes only from `_env` or `_file`. | 28.1, 29.5 |
+| D173 | Channels are the named blocks `channel "<name>"` of `hune.hcl`: `portal`, `webhook`, `telegram`, `discord` and `email`. A secret comes only from `_env` or `_file`. A Discord channel with a bot can get its destination from a choice in the page. | 28.1, 28.7, 29.5 |
 | D174 | A message is a fixed text with the series keys, their values with the unit and their levels. No template exists. Hune lists fewer series to fit a channel and never cuts a key or a value. | 25.10, 28.3 |
 | D175 | A series key has at most 512 bytes and no character that 24.6 rule 4 refuses, else the run is an error. Each decided run stores the value and the level of each series for `alerting.value_retention`. | 24.6, 24.9 |
 | D176 | A silence is state, not a document: one alert, one folder, or one series of one alert, for at most `alerting.max_silence`. It suppresses the rows `opened`, `raised` and `repeat` at their render, and it is not retroactive. | 25.13 |
-| D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query` and `channel.notify`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
+| D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query`, `channel.notify` and `alert.channel.write`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
 | D178 | The dry run runs a draft once, writes nothing and sends nothing. It shows the value of each ref and the level of each series, and it needs `source.query` on each source. | 24.11, 30.12 |
 | D179 | One leader holds a session advisory lock. Messages go through an outbox, state first. The block `alerting` is closed and strict, with no default. The run budgets are keys, and the parse limits are constants. | 26.10, 26.13, 29.4 |
+| D185 | A Discord channel with a bot can get its destination in the page. A person with `alert.channel.write` lists the guilds of the bot and the text channels where it can send, and picks one. Hune keeps the choice in the state database and uses it at each send. A `channel_id` in the file wins and closes the choice. With neither, a send fails with `no_destination`. | 26.3a, 28.7, 30.17 |
 
 ### 21.6 Terms
 
@@ -188,14 +189,14 @@ The table has the form of section 2. A line of this table does not replace its r
 | Register | Numbers of Part 9 | Where |
 |---|---|---|
 | Sections | 21 to 30, 30a, 31 to 33 | This part |
-| Decisions | D90 to D99, D170 to D179 | 21.5 |
+| Decisions | D90 to D99, D170 to D179, D185 | 21.5 |
 | Threats | T150 to T199 | 31.5 |
 | Contradictions | C90 to C109 | 29.8 |
 | Warnings | W30 to W39 | 29.9 |
 | Browser cases | B700 to B799 | 32.17 |
 | Vector files of the front end | FE-200 to FE-239 | 23.12, 28.11, section 32 |
 | Test cases | `AL-` and a group letter | Section 32 |
-| Schema step | Step 4 | 26.3 |
+| Schema step | Steps 4 and 5 | 26.3, 26.3a |
 
 The register numbers D90 to D99 are reserved for alerts. Each other block was free in the specification, the tests and the code of Hune 0.6.2 (33.1). A number of this part never changes. The number C96 stays unused: the check of the key `server.base_path` had it, and Hune removed this key (6.1).
 
@@ -2372,12 +2373,13 @@ Group 7: the leader, the repeat, the silences and the sends, and two versions be
 
 ### 26.1 What the state is and who writes it
 
-The state of the module `alerting` is in the state database (26.1a). The module has three kinds of table.
+The state of the module `alerting` is in the state database (26.1a). The module has four kinds of table.
 
 | Kind | Tables | Written by |
 |---|---|---|
 | Documents | `hune_alerts`, `hune_alert_versions` | The API on any pod, through the pool, as for a dashboard (5.27). Only in the database of the PostgreSQL store: in the database of `alerting.postgres`, these tables stay empty (26.1a). |
 | User state | `hune_alert_silences` | The API on any pod, through the pool. The retention of the leader deletes old rows (26.9). |
+| Choices | `hune_alert_channel_targets` | The API on any pod, through the pool (30.17). The dispatcher and the test route read it (28.7). No retention (26.9). |
 | Run state | `hune_alert_runs`, `hune_alert_run_log`, `hune_alert_series`, `hune_alert_values`, `hune_alert_incidents`, `hune_alert_members`, `hune_alert_incident_channels`, `hune_alert_outbox`, `hune_alert_transitions` | The leader only, through its lock session (26.10) |
 
 1. The leader writes all run state through one session, one transaction at a time. A session that lost its lock cannot write (the fence, 26.10).
@@ -2391,7 +2393,7 @@ The state database is the PostgreSQL database that holds the tables of the state
 1. When the file has the block `storage.postgres`, the state database is the database of this store. This holds for the primary store, and for a read-only store of a file with `storage.read_only = true`. The file then has no block `alerting.postgres` (C101).
 2. When the file has no block `storage.postgres`, the block `alerting.postgres` names the state database. This is the case of a file with `storage.read_only = true` and volumes only (C90, C101).
 3. The block `alerting.postgres` has the connection keys of `storage.postgres`, with the same names, types, ranges and checks (29.4a). It has no key of a store: no `title`, `primary`, `history_keep` or `poll_interval`.
-4. The state database has the Hune schema of 5.24: one schema number and one version row. Thus the database of `alerting.postgres` has the 16 tables of schema 4. Hune writes only the state tables of 26.1 in it, and the tables of the documents stay empty.
+4. The state database has the Hune schema of 5.24: one schema number and one version row. Thus the database of `alerting.postgres` has the 17 tables of schema 5. Hune writes only the state tables of 26.1 in it, and the tables of the documents stay empty.
 5. The database of `alerting.postgres` is not a store. The catalog never reads it, and the page never shows it.
 6. The schema work of 5.28 makes and upgrades the schema of this database, with the role of `alerting.postgres.owner`. No command, no Job and no init container does it (D20). The platform makes the two roles and the database (5.25). A superuser owner role makes the database when it does not exist (5.28, step 1).
 7. `serve` runs this schema work in the leader loop, at step 9 of 14.12, before the first lock try. It never delays `/readyz` (26.16): the catalog serves the dashboards and the alerts while the work waits.
@@ -2430,6 +2432,12 @@ These values are constants, not keys. The budgets of a run are keys (29.4).
 | `NOTIFY_BACKOFF` | 10 s, 30 s, 60 s, 120 s, 300 s | The waits after the attempts 1 to 5 (28.9) |
 | `CHANNEL_RESPONSE_MAX` | 65,536 bytes | The most bytes that Hune reads from the answer of a channel (28.2) |
 | `TEST_MIN_SPACING` | 10 s | The least time between two accepted tests of one channel on one pod (28.10) |
+| `DISCOVERY_MAX_GUILDS` | 100 guilds | The most guilds of a bot that the discovery of 28.7 accepts |
+| `DISCOVERY_MAX_CHANNELS` | 1,000 channels | The most channels that the discovery keeps, all guilds together (28.7) |
+| `DISCOVERY_RESPONSE_MAX` | 2,097,152 bytes | The most bytes that Hune reads from one answer of Discord in the discovery (28.7) |
+| `DISCOVERY_BUDGET` | 30 s | The longest time of one discovery, all its requests together (28.7) |
+| `DISCOVERY_RETRY_AFTER_MAX` | 60 s | The largest `Retry-After` that the routes of the targets give for a `429` of Discord (28.7) |
+| `DISCOVERY_MIN_SPACING` | 5 s | The least time between two accepted reads of the targets of one channel on one pod (28.7) |
 | `MAX_IN_FLIGHT` | 4 | The most queries of one run, or of one dry run, in flight at one time (24.3) |
 | `MAX_SERIES_ROWS_FACTOR` | 4 | The bound of the series rows of one alert, in units of `alerting.max_series` (25.2 rule 9) |
 | `MAX_SERIES_KEY_BYTES` | 512 | The most bytes of one series key (24.6) |
@@ -2444,7 +2452,7 @@ These values are constants, not keys. The budgets of a run are keys (29.4).
 Hune reads the time through one `Clock` with two reads.
 
 1. `wall()` gives a `UtcMillis` (5.2). Hune uses it for the start time of a run and for each time that it stores: `due_at`, `next_run_at`, `run_at`, `opened_at`, `joined_at`, `created_at`, `repeat_from`, `finished_at` and the times of a silence. Hune compares each due time with `wall()`: `next_run_at`, `due_at`, and `repeat_from` plus `alerting.repeat_interval`. Thus the waits of `every`, `after`, `alerting.group_window`, `NOTIFY_BACKOFF` and `alerting.repeat_interval` follow `wall()`.
-2. `mono()` never goes back and has no relation to the date. It measures the deadlines, `alerting.max_evaluation_time`, the durations, the `LEADER_*` periods, `TEST_MIN_SPACING` and the ticks.
+2. `mono()` never goes back and has no relation to the date. It measures the deadlines, `alerting.max_evaluation_time`, the durations, the `LEADER_*` periods, `TEST_MIN_SPACING`, `DISCOVERY_MIN_SPACING` and the ticks.
 3. A change of the system clock changes `wall()` and never changes a duration that `mono()` measures. A step forward makes the due times come early. A step back delays them by the step. 26.11 rule 9 and 26.13 rule 10 bound the delay of `next_run_at` and of `due_at`, but not of `repeat_from`. The test build uses a test hook for both reads, as the hooks of 5.33 item 3.
 
 ### 26.3 The DDL of schema step 4
@@ -2712,9 +2720,31 @@ CREATE INDEX hune_alert_silences_folder ON public.hune_alert_silences (folder_id
 CREATE INDEX hune_alert_silences_ends ON public.hune_alert_silences (ends_at);
 ```
 
+### 26.3a The DDL of schema step 5
+
+The step is the file `crates/hune-store/schema/step-0005.sql`. The file `base.sql` holds the same statements after those of step 4. Its first line is `-- The Hune schema, version 5, for an empty database.` The SQL is in the form of 5.24, byte for byte.
+
+```sql
+-- Step 5 of the Hune schema: the Discord channel that a person chooses in the page. One row for each
+-- channel of the configuration. Hune writes the row; the file of the configuration can fix the channel instead.
+CREATE TABLE public.hune_alert_channel_targets (
+    channel      text        PRIMARY KEY CHECK (channel ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
+    target_id    text        NOT NULL CHECK (target_id ~ '^[0-9]{1,20}$'),
+    target_label text        NOT NULL CHECK (char_length(target_label) BETWEEN 1 AND 256),
+    changed_by   text        NOT NULL CHECK (char_length(changed_by) BETWEEN 1 AND 256),
+    changed_at   timestamptz NOT NULL
+);
+```
+
+1. The table has one row for each channel of the type `discord` with a bot and no `channel_id` in the file (28.7 rule 10). The key `channel` is the name of the block.
+2. `target_id` is the id of the Discord channel. `target_label` is the text that the page shows, `<guild> › #<channel>` (30.17). Hune writes it at the choice, so the page needs no request to Discord to show it.
+3. `changed_by` is the subject of the request, and `changed_at` is `wall()` at the write. In the mode `open`, the subject is `-`.
+4. The table has no foreign key. A row of a channel that left the file stays, and it takes effect again when a block with the same name comes back.
+5. A write is one `INSERT ... ON CONFLICT (channel) DO UPDATE` statement. The last write wins (28.7 rule 12).
+
 ### 26.4 Rules of the DDL
 
-1. Step 4 makes 12 tables and 12 indexes. The schema number 4 has 16 tables: `hune_schema`, the three tables of 5.24 and these twelve. The binary has M = 4, and K stays 3, because step 4 only adds (5.24 item 12).
+1. Step 4 makes 12 tables and 12 indexes. The schema number 4 has 16 tables: `hune_schema`, the three tables of 5.24 and these twelve. Step 5 makes one table and no index beside its key. The schema number 5 has 17 tables. The binary has M = 5, and K stays 3, because steps 4 and 5 only add (5.24 item 12).
 2. Hune makes each id of a state table: the `id` of `hune_alert_incidents`, `hune_alert_outbox`, `hune_alert_transitions` and `hune_alert_silences`. The id is a UUID version 7, as `query_id` (8.10). No column is serial or an identity, and no column has a `DEFAULT`: Hune writes each value.
 3. The columns of the documents follow 22.13. `folder_id` has no foreign key, because the lint S4 refuses a `REFERENCES` to `hune_folders` (26.5). 26.6 gives the rule of the folder.
 4. The foreign keys stay inside step 4. The members, the pairs and the transitions refer to `hune_alert_incidents`. An outbox row refers to its pair. Each key has `ON DELETE RESTRICT`, so the retention deletes the child rows first (26.9). No state table refers to `hune_alerts`, because the state of a deleted alert stays (22.21).
@@ -2745,7 +2775,8 @@ This paragraph reads rule S4 of 5.28 and `crates/hune-store/src/postgres/lint.rs
 | Types, and the statements `SELECT`, `SET`, `DO` and `GRANT` | `text`, `integer`, `bigint`, `uuid`, `timestamptz` and `double precision`: types of the closed list of `ADD COLUMN`. No such statement. |
 
 1. The foreign keys make internal triggers. The check of the user objects (5.28) skips them, because its query reads `NOT g.tgisinternal` (`schema.rs`).
-2. The text of S4 and the code differ in one point. 21.3 adds a sentence to S4: "The rules on the type and the options of a column apply to `ADD COLUMN`. A new table can have `PRIMARY KEY`, `UNIQUE`, `CHECK` and `REFERENCES` to a table of the same step."
+2. Step 5 is one `CREATE TABLE` with `PRIMARY KEY`, `NOT NULL` and `CHECK`. It has no `REFERENCES` and no index. The lint accepts it by the rows above.
+3. The text of S4 and the code differ in one point. 21.3 adds a sentence to S4: "The rules on the type and the options of a column apply to `ADD COLUMN`. A new table can have `PRIMARY KEY`, `UNIQUE`, `CHECK` and `REFERENCES` to a table of the same step."
 
 ### 26.6 The change list and the folder rule
 
@@ -2773,8 +2804,9 @@ The schema work gives each right in the list of 5.25, step 5. The same list hold
 | `hune_alert_outbox` | yes | yes | yes | yes |
 | `hune_alert_transitions` | yes | yes | no | yes |
 | `hune_alert_silences` | yes | yes | yes | yes |
+| `hune_alert_channel_targets` | yes | yes | yes | yes |
 
-1. The role gets no right on a sequence, because the step makes no sequence. It gets no `REFERENCES` right: PostgreSQL checks a foreign key with the rights of the owner of the table.
+1. The role gets no right on a sequence, because no step makes a sequence. It gets no `REFERENCES` right: PostgreSQL checks a foreign key with the rights of the owner of the table.
 2. `pg_try_advisory_lock`, `pg_advisory_unlock`, `pg_backend_pid` and the view `pg_locks` are open to `PUBLIC`. They are not a power (5.25 item 1), and P12 already uses an advisory lock as this role (5.26). A test reads the ACLs after the start and compares them with this table, as SP-44 does.
 
 ### 26.8 Hot reads and indexes
@@ -2789,9 +2821,10 @@ The schema work gives each right in the list of 5.25, step 5. The same list hold
 | The rows that are due; the rows of one pair in `seq` order; the sends of one channel (30.17) | `hune_alert_outbox`: `hune_alert_outbox_due`; the unique key `(incident_id, channel, seq)`; `hune_alert_outbox_channel` |
 | The values of one alert in a time range; the run log of one alert (30.14) | The primary keys of `hune_alert_values` and `hune_alert_run_log` |
 | The active silences of one alert or one folder | `hune_alert_silences_uid`, `hune_alert_silences_folder` |
+| The Discord channel of one channel, at each send and each test; the choices of the list of channels (30.17) | `hune_alert_channel_targets`, the primary key |
 | The retention | The indexes on `run_at`, `happened_at`, `closed_at` and `ends_at`; for the rows of a pair, the unique key `(incident_id, channel, seq)` |
 
-The plan of the binary (5.24 item 14) lists the 12 tables and their indexes for the schema number 4. Each table has a fingerprint constant in `fingerprint.rs`, and SP-74 compares the constants with a real database of schema 4.
+The plan of the binary (5.24 item 14) lists the 12 tables of step 4 and their indexes, and the table of step 5. Each table has a fingerprint constant in `fingerprint.rs`, and SP-74 compares the constants with a real database of schema 5.
 
 ### 26.9 Retention and bounds
 
@@ -2807,6 +2840,7 @@ The leader runs the retention task each `RETENTION_PERIOD`, on its lock session.
 | `hune_alert_silences` | Delete `RETENTION_BATCH_ROWS` rows whose end or cancel time is older than the key | `alerting.incident_retention` |
 | `hune_alert_versions` | After each written version, as for a dashboard (22.19) | `storage.postgres.history_keep` |
 | `hune_alert_runs`, `hune_alert_series` | No time rule. The reconcile deletes the rows of an alert that is disabled or deleted (26.11). | none |
+| `hune_alert_channel_targets` | No rule. A row is a choice of a person, and no run makes it. | none |
 
 1. An open incident is never deleted, and it keeps its members and its pairs. A `pending` row is never deleted. A `pending` row of a closed incident ends in less than 2 x 880 s plus `alerting.group_window`, when the dispatcher has no backlog. One row takes 880 s at most (28.9). The waits of `NOTIFY_BACKOFF` add up to 520 s, and six attempts of 60 s add 360 s. A `recovered` row can wait for one row of its pair in retry (25.9 rule h).
 2. The kept rows hold what the checks at render read (26.13): a `sent` row of the pair and the level of the last one.
@@ -2838,6 +2872,7 @@ Let A be `MAX_ALERTS` (22.22), S be `alerting.max_series` and E be `alerting.min
 | `hune_alert_outbox` | For each pair: `MAX_PAIR_REPEAT_ROWS` + 7 rows, plus the `raised` and `repeat` rows of the last `RETENTION_PERIOD`. The 7 rows are the `opened` row, the newest ended `raised` row, the newest `sent` row, the `recovered` row, a `raised` and a `repeat` row with 0 attempts (25.9 rule 3), and one row in retry (26.13 rule 2). |
 | `hune_alert_transitions` | The facts of the last `alerting.transition_retention` |
 | `hune_alert_silences` | For each alert and each folder: `MAX_ACTIVE_SILENCES` (30.21), plus `MAX_SILENCES_PER_HOUR` for each hour of the last `alerting.incident_retention` |
+| `hune_alert_channel_targets` | One row for each channel name that a person chose, and 64 channels at most in the file (29.3). A channel that left the file keeps its row. |
 
 ### 26.10 The leader
 
@@ -2910,7 +2945,7 @@ Hune writes the state first, then it sends the message. The outbox is the link.
 2. A row can go only when no row of its pair with a lower `seq` is `pending`. At most `SEND_CONCURRENCY` sends run at one time, and one for each pair.
 3. First transaction of a send: the fence statement, then the checks at render of the table below, in its order. A check that ends the row sets the status, `detail` and `finished_at`, and writes the transition. A new row has 0 `attempts` and `final_failure` = `false`. The check `unknown_channel` sets `final_failure` to `true`.
 4. When no check ends the row, the transaction renders the message (25.10, 28.3), writes `body` and `word`, and sets `level` (25.7 rule 8). Each attempt adds 1 to `attempts` and sets `last_attempt_at` in a first transaction. The first attempt also sets `first_attempt_at`. A retry sends the same `body` and runs no check again.
-5. The send follows section 28, with the idempotency key `hune-` and the id of the row. The first transaction commits before the send, so a deposed leader cannot send (26.10 rule 8).
+5. The send follows section 28, with the idempotency key `hune-` and the id of the row. The first transaction commits before the send, so a deposed leader cannot send (26.10 rule 8). A bot channel with no `channel_id` in the file first reads its row in `hune_alert_channel_targets` (28.7 rule 10). The read is one read by key, outside the transactions of the queue.
 6. Second transaction: it sets `last_status` and `remote_code` from the answer (28.9 rule 7). On success, set `sent`, `finished_at` and, for `portal`, `targets`, and write `message_sent`. On a failure that Hune tries again, set `due_at` to `wall()` plus the wait of `NOTIFY_BACKOFF`.
 7. The last attempt is the attempt `NOTIFY_MAX_ATTEMPTS`, or a failure of a class that 28.9 does not try again. After it, set `failed` with the class of 28.9 in `detail`, and write `message_failed`. Set `final_failure` to `true` when the failure is final by 28.9 rules 1 and 2.
 8. A row that ends `sent`, `failed` or `suppressed` sets `repeat_from` of its pair to `finished_at` (25.12). A crash between the two transactions leaves a `pending` row with an attempt: the next leader sends it again. The repeat timer runs in the tick of the dispatcher (25.12). A reached pair (25.8 rule 7) of an open incident with no `pending` row gets a `repeat` row when `repeat_from` plus `alerting.repeat_interval` is past. A pair that is not reached gets no `repeat`, `raised` or `recovered` row.
@@ -2920,7 +2955,7 @@ Hune writes the state first, then it sends the message. The outbox is the link.
     - for a `repeat` row with no attempt, 0, because the repeat timer makes it when it is due (25.12);
     - for an `opened` row of a later escalation step with no attempt, 7 days plus `alerting.group_window`. 7 days is the longest `after` (22.2), because the document can change after the open;
     - for each other row with no attempt, `alerting.group_window`.
-11. A retry runs no check at render, with two exceptions. A row whose channel left the file ends `failed` with `unknown_channel` and `final_failure` = `true`, and it keeps its attempts. A row with `NOTIFY_MAX_ATTEMPTS` attempts and no result (a crash after the last attempt) ends `failed` with the class `timeout` and `final_failure` = `false`. Hune sends nothing for it.
+11. A bot channel with no destination makes the attempt fail with the class `no_destination` (28.9) and `final_failure` = `true`. A state database that cannot answer the read of rule 5 makes the attempt fail with the class `connect`, and Hune tries it again. A retry runs no check at render, with two exceptions. A row whose channel left the file ends `failed` with `unknown_channel` and `final_failure` = `true`, and it keeps its attempts. A row with `NOTIFY_MAX_ATTEMPTS` attempts and no result (a crash after the last attempt) ends `failed` with the class `timeout` and `final_failure` = `false`. Hune sends nothing for it.
 
 | Order | Check at render | Kinds | Status | `detail` |
 |---|---|---|---|---|
@@ -2970,9 +3005,10 @@ No silence applies to a `recovered` row: `RECOVERED` goes to each pair with a `s
 3. The pods of schema number 4 compete for `LEADER_LOCK_KEY`, and one wins. An old pod that restarts on a file with a block `alerting` stops, because its configuration schema is closed (13.2 rule 1).
 4. Keep a separate configuration object for the pods of schema number 4 until the last old pod leaves. An old `hune export` does not read the alert tables, so take the backup of the platform before the update (5.41 item 4).
 5. An old pod can delete a folder that holds an alert (26.6), and the alert then gets the fault of 22.5. Do not delete a folder during the update. A folder with the same id repairs the alert.
-6. The compat test of S4 (5.28) runs the DML fixtures of the schemas 2, 3 and 4. The release adds `crates/hune-store/tests/fixtures/dml/schema-4.sql`. SP-24, SP-39 and SP-45 cover the window.
+6. The compat test of S4 (5.28) runs the DML fixtures of the schemas 2, 3, 4 and 5. Step 4 added `crates/hune-store/tests/fixtures/dml/schema-4.sql`, and step 5 adds `schema-5.sql`. SP-24, SP-39 and SP-45 cover the window.
 7. With `alerting.postgres`, the new pods upgrade the state database with the schema work of 26.1a, and the window of 5.28 holds for it. An old pod outside the window stops (26.1a rule 12).
 8. The leader runs the alert files of its own catalog. An update that changes the alert files gives two versions of the files while old pods and new pods run. A change of leader in this time can apply a change and then its reverse, and send messages again (T192).
+9. A binary of schema number 4 stays inside the window K' = 3 <= M = 4 <= N = 5 on schema 5. It does not read the table of step 5 and never writes it. Its closed configuration schema refuses a `channel` block of the bot form (13.2 rule 1), so it has no use for the table.
 
 ### 26.18 Start and stop
 
@@ -3001,6 +3037,8 @@ The events follow the form of 14.7. No event holds a series key, a message text,
 | `alerting.paused` | warn | The pod cannot reach the state database, or the schema work of 26.1a waits. One line for each change of state. | `reason`, `sqlstate` |
 | `alerting.resumed` | info | A lock try works after a pause | `paused_seconds` |
 | `alerting.retention` | debug | A delete batch deleted rows (26.9) | `table`, `deleted` |
+| `alert.channel.target_changed` | info | After a person chose the Discord channel of a channel (30.17) | `request_id`, `channel`, `target_id`, `subject` |
+| `alert.channel.discovery_failed` | warn | The read of the Discord channels failed (28.7 rule 14) | `request_id`, `channel`, `class` (a class of 28.9, `too_large` or `rate_limited`), `status`, `remote_code` |
 
 The events `store.schema.*` of 14.7 get the field `block`: `storage.postgres` or `alerting.postgres` (26.1a). The field `series` of `silence.created` tells whether the silence has a series key, and never holds the key. `status` and `remote_code` are null when a failure has no HTTP answer. `final` is `true` for the last attempt of a row.
 
@@ -3058,7 +3096,7 @@ Section 27 gives the access rules of the alert module. It uses the PEP, the reso
 
 ### 27.1 Principle
 
-1. The alert module adds two resource types and four actions to the action document of 11.18. It adds no mechanism: the PEP, the answer cache, the pool and the display filter of section 11 serve the alert routes.
+1. The alert module adds two resource types and five actions to the action document of 11.18. It adds no mechanism: the PEP, the answer cache, the pool and the display filter of section 11 serve the alert routes.
 2. Hune asks the PDP only at the routes of section 30. A create, a save and a restore check the sources and the channels that the document names (27.7). Hune never asks the PDP during a run, a send or a retention task.
 3. The identity of a run is the service. The account of each source (8.12, 8a.13, 8b.13, 8c.14, 8d.12, 8e.14, 8f.14) bounds what a query reads. The key of each channel bounds what a send can do (section 28).
 4. The subject of a save is the member `saved_by` of the version (22.15). Hune uses it for the audit only (14.11), never for a decision. In the mode `open`, it is `-`.
@@ -3067,7 +3105,9 @@ Section 27 gives the access rules of the alert module. It uses the PEP, the reso
 
 ### 27.2 When Hune publishes the actions
 
-Hune publishes the alert types, `alert.read`, `alert.control` and `channel.notify` when `alerting.enabled = true` (29.4). It publishes `alert.write` only when the PostgreSQL store is also the primary store (13.10), because no other store writes an alert (22.11). With `storage.read_only = true`, Hune thus publishes no `alert.write`, as it publishes no `dashboard.write` and no `source.query` (5.42). The item `source.query` of 11.18 keeps its types and its limits. When Hune publishes it with `alerting.enabled = true`, its description names the alerts too (27.5). A deployment with `alerting.enabled = false` serves the document of 11.18, byte for byte.
+Hune publishes the alert types, `alert.read`, `alert.control`, `channel.notify` and `alert.channel.write` when `alerting.enabled = true` (29.4). It publishes `alert.write` only when the PostgreSQL store is also the primary store (13.10), because no other store writes an alert (22.11). With `storage.read_only = true`, Hune thus publishes no `alert.write`, as it publishes no `dashboard.write` and no `source.query` (5.42).
+
+Hune still publishes `alert.channel.write`, because the choice of a Discord channel is state of the state database, as a silence is (28.7 rule 11). The item `source.query` of 11.18 keeps its types and its limits. When Hune publishes it with `alerting.enabled = true`, its description names the alerts too (27.5). A deployment with `alerting.enabled = false` serves the document of 11.18, byte for byte.
 
 ### 27.3 The resource tree
 
@@ -3144,7 +3184,9 @@ Added to `actions`, after `source.query` (or after the last action of 11.18 that
 { "name": "alert.control", "resource_types": ["service", "folder", "alert"],
   "description": "Enable and disable an alert. Create and cancel the silences of an alert, or of a folder. It gives no right to change an alert." },
 { "name": "channel.notify", "resource_types": ["service", "channel"],
-  "description": "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message." }
+  "description": "Name this channel in the notify list of an alert. Read the results of its sends, and send its test message." },
+{ "name": "alert.channel.write", "resource_types": ["service", "channel"],
+  "description": "Choose the Discord destination of this channel, and list the Discord channels that its bot can use." }
 ```
 
 Added to `resources`: one item for each `channel` block, with the `path` `channel:<name>` and the `label` of the key `label` of the block (29.5). The list of `resources` is sorted by `path` in byte order, so the channels come before the sources.
@@ -3154,6 +3196,7 @@ These rules apply:
 - The two types, the alert actions of 27.2 and the changed descriptions are in the document only with `alerting.enabled = true`. The order of the actions is the order above.
 - The alert actions declare no limit. No question of an alert action has `context.usage` (P 6.4). A `true` answer for an alert action with a ceiling gives `403 forbidden` and the log line `access.ceiling_unenforceable` (11.24).
 - The document lists each channel name and label. A channel name is thus never a secret, as a source id is not (11.18).
+- `alert.channel.write` is a separate action. A grant of `channel.notify` gives no right to choose a destination, and a grant of `alert.channel.write` gives no right to send (27.6).
 - `alert.read` covers the versions of an alert, so no `alert.history` action exists. `server.history` stays the ceiling of the alert history (27.11).
 - No route gives an alert as a file, so no `alert.export` action exists. `server.export` does not apply to alerts.
 
@@ -3163,10 +3206,10 @@ The check of 11.19 gets these rows:
 |---|---|
 | P 5.2: a type name has 1 to 32 characters, `a` to `z` first, then `a` to `z`, `0` to `9` or `_`, not `service`. | `alert`, `channel`. |
 | P 5.2 and P 4.1: no cycle, depth 4 at most. | Depths 2 and 1. |
-| P 5.2: an action name has parts of `a` to `z`, `0` to `9` and `_`, with `.` between them. | `alert.read`, `alert.write`, `alert.control`, `channel.notify`. |
+| P 5.2: an action name has parts of `a` to `z`, `0` to `9` and `_`, with `.` between them. | `alert.read`, `alert.write`, `alert.control`, `channel.notify`, `alert.channel.write`. |
 | P 5.2: `resource_types` of an action holds `service` or declared types, each one time. | Yes. |
 | P 5.2: a resource path is `<type>:<id>` segments. | `channel:<name>`. The name rule needs no encoding. |
-| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, a label of 60 characters, a description of 300 characters. | At most 9 actions, 5 types and 128 resources (64 sources and 64 channels). Each description of 27.5 has less than 160 characters. |
+| P 5.3c: 64 KiB, 64 actions, 16 types, 256 resources, a label of 60 characters, a description of 300 characters. | At most 11 actions, 5 types and 128 resources (64 sources and 64 channels). Each description of 27.5 has less than 160 characters. |
 | P 5.4: labels and descriptions in English. | Yes. |
 
 A unit test builds the document with `alerting.enabled = true`, 64 sources and 64 channels, each with a label of 60 characters of 4 bytes. It checks each row of the two tables of 11.19, and that the document stays under 64 KiB.
@@ -3178,7 +3221,8 @@ A unit test builds the document with `alerting.enabled = true`, 64 sources and 6
 | `alert.read` | The list and the read of an alert. Its versions, within `server.history`. Its status, its stored values and its run log. Its incidents, their message rows without the results of the sends, and the silences that cover it (27.11). | A change of an alert or of a state. The result of a send (`channel.notify`). |
 | `alert.write` | A create, a save, a move, a restore and a delete of an alert. The validate route. The dry run, with `source.query` on each source (27.12). | A source or a channel in a saved document: a save also needs `source.query` and `channel.notify` (27.7). An enable, a disable or a silence. |
 | `alert.control` | The control route (`enabled` only). The create and the cancel of a silence of the alert, or of the folder when the grant is on the folder (27.10). | A change of another member. A read: the read routes need `alert.read`. |
-| `channel.notify` | The name of the channel in `notify` at a save. The results of the sends of the channel. Its test message (27.12). | A message outside a saved alert. The alert part of a send row (`alert.read`). |
+| `channel.notify` | The name of the channel in `notify` at a save. The results of the sends of the channel. Its test message (27.12). | A message outside a saved alert. The alert part of a send row (`alert.read`). A choice of the Discord destination (`alert.channel.write`). |
+| `alert.channel.write` | The list of the Discord channels where the bot of the channel can send. The choice of the Discord channel of the channel (27.12). The mark `writable` in the list of channels (30.17). | A send, a test or the results of the sends (`channel.notify`). A change of the keys of the channel: only the operator changes the file. |
 | `source.query` (11.18) | The source in a query of an alert at a save. The queries of a dry run on the source. | A ceiling for the runs: a save refuses a ceiling (27.7). |
 
 ### 27.7 Where Hune checks
@@ -3231,6 +3275,8 @@ This table is the table of 11.21 for the alert routes, in the mode `authzen`. It
 | `GET /api/channels` | none | none; display questions of 27.14 | none |
 | `GET /api/channels/{name}/sends` | none | `channel.notify` on C(name); display questions of 27.12 for the title and the text of each item | none |
 | `POST /api/channels/{name}/test` | none | `channel.notify` on C(name) | none |
+| `GET /api/channels/{name}/targets` | none | `alert.channel.write` on C(name) | none |
+| `PUT /api/channels/{name}/target` | none | `alert.channel.write` on C(name) | none |
 | `GET /api/session` | none | none (token only, 11.29) | none |
 
 Rules for the table:
@@ -3242,8 +3288,9 @@ Rules for the table:
 - A move reads no document. It asks no `source.query` and no `channel.notify`: the document does not change, and the identity of the runs stays the service.
 - A move asks no `alert.read`. A subject with `alert.write` on two folders can thus move an alert to the folder where it has `alert.read`, and then read the alert. Give `alert.write` on a folder only to people who may read its alerts.
 - The validate route asks the use only. It runs no query and sends nothing, as `validate_only` (11.21).
+- The two routes of the target ask `alert.channel.write` on C(name) only. They ask no `channel.notify`: a subject can have one right and not the other. A name that the configuration does not hold gives `404 not_found` before the question (27.13 rule 8). Hune asks before it reads the type of the channel, so a subject with no right learns nothing of the type (30.17).
 - The dry run asks no `channel.notify`, because it sends nothing. It asks no `alert.read`, because it reads no state of the alert (24.11).
-- These write routes never use a kept answer (11.27): create, save, delete, restore, move, control, validate, dry run, silence create, silence cancel and test. The read routes use the kept answers.
+- These write routes never use a kept answer (11.27): create, save, delete, restore, move, control, validate, dry run, silence create, silence cancel and test. The choice of a target never uses one. The read routes use the kept answers.
 - `HEAD` of a `GET` route asks the questions of that `GET` route (6.2). No dashboard route asks an alert action, and no alert route asks a dashboard action.
 - The parameters of a list (`folder`, `uid`, `limit`, `after`) choose the items that Hune examines. They never change the questions for one item (11.21).
 
@@ -3332,6 +3379,7 @@ The channel routes:
 - The title of the alert and the frozen text of the message also need `alert.read` on A(u). They hold data of the alert: the title of the document, and the series keys and the values (27.11). Hune asks with the procedure of 27.14 for the alerts of the items of one answer. An item of an alert that the catalog does not hold asks `alert.read` on the service, with the match `node`.
 - An item with no `alert.read` keeps its other parts, with `null` for the title and the text. The subject thus sees the traffic of a channel that it can use, and no data of an alert that it cannot read.
 - The uid shows without `alert.read`. Each message of the channel holds it (28.3), so each reader of the channel sees it, and it holds no data of a source. It tells that the alert exists: T156 names this residual risk.
+- `GET /api/channels/{name}/targets` and `PUT /api/channels/{name}/target` need `alert.channel.write` on C(name) and no other permission. The list of channels gives the mark `writable` of each Discord channel with a bot from the display answer for `alert.channel.write` (27.14). A subject with no such right sees `writable` = `false`, and the other members of `destination` stay (30.17).
 - `POST /api/channels/{name}/test` needs `channel.notify` on C(name). It sends the fixed test text of 28.10 through the key of the channel. The subject cannot choose the text. The test writes no state (28.10).
 
 The validate route needs `alert.write` on the node of the body only. It runs no query, sends nothing and writes nothing. It gives the errors of the document (30.11).
@@ -3487,6 +3535,7 @@ The codes of 11.30 apply to the alert routes. The member `action` of `forbidden`
 | Create, save, delete, restore, move, validate and dry run | `alert.write` |
 | Control, silence create and silence cancel | `alert.control` |
 | The sends of a channel and the test of a channel | `channel.notify` |
+| The targets of a channel and the choice of its target | `alert.channel.write` |
 
 The question that the PDP refused does not change the value, and the unknown-item rule gives the same value (27.13). A route with no rule gives `unknown`. The codes of the alert routes that come from the access layer:
 
@@ -3531,7 +3580,7 @@ A channel is a block `channel "<name>"` of `hune.hcl` (29.3). The file holds 0 t
 | `portal` | The Inbox of a portal: one group or one account | `POST <base_url>/api/v1/alerts` | One title of 1 to 128 characters (28.4) | 128 units, by design | `Idempotency-Key` |
 | `webhook` | An HTTP API of the operator | `POST <url>` | The fixed JSON body of 28.5 | `alerting.max_series_listed` only | `Idempotency-Key` |
 | `telegram` | One chat of the Telegram Bot API | `POST <base_url>/bot<bot_token>/sendMessage` | Plain text (28.6) | 4,096 units | none |
-| `discord` | One Discord channel, through its webhook | `POST <webhook_url>` | Text with the escape of 28.7 | 2,000 units | none |
+| `discord` | One Discord channel, through its webhook or through a bot | `POST <webhook_url>`, or `POST <base_url>/channels/<channel_id>/messages` | Text with the escape of 28.7 | 2,000 units | none |
 | `email` | An SMTP submission server | SMTP with TLS and `AUTH PLAIN` | A subject and a plain text body (28.8) | `alerting.max_series_listed` only | `Message-ID` |
 
 A unit is a UTF-16 code unit. The services count characters, and a count in UTF-16 code units is never lower than a count in characters.
@@ -3736,6 +3785,8 @@ The body of vector AL-N18, with line ends for the reader:
 
 ### 28.7 Type `discord`
 
+A block of the type `discord` has the webhook form or the bot form (C105). The table and the rules 1 to 9 give the webhook form. The rules 10 to 15 give the bot form. The text, its escape and the limit of 2,000 units are the same for the two forms.
+
 | Item | Value |
 |---|---|
 | Request | `POST <webhook_url>` |
@@ -3752,7 +3803,51 @@ The body of vector AL-N18, with line ends for the reader:
 6. The form text of 28.3 is not escaped. Its lines that start with `- ` show as a list.
 7. The escape adds units. The rule of fit (28.3, rule 14) counts the text after the escape.
 8. Discord has no key of idempotency. A resend after a failover can show two times (26.14).
-9. The facts on Discord come from its public documentation: the limit of 2,000 characters, `allowed_mentions`, `flags` and the Markdown rules.
+9. The facts on Discord come from its public documentation. They are the limit of 2,000 characters, `allowed_mentions`, `flags`, the Markdown rules, the bot API paths, the permission bits and the algorithm (rule 13).
+
+The bot form:
+
+| Item | Value |
+|---|---|
+| Request | `POST <base_url>/channels/<channel_id>/messages` |
+| Headers | `Content-Type: application/json`, `User-Agent` (28.2), `Authorization: Bot <bot_token>` |
+| Body | The body of the webhook form |
+| Success | Any status 2xx. Discord answers `200`. |
+| Keys | `base_url`, `bot_token` (secret), `channel_id` (optional), `label`, `timeout` (29.5) |
+
+10. The destination of a send is `channel_id` of the file, when the file has it. The file wins over the state. With no `channel_id`, the destination is the row of the channel in `hune_alert_channel_targets` (26.3a). A person with the right `alert.channel.write` writes this row in the page (30.17). The dispatcher reads the row at each attempt, so a new choice takes effect at the next attempt of each row.
+11. A bot channel with no `channel_id` and no row has no destination. An attempt makes no request. It ends with the class `no_destination` (28.9), which is final. The test route answers `409 no_destination` (28.10 rule 11). A state database that cannot answer the read makes the attempt fail with the class `connect`, and Hune tries it again (26.13 rule 11). The choice stays in the state database also with `storage.read_only = true` (27.2).
+12. The page lists the places where the bot can send with `GET /api/channels/{name}/targets` (30.17). Hune reads Discord at each request and keeps no copy. The choice with `PUT /api/channels/{name}/target` reads Discord again and refuses an id that the list does not hold. A channel with `channel_id` in the file has no choice: the two routes give `409 target_fixed`.
+13. Hune keeps a Discord channel when it has the type 0 (text) or 5 (announcement). The bot must have `VIEW_CHANNEL` (bit 10, 1024) and `SEND_MESSAGES` (bit 11, 2048) in it. Hune computes the permissions of the bot with the algorithm of Discord, on unsigned 64-bit integers in decimal text. Let G be the guild, B the bot and E the role of G whose id is the id of G (`@everyone`).
+    1. If B owns G, B has all bits.
+    2. Else the base mask is the union of the permissions of E and of the roles of B. If it has `ADMINISTRATOR` (bit 3, 8), B has all bits and the steps below do not apply.
+    3. Else apply the overwrites of the channel in this order. Each step first removes its `deny` bits, then adds its `allow` bits:
+        - the overwrite of E;
+        - the union of the overwrites of the roles of B (E excluded): all `deny` bits go first, then all `allow` bits;
+        - the overwrite of the member B.
+    4. B can send when the final mask has the two bits.
+
+    Hune does not look at other causes that can stop a send, for example a timeout of the member. A failed send shows in the row as any failure (28.9).
+14. The discovery makes these requests, with the headers of the bot form and the `timeout` of the channel for each request. It reads `GET /users/@me` for the id of B. It reads `GET /users/@me/guilds?limit=200` page by page, with the parameter `after`. For each guild, at most 4 guilds at one time, it reads `GET /guilds/<id>/channels`, `GET /guilds/<id>/roles` and `GET /guilds/<id>/members/<id of B>`.
+    - A status that is not 2xx is the class `status`. A status 3xx is final, as in 28.2 rule 8. A `401` and a `403` are thus `status` with the status of Discord.
+    - A `429` gives `503 server_busy`. `Retry-After` of the answer is the seconds of the header of Discord, rounded up, from 1 to `DISCOVERY_RETRY_AFTER_MAX`. A header that is absent or not a number gives 1.
+    - A body that is not JSON, or that has not the form that this rule reads, is the class `protocol`. An id is 1 to 20 digits.
+    - Past one of these bounds, the discovery stops with the reason `too_large`: `DISCOVERY_MAX_GUILDS` guilds, `DISCOVERY_MAX_CHANNELS` kept channels, `DISCOVERY_RESPONSE_MAX` bytes. Hune never cuts a list.
+    - A discovery that lasts more than `DISCOVERY_BUDGET` is the class `timeout`. One request that lasts more than `timeout` is the class `timeout`.
+    - A guild that appears two times in the list counts one time. A guild with no usable channel is not in the answer.
+15. The names of guilds and channels are text of other people. Hune removes each control character, cuts the name to 100 characters, and gives an empty name the id in its place. The guilds and the channels are in byte order of the name, then of the id. The label of a choice is `<guild> › #<channel>` (the character U+203A), and Hune writes it at the choice (26.3a). No log line, metric or span holds a token, a name or an id of the discovery (28.2 rule 10). The event `alert.channel.target_changed` holds the id of the new channel (26.19).
+
+Worked example of rule 13. The guild 100 has `@everyone` (id 100) with the permissions 3,072 (`VIEW_CHANNEL` and `SEND_MESSAGES`). The bot 200 has the role 300 with the permissions 0. The bot is not the owner, and it has no `ADMINISTRATOR`.
+
+| Channel | Type | Overwrites | Final mask | Result |
+|---|---|---|---|---|
+| `alerts` | 0 | none | 3,072 | Listed |
+| `private` | 0 | E: deny 1,024. Role 300: allow 1,024. | 3,072 - 1,024 + 1,024 = 3,072 | Listed: the role overwrite comes after the overwrite of E |
+| `readonly` | 0 | E: deny 2,048 | 1,024 | Not listed: no `SEND_MESSAGES` |
+| `announce` | 5 | E: deny 2,048. Member 200: allow 2,048. | 1,024 + 2,048 = 3,072 | Listed: the member overwrite is the last |
+| `voice` | 2 | none | 3,072 | Not listed: the type is not 0 or 5 |
+
+The answer holds the guild `Acme Ops` with the channels `alerts`, `announce` and `private`, in byte order of the name. AL-C19 runs this table.
 
 ### 28.8 Type `email`
 
@@ -3798,6 +3893,7 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 | `rejected` | `telegram` answers `200` with `"ok": false`. | when `error_code` is `429` or 500 and above |
 | `smtp` | An SMTP reply `4xx` or `5xx`. | `4xx` yes, `5xx` no |
 | `unknown_channel` | The configuration has no channel of this name at the send (T179). Hune makes no attempt. | no |
+| `no_destination` | A bot channel has no `channel_id` in the file and no choice in the state database (28.7 rule 11). Hune makes no request. | no |
 
 2. The statuses of each type:
 
@@ -3840,7 +3936,7 @@ Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgQVBJIGVycm9yIHJhdGUgd2hpbGUg?=
 - `: final` is present on a `failed` row whose last failure is final by rules 1 and 2.
 - A `suppressed` or `cancelled` row has the text `not sent: <detail>`.
 
-Examples are `status 201, 1 attempt`, `SMTP 250, 1 attempt`, `status 403 forbidden_group, 1 attempt: final`, `status 502, 6 attempts in 9 min`, `timeout, 2 attempts in 11 s`, `unknown_channel, 0 attempts: final` and `not sent: silenced`.
+Examples are `status 201, 1 attempt`, `SMTP 250, 1 attempt`, `status 403 forbidden_group, 1 attempt: final`, `status 502, 6 attempts in 9 min`, `timeout, 2 attempts in 11 s`, `unknown_channel, 0 attempts: final`, `no_destination, 1 attempt: final` and `not sent: silenced`.
 
 9. The server builds the delivery text, and the route of the sends gives it (30.17). The page shows it as it is (30a.18). The row has no column for the type of its channel, so the server reads the type from the file. A row of a channel that left the file shows `status`.
 10. The sends of a channel are its rows that ended (`sent`, `failed`, `suppressed` and `cancelled`), newest first by the end time (30.17). The page shows a `sent` row as sent, a `failed` row as failed, and the other two as not sent. The last send is the newest `sent` or `failed` row. With no such row kept, the state of the channel is not known: the page shows a neutral state, not an error (30a.18). A test writes no row (28.10), so a test is never the last send.
@@ -3868,6 +3964,7 @@ link: https://hune.example.org/alerts#channel=ops-telegram
 8. A pod refuses a test of a channel within `TEST_MIN_SPACING` (10 s, 26.2) after its last accepted test of that channel. It measures this time on `mono()`. The refusal is `503 server_busy` with `Retry-After` (30.21). `MAX_INFLIGHT_CHANNEL_TESTS` bounds the tests at one time (30.21).
 9. A test writes `notification.sent` or `notification.failed` with `kind` = `test` (26.19). The fields `incident`, `message` and `step` are `null`. It adds 1 to `hune_alert_channel_tests_total` (26.20).
 10. A channel that is not in the file gives `404 not_found`. The page shows a failure as `status <status>, class <class>`, or `class <class>` with no status (30a.18).
+11. A test of a bot channel with no `channel_id` in the file reads the choice of the state database first. With no choice, the route answers `409 no_destination` before the wait rule, the permit and any request to Discord (28.7 rule 11). With a choice, the test goes to the chosen channel. A bot channel with `channel_id` goes to that channel.
 
 ### 28.11 The value text of a message
 
@@ -4052,9 +4149,12 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document (27.5). | no | V | always | never | `"Ops Telegram"` |
 | `channel "<name>".timeout` | Duration, 1s to 60s. The longest time of one attempt, from the connection to the end of the answer (28.9). A longer attempt fails. | no | V | always | never | `"10s"` |
 | `channel "<name>".base_url` (type `telegram`) | URL with the scheme `https`, a host and an optional port. No path, query, fragment or user info. The server of the Bot API. | no | V | the type is `"telegram"` | the type is another | `"https://api.telegram.org"` |
-| `channel "<name>".bot_token` | Text of 1 to 256 bytes, no space and no control character. The token of the bot. | yes | E, F | the type is `"telegram"` | the type is another | `bot_token_file = "/run/secrets/telegram/token"` |
+| `channel "<name>".bot_token` (type `telegram`) | Text of 1 to 256 bytes, no space and no control character. The token of the bot. | yes | E, F | the type is `"telegram"` | the type is another | `bot_token_file = "/run/secrets/telegram/token"` |
 | `channel "<name>".chat_id` | Text that matches `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$`. The chat that gets the messages. | no | V | the type is `"telegram"` | the type is another | `"-1001234567890"` |
-| `channel "<name>".webhook_url` | URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info. The URL holds the token of the webhook, so the key is a secret. | yes | E, F | the type is `"discord"` | the type is another | `webhook_url_file = "/run/secrets/discord/webhook"` |
+| `channel "<name>".webhook_url` | URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info. The URL holds the token of the webhook, so the key is a secret. Exactly one of `webhook_url` and the bot form: `base_url`, `bot_token` and `channel_id` (C105). | yes | E, F | the type is `"discord"` and the bot keys are absent | the type is another, or a bot key is present | `webhook_url_file = "/run/secrets/discord/webhook"` |
+| `channel "<name>".base_url` (type `discord`) | URL with the scheme `https`, a host, an optional port and a path, with no `/` at its end. No query, fragment or user info. The server of the API of Discord with its version, for example `https://discord.com/api/v10`. Hune sends the message to `<base_url>/channels/<channel_id>/messages`. | no | V | the type is `"discord"` and `webhook_url` is absent | the type is another, or `webhook_url` is present | `"https://discord.com/api/v10"` |
+| `channel "<name>".bot_token` (type `discord`) | Text of 1 to 256 bytes, no space and no control character. The token of the bot of Discord. Hune sends it in the header `Authorization: Bot <token>`. | yes | E, F | the type is `"discord"` and `webhook_url` is absent | the type is another, or `webhook_url` is present | `bot_token_file = "/run/secrets/discord/bot-token"` |
+| `channel "<name>".channel_id` | Text that matches `^[0-9]{1,20}$`. The channel of Discord that gets the messages. With this key, the file fixes the channel. With no such key, a person with the right `alert.channel.write` chooses the channel in the page, and Hune keeps the choice in the state database (28.7 rule 10, 30.17). | no | V | never; the key is optional | the type is another, or `webhook_url` is present | `"123456789012345678"` |
 | `channel "<name>".base_url` (type `portal`) | URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host and an optional port. No path, query, fragment or user info. The portal of the Inbox (28.4). | no | V | the type is `"portal"` | the type is another | `"https://portal.example.org"` |
 | `channel "<name>".plain_http` (type `portal`) | Boolean. The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `base_url` (C104). | no | V | the type is `"portal"` | the type is another | `false` |
 | `channel "<name>".api_key` | Text of 5 to 256 bytes that starts with `api_`, with no space and no control character. The key of a sender of the Inbox. The portal limits what it can do. | yes | E, F | the type is `"portal"` | the type is another | `api_key_file = "/run/secrets/portal-oncall/api-key"` |
@@ -4072,7 +4172,7 @@ A channel is a block `channel "<name>"`. The key `type` is the mode key. The key
 | `channel "<name>".from` | An address of 3 to 254 bytes (29.7). The sender. | no | V | the type is `"email"` | the type is another | `"alerts@example.org"` |
 | `channel "<name>".to` | List of 1 to 16 addresses (29.7), with no repeated item. The recipients. | no | V | the type is `"email"` | the type is another | `["oncall@example.org"]` |
 
-The key `user` has two rows: one for the type `portal` and one for the type `email`. The keys `base_url` and `plain_http` also have two rows each. The mode key `type` chooses the row, and the engine checks the value against that row only. The key `plain_http` has no default: a block of the type `portal` or `webhook` always gives it (29.1 rule 1). The type `email` uses the SMTP client of Hune, because the workspace has no SMTP crate (28.8 rule 12, 33.2).
+The key `user` has two rows: one for the type `portal` and one for the type `email`. The keys `bot_token` and `plain_http` have two rows each, and `base_url` has three rows (types `telegram`, `discord` and `portal`). The mode key `type` chooses the row, and the engine checks the value against that row only. The key `plain_http` has no default: a block of the type `portal` or `webhook` always gives it (29.1 rule 1). The type `email` uses the SMTP client of Hune, because the workspace has no SMTP crate (28.8 rule 12, 33.2).
 
 ### 29.6 Keys that accept `_env` and `_file`
 
@@ -4080,7 +4180,7 @@ Rows added to the table of 13.5. Each other key of this section accepts the form
 
 | Key | Forms | Secret |
 |---|---|---|
-| `channel "<name>".bot_token` | E, F | yes |
+| `channel "<name>".bot_token` (types `telegram` and `discord`) | E, F | yes |
 | `channel "<name>".webhook_url` | E, F | yes |
 | `channel "<name>".api_key` | E, F | yes |
 | `channel "<name>".url` (type `webhook`) | V, E, F | no |
@@ -4109,6 +4209,8 @@ Rows added to the table of 13.13:
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
 | The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). The error of a `url` that Hune reads from `url_env` or `url_file` shows `(value hidden)` and the source, for example `found (value hidden) from env:HOOK_URL`. |
 | `channel "<name>".chat_id` | The two patterns of its row. |
+| `channel "<name>".channel_id` | `^[0-9]{1,20}$`. The error is `expected a channel id that matches ^[0-9]{1,20}$, found "<value>"`. |
+| `channel "<name>".base_url` of the type `discord` | The rule of the URL of a channel with a necessary path and the scheme `https`. A `/` at the end is an error, with the same text: Hune adds `/channels/<channel_id>/messages` to the value. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
 | The effective `channel "<name>".header_value` | 1 to 4096 bytes of visible ASCII characters and spaces, with no space at either end. |
@@ -4121,7 +4223,7 @@ The values that come from E and F get the same checks after Hune reads them. The
 
 ### 29.8 Contradictions
 
-Rows added to the table of 13.14. The checks C91 to C95, C99 to C101, C103 and C104 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. The mode errors of C97 and C98 come from the engine in stage 1.
+Rows added to the table of 13.14. The checks C91 to C95, C99 to C101 and C103 to C105 use the values of the file only. They are in stage 3 of 13.19, and no read mode skips them (13.18). C90 is in stage 3, after C10 found exactly one primary store or `storage.read_only = true`. The mode errors of C97 and C98 come from the engine in stage 1.
 
 | # | Keys | Rule | Message |
 |---|---|---|---|
@@ -4139,6 +4241,7 @@ Rows added to the table of 13.14. The checks C91 to C95, C99 to C101, C103 and C
 | C102 | none | Unused. The owner role can be the role of `serve`, as for C37. | none |
 | C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
 | C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
+| C105 | `channel "<name>".webhook_url`, `channel "<name>".base_url`, `channel "<name>".bot_token`, `channel "<name>".channel_id` | A channel of the type `discord` has `webhook_url`, or the bot form: `base_url` and `bot_token`, and `channel_id` when the file fixes the channel. The two forms never come together. | ``channel "chat-discord".webhook_url, channel "chat-discord".channel_id: `channel "chat-discord".webhook_url` and the bot keys `channel "chat-discord".channel_id`: give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both``; ``channel "chat-discord": missing attribute; give `webhook_url`, or `base_url` and `bot_token` ``; and ``channel "chat-discord": missing attribute `bot_token`; the bot form of the type discord needs `base_url` and `bot_token` `` |
 
 A file with a volume as the primary store, `alerting.enabled = true` and no block `alerting.postgres` gets the errors of C90 and C101. Hune writes both, C90 first.
 
@@ -4410,11 +4513,13 @@ The rows have the form of 6.9. `A(uid)`, `F(f)`, `S(s)` and `C(c)` are the nodes
 | `GET` | `/api/channels` | List the channels | display questions of 27.14 | 200 |
 | `GET` | `/api/channels/{name}/sends` | List the last sends of a channel | use `channel.notify` on `C(name)`; display questions of 27.12 | 200 |
 | `POST` | `/api/channels/{name}/test` | Send a test message | use `channel.notify` on `C(name)` | 200 |
+| `GET` | `/api/channels/{name}/targets` | List the Discord channels where the bot of a channel can send | use `alert.channel.write` on `C(name)` | 200 |
+| `PUT` | `/api/channels/{name}/target` | Choose the Discord channel of a channel | use `alert.channel.write` on `C(name)` | 200 |
 
 - The words `validate` and `dry-run` match the uid grammar of 4.3. The router matches `POST /api/alerts/validate` and `POST /api/alerts/dry-run` before the paths with `{uid}`. No route takes `POST /api/alerts/{uid}`, so these two paths hide no route of a uid.
 - The create route refuses the uids `validate` and `dry-run` with `422 invalid_document`, the pointer `/uid` and the code `not_permitted`. Thus no alert of the primary store has a path that a route word takes. A volume file with such a uid stays readable, because no route of a uid takes `POST` on its bare path.
 - The write routes are the `POST`, `PUT` and `DELETE` routes of 30.3, the validate and the dry run included. They use no kept PDP answer (11.27).
-- The check of a read-only store (6.28, step 6) applies to each write route, except the silences and the test. A silence and a test write no document (27.18). The page route of the alerts is in 30a.2.
+- The check of a read-only store (6.28, step 6) applies to each write route, except the silences, the test and the choice of a target. A silence, a test and a choice write no document (27.18). The page route of the alerts is in 30a.2.
 
 ### 30.4 List of alerts
 
@@ -4849,10 +4954,23 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_si
 
 ```json
 { "alerting": { "running": true, "reason": null, "since": null }, "items": [ { "name": "ops-telegram", "type": "telegram", "label": "Ops on call",
-  "last_send": { "word": "FIRING", "result": "sent", "ended_at": "2026-12-01T11:50:31.000Z", "detail": "status 200, 1 attempt", "failed_in_a_row": 0 } } ] }
+  "last_send": { "word": "FIRING", "result": "sent", "ended_at": "2026-12-01T11:50:31.000Z", "detail": "status 200, 1 attempt", "failed_in_a_row": 0 } },
+  { "name": "chat-discord", "type": "discord", "label": "Discord chat", "last_send": null,
+    "destination": { "kind": "bot", "source": "state", "id": "123456789012345678", "label": "Acme Ops › #alerts",
+      "changed_by": "alice", "changed_at": "2026-12-01T09:30:00.000Z", "writable": true } } ] }
 ```
 
 An item has `name`, the keys `type` and `label` of the block (28.1), and `last_send`. `last_send` is the newest `sent` or `failed` row of the channel (28.9 rule 10), or `null`. It has the `word`, the `result`, the `ended_at` and the delivery text `detail` (28.9) of that row. `failed_in_a_row` counts the newest rows of the channel that ended `failed` with no `sent` row after them, at most `MAX_CHANNEL_SENDS`. `last_send` holds no alert part (27.12). The answer never holds a secret, a URL, a host, a chat id, a group or an address.
+
+Only a `discord` item has the member `destination`. It tells where the messages go:
+
+- `{"kind": "webhook"}` for a block with `webhook_url`. It has no other member.
+- `kind` is `bot` for a block with the bot form (28.7). The members are `source`, `id`, `label`, `changed_by`, `changed_at` and `writable`.
+- `source` is `config` when the file has `channel_id`. Then `id` is that value, `label`, `changed_by` and `changed_at` are `null`, and `writable` is `false`.
+- `source` is `state` when a person chose the channel. Then `id` and `label` are the choice (26.3a), `changed_by` is the subject of the choice, and `changed_at` is its time.
+- `source` is `none` when the file has no `channel_id` and nobody chose a channel. The four members `id`, `label`, `changed_by` and `changed_at` are `null`, and a send fails with `no_destination` (28.9).
+- `writable` is `true` when the display answer for `alert.channel.write` on the channel is `true` (27.14) and this instance can read the state tables. Else it is `false`. The page shows the control of the choice only when `writable` is `true`.
+- A Discord channel id is not a secret, because a send needs the token too. The token, the `base_url` and the webhook URL never appear.
 
 The member `alerting` is the object of 30.4. When this instance cannot read the state tables, the member `reason` of `alerting` is `state_unavailable` and each `last_send` is `null`. The list does not fail for this reason.
 
@@ -4876,7 +4994,39 @@ The member `alerting` is the object of 30.4. When this instance cannot read the 
 - A test that comes less than `TEST_MIN_SPACING` (26.2) after the last accepted test of this channel on this instance gives `503 server_busy`. Its `Retry-After` is the count of seconds that remain, rounded up.
 - A channel name that `hune.hcl` does not hold gives `404 not_found` and no question (27.13).
 
-Errors of the sends: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `404 not_found`, `404 alerting_disabled`, `503 pdp_unavailable`, `503 alerting_unavailable`. Errors of the test: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `413 payload_too_large`, `415 unsupported_media_type`, `502 channel_failed`, `503 pdp_unavailable`, `503 server_busy`. Errors of the list: `401 unauthenticated`, `404 alerting_disabled`, `503 pdp_unavailable`.
+`GET /api/channels/{name}/targets` lists the Discord channels where the bot of the channel can send. The query string has no parameter. The channel must be of the type `discord` with the bot form and no `channel_id`.
+
+```json
+{ "guilds": [ { "id": "100", "name": "Acme Ops",
+    "channels": [ { "id": "311", "name": "alerts" }, { "id": "313", "name": "announce" }, { "id": "312", "name": "private" } ] } ] }
+```
+
+- The order of the guilds and of the channels, the filter and the names follow 28.7 rules 13 to 15. A guild with no usable channel is absent. The answer holds no token, no permission mask and no URL.
+- Hune reads Discord at each request and keeps no copy. A request takes a permit of `MAX_INFLIGHT_CHANNEL_DISCOVERIES` and the one permit of the channel (30.21). A read of one channel less than `DISCOVERY_MIN_SPACING` (26.2) after the last accepted read on this instance gives `503 server_busy`. `Retry-After` holds the seconds that remain.
+- The order of the checks is: the name (`404 not_found`, no question), the question `alert.channel.write` (`403`), the type, then the file. A channel with no bot gives `404 not_found`. A block with `channel_id` gives `409 target_fixed`. A subject with no right thus gets `403` for each channel and learns nothing of its type.
+- A failure of the read is `502 channel_failed` (30.19), with `reason` equal to the class of 28.9 or to `too_large` (28.7 rule 14). Its `status` and `remote_code` are those of Discord, or `null`. A `429` of Discord is `503 server_busy` with `Retry-After` from 1 to `DISCOVERY_RETRY_AFTER_MAX`.
+
+`PUT /api/channels/{name}/target` chooses the Discord channel of the channel. The body is `{"id": "311"}`. The member `id` matches `^[0-9]{1,20}$`, and the body has no other member, else `400 bad_request`. Hune checks the body before the question, as for a test.
+
+```json
+{ "channel": "chat-discord",
+  "destination": { "kind": "bot", "source": "state", "id": "311", "label": "Acme Ops › #alerts",
+    "changed_by": "alice", "changed_at": "2026-12-01T09:30:00.000Z", "writable": true } }
+```
+
+- Hune reads Discord again with the discovery of 28.7. When no guild holds a channel with this id where the bot can send, the answer is `422 bad_target`. Then it writes the row of 26.3a in one statement: the last write wins, and two writes at one time leave one complete row. The answer has the new `destination`.
+- The same order of checks as the list applies, with `409 target_fixed` for a block with `channel_id`. The route takes the permit of the channel, with no minimum time between reads, so a write can follow a read at once.
+- The route has no delete. A choice is replaced by another choice and never removed. To end the messages of a channel, the operator removes the block, or a person disables the alerts that name it.
+- The route writes the event `alert.channel.target_changed` (26.19). A state database that cannot do the write gives `503 alerting_unavailable`.
+- A write reaches people: the next attempt of each row of the channel goes to the new channel. T194 names the risk.
+
+The errors of each route:
+
+- The sends: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `404 not_found`, `404 alerting_disabled`, `503 pdp_unavailable`, `503 alerting_unavailable`.
+- The test: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `409 no_destination` (28.10 rule 11), `413 payload_too_large`, `415 unsupported_media_type`, `502 channel_failed`, `503 pdp_unavailable`, `503 server_busy`.
+- The list: `401 unauthenticated`, `404 alerting_disabled`, `503 pdp_unavailable`.
+- The targets: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `404 not_found`, `404 alerting_disabled`, `409 target_fixed`, `502 channel_failed`, `503 pdp_unavailable`, `503 server_busy`.
+- The choice: the errors of the targets, and `403 cross_site_request`, `413 payload_too_large`, `415 unsupported_media_type`, `422 bad_target` and `503 alerting_unavailable`.
 
 ### 30.18 The session
 
@@ -4905,17 +5055,20 @@ The values are public. The page uses them to check a draft and a silence before 
 
 ### 30.19 Error codes
 
-The routes of this section use 29 codes of 6.8 as they are. These are `bad_request`, `unauthenticated`, `forbidden`, `ceiling_exceeded` (dry run), `history_disabled`, `read_only_store`, `cross_site_request`, `not_found` and `history_unavailable`. Also `method_not_allowed`, `request_timeout`, `conflict`, `already_exists`, `payload_too_large`, `uri_too_long`, `unsupported_media_type`, `invalid_document` and `stored_document_invalid`. Also `not_restorable`, `idempotency_key_reused`, `invalid_time_range`, `precondition_required`, `headers_too_large`, `internal_error`, `pdp_unavailable`, `server_busy`, `server_stopping`, `storage_unavailable` and `storage_full`. The code `approval_cannot_wait` of 11.30 also applies (27.19). The table gives the alert causes of the codes that change, and the four codes that this section adds to 6.8.
+The routes of this section use 29 codes of 6.8 as they are. These are `bad_request`, `unauthenticated`, `forbidden`, `ceiling_exceeded` (dry run), `history_disabled`, `read_only_store`, `cross_site_request`, `not_found` and `history_unavailable`. Also `method_not_allowed`, `request_timeout`, `conflict`, `already_exists`, `payload_too_large`, `uri_too_long`, `unsupported_media_type`, `invalid_document` and `stored_document_invalid`. Also `not_restorable`, `idempotency_key_reused`, `invalid_time_range`, `precondition_required`, `headers_too_large`, `internal_error`, `pdp_unavailable`, `server_busy`, `server_stopping`, `storage_unavailable` and `storage_full`. The code `approval_cannot_wait` of 11.30 also applies (27.19). The table gives the alert causes of the codes that change, and the seven codes that this section adds to 6.8.
 
 | Code | Status | Retryable | Cause | Extra members | Routes |
 |---|---|---|---|---|---|
 | `alerting_disabled` | 404 | false | `alerting.enabled` is `false` (29.4). The routes of section 30 do not exist in this configuration. | none | each path of 30.3 |
 | `alerting_unavailable` | 503 | true | The state tables of PostgreSQL cannot do the read or the write now (26.15). The answer has `Retry-After: 5`. | none | values, runs, folder values, incidents, silences, sends, and the list with `state` |
 | `invalid_silence` | 422 | false | A silence breaks a rule of 30.16. | `reason`: `ended`, `too_long`, `series_with_folder`, `bad_series` or `too_many` | `POST /api/silences` |
-| `channel_failed` | 502 | false | The test message did not reach the channel (28.10). | `channel`, `reason` (a class of 28.9), `status` (the HTTP status or the SMTP reply, or `null`), `remote_code` (28.9 rule 7, or `null`) | `POST /api/channels/{name}/test` |
+| `channel_failed` | 502 | false | The test message did not reach the channel (28.10), or the read of the Discord channels failed (28.7 rule 14). | `channel`, `reason` (a class of 28.9, or `too_large` for the read of Discord), `status` (the HTTP status or the SMTP reply, or `null`), `remote_code` (28.9 rule 7, or `null`) | `POST /api/channels/{name}/test`, `GET /api/channels/{name}/targets`, `PUT /api/channels/{name}/target` |
+| `no_destination` | 409 | false | A bot channel has no `channel_id` in the file and no choice in the state database, and a test was sent (28.10 rule 11). | none | `POST /api/channels/{name}/test` |
+| `target_fixed` | 409 | false | The file fixes the Discord channel with `channel_id`, so the page cannot choose it (28.7 rule 12). | none | `GET /api/channels/{name}/targets`, `PUT /api/channels/{name}/target` |
+| `bad_target` | 422 | false | The bot of the channel cannot send to the Discord channel of the body, or Discord has no such channel (28.7 rule 12). | none | `PUT /api/channels/{name}/target` |
 | `invalid_document` | 422 | false | Also an alert document or draft that breaks a rule of sections 22 and 23, and a create with the uid `validate` or `dry-run` (30.3). | `errors`: the errors of 22.6 | create, save, restore, control, dry run |
 | `stored_document_invalid` | 422 | false | Also a stored alert or version that no reader of 22.8 can read. | `errors` | read, history, control |
-| `server_busy` | 503 | true | Also no permit of `MAX_INFLIGHT_DRY_RUNS`, `MAX_INFLIGHT_CHART_READS` or `MAX_INFLIGHT_CHANNEL_TESTS`, and a test before `TEST_MIN_SPACING`. | none | dry run, values, runs, folder values, test, and each route with a body |
+| `server_busy` | 503 | true | Also no permit of `MAX_INFLIGHT_DRY_RUNS`, `MAX_INFLIGHT_CHART_READS`, `MAX_INFLIGHT_CHANNEL_TESTS` or `MAX_INFLIGHT_CHANNEL_DISCOVERIES`, a test before `TEST_MIN_SPACING`, a read of the targets before `DISCOVERY_MIN_SPACING`, and a `429` of Discord (28.7 rule 14). | none | dry run, values, runs, folder values, test, targets, target, and each route with a body |
 | `forbidden` | 403 | false | The PDP answered `false` (27.8), or the unknown-id rule of 27.13. A dry run without `source.query` on one source also gives it, with `action` equal to `alert.write` (27.12). | `action` (27.19) | each route |
 
 `alerting_disabled` has the status 404 and not 409. The routes do not exist in this configuration: the router mounts none of them, and the action document does not publish the alert actions (27.2). 409 tells that a change of the request can solve a conflict with the state of the target, and only the operator can change `hune.hcl`. The answer comes before the token check (30.20), and the action document tells the same fact with no token. A client tells this 404 from `not_found` by its code, and the page reads the session first (30.18).
@@ -4933,6 +5086,7 @@ Each request of a route of this section passes the steps of 6.28. These rules ad
 3. Step 8, for a document body: the pre-pass of 27.9, then the lookup of 27.13, then the questions of 27.8. Then the checks of the draft run in `spawn_blocking` with a permit of `MAX_INFLIGHT_VALIDATIONS`. Then comes the effect: the write, the answer of validate, or the run with a permit of `MAX_INFLIGHT_DRY_RUNS`.
 4. A restore follows 6.18 and 27.8, a move has no validation, and a control follows 30.9. A silence cancel, an incident read and a move do the one read by key of 27.13 before the questions.
 5. The reads of the state come after the decision, and the chart reads take a permit of `MAX_INFLIGHT_CHART_READS` (30.14).
+6. The routes of the targets check the body first (`PUT` only), then the name, then the question `alert.channel.write`, then the type of the channel (30.17). A read of Discord comes after these checks and after the permit of 30.21.
 
 The decision comes before the first write to the store, before the first byte to a source and before the checks of a draft (11.20). Thus a subject without the right never reaches the validator and never makes Hune send a query.
 
@@ -4946,6 +5100,7 @@ These constants are not keys. They bound the memory and the time of the routes, 
 | `MAX_INFLIGHT_DRY_RUNS` | 4 for each instance; 1 for each subject in the mode `authzen` | A dry run sends real queries. The cap bounds the load that authors put on the sources. | `503 server_busy` with `Retry-After: 1` |
 | `MAX_INFLIGHT_CHART_READS` | 8 for each instance | A read of values, runs or folder values examines up to `MAX_VALUE_ROWS_EXAMINED` rows. | `503 server_busy` with `Retry-After: 1` |
 | `MAX_INFLIGHT_CHANNEL_TESTS` | 4 for each instance; 1 for each channel | A test is a real send with the key of the channel. | `503 server_busy` with `Retry-After: 1` |
+| `MAX_INFLIGHT_CHANNEL_DISCOVERIES` | 2 for each instance; 1 for each channel | A read of the targets sends up to 3 requests for each guild to Discord with the token of the bot. | `503 server_busy` with `Retry-After: 1` |
 | `MAX_STATUS_SERIES` | 5 | The card and the band show at most 5 series. `series_in_breach` and `members_open` give the counts. | The lists `series` and `members` stop (30.4) |
 | `MAX_VALUE_SERIES` | 50 | A chart of 50 lines is the most that a person can read. | `400 bad_request` for a larger `max_series` |
 | `MAX_CHART_POINTS` | 10,000 | The bound of `max_data_points` of 7.4. | `400 bad_request` |
@@ -4963,8 +5118,11 @@ These constants are not keys. They bound the memory and the time of the routes, 
 | `MAX_ROWS_EXAMINED` | 5,000 rows | One `false` answer for a folder, or a rare filter value, cannot make a page read the whole table. | The page ends with a `next` value (30.13); the sends stop with fewer items (30.17) |
 | `q` of the list | 1 to 100 bytes | A search text is short. | `400 bad_request` |
 | Body of a create, a save, a validate and a dry run | `server.max_request_bytes` | 30.10 gives the relation with `MAX_ALERT_BYTES`. | `413 payload_too_large` |
-| Body of a restore, a move, a control, a silence create and a test | 16,384 bytes | As the small bodies of 6.27. | `413 payload_too_large` |
+| Body of a restore, a move, a control, a silence create, a test and a choice of a target | 16,384 bytes | As the small bodies of 6.27. | `413 payload_too_large` |
 | Spacing of the tests of one channel on one instance | `TEST_MIN_SPACING` (26.2) | A test reaches people. | `503 server_busy` with `Retry-After` (30.17) |
+| Spacing of the reads of the targets of one channel on one instance | `DISCOVERY_MIN_SPACING` (26.2) | A read uses the rate limit of the token of the bot, which the sends share. | `503 server_busy` with `Retry-After` (30.17) |
+
+The constants `DISCOVERY_MAX_GUILDS`, `DISCOVERY_MAX_CHANNELS`, `DISCOVERY_RESPONSE_MAX`, `DISCOVERY_BUDGET` and `DISCOVERY_RETRY_AFTER_MAX` of 26.2 bound the read of Discord (28.7 rule 14).
 
 A dry run can keep a connection for `alerting.max_evaluation_time` with no byte in flight. It takes its permit before it runs, and a client that leaves does not free the permit (6.27). Each `503 server_busy` of this table follows 6.8.
 
@@ -5266,9 +5424,42 @@ The pages show the named channels of `hune.hcl` (28.1). They never read or write
 - The list is a table: Channel (mark, name, type and label), Used by (the groups with their counts), Last send, and "Open". A narrow list shows each row as a card with the title of each cell (30a.20).
 - The coverage table has one row for each group and one column for each channel, with the count of the alerts that notify it. The last column says how many critical alerts reach no channel. A cell and a column head have the tooltip of 30a.21 with the reason.
 - A warning names one of three faults. A `notify` names a channel that `hune.hcl` does not have, so the alert does not run (22.5). The last sends of a channel failed (`failed_in_a_row` of 30.17). No alert notifies a channel.
-- `#channel=<name>` has the title row (the type, the label, "Send a test"), the card "Used by" and the card "Delivery".
+- `#channel=<name>` has the title row (the type, the label, "Send a test"), the card "Used by" and the card "Delivery". A Discord channel has two more parts: the state line and the card "Destination".
 - "Used by" starts with the warnings that name the channel. Its column Severity gives the highest severity of the levels of the alert. Its column "Other channels" says when no other channel of the alert can post.
-- "Send a test" sends `POST /api/channels/{name}/test` (28.10). A test writes no state, so its result shows in the title row only, until the page closes.
+- "Send a test" sends `POST /api/channels/{name}/test` (28.10). A test writes no state, so its result shows in the title row only, until the page closes. The button is off in the cases of the Destination below.
+- The Destination exists for a channel that has the member `destination` in `GET /api/channels` (30.17): a `discord` channel. Another type has no state line and no card.
+- The state line is under the title row. It has one badge and one short text, and it has `role="status"`. The node stays in the page, so a screen reader reads each change.
+- The badge is `Ready`, `Not set`, `Error` or `Unknown`:
+  - `Ready`: a send has a place to go. This is a saved choice, the key `channel_id` of the file, or a webhook.
+  - `Not set`: the file has no `channel_id` and nobody chose a channel, or the bot is in no server. A send then fails with `no_destination` (28.9).
+  - `Error`: Discord refuses the bot token, or the saved channel is not in the list of the bot any more.
+  - `Unknown`: PostgreSQL does not answer, so the page cannot read the choice (30a.19).
+- The card "Destination" has the note "Discord bot" or "Discord webhook" in its head. A webhook has no choice: the card says "Webhook set by the configuration file", and it has no selector.
+- A bot has the label "Discord channel" and one selector. The selector shows `<server> › #<channel>`, or a placeholder. The names come from Discord, so the page sets them with `textContent` only (9.1).
+- With `source` equal to `config`, the selector is off and shows a lock and "Set by the configuration file". The channel id shows as text under it. The page makes no request.
+- With `writable` equal to `false`, the selector is off with a lock. It shows the saved choice. The line "You cannot change this channel" is under it. The page makes no request for the targets.
+- With `writable` equal to `true`, the page reads `GET /api/channels/{name}/targets` one time when the page opens. It reads again only at "Retry" and "Reload the list". The refresh of the page does not read it, because two reads of Discord need a minimum time between them (30.21). While the read runs, the selector is off.
+- The menu of the selector is the joined menu of the filters (30a.5), with one choice. It has a filter box at the top, one group heading for each server, and one option `#<channel>` for each channel. The note "Only channels where the bot can send are listed" is at the foot.
+  - The filter matches the channel name only, with no case. A first `#` does not count. A server with no match leaves the menu. The same name in two servers shows under the two headings.
+  - The chosen option has the selected fill and a check mark. The heading of a server stays at the top while its channels scroll.
+  - A menu that is open holds the draw of the page. The page draws again when the menu closes.
+- The keys of the menu:
+  - Down or Up on the selector opens the menu, with the focus in the filter box.
+  - Down in the filter box goes to the first option. Up on the first option goes back to the filter box.
+  - Home and End go to the first and to the last option.
+  - Enter or Space on an option picks it. Enter in the filter box picks the first option that shows.
+  - Escape closes the menu and gives the focus back to the selector. Tab closes the menu.
+- A pick changes the selector only. Then Save and Discard show, with the text "Not saved. Hune still sends to #<channel>." The state line, the test and the line "Changed by" stay on the saved choice. Discard goes back to the saved choice.
+- Save sends `PUT /api/channels/{name}/target` with `{"id": "<id>"}`. During the request, the buttons are off. After the answer, the page takes `destination` from it, clears the result of the last test, and gives the focus to the selector. The line "Changed by <user>, <YYYY-MM-DD HH:MM> UTC" shows when `changed_by` is not `null`.
+- "Send a test" is off, with `aria-disabled="true"` and the reason at its left (`aria-describedby`), in these cases:
+  - no channel is chosen: "Choose a channel first";
+  - a pick is not saved: "Save or discard the change first";
+  - Discord refuses the token: "Fix the destination first".
+  A click on a button that is off sends nothing. A test that gets `409 no_destination` shows "Test not sent: no Discord channel is chosen."
+- When the list holds no server, the selector is off with "No server", and the button "Reload the list" shows. The state is `Not set`, or `Error` when a choice is saved.
+- When the list of the targets fails, the selector is off with "Cannot load the list", and the button "Retry" shows. A `channel_failed` gives the state `Error`. Another failure (`server_busy`, `alerting_unavailable`, the network) gives a warning callout, and the state stays on the saved choice.
+- The saved channel can be absent from the list. The state is then `Error` with "Sends to this channel fail." The selector stays on, with a red edge and the placeholder "Choose another channel". The test stays on and fails. A pick and Save replace the choice.
+- A save that fails shows its sentence in a callout under the selector. `422 bad_target` drops the pick and reads the list again. `409 target_fixed` and `403 forbidden` read the channels again.
 - "Delivery" has the last send, a strip of the last 20 sends (sent, failed, not sent, no row), the counts, and the table "Last failures". The strip reads `GET /api/channels/{name}/sends` with `limit=20`, and the table reads it with `result=failed` and `limit=10` (30.17). The status `suppressed` or `cancelled` of an item shows as "not sent". A cell shows the uid, and the title only when the answer gives it (27.12).
 
 ### 30a.19 Access marks, banners and read-only alerts
@@ -5310,7 +5501,7 @@ The flags of each list item (27.14) decide which controls show. The server check
 - An element whose tooltip holds data takes the focus, or its accessible name holds the tooltip text. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The lane and the strip take the arrow keys, from one bar or segment to the next.
 - After a draw, the focus goes back to the same control. After an add, it goes to the first control of the new item: Source, the select of the kind, Severity, After, or the select "Add a channel…". After a removal, it goes to the "Add" button of the same kind, or to the select of the step for a channel.
 - The notices, the problem lists and the result of the Dry run use `aria-live="polite"`.
-- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 601 KB at most (615,424 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
+- Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 627 KB at most (642,048 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
 - The root row "Alerts" of the selector of the dashboards (9.6) is code of the dashboard page. Its bytes count in the measure of that page, and a reviewed change raises its limit (9.30).
 - A chart draws when its card comes within one window height. The charts in view share one y gutter, the widest tick label, as `axis_width` (9.24). The page of 16 alerts in 4 groups draws in 300 ms or less after the list answer.
 - The page sends at most 4 reads of values, runs or folder values at a time (30.14). After `503 server_busy`, it waits for `Retry-After` and sends the read one more time.
@@ -5466,6 +5657,12 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 | Coverage legend | "The last send was delivered", "The last send failed", "Not checked yet", "No channel.notify: not known", "Not in hune.hcl" | | 30a.18 |
 | Warnings | "Warnings" + "<n> warning(s)" / "No warning." · "<alerts> notify(ies) <name>, which is not in hune.hcl: the alert does not run." / "<name>: the last <n> sends failed (<detail>)." / "<name>: no alert notifies this channel." | Error, warning, info. | 30a.18 |
 | Channel page title, test | `h1` "<name>" · "<Type>" · "<label>" · "Send a test" · "Test sent in <duration> at <HH:MM:SS>." / "Test failed at <HH:MM:SS>: <text>." | Tooltip "Sends a real TEST message" (portal: "...: the phones of the group get it"). The result stays in the page only (28.10). | 30a.18 |
+| Discord state line | "Ready" "Messages go to <server>, #<channel>." / "Messages go to the channel set by the configuration file." / "Messages go to the webhook." · "Not set" "Nothing is sent until a channel is chosen." · "Error" "Hune cannot read the Discord server list." / "Sends to this channel fail." · "Unknown" "Unknown: PostgreSQL does not answer." | One badge and one text, `role="status"`. Badges `ok`, none, `error` and `unknown`. A label that has no " › #" shows as it is. | 30a.18 |
+| Destination card | "Destination" · "Discord bot" / "Discord webhook" · "Discord channel" · "Webhook set by the configuration file" · "Set by the configuration file" and "Channel id" `<id>` · "You cannot change this channel" · "Changed by <user>, <YYYY-MM-DD HH:MM> UTC" | The selector has the name "Discord channel <value>". Placeholders "Choose a channel", "No channel chosen", "Loading the channels…", "Cannot load the list", "No server", "Unknown" and "Choose another channel". The selector is off (`aria-disabled`) with a lock for the file and for a reader with no right, and its reason has the `aria-describedby`. | 30a.18 |
+| Destination menu | Filter box "Filter the channels" · the heading of a server · `#<channel>` · "No channel matches" · "Only channels where the bot can send are listed" | Listbox name "Discord channels", group for each server, `aria-selected`. | 30a.18 |
+| Destination, save | "Save", "Discard" · "Not saved. Hune still sends to #<channel>." / "Not saved. Sends to the old channel still fail." / "Not saved. Nothing is sent until you save." | Shows only when the pick is not the saved choice. | 30a.18 |
+| Destination, errors | "Retry" / "Reload the list" · "Discord refused the bot token (401)" / "Discord refused the access of the bot (403)" / "The Discord server list is too large to read" / "Discord did not answer in time" / "Discord answered with status <n>" / "Hune cannot reach Discord (<class>)" · "Discord asks Hune to wait. Try again in <n> s" · "The state database does not answer. Try again later" · "The bot is in no server. Invite it, then reload the list." · "The chosen channel is gone or the bot lost access. Choose another channel." · "The bot cannot send to this channel. Reload the list, then choose again" · "The configuration file now sets this channel" | `role="alert"` callouts. Error for a refused token, a gone channel and a refused save. Warning for the other cases. | 30a.18 |
+| Test, off | "Choose a channel first" / "Save or discard the change first" / "Fix the destination first" · "Test not sent: no Discord channel is chosen." | The reason is at the left of "Send a test", which has `aria-disabled="true"`. | 30a.18 |
 | Used by card | "Used by" · "Group", "Alert", "Severity", "State", "Other channels" · "Only this channel" / "No other channel can post" | "No alert notifies this channel." Under the table: "A rename breaks these alerts." Chip mark tooltip "<name>: not in hune.hcl". | 30a.18 |
 | Delivery card | "Delivery" · "Last send" "<WORD>, delivered" / "<WORD>, failed" + "<time> UTC, <age> ago · <detail>" / "No send in the kept rows." | | 30a.18 |
 | Send strip | "Last 20 sends" "<s> sent · <f> failed · <n> not sent" / "none" · "first row <MM-DD>" / "<MM-DD>", "now" | Strip name "The last sends of <name>". Cell tooltip "Send <k> of <n>: sent" / "failed" / "not sent". Legend "Sent", "Failed", "Not sent", "No row". | 30a.18 |
@@ -5527,7 +5724,8 @@ This section continues section 12 for the alert module. It gives the assets, the
 |---|---|---|
 | The alert documents and their history | A volume (`<folder>/<uid>.alert.json`) or PostgreSQL (`hune_alerts`, `hune_alert_versions`) | An alert runs queries with the identity of the service at each `every`, and it sends messages to people. A bad change hides an outage or floods people. |
 | The identity of the service | The credentials of the sources (12.2) and the keys of the channels | A saved alert uses them, and its author never holds them. A run asks the PDP nothing. |
-| The keys of the channels | The blocks `channel` of `hune.hcl` | A bot token, the URL of a Discord webhook, a portal key, a header value and an SMTP password. They send messages to people. |
+| The keys of the channels | The blocks `channel` of `hune.hcl` | A bot token (Telegram or Discord), the URL of a Discord webhook, a portal key, a header value and an SMTP password. They send messages to people. |
+| The choice of a Discord channel | The table `hune_alert_channel_targets` (26.3a) | It decides who reads the messages of a channel with a Discord bot. |
 | Copies of source data | `hune_alert_series`, `hune_alert_values`, `hune_alert_members`, the texts of the outbox, the messages | A series key holds label values, and a value is a number of a source. `alert.read` reads them with no `source.query`, and a channel shows them to its readers. |
 | The state of alerting | The tables of schema step 4 (26.3) in the state database (26.1a) | A lost incident is a lost message. A lost silence sends messages again. |
 | The credentials of the state database | The blocks `storage.postgres` or `alerting.postgres`, with their owner blocks | The owner role changes the schema. The application role writes the state. |
@@ -5615,6 +5813,8 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | T191 | Credentials | The pod of `serve` holds the secret of the owner role of `alerting.postgres` for its life, as for `storage.postgres` (T33, 5.25 item 10). A person who reads the pod can change the schema of the state database. | The owner role owns the state database only, with no power (5.25 item 1). C102 refuses one role for both blocks. The secret accepts `_env` and `_file` only, and `print-config` hides it (29.6). Residual risk: the risk of T33, on the state of the alerts. | AL-K14: C102 and the forms. AL-T19: the roles of the state database. |
 | T192 | Notification path | The pods of one deployment hold two versions of the alert files during an update (26.17 rule 8). A change of leader in this time applies a change and then its reverse, so an incident can close and open again. | The leader applies the files of its own catalog, with the rules of 25.14. The update of the image is short, and the volume files change in one rename each (5.19). Residual risk: messages `RECOVERED` and `FIRING` can repeat during an update that changes the files. Silence the folder for the time of the update when it matters. | AL-P21: a leader change between two versions of a file. |
 | T193 | Credentials, notification path | A `portal` or `webhook` channel has `plain_http = true` (28.2 rule 11). The bearer key of the portal, or the header value of the webhook, and the text of each message cross the private network in clear text. A person who can read or change the traffic of that network takes the key, reads the messages or changes them. | The key `plain_http` has no default, so the file always tells the choice (29.5). C104 makes the scheme of the URL agree with it. W36 names the channel at each start when the host is not a loopback address. `telegram` and `discord` have no such key, and `email` has no mode without TLS (28.2 rule 12). The portal limits each key to `alert.send` on its groups, and Hune never logs the key (28.2 rule 10). Residual risk: a node, a pod with the network of its host, or a fault of the network layer of the cluster sees the key and can send alerts to its groups until a rotation (31.8, procedure C). Keep the path inside one cluster, and limit it with a NetworkPolicy that lets only the pods of Hune reach the port of the portal. | AL-K16: C104, C100 with each channel in plain HTTP, and W36. AL-C17: a send in plain HTTP. |
+| T194 | Notification path | A person with `alert.channel.write` points the messages of a Discord channel to another Discord channel of the guilds of the bot, so that people who may not read them read them, or so that the right readers get nothing. | The right is its own action on the channel (27.5): `channel.notify` does not give it. The choice only takes a channel that a fresh read of Discord gives as usable by the bot (28.7 rule 13), else `422 bad_target`. A block with `channel_id` closes the choice: the routes give `409 target_fixed`. The row keeps `changed_by` and `changed_at` (26.3a), and each choice writes `alert.channel.target_changed` with the subject and the id (26.19). With no choice and no `channel_id`, a send fails with `no_destination` and sends nothing (28.9). Residual risk: a person with the right can send each message of the channel to any channel that the bot can use. Give the right only to the owners of the channel. | AL-A28 and AL-X21: the rights, the refusal of an id that the bot cannot use, and `target_fixed`. AL-C18: the send with the choice. |
+| T195 | Credentials, availability | The read of the Discord channels sends the token of the bot to a server, reads lists that a hostile or a broken guild makes very long, and uses the rate limit that the real sends share. | The token goes only to the `base_url` of the file, in the header `Authorization`, and never in a URL, a log, an event, a metric or an answer (28.2 rule 10, 28.7 rule 15). `DISCOVERY_MAX_GUILDS`, `DISCOVERY_MAX_CHANNELS`, `DISCOVERY_RESPONSE_MAX` and `DISCOVERY_BUDGET` bound the read, and a passed bound fails the read with `too_large` and never cuts a list. The names are cleaned and shown as text only. `MAX_INFLIGHT_CHANNEL_DISCOVERIES` and `DISCOVERY_MIN_SPACING` bound the requests, and a `429` of Discord gives `503 server_busy`. Residual risk: a person with the right can use the rate limit of the bot at the rate of `DISCOVERY_MIN_SPACING`. | AL-C20: the bounds, the failures and the logs. AL-A28: the permits and the spacing. |
 
 ### 31.6 The mode open
 
@@ -5622,7 +5822,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 
 ### 31.7 What alerting does not protect
 
-Each residual risk is in the column "Control" of 31.5, for example T152, T153, T155, T158, T163, T168, T172, T187, T190, T192 and T193. Also, a `recovered` row that fails at its last attempt is lost (28.9). 28.5 rule 6 gives the risk of a webhook receiver.
+Each residual risk is in the column "Control" of 31.5. Examples are T152, T153, T155, T158, T163, T168, T172, T187, T190, T192, T193, T194 and T195. Also, a `recovered` row that fails at its last attempt is lost (28.9). 28.5 rule 6 gives the risk of a webhook receiver.
 
 ### 31.8 Procedures of the operator
 
@@ -5822,19 +6022,22 @@ The service `fake-channels` of the project serves the five types. It has the net
 | AL-C15 | `alerting` | No secret leaves (28.2 rule 10). After the run of the group, the logs, the events, `/metrics`, the answers of 30.15 and 30.17, and `print-config` hold no fake token, no channel URL, no header value, no password, no message text and no series key. |
 | AL-C16 | `alerting` | A channel that leaves the file between the creation of a row and its send. The row ends `failed` with `unknown_channel` and 0 attempts (26.13). |
 | AL-C17 | `alerting` | Plain HTTP (28.2 rule 11). A file has one `portal` channel and one `webhook` channel with `plain_http = true` and URLs on `http://plain.example.org:8080`, and no key `alerting.ca_file`. The fake server gets the request of AL-C01 and the body of AL-C02 in plain HTTP, with the same headers. The retry of 28.9 and the test send of 28.10 work as with TLS. The start log has W36 for each channel. A closed port gives the class `connect`, and no attempt gives the class `tls`. |
+| AL-C18 | `alerting` | The bot form of `discord` (28.7 rules 10 and 11). The request is `POST /channels/<id>/messages` with `Authorization: Bot <token>`, the body of the webhook form and `User-Agent`. `200` is a success. With `channel_id` in the file, the file wins over a row of the state database. With no `channel_id` and a row, the id of the row is in the path, and a new choice takes effect at the next attempt. With neither, the row ends `failed` with `no_destination`, one attempt and no request (28.9). The test route gives `409 no_destination` and sends nothing. |
+| AL-C19 | `rust` | The permission algorithm of 28.7 rule 13. The table of the worked example gives the five results. More cases: the owner of the guild, `ADMINISTRATOR`, the overwrite of a role that denies and the overwrite of another role that allows, an overwrite of a member that denies, a deny and an allow of the same bit in one overwrite, a channel of type 4 and a channel of type 15, a value above 2^53 in decimal text, and a role that the bot does not have. The discovery of 28.7 rule 14 on `fake-channels` gives the guilds and channels in byte order, a guild that appears two times once, and a name with a control character, a name of 150 characters and an empty name as rule 15 says. |
+| AL-C20 | `alerting` | The bounds and the failures of the discovery (28.7 rule 14, T195). `401`, `403`, `500` and a redirect give `status`. A `429` gives `503 server_busy` with `Retry-After` from the header, and 1 for a header that is absent or bad. A body that is not JSON and a bad id give `protocol`. More than `DISCOVERY_MAX_GUILDS` guilds, more than `DISCOVERY_MAX_CHANNELS` channels and a body above `DISCOVERY_RESPONSE_MAX` give `too_large`. A slow server gives `timeout`, at `timeout` for one request and at `DISCOVERY_BUDGET` for the whole read. After the run of the group, the logs, the events, the metrics and the answers hold no token, no name and no id of a guild, except the id in `alert.channel.target_changed`. |
 
-### 32.8 PostgreSQL store with step 4 (AL-T)
+### 32.8 PostgreSQL store with steps 4 and 5 (AL-T)
 
 The cases join the store suite of 5.33 to 5.36. They run in the job `store` on PostgreSQL 15 and 18, with the application role and the hooks of 5.33 item 3.
 
 | Case | Check |
 |---|---|
-| AL-T01 | Step 4 passes the transactional lint and the expand-only lint S4 (26.5). The version row then holds `version` 4 and `min_reader` 3 (26.17 rule 1). |
-| AL-T02 | The catalog of schema 4 has the 16 tables and the 12 indexes of step 4 (26.4 rule 1). SP-74 compares the fingerprint constants with the database (26.8). |
-| AL-T03 | The rights of 26.7. The ACLs of the twelve tables equal the table, `PUBLIC` has no right, and the step makes no sequence. The application role cannot run DDL on a table of step 4, as in SP-42. |
-| AL-T04 | Each `CHECK` of 26.3 refuses a bad row with `23514`, with one row for each `CHECK`: NaN in a `double precision` column, a version kind outside the seven kinds, an `open_key` on a closed incident, bad values of `final_failure`, `remote_code`, `targets` and `worst_level`, and the others. A null `folder_id` gives `23502`, and a child row with no parent gives `23503` (26.4 rule 13). |
-| AL-T05 | The window of 26.17. The DML fixtures of the schemas 2, 3 and 4 run as the application role on schema 4 (SP-45). A binary of schema number 3 starts on schema 4, serves and saves a dashboard, and never takes the lock (SP-24, SP-39). |
-| AL-T06 | The check of the objects (5.28) refuses a trigger, a rule, a policy or a changed column on a table of step 4. The internal triggers of the foreign keys pass (26.5 rule 1). |
+| AL-T01 | Steps 4 and 5 pass the transactional lint and the expand-only lint S4 (26.5). The version row then holds `version` 5 and `min_reader` 3 (26.17 rule 1). |
+| AL-T02 | The catalog of schema 5 has the 17 tables and the 12 indexes of step 4, and the table and the key of step 5 (26.4 rule 1). SP-74 compares the fingerprint constants with the database (26.8). |
+| AL-T03 | The rights of 26.7. The ACLs of the thirteen tables equal the table, `PUBLIC` has no right, and the steps make no sequence. The application role cannot run DDL on a table of step 4 or 5, as in SP-42. |
+| AL-T04 | Each `CHECK` of 26.3 refuses a bad row with `23514`, with one row for each `CHECK`: NaN in a `double precision` column, a version kind outside the seven kinds, an `open_key` on a closed incident, bad values of `final_failure`, `remote_code`, `targets` and `worst_level`, and the others. A null `folder_id` gives `23502`, and a child row with no parent gives `23503` (26.4 rule 13). The four `CHECK` of `hune_alert_channel_targets` are in the list: a bad channel name, a `target_id` that is not 1 to 20 digits, a label of 0 or 257 bytes and a subject of 0 or 257 bytes. |
+| AL-T05 | The window of 26.17. The DML fixtures of the schemas 2, 3, 4 and 5 run as the application role on schema 5 (SP-45). A binary of schema number 3 and a binary of schema number 4 start on schema 5, serve and save a dashboard, and never take the lock (SP-24, SP-39). |
+| AL-T06 | The check of the objects (5.28) refuses a trigger, a rule, a policy or a changed column on a table of step 4 or 5. The internal triggers of the foreign keys pass (26.5 rule 1). |
 | AL-T07 | The common tests of 5.34 for an alert: create, save with the etag, delete, restore and move, with the seven version kinds of 22.15. A create above `MAX_ALERTS` gives `Full` (22.22). |
 | AL-T08 | The folder rule of 26.6. A delete of a folder with an alert gives `FolderNotEmpty`. A folder delete and an alert create run at one time on two connections, 1,000 times, and no alert has a folder that does not exist. |
 | AL-T09 | The volume (22.10, 22.11). The store reads `<folder>/<uid>.alert.json` and never writes it: a save gives `ReadOnly`. An alert file at the root of the volume is not valid, and the store ignores `.history-alert`. |
@@ -5848,6 +6051,7 @@ The cases join the store suite of 5.33 to 5.36. They run in the job `store` on P
 | AL-T17 | The restore drill of 16.14 holds alerts: export, import, and byte equality of each alert and each version. After the import, the state tables are empty (22.20 rule 11). |
 | AL-T18 | The hot reads of 26.8 on tables of 100,000 rows. The plan of each read uses the index of its row. |
 | AL-T19 | The schema of the state database (26.1a). The schema work with the block `alerting.postgres` on an empty database gives the catalog of AL-T02 and the rights of AL-T03. After the runs of AL-P21, the tables `hune_folders`, `hune_dashboards`, `hune_versions`, `hune_alerts` and `hune_alert_versions` hold no row. The checks of 5.25 refuse an owner role or an application role with a power. |
+| AL-T20 | The choice of a Discord channel (26.3a). A write makes the row. A second write of the same channel replaces it: two writes at one time leave one complete row, and the last write wins. A read of a channel with no row gives none. The retention of 26.9 never deletes the row, and a row of a channel that left the file stays. `hune export`, `hune import` and `hune copy-store` leave the table empty and unchanged (22.20 rule 11). A binary of schema number 4 stays inside the window on schema 5 and never reads the table. |
 
 ### 32.9 API black box (AL-A)
 
@@ -5884,6 +6088,8 @@ AL-A27 and AL-X20 use a second configuration: `storage.read_only = true`, the vo
 | AL-A25 | `/readyz` stays 200 on a follower, on a paused pod and on the leader, and its member `alerting` is `off`, `leader`, `follower` or `paused` (26.16). |
 | AL-A26 | `GET /api/alert-values` (30.14): one point for each alert and bucket, from its worst series; the order of the alerts and `more` past `MAX_GROUP_CHART_ALERTS`; the spans; `400` above `MAX_GROUP_CHART_POINTS`; an unknown folder gives `alerts: []` and no question; the permit of `MAX_INFLIGHT_CHART_READS`. |
 | AL-A27 | A read-only deployment (27.18, 30.3), with `storage.read_only = true` and `alerting.postgres`. A create, a save, a delete, a restore, a move, a control, a validate and a dry run each give `403 read_only_store`. The history routes give `403 history_disabled` (C35). A silence create, a silence cancel and a channel test give their success. The session has `editing` = `false`. In the mode `open`, each item of the list has `access.write` = `false`, `access.control` = `false` and `access.silence` = `true`. |
+| AL-A28 | The routes of the targets (30.17). A fake Discord gives the guilds and the channels of 28.7. The list has the shape of 30.17, with no token and no mask. `PUT` with a listed id gives `200`, writes the row with the label `<guild> › #<channel>`, and the list of channels then gives `source` equal to `state`. An id that the list does not hold, and an id of a channel with no right to send, give `422 bad_target` and write nothing. A block with `channel_id` gives `409 target_fixed` for both routes. A channel with no bot and a type that is not `discord` give `404 not_found`. A body with another member, with an id that is not 1 to 20 digits or with no `id` gives `400 bad_request`. A failure of Discord gives `502 channel_failed` with the reason, and a `429` gives `503 server_busy`. The 3rd request in flight and a second read of one channel before `DISCOVERY_MIN_SPACING` give `503 server_busy`, and a `PUT` takes no spacing. A state database that is away gives `503 alerting_unavailable`. A subject with no right gets `403` for each channel, with the same body for a channel that exists and one that does not. |
+| AL-A29 | The destination in `GET /api/channels` (30.17). A `discord` item has `destination` with the five forms: `webhook`, `config`, `state`, `none` and a `state` row read by a pod that has no right (`writable` is `false`). No other type has the member. The member holds no token, no URL and no host. After a `PUT`, the event `alert.channel.target_changed` has the subject and the id, and each failed discovery writes `alert.channel.discovery_failed` with the class. The next send of a row goes to the new channel (AL-C18). |
 
 ### 32.10 Access (AL-X)
 
@@ -5910,7 +6116,8 @@ The cases use `fake-pdp`, with the configuration `tests/api/authzen-alert.hcl` a
 | AL-X17 | The options route (27.15): the types `alert` and `channel`; the type `folder` asks the five actions in order and stops at the first `true`; with alerting off, both types give `400 invalid_options_request`. |
 | AL-X18 | No question at a run (27.7). The grants of the author end after the save. The alert runs and sends, and `fake-pdp` gets no question from the leader. |
 | AL-X19 | The tools `export`, `import`, `copy-store` and `restore` send no question (22.20 rule 12). The write routes of 27.8 never use a kept answer, so two writes in a row ask two times. |
-| AL-X20 | A read-only deployment in the mode `authzen` (27.2, 27.18). The action document holds `alert.read`, `alert.control` and `channel.notify`, and no `alert.write` and no `source.query`. A write route asks `alert.read` only, then gives `403 read_only_store`. The options route asks no `alert.write` for a folder. A golden file holds the document. |
+| AL-X20 | A read-only deployment in the mode `authzen` (27.2, 27.18). The action document holds `alert.read`, `alert.control`, `channel.notify` and `alert.channel.write`, and no `alert.write` and no `source.query`. A write route asks `alert.read` only, then gives `403 read_only_store`. The options route asks no `alert.write` for a folder. A golden file holds the document. |
+| AL-X21 | The action `alert.channel.write` (27.5, 27.14). The action document holds it with the types `service` and `channel`, in the order of 27.5. Hune asks it, and never `channel.notify`, for the two routes of the targets, so a grant of `channel.notify` gives `403`. The member `writable` of the list of channels follows its display answer, and is `false` for a channel with `channel_id`. With `storage.read_only = true`, the action stays in the document, and a `PUT` still works (27.18). A PDP that is down gives `503 pdp_unavailable`. |
 
 ### 32.11 Configuration (AL-K)
 
@@ -5935,6 +6142,7 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 | AL-K15 | The subcommands of 29.12 with the block `alerting.postgres`. `health`, the store commands and `import-grafana` show `<not read>` for its values of the forms E and F. No subcommand other than `serve` connects to it, `check-files` included: a fake server on its port gets no connection. |
 | AL-K16 | The key `plain_http` (28.2 rules 11 and 12, 29.5). It is necessary for the types `portal` and `webhook`, and a block of the type `telegram`, `discord` or `email` with it gives the mode error of C98. A value that is not a Boolean stops the start. C104 gives its two messages for each of the two types. C100: a file whose channels all have `plain_http = true` refuses `alerting.ca_file` with the third message, and one more channel with TLS makes the key necessary again. The check of 29.7 accepts the scheme `http` for `base_url` of `portal` and `url` of `webhook` only. W36 comes for a host that is not a loopback address, and not for `localhost`, `127.0.0.1` or `::1`. `print-config` gives the line `channel "portal-oncall".plain_http = false  # file`. |
 | AL-K17 | `check-files` with alert files (13.19a, 33.30), on the read-only example of 29.11 with no secret file. With `alerting.enabled = true`, an alert file with class S faults gives one line for each error of 22.6, with the pointer and the code. An alert file at the root of the volume gives `not_permitted`. One uid in two folders gives `not_unique` for both files, and a file above `MAX_ALERT_BYTES` gives `too_large`. Each such case exits with 1. A class C fault, for example a channel that the file does not have, gives no line and exit 0. With `alerting.enabled = false`, each alert file gives the warning of an ignored entry, and the exit code is 0. A fake server on the port of `alerting.postgres` gets no connection. |
+| AL-K18 | The bot form of `discord` (28.7, 29.5, C105). The keys `base_url`, `bot_token` and `channel_id`, their types and their ranges. `bot_token` accepts `bot_token_env` and `bot_token_file` and refuses a clear text. `channel_id` matches `^[0-9]{1,20}$`. The block with `webhook_url` and a bot key, a bot block with no `bot_token`, and a bot block with no `base_url` give the messages of C105. The effective configuration shows the source of the token and hides its value. |
 
 ### 32.12 Fuzz targets (AL-F)
 
@@ -6015,17 +6223,18 @@ The job `frontend` runs these tests with `node --test tests/frontend/` (16.10a).
 
 | Test | Vector file | Cases that the file holds |
 |---|---|---|
-| `alert_state_words.test.mjs` | FE-203 | Each state word in the order of 25.16, `Unknown`, the level word, each line with its priority, the least time of 1 min, and no line for `Disabled` |
+| `alert_state_words.test.mjs` | FE-203 | Each state word in the order of 25.16, `Unknown`, the level word, each line with its priority, the least time of 1 min, and no line for `Disabled`. Also the Destination of a Discord channel (30a.18): the split of the label, the place of an id in the list, each sentence of an error, and the view of each state of the frames of the mockup |
 | `alert_escalation.test.mjs` | FE-204 | Each form of the escalation line of 25.16 and of its tooltip, with 1 step and with 4 steps, and each kind of channel mark of 30a.7 rule 6 |
-| `alert_time_texts.test.mjs` | FE-205 | The ages in `s`, `min`, `h` and `d` at each bound of the rounding, the times in UTC, and the kept periods (30a.21) |
-| `alert_filters.test.mjs` | FE-206 | The match with the ASCII fold, OR in a selector and AND across, the counts, the empty state with the filter of the fewest matches, and the order of the URL (30a.5, 30a.2) |
+| `alert_time_texts.test.mjs` | FE-205 | The ages in `s`, `min`, `h` and `d` at each bound of the rounding, the times in UTC (also the date of "Changed by"), and the kept periods (30a.21) |
+| `alert_filters.test.mjs` | FE-206 | The match with the ASCII fold, OR in a selector and AND across, the counts, the empty state with the filter of the fewest matches, and the order of the URL (30a.5, 30a.2). Also the filter box of the Destination (30a.18) |
 | `alert_group_model.test.mjs` | FE-207 | The counts of a group, the kind of its chart, and the ratio for `above` and for `below` with the floor of a quarter of the limit (30a.6) |
 | `alert_series_order.test.mjs` | FE-208 | The 5 series to draw, "+N series", and the worst series for each operator (30a.7) |
 | `alert_problem_places.test.mjs` | FE-209 | The place of each pointer, each Required word of 30a.21, the order of F8, and the lines of the tooltip of Save (30a.13) |
+| `alert_destination.test.mjs` | None | The two routes of `alert/api.js` for the targets and the choice, and `alert/destination.js` with a fake DOM and a fake `fetch`: the one read of the list, the menu, the keys, the pick, Save and Discard, the errors, no request for a reader with no right, and no markup for a name from Discord |
 
 1. Each exported function of `alert/model.js` has one vector file. The test `alert_model_coverage.test.mjs` fails when a function has no file.
 2. The test `static_rules.test.mjs` gets two rules. No module of the dashboard page imports a module of `alert/`, and the workspace loads the editor modules with `import()` only (30a.1 rule 4).
-3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 601 KB at most (30a.20). The editor modules are not in the measure.
+3. The budget test of 9.30 adds the measure of `alert/page.js` and its static closure, with the chart engine: 627 KB at most (30a.20). The editor modules are not in the measure.
 4. The tests of the panel editor run with `editor/query_area.js` and keep their texts and hooks (10.3, 30a.1 rule 2).
 
 ### 32.16 Browser tests of the alert pages
@@ -6134,15 +6343,15 @@ Each case names the paragraph of section 30a that it checks. A text in quotes is
 | B769 | Settings > Channels (30a.18): the `h1` "Settings"; "Each critical alert reaches at least one channel that can post." in a success callout. With a failed channel, "<n> group(s) have critical alerts that reach no channel that can post." with one line for each group. A channel with no send gives the neutral "<n> critical alert(s) reach only channels that are not checked yet.", and a test send does not change it. The coverage reads `last_send` of `GET /api/channels` (30.17). |
 | B770 | The list of the channels (30a.18): "Channel", "Used by" and "Last send"; "<Type> · <label>"; the group chips "<group> <n>"; "Delivered, <age> ago", or "Failed, <age> ago" with "<WORD> · <detail>", or "No send in the kept rows", or "Unknown: PostgreSQL does not answer" from the member `alerting`; "Not listed: no channel.notify" with the names. The DOM holds no token, URL, host, chat id, group or address of the configuration. |
 | B771 | Coverage and warnings (30a.18): the table "Coverage of the groups" with the counts, "·", the tooltips of the cells and of the column heads with each reason of 30a.21, the column of the critical alerts and the legend; the card "Warnings" with "<n> warning(s)" or "No warning."; the warning that names `ops-pager` with "which is not in hune.hcl: the alert does not run.", the warning of failed sends with the count `failed_in_a_row`, and "no alert notifies this channel". |
-| B772 | The page of a channel (30a.18): the title row with the type, the label and "Send a test" with "Sends a real TEST message". A test gives "Test sent in <duration> at <HH:MM:SS>.", and the fake server gets one TEST message. A failed test gives "Test failed at <HH:MM:SS>: <text>.". "Used by" starts with the warnings of the channel. The card "Delivery" reads the sends with `limit=20` for the strip, its name "The last sends of <name>" and its cell tooltips, and with `result=failed` and `limit=10` for "Last failures" with the columns "When (UTC)", "Message" and "Delivery". |
+| B772 | The page of a channel (30a.18): the title row with the type, the label and "Send a test" with "Sends a real TEST message". A test gives "Test sent in <duration> at <HH:MM:SS>.", and the fake server gets one TEST message. A failed test gives "Test failed at <HH:MM:SS>: <text>.". "Used by" starts with the warnings of the channel. The card "Delivery" reads the sends with `limit=20` for the strip, its name "The last sends of <name>" and its cell tooltips, and with `result=failed` and `limit=10` for "Last failures" with the columns "When (UTC)", "Message" and "Delivery". A channel that is not Discord has no state line and no card. The Discord channel with a webhook shows "Ready", "Discord webhook" and "Webhook set by the configuration file", with no selector, and its DOM holds no URL. The Discord channel with a bot (the answers of the list, the targets and the choice are fixed in the page, because the real server has no bot and no test reaches Discord) shows "Not set", the placeholder and the test off with "Choose a channel first". A click on the test sends nothing. Down on the selector opens the menu with the focus in the filter box, the headings are the servers, the filter "gen" keeps the same name in two servers, Escape gives the focus back, and Down, Down and Enter pick a channel. Save and Discard show, the test is off with "Save or discard the change first", Discard goes back, and Save sends one PUT with the id and shows "Ready" and "Changed by". The states of a reader with no right, of `channel_id`, of a refused token (with "Retry" that reads the list again), of a bot in no server and of a gone channel show their badge, selector and line. |
 | B773 | A subject with no `channel.notify` on `billing-webhook` (30a.18, 30a.19): no row; `#channel=billing-webhook` gives the notice of 30a.2; "Add a channel…" does not list it; its mark has the generic icon. |
 | B774 | A viewer with `alert.read` only (30a.19): "View only. Ask for alert.write or alert.control."; no "New alert", "Add alert", Rename, Disable, Enable, Delete, Save or Silence; the Dry run not active; the builder in read mode. |
 | B775 | The volume alert (30a.19): in the workspace, "Read-only" with "File of the store <store>: Hune never writes it."; on the card, the lock at the right end with "Read-only file reports/nightly-export.alert.json: change enabled in the file"; no badge on the card; no lock in the title row; Disable dimmed with its reason; no Delete or Save; Silence stays; the fact "disabled" with no age and no file; one Disabled segment over the period. |
 | B776 | PostgreSQL away (30a.19): the proxy cuts the connections. The banner "Alerting does not run: PostgreSQL does not answer since <HH:MM>." with `role="alert"` is above the page and above the workspace. The page shows `Unknown`, "Open incidents unknown: PostgreSQL does not answer.", "Unknown: PostgreSQL does not answer." in each chart, "every <every> · the runs are unknown", and the texts "Unknown: ..." of the versions, the incidents and the sends. |
 | B777 | No pod leads (30a.19): a test session holds `LEADER_LOCK_KEY`. The banner is "Alerting does not run: no Hune pod leads since <HH:MM>.", the runs line is "<age> ago · no run while no pod leads", and the fact is "no pod leads". |
 | B778 | Widths (30a.20): 3, 2 and 1 cards in a row at 1500, 900 and 899 px; at 1100 px, the chart of a group under its text and one column in the builder and the History; at 699 px, the title row scrolls with the page; the band at 1000 px, which hides "Series in breach, or reason" and "Channels" for the eye only, and at 560 px; the card at 560 and 520 px, where Silence and Disable keep their names and their tooltip; the legend at 400 px; the channel list at 1140 and 520 px. |
-| B779 | 390 px (30a.20): no horizontal scroll on the alerts page, the workspace with Builder, JSON and History, a new alert, `#channels` and a channel page; a table scrolls inside its card; each target is 24 × 24 px or more. |
-| B780 | axe-core with the rules of 9.26 gives no violation in both themes on the alerts page, the workspace with Builder, JSON and History, a new alert, `#channels` and a channel page (30a.20, 9.26). |
+| B779 | 390 px (30a.20): no horizontal scroll on the alerts page, the workspace with Builder, JSON and History, a new alert, `#channels`, a channel page, and the Destination of a Discord bot with its menu open and with a refused token; a table scrolls inside its card; each target is 24 × 24 px or more. |
+| B780 | axe-core with the rules of 9.26 gives no violation in both themes on the alerts page, the workspace with Builder, JSON and History, a new alert, `#channels`, a channel page, and the Destination of a Discord bot with its menu open and with a refused token (30a.20, 9.26). |
 | B781 | The themes (9.25): the theme button gives System, Dark and Light on each alert page; each chart draws again after a change; the colours of the levels and of the states come from the tokens of the theme. |
 | B782 | Keys and focus (30a.20): the keys of the selector and of the menus (9.6, 9.7); Escape closes the hover, a menu, the form of a silence, a rename and a confirmation, in this order; after a draw, the focus goes back to the same control. The band, the legend and the channel list have `columnheader`, and a title hidden for the eye stays for the screen reader. The notices, the problem lists and the result of the Dry run have `aria-live="polite"`. The accessible names of 30a.21 hold: "Alert", "Open incidents", the listboxes "State", "Group" and "Channel", "Expression <ref>", "Level <k>", "Step <k>". The chip of the Dry run takes the focus. |
 | B783 | The draw time (30a.20): the page of 16 alerts in 4 groups draws in 300 ms or less after the list answer, the minimum of 5 loads. A chart draws when its card comes within one window height. The charts in view share one y gutter. The page sends one `GET /api/alert-values` for each group in view, at most 4 chart reads at a time, and no read gets `503`. |
@@ -6193,7 +6402,7 @@ This section is the one list of the open points and of the decisions of the aler
 
 ### 33.1 The provisional numbers
 
-Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, T150 to T199, C90 to C109 and W30 to W39. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
+Settled: the merge of this part checked each block of 21.7 against the specification, the tests and the code of Hune 0.6.2. The blocks are D170 to D179, D185, T150 to T199, C90 to C109 and W30 to W39. The other blocks are B700 to B799, FE-200 to FE-239 and the schema step 4. No other work used a number of these blocks. A number of this part never changes (21.7).
 
 ### 33.2 The channel types and the SMTP client
 
@@ -6359,3 +6568,11 @@ Rejected: trust the stored time. A pod whose clock was ahead by a time D then st
 Question: how does the watchdog of 26.10 rule 12 end the lock session when no worker of the async runtime is free? Decided: Hune opens the TCP socket of the lock session itself and keeps a second descriptor of it (26.10 rule 2). The thread of the watchdog shuts the socket down, so the server ends the session and frees the lock. The crate `socket2`, which the graph already holds, is a direct dependency of `hune-store` for this (17.9).
 
 Rejected: a stop of the connection task only, because a worker of the runtime must drop the task to close the socket. Also rejected: the end of the process after a grace period, which is a new behaviour of the process. Reason: the shutdown acts at once from any thread, and the process goes on to serve the dashboards.
+
+### 33.35 The Discord channel that a person chooses
+
+Question: can a person choose the Discord channel of a bot in the page, and who may do it? Decided: yes, for the bot form of the type `discord`. The choice uses the new action `alert.channel.write`, a table of the state database and two routes (D185, 26.3a, 28.7 rules 10 to 15, 30.17). A `channel_id` in the file fixes the channel, and the routes then give `409 target_fixed`. With no choice and no `channel_id`, a send fails with `no_destination` and a test gives `409 no_destination`.
+
+Reason for the action: the choice decides who reads the messages, so `channel.notify` does not give it (T194). Reason for the state database: the choice is made by a person at run time and changes often. A key of the file needs a deploy, and Hune never writes the file. Reason for a fresh read of Discord at the choice: a bot can lose its right to send between the list and the choice.
+
+Rejected: a copy of the guilds and channels in the state database, which goes stale and holds names of other people. Also rejected: a route that deletes the choice, because a person ends the messages with the alert or with the block. Also rejected: the choice of a channel by its name, because two channels can have one name.

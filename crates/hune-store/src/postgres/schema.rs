@@ -17,9 +17,9 @@ use super::PgOptions;
 use super::conn::{self, describe};
 
 /// The schema number of this binary (M).
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 5;
 
-/// The lowest schema number that can use the schema that this binary makes (K). Step 4 only adds, so K stays 3
+/// The lowest schema number that can use the schema that this binary makes (K). Steps 4 and 5 only add, so K stays 3
 /// (5.24 item 12, 26.4 rule 1).
 pub const MIN_READER: i32 = 3;
 
@@ -29,7 +29,7 @@ pub(super) const FIRST_WINDOW: i32 = 3;
 /// The key of the advisory lock of the schema work.
 const LOCK_KEY: i64 = 8_532_464_671_393_841_153;
 
-/// The SQL of the full schema 4, for an empty database.
+/// The SQL of the full schema 5, for an empty database.
 #[doc(hidden)]
 pub const BASE_SQL: &str = include_str!("../../schema/base.sql");
 
@@ -39,6 +39,7 @@ pub const STEP_SQL: &[(i32, &str)] = &[
     (2, include_str!("../../schema/step-0002.sql")),
     (3, include_str!("../../schema/step-0003.sql")),
     (4, include_str!("../../schema/step-0004.sql")),
+    (5, include_str!("../../schema/step-0005.sql")),
 ];
 
 /// The four rights of a table that the application role changes.
@@ -65,6 +66,7 @@ const TABLES: &[(i32, &str, &[&str])] = &[
     (4, "hune_alert_outbox", ALL_RIGHTS),
     (4, "hune_alert_transitions", APPEND_RIGHTS),
     (4, "hune_alert_silences", ALL_RIGHTS),
+    (5, "hune_alert_channel_targets", ALL_RIGHTS),
 ];
 
 /// The options of the owner role (`storage.postgres.owner`). The database name, the TLS settings and the
@@ -2037,7 +2039,7 @@ mod tests {
     fn every_table_has_rights_and_a_step_number() {
         let plan = SchemaPlan::current();
         assert!(plan.tables.iter().all(|t| !t.app_privileges.is_empty()));
-        assert_eq!(plan.steps.iter().map(|s| s.version).collect::<Vec<_>>(), vec![2, 3, 4]);
+        assert_eq!(plan.steps.iter().map(|s| s.version).collect::<Vec<_>>(), vec![2, 3, 4, 5]);
         assert_eq!(plan.version, SCHEMA_VERSION);
     }
 
@@ -2062,9 +2064,10 @@ mod tests {
             plan.fingerprint_at("hune_schema", 2).unwrap().lines,
             plan.fingerprint_at("hune_schema", 3).unwrap().lines
         );
-        // Step 4 changes no table of schema 3 (26.17 rule 2).
+        // Steps 4 and 5 change no table of schema 3 (26.17 rule 2).
         for t in ["hune_schema", "hune_folders", "hune_dashboards", "hune_versions"] {
             assert_eq!(plan.fingerprint_at(t, 4).unwrap().lines, plan.fingerprint_at(t, 3).unwrap().lines, "{t}");
+            assert_eq!(plan.fingerprint_at(t, 5).unwrap().lines, plan.fingerprint_at(t, 3).unwrap().lines, "{t}");
         }
     }
 
@@ -2075,6 +2078,7 @@ mod tests {
         let plan = SchemaPlan::current();
         assert_eq!(plan.tables_at(3).len(), 4);
         assert_eq!(plan.tables_at(4).len(), 16);
+        assert_eq!(plan.tables_at(5).len(), 17);
         let all = ["SELECT", "INSERT", "UPDATE", "DELETE"];
         let append = ["SELECT", "INSERT", "DELETE"];
         let want: &[(&str, &[&str])] = &[
@@ -2107,6 +2111,25 @@ mod tests {
         assert_eq!(step.matches("CREATE TABLE ").count(), 12);
         assert_eq!(step.matches("CREATE INDEX ").count(), 12);
         assert!(!step.contains("hune_folders") && !step.contains("hune_dashboards") && !step.contains("hune_versions"));
+    }
+
+    /// Step 5 makes one table, `hune_alert_channel_targets`, with the rights of the other state tables of 26.7, and
+    /// no index beside its key (26.4 rule 1).
+    #[test]
+    fn the_rights_and_the_step_of_the_table_of_step_5() {
+        let plan = SchemaPlan::current();
+        let step5: Vec<(&str, Vec<&str>)> = plan
+            .tables
+            .iter()
+            .filter(|t| t.since == 5)
+            .map(|t| (t.name.as_str(), t.app_privileges.iter().map(String::as_str).collect()))
+            .collect();
+        assert_eq!(step5, vec![("hune_alert_channel_targets", vec!["SELECT", "INSERT", "UPDATE", "DELETE"])]);
+        let step = &STEP_SQL.iter().find(|s| s.0 == 5).unwrap().1;
+        assert!(step.contains("CREATE TABLE public.hune_alert_channel_targets ("));
+        assert_eq!(step.matches("CREATE TABLE ").count(), 1);
+        assert_eq!(step.matches("CREATE INDEX ").count(), 0);
+        assert!(!step.contains("hune_folders") && !step.contains("hune_alert_outbox"));
     }
 
     /// With `verify-full`, the owner session requires channel binding and the pool prefers it. Without TLS, both

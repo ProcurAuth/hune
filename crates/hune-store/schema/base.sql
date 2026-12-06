@@ -1,4 +1,4 @@
--- The Hune schema, version 4, for an empty database.
+-- The Hune schema, version 5, for an empty database.
 -- Each name is qualified. The runner writes the version row of hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
@@ -303,3 +303,13 @@ CREATE TABLE public.hune_alert_silences (
 CREATE INDEX hune_alert_silences_uid ON public.hune_alert_silences (uid);
 CREATE INDEX hune_alert_silences_folder ON public.hune_alert_silences (folder_id);
 CREATE INDEX hune_alert_silences_ends ON public.hune_alert_silences (ends_at);
+
+-- Step 5 of the Hune schema: the Discord channel that a person chooses in the page. One row for each
+-- channel of the configuration. Hune writes the row; the file of the configuration can fix the channel instead.
+CREATE TABLE public.hune_alert_channel_targets (
+    channel      text        PRIMARY KEY CHECK (channel ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
+    target_id    text        NOT NULL CHECK (target_id ~ '^[0-9]{1,20}$'),
+    target_label text        NOT NULL CHECK (char_length(target_label) BETWEEN 1 AND 256),
+    changed_by   text        NOT NULL CHECK (char_length(changed_by) BETWEEN 1 AND 256),
+    changed_at   timestamptz NOT NULL
+);

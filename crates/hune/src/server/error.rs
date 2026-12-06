@@ -27,6 +27,8 @@ pub enum Code {
     AlreadyExists,
     FolderNotEmpty,
     DashboardChanged,
+    NoDestination,
+    TargetFixed,
     PayloadTooLarge,
     UriTooLong,
     UnsupportedMediaType,
@@ -35,6 +37,7 @@ pub enum Code {
     NotRestorable,
     IdempotencyKeyReused,
     InvalidSilence,
+    BadTarget,
     InvalidTimeRange,
     VariableValueRefused,
     SqlInvalid,
@@ -64,7 +67,7 @@ pub enum Code {
 
 impl Code {
     /// Every code, in the order of the table of 6.8.
-    pub const ALL: [Code; 51] = [
+    pub const ALL: [Code; 54] = [
         Code::BadRequest,
         Code::InvalidOptionsRequest,
         Code::Unauthenticated,
@@ -83,6 +86,8 @@ impl Code {
         Code::AlreadyExists,
         Code::FolderNotEmpty,
         Code::DashboardChanged,
+        Code::NoDestination,
+        Code::TargetFixed,
         Code::PayloadTooLarge,
         Code::UriTooLong,
         Code::UnsupportedMediaType,
@@ -91,6 +96,7 @@ impl Code {
         Code::NotRestorable,
         Code::IdempotencyKeyReused,
         Code::InvalidSilence,
+        Code::BadTarget,
         Code::InvalidTimeRange,
         Code::VariableValueRefused,
         Code::SqlInvalid,
@@ -139,6 +145,8 @@ impl Code {
             Code::AlreadyExists => "already_exists",
             Code::FolderNotEmpty => "folder_not_empty",
             Code::DashboardChanged => "dashboard_changed",
+            Code::NoDestination => "no_destination",
+            Code::TargetFixed => "target_fixed",
             Code::PayloadTooLarge => "payload_too_large",
             Code::UriTooLong => "uri_too_long",
             Code::UnsupportedMediaType => "unsupported_media_type",
@@ -147,6 +155,7 @@ impl Code {
             Code::NotRestorable => "not_restorable",
             Code::IdempotencyKeyReused => "idempotency_key_reused",
             Code::InvalidSilence => "invalid_silence",
+            Code::BadTarget => "bad_target",
             Code::InvalidTimeRange => "invalid_time_range",
             Code::VariableValueRefused => "variable_value_refused",
             Code::SqlInvalid => "sql_invalid",
@@ -189,7 +198,12 @@ impl Code {
             Code::NotFound | Code::HistoryUnavailable | Code::AlertingDisabled => 404,
             Code::MethodNotAllowed => 405,
             Code::RequestTimeout => 408,
-            Code::Conflict | Code::AlreadyExists | Code::FolderNotEmpty | Code::DashboardChanged => 409,
+            Code::Conflict
+            | Code::AlreadyExists
+            | Code::FolderNotEmpty
+            | Code::DashboardChanged
+            | Code::NoDestination
+            | Code::TargetFixed => 409,
             Code::PayloadTooLarge => 413,
             Code::UriTooLong => 414,
             Code::UnsupportedMediaType => 415,
@@ -198,6 +212,7 @@ impl Code {
             | Code::NotRestorable
             | Code::IdempotencyKeyReused
             | Code::InvalidSilence
+            | Code::BadTarget
             | Code::InvalidTimeRange
             | Code::VariableValueRefused
             | Code::SqlInvalid
@@ -492,6 +507,8 @@ mod tests {
         ("already_exists", 409, false, &[]),
         ("folder_not_empty", 409, false, &[]),
         ("dashboard_changed", 409, false, &["current_etag"]),
+        ("no_destination", 409, false, &[]),
+        ("target_fixed", 409, false, &[]),
         ("payload_too_large", 413, false, &["limit"]),
         ("uri_too_long", 414, false, &[]),
         ("unsupported_media_type", 415, false, &[]),
@@ -500,6 +517,7 @@ mod tests {
         ("not_restorable", 422, false, &[]),
         ("idempotency_key_reused", 422, false, &[]),
         ("invalid_silence", 422, false, &["reason"]),
+        ("bad_target", 422, false, &[]),
         ("invalid_time_range", 422, false, &[]),
         ("variable_value_refused", 422, false, &["variable", "reason"]),
         ("sql_invalid", 422, false, &["line", "column"]),

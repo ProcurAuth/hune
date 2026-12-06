@@ -214,13 +214,13 @@ async fn the_window_read_on_the_lock_session_refuses_a_schema_outside_the_window
     s.check_window().await.unwrap();
     let admin = config().admin(&db).await;
     // A newer binary moved the window above the schema number of this binary (5.30 rule 2).
-    admin.client.batch_execute("UPDATE hune_schema SET version = 5, min_reader = 5").await.unwrap();
+    admin.client.batch_execute("UPDATE hune_schema SET version = 6, min_reader = 6").await.unwrap();
     let e = s.check_window().await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused);
     assert_eq!(e.key, "alerting.postgres.database");
-    assert!(e.message.starts_with("alerting.postgres.database: the schema number 5 has min_reader 5"), "{}", e.message);
+    assert!(e.message.starts_with("alerting.postgres.database: the schema number 6 has min_reader 6"), "{}", e.message);
     // A version row with a min_reader above the schema number is partial: a refusal too.
-    admin.client.batch_execute("UPDATE hune_schema SET version = 4, min_reader = 99").await.unwrap();
+    admin.client.batch_execute("UPDATE hune_schema SET version = 5, min_reader = 99").await.unwrap();
     assert_eq!(s.check_window().await.unwrap_err().kind, SchemaErrorKind::Refused);
 }
 
@@ -834,7 +834,7 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
     let app = cfg.app_options(&name, 1);
     let mut events = Vec::new();
     prepare_state_schema(&app, &cfg.owner_options(), &mut |e| events.push(e)).await.unwrap();
-    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Created { to: 4, .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Created { to: 5, .. })), "{events:?}");
     // The pool and the checks of 5.29; no catalog.
     let pool = open_state_pool(app.clone()).await.unwrap();
     drop(pool);
@@ -848,6 +848,7 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
         ("hune_alert_incidents", true),
         ("hune_alert_transitions", false),
         ("hune_alert_silences", true),
+        ("hune_alert_channel_targets", true),
     ] {
         let row = admin
             .client
@@ -867,7 +868,7 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
     // A second run finds the current schema.
     let mut again = Vec::new();
     prepare_state_schema(&app, &cfg.owner_options(), &mut |e| again.push(e)).await.unwrap();
-    assert!(again.iter().any(|e| matches!(e, SchemaEvent::Current { version: 4, .. })), "{again:?}");
+    assert!(again.iter().any(|e| matches!(e, SchemaEvent::Current { version: 5, .. })), "{again:?}");
     // A database with a table that is not of Hune: a refusal that names the block alerting.postgres (T190).
     let other = backend().fresh_name();
     cfg.empty_database(&other).await;

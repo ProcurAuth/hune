@@ -86,13 +86,15 @@ impl Target {
     }
 }
 
-/// The answer of a channel: the status and the body, at most [`CHANNEL_RESPONSE_MAX`] bytes.
+/// The answer of a channel: the status and the body, at most [`CHANNEL_RESPONSE_MAX`] bytes (28.2 rule 7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Answer {
     /// The HTTP status.
     pub status: u16,
     /// The body.
     pub body: Vec<u8>,
+    /// The value of the header `Retry-After`, as the server sent it. Only the discovery of Discord reads it (28.7).
+    pub retry_after: Option<String>,
 }
 
 /// The failure of a request with no answer that Hune can read: the class of 28.9 rule 1, and the status of an answer
@@ -196,8 +198,40 @@ pub(crate) async fn post(
     headers: &[(&str, &str)],
     body: Vec<u8>,
 ) -> Result<Answer, Failed> {
+    request(http::Method::POST, target, connector, user_agent, headers, body, CHANNEL_RESPONSE_MAX).await.map_err(|e| {
+        match e {
+            RequestError::Failed(f) => f,
+            RequestError::TooLarge { status } => Failed { class: Class::Protocol, status: Some(status) },
+        }
+    })
+}
+
+/// A request that gave no answer that Hune can use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RequestError {
+    /// The class of 28.9 rule 1.
+    Failed(Failed),
+    /// The body of the answer is longer than the bound of the request. The status is the one that came.
+    TooLarge {
+        /// The HTTP status.
+        status: u16,
+    },
+}
+
+/// Sends one request with the rules of [`post`] and reads at most `max_body` bytes of the answer. `max_body` is
+/// [`CHANNEL_RESPONSE_MAX`] for the send of a message, and the bound of one answer for the discovery of Discord (28.7).
+pub(crate) async fn request(
+    method: http::Method,
+    target: &Target,
+    connector: Option<&TlsConnector>,
+    user_agent: &str,
+    headers: &[(&str, &str)],
+    body: Vec<u8>,
+    max_body: usize,
+) -> Result<Answer, RequestError> {
+    let failed = |class: Class| RequestError::Failed(fail(class));
     let mut request = http::Request::builder()
-        .method(http::Method::POST)
+        .method(method)
         .uri(target.path.as_str())
         .header(HOST, target.host_header())
         .header(CONTENT_TYPE, "application/json")
@@ -205,46 +239,48 @@ pub(crate) async fn post(
         .header(CONNECTION, "close");
     for (name, value) in headers {
         if value.chars().any(char::is_control) || name.chars().any(char::is_control) {
-            return Err(fail(Class::Protocol));
+            return Err(failed(Class::Protocol));
         }
         request = request.header(*name, *value);
     }
-    let request = request.body(Full::new(Bytes::from(body))).map_err(|_| fail(Class::Protocol))?;
-    let tcp = tcp(&target.host, target.port).await.map_err(fail)?;
+    let request = request.body(Full::new(Bytes::from(body))).map_err(|_| failed(Class::Protocol))?;
+    let tcp = tcp(&target.host, target.port).await.map_err(failed)?;
     let io = match (target.https, connector) {
-        (true, Some(c)) => Io::Tls(Box::new(tls(c, &target.host, tcp).await.map_err(fail)?)),
+        (true, Some(c)) => Io::Tls(Box::new(tls(c, &target.host, tcp).await.map_err(failed)?)),
         (false, None) => Io::Plain(tcp),
         // A channel with TLS needs the roots of `alerting.ca_file` (C100), and a plain channel has an `http` URL
         // (C104). Another pair never sends.
-        _ => return Err(fail(Class::Tls)),
+        _ => return Err(failed(Class::Tls)),
     };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
-        .max_buf_size(CHANNEL_RESPONSE_MAX)
+        .max_buf_size(max_body.max(CHANNEL_RESPONSE_MAX))
         .handshake::<_, Full<Bytes>>(TokioIo::new(io))
         .await
-        .map_err(|_| fail(Class::Protocol))?;
+        .map_err(|_| failed(Class::Protocol))?;
     let _guard = DriverGuard(tokio::spawn(async move {
         let _ = connection.await;
     }));
-    let response = sender.send_request(request).await.map_err(|_| fail(Class::Protocol))?;
+    let response = sender.send_request(request).await.map_err(|_| failed(Class::Protocol))?;
     let status = response.status().as_u16();
     // The client accepts any status of three digits. A status is 100 to 599 (RFC 9110 section 15), so another answer
     // is not HTTP (28.9 rule 1), and `last_status` keeps no such value (26.3).
     if !(100..=599).contains(&status) {
-        return Err(fail(Class::Protocol));
+        return Err(failed(Class::Protocol));
     }
+    let retry_after =
+        response.headers().get(http::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let mut incoming = response.into_body();
     let mut out: Vec<u8> = Vec::new();
     while let Some(frame) = incoming.frame().await {
-        let frame = frame.map_err(|_| Failed { class: Class::Protocol, status: Some(status) })?;
+        let frame = frame.map_err(|_| RequestError::Failed(Failed { class: Class::Protocol, status: Some(status) }))?;
         if let Some(data) = frame.data_ref() {
-            if out.len() + data.len() > CHANNEL_RESPONSE_MAX {
-                return Err(Failed { class: Class::Protocol, status: Some(status) });
+            if out.len() + data.len() > max_body {
+                return Err(RequestError::TooLarge { status });
             }
             out.extend_from_slice(data);
         }
     }
-    Ok(Answer { status, body: out })
+    Ok(Answer { status, body: out, retry_after })
 }
 
 /// The client configuration of `rustls` for the channels with TLS: the provider `ring`, TLS 1.2 and 1.3, and the

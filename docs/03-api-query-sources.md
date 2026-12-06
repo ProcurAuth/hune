@@ -292,9 +292,11 @@ the operation. "Others" are the other permissions (protocol 5.5). Section 11 giv
 | `GET` | `/api/silences` | List the silences (30.16) | display questions, `alert.read` (27.14) | 200 |
 | `POST` | `/api/silences` | Create a silence (30.16) | use `alert.control` on `A(uid)`, or on `folder:f` for a silence of a folder | 201 |
 | `DELETE` | `/api/silences/{id}` | Cancel a silence (30.16) | use `alert.control` on the node of its scope: `A(u)` or `folder:f` | 200 |
-| `GET` | `/api/channels` | List the channels (30.17) | display questions, `channel.notify` (27.14) | 200 |
+| `GET` | `/api/channels` | List the channels (30.17) | display questions, `channel.notify`, and `alert.channel.write` for `destination.writable` (27.14) | 200 |
 | `GET` | `/api/channels/{name}/sends` | List the last sends of a channel (30.17) | use `channel.notify` on `channel:{name}`; display questions, `alert.read` (27.12) | 200 |
 | `POST` | `/api/channels/{name}/test` | Send a test message (30.17) | use `channel.notify` on `channel:{name}` | 200 |
+| `GET` | `/api/channels/{name}/targets` | List the Discord channels where the bot can send (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
+| `PUT` | `/api/channels/{name}/target` | Choose the Discord channel of a channel (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
 | `GET` | `/.well-known/procurauth/actions` | Action document | none, no token (protocol 5.1) | 200 |
 | `GET` | `/.well-known/procurauth/resources` | Options route | the questions of protocol 5.6 | 200 |
 | `GET` | `/` | List page (shell) | none (token in `authzen`) | 200 |
@@ -338,7 +340,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.9.9",
+  "version": "0.9.10",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -4724,7 +4726,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.9
+User-Agent: hune/0.9.10
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4765,7 +4767,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.9
+User-Agent: hune/0.9.10
 ```
 
 | Parameter | Value | Reason |

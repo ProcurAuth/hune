@@ -35,7 +35,7 @@ Hune sits between a browser, a data source and, in the mode `authzen`, an edge a
 - **Bounded work.** Each connection, body, queue, pool and cache has a bound. A bound that is reached gives an explicit code, never a silent cut (12.16).
 - **Path safety.** The volume refuses a path that leaves its folder. It opens files with `O_NOFOLLOW` and writes a temporary file before a rename (5.12, 5.13).
 - **Supply chain.** Each dependency has an exact version. `cargo deny` checks the licences, the sources and the advisories. The release is a static binary with a checksum (12.17).
-- **Alerts.** An alert is a closed JSON document. Its author names sources and channels, never a URL or a key. The PDP checks `source.query` and `channel.notify` at each save. Each message has a fixed text, and a label value from a source stays text in each channel (28.3, 31.4).
+- **Alerts.** An alert is a closed JSON document. Its author names sources and channels, never a URL or a key. The PDP checks `source.query` and `channel.notify` at each save. Each message has a fixed text, and a label value from a source stays text in each channel (28.3, 31.4). The Discord channel of a bot is a choice of a person with `alert.channel.write`, which `channel.notify` does not give (T194, T195).
 
 ## Access control
 

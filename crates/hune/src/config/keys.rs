@@ -269,14 +269,18 @@ const REDIS_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 
 /// The texts of the columns of the keys of one type of a `channel` block (29.5).
 const CHANNEL_TELEGRAM_NECESSARY: &str = "the type is `\"telegram\"`";
-const CHANNEL_DISCORD_NECESSARY: &str = "the type is `\"discord\"`";
+const CHANNEL_DISCORD_WEBHOOK_NECESSARY: &str = "the type is `\"discord\"` and the bot keys are absent";
+const CHANNEL_DISCORD_WEBHOOK_FORBIDDEN: &str = "the type is another, or a bot key is present";
+const CHANNEL_DISCORD_BOT_NECESSARY: &str = "the type is `\"discord\"` and `webhook_url` is absent";
+const CHANNEL_DISCORD_CHANNEL_NECESSARY: &str = "never; the key is optional";
+const CHANNEL_DISCORD_BOT_FORBIDDEN: &str = "the type is another, or `webhook_url` is present";
 const CHANNEL_PORTAL_NECESSARY: &str = "the type is `\"portal\"`";
 const CHANNEL_WEBHOOK_NECESSARY: &str = "the type is `\"webhook\"`";
 const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 253] = [
+static KEYS: [KeyDesc; 256] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -1678,13 +1682,37 @@ static KEYS: [KeyDesc; 253] = [
     KeyDesc::new(
         "channel.webhook_url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info (29.7). The URL holds the token of the webhook, so the key is a secret.",
+        "A URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info (29.7). The URL holds the token of the webhook, so the key is a secret. Exactly one of `webhook_url` and the bot form: `base_url`, `bot_token` and `channel_id` (C105).",
     )
     .secret()
-    .when(CHANNEL_DISCORD)
-    .necessary(CHANNEL_DISCORD_NECESSARY)
-    .forbidden(CHANNEL_OTHER_TYPE)
+    .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_WEBHOOK_NECESSARY)
+    .forbidden(CHANNEL_DISCORD_WEBHOOK_FORBIDDEN)
     .doc_ref(Ref::File("/run/secrets/discord/webhook")),
+    KeyDesc::new(
+        "channel.base_url",
+        text(1, 2048, TextRule::NoControl),
+        "The server of the API of Discord, with its version: a URL with the scheme `https`, a host, an optional port and a path, for example `https://discord.com/api/v10`. No query, fragment or user info (29.7). Hune sends the message to `<base_url>/channels/<channel_id>/messages`. The bot form needs `base_url` and `bot_token` (C105).",
+    )
+    .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_BOT_NECESSARY)
+    .forbidden(CHANNEL_DISCORD_BOT_FORBIDDEN)
+    .doc_ref(Ref::Str("https://discord.com/api/v10")),
+    KeyDesc::new(
+        "channel.bot_token",
+        text(1, 256, TextRule::NoControlNoSpace),
+        "The token of the bot of Discord. Hune sends it in the header `Authorization: Bot <token>`.",
+    )
+    .secret()
+    .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_BOT_NECESSARY)
+    .forbidden(CHANNEL_DISCORD_BOT_FORBIDDEN)
+    .doc_ref(Ref::File("/run/secrets/discord/bot-token")),
+    KeyDesc::new(
+        "channel.channel_id",
+        text(1, 20, TextRule::NoControlNoSpace),
+        "The channel of Discord that gets the messages. It matches `^[0-9]{1,20}$` (29.7). With this key, the file fixes the channel. With no such key, a person with the right `alert.channel.write` chooses the channel in the page, and Hune keeps the choice in the state database (30.17).",
+    )
+    .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_CHANNEL_NECESSARY)
+    .forbidden(CHANNEL_DISCORD_BOT_FORBIDDEN)
+    .doc_ref(Ref::Str("123456789012345678")),
     KeyDesc::new(
         "channel.base_url",
         text(1, 2048, TextRule::NoControl),
@@ -1857,6 +1885,7 @@ mod tests {
                 "alerting.postgres.owner.password",
                 "channel.bot_token",
                 "channel.webhook_url",
+                "channel.bot_token",
                 "channel.api_key",
                 "channel.header_value",
                 "channel.password"
@@ -1900,6 +1929,7 @@ mod tests {
                 "alerting.postgres.owner.password",
                 "channel.bot_token",
                 "channel.webhook_url",
+                "channel.bot_token",
                 "channel.api_key",
                 "channel.url",
                 "channel.header_value",

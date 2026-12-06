@@ -202,10 +202,10 @@ pub enum ChannelKind {
         /// The chat that gets the messages.
         chat_id: String,
     },
-    /// A webhook of Discord (28.7).
+    /// Discord (28.7): a webhook, or a bot.
     Discord {
-        /// The URL of the webhook, with its token.
-        webhook_url: Secret,
+        /// How Hune sends the message.
+        target: DiscordTarget,
     },
     /// An SMTP server (28.8).
     Email {
@@ -223,6 +223,25 @@ pub enum ChannelKind {
         from: String,
         /// The recipients.
         to: Vec<String>,
+    },
+}
+
+/// The two ways to send a message to Discord (28.7). A `channel` block of the type `discord` has exactly one (C105).
+#[derive(Debug, Clone)]
+pub enum DiscordTarget {
+    /// A webhook.
+    Webhook {
+        /// The URL of the webhook, with its token.
+        url: Secret,
+    },
+    /// A bot.
+    Bot {
+        /// The server of the API: the URL with the version in its path.
+        base_url: String,
+        /// The token of the bot.
+        bot_token: Secret,
+        /// The channel that gets the messages, when the file fixes it (28.7). `None`: the page chooses it (30.17).
+        channel_id: Option<String>,
     },
 }
 

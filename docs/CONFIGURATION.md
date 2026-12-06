@@ -446,6 +446,7 @@ channel "ops-telegram" {
 ```
 
 - A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
+- A `discord` channel has the webhook form (`webhook_url`) or the bot form (`base_url`, `bot_token` and, if the file fixes the channel, `channel_id`). The two forms never come together. With the bot form and no `channel_id`, a person with the right `alert.channel.write` chooses the Discord channel in the page. Hune keeps the choice in the state database. With `channel_id`, the file wins and the page cannot choose.
 - The key `url` of a `webhook` channel is not a secret. It accepts `url`, `url_env` and `url_file`. Use `url_env` or `url_file` when the URL holds a token. Hune then hides the value in `print-config` and in the start log.
 - `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
 - Each channel uses TLS, except a `portal` or `webhook` channel with `plain_http = true`. The key `plain_http` is necessary for these two types. The value `true` needs an `http` URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.

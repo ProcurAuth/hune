@@ -4,6 +4,35 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.9.10 - 2026-12-06
+
+This release lets a channel of the type `discord` send with a bot. The configuration file holds the token. The alert page lets a person choose the Discord channel.
+
+### Added
+
+- A block `channel` of the type `discord` has a second form: `base_url`, `bot_token_env` or `bot_token_file`, and the optional `channel_id`. The form with `webhook_url` stays. A block has one of the two forms. The new rule C105 refuses both forms and a partial bot form.
+- The bot form sends a message with `POST <base_url>/channels/<channel_id>/messages` and the header `Authorization: Bot <token>`. The body is the same as the body of the webhook form.
+- If the block has no `channel_id`, the page of the channel shows a selector. The selector lists the servers and the channels where the bot can view the channel and send a message. Hune reads the permissions of the bot, of its roles and of the channel overwrites.
+- The alert state database keeps the channel that a person chose. The new table is `hune_alert_channel_targets`. The schema of the state database is now 5. A binary of schema 4 stays in the window.
+- A new action `alert.channel.write` controls the choice of the channel. It is a separate right from `alert.write`.
+- New routes: `GET /api/channels/{name}/targets` and `PUT /api/channels/{name}/target`. The member `destination` of `GET /api/channels` shows the source of the channel: `config`, `state` or `none`.
+- New error codes: `no_destination`, `target_fixed` and `bad_target`.
+- The alert log has two new events: `alert.channel.target_changed` and `alert.channel.discovery_failed`.
+
+### Changed
+
+- The key `channel_id` in the configuration file fixes the channel. The selector is then locked and the page shows the id.
+- A send with no channel chosen fails at once with the class `no_destination`. Hune sends no request. The test of the channel answers 409 `no_destination`.
+- The page of a Discord channel has a state line and a Destination panel. The button "Send a test" is off while a choice is not saved.
+- The budget of the alert page is 627 KB.
+
+### Security
+
+- The token is a secret. It accepts only `_env` and `_file`. No answer, log or effective configuration shows it.
+- Discord names are untrusted text. The page and the API sanitize them.
+- The discovery has bounds: 100 servers, 1,000 channels, 2 MiB for an answer, and 30 seconds in all. A rate limit of Discord gives 503 with `Retry-After`.
+- Threats T194 and T195 describe the notification path and the credentials.
+
 ## 0.9.9 - 2026-12-06
 
 This release makes the PostgreSQL database when it does not exist. It also changes the layout of the alert page and of the alert builder. No key is added.

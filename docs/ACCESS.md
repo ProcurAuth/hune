@@ -122,10 +122,11 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 | `alert.write` | service, folder, alert | none | Create, change, move, restore and delete alerts. Check a draft. Run a draft once, with `source.query` on each of its sources. |
 | `alert.control` | service, folder, alert | none | Enable and disable an alert. Create and cancel the silences of an alert or of a folder. |
 | `channel.notify` | service, channel | none | Name the channel in an alert. Read the results of its sends. Send its test message. |
+| `alert.channel.write` | service, channel | none | List the Discord channels where the bot of a channel can send, and choose the one that gets the messages. |
 
 Hune always publishes `dashboard.read` and `dashboard.view_query`. When a store is the primary store, Hune also publishes `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, `dashboard.view_query`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
 
-With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when the PostgreSQL store is the primary store. With `storage.read_only = true`, the alerts are read-only files, so Hune publishes `alert.read`, `alert.control` and `channel.notify` only. The alert actions have no ceiling.
+With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when the PostgreSQL store is the primary store. With `storage.read_only = true`, the alerts are read-only files, so Hune publishes `alert.read`, `alert.control`, `channel.notify` and `alert.channel.write` only. The alert actions have no ceiling.
 
 The two keys `server.history` and `server.export` are the ceiling of the two new actions, also in the mode `open`. When a key is `false`, Hune refuses the route (`403 history_disabled` or `403 export_disabled`). It asks no question.
 
@@ -178,7 +179,7 @@ Section 11.21 of the specification has the complete table. The questions are the
 - The action document needs no token and asks nothing.
 - A create, a save or a restore of an alert asks `source.query` on each source and `channel.notify` on each channel of the document, then `alert.write`.
 - A dry run asks `source.query` on each source, then `alert.write`. A check of a draft asks `alert.write` only.
-- The control route and the silences ask `alert.control`. The sends and the test of a channel ask `channel.notify`.
+- The control route and the silences ask `alert.control`. The sends and the test of a channel ask `channel.notify`. The list of the Discord channels of a bot and the choice of one ask `alert.channel.write`, and never `channel.notify`.
 
 Hune asks the other permissions first, in one request to the PDP. A `false` answer gives `403 forbidden`, and Hune does not ask the use.
 
@@ -309,3 +310,4 @@ The metrics `hune_pdp_requests_total`, `hune_pdp_duration_seconds`, `hune_pdp_qu
 6. Read the action document at `/.well-known/procurauth/actions` through the edge.
 7. Run the series U of `docs/CONFORMANCE.md` after each change of the access code.
 8. With `alerting.enabled = true`, give `channel.notify` only to the authors who may send through each channel.
+9. Give `alert.channel.write` only to the owners of a Discord channel with a bot. The choice decides who reads the messages.

@@ -190,7 +190,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D16 | Volume: polling every `rescan_interval` of its block. No inotify. | 5.17 |
 | D17 | Volume: one writer process with `flock` on `<root>/.hune/lock`. Several writers on one shared volume are not supported. | 5.16 |
 | D18 | Volume: no symbolic link is followed or created. The root is absolute and canonical. A volume that is not the primary store is read-only. | 5.12, 5.19, 5.21 |
-| D19 | PostgreSQL: the document is `text`, not JSONB. Four tables, and the twelve tables of the alert module from schema step 4 (26.3). Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
+| D19 | PostgreSQL: the document is `text`, not JSONB. Four tables, the twelve tables of the alert module from schema step 4 (26.3), and one table from schema step 5 (26.3a). Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
 | D20 | The PostgreSQL store makes and upgrades its own schema at start, in the same binary, with the owner role under an advisory lock. No command, no Job and no init container does it. The pool uses a role with DML rights only. A binary of schema number M works when K <= M <= N, where N and K are in the schema row. | 5.24, 5.25, 5.28, 5.29 |
 | D21 | Optimistic lock by etag and expected folder in one transaction that also inserts the version row (409 `conflict`). Idempotent saves by `save_id`; a reused `save_id` gives `idempotency_key_reused`. | 5.5, 5.27 |
 | D22 | No LISTEN/NOTIFY. Each instance polls the catalog every `storage.postgres.poll_interval`. Each panel query carries the etag of its dashboard. | 5.30, 3.13, 7 |
@@ -201,7 +201,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D27 | Mode `open`: no authentication, no token, no PDP, subject `-`, ProcurAuth routes answer 404, `config.warning` at start, the two keys `server.history` and `server.export` give the ceiling of the history and of the export. | 11 |
 | D28 | Mode `authzen`: PEP on `procurauth-pep` and `procurauth-core` (git, full commit, `default-features = false`, vendored) with an own rustls `PdpTransport` on a bounded blocking pool. | 3.7, 11 |
 | D29 | Tree `service/folder/dashboard` and `service/source` (depth 2). With the alert module, also `service/folder/alert` and `service/channel`. Service id = `access.identity.audience`. | 11, 27.3 |
-| D30 | Actions `dashboard.read`, `dashboard.view_query`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. With the alert module, also `alert.read`, `alert.write`, `alert.control` and `channel.notify`, with no ceiling. | 11, 27.5 |
+| D30 | Actions `dashboard.read`, `dashboard.view_query`, `dashboard.write`, `source.query`. Ceilings `max_rows` and `max_duration`. No budget in v1. With the alert module, also `alert.read`, `alert.write`, `alert.control`, `channel.notify` and `alert.channel.write`, with no ceiling. | 11, 27.5 |
 | D31 | PDP down: 503 `pdp_unavailable`, fail closed; kept answers serve until `cache_ttl`. An unknown uid gives no existence leak. | 11 |
 | D32 | `DataSource` trait. ClickHouse over HTTP(S) with an own thin client (`hyper`, `rustls`), format `JSONCompactEachRowWithNamesAndTypes`. | 8 |
 | D33 | Labelled blocks `clickhouse "<id>"` (1 to 64). Credentials from `password_env` or `password_file`. Real certificate checks. | 8, 13 |
@@ -337,7 +337,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D174 | A message is a fixed text with the series keys, their values with the unit and their levels. No template exists. Hune lists fewer series to fit a channel and never cuts a key or a value. | 25.10, 28.3 |
 | D175 | A series key has at most 512 bytes and no character that 24.6 rule 4 refuses, else the run is an error. Each decided run stores the value and the level of each series for `alerting.value_retention`. | 24.6, 24.9 |
 | D176 | A silence is state, not a document: one alert, one folder, or one series of one alert, for at most `alerting.max_silence`. It suppresses the rows `opened`, `raised` and `repeat` at their render, and it is not retroactive. | 25.13 |
-| D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query` and `channel.notify`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
+| D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query`, `channel.notify` and `alert.channel.write`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
 | D178 | The dry run runs a draft once, writes nothing and sends nothing. It shows the value of each ref and the level of each series, and it needs `source.query` on each source. | 24.11, 30.12 |
 | D179 | One leader holds a session advisory lock. Messages go through an outbox, state first. The block `alerting` is closed and strict, with no default. The run budgets are keys, and the parse limits are constants. | 26.10, 26.13, 29.4 |
 | D180 | A `service_graph` can have one extra query, and its frame is the nodes frame. The nodes frame copies the nodes frame of the Node Graph of Grafana: fixed field names, one mechanism for the title, the group, the column and the value of a node. The list of names is closed, and another name is an error of the panel. | 4.33k, 9.19m |
@@ -345,6 +345,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D182 | The field `group` gives one band for each group: a box across the picture around the nodes of the group. The field `rank` gives the column of each node, a whole number from 0 to 199 that each node gives, as `fixedX` of Grafana. The field `rank_title` gives the title of the column. | 9.19m |
 | D183 | The optional members `width_field` and `fit_width` join format 3 with no new version. The width of an edge is the rule of the service map of ClickHouse Dash, 1.25 to 3.5 px. `fit_width` scales the picture to the width of the panel, from 0.75 to 1, so a node stays a target of 24 px. | 4.33k, 9.19m, 4.42 |
 | D184 | The legend of a treemap gives the steps of the thresholds of its colour field, with the texts of the Grafana legend. A tile gives the display text of its colour value after its size. The header of an open group is a filled strip, and the strip and the edge of the first level are stronger. | 9.19l |
+| D185 | A Discord channel with a bot can get its destination in the page. A person with `alert.channel.write` lists the guilds of the bot and the text channels where it can send, and picks one. Hune keeps the choice in the state database and uses it at each send. A `channel_id` in the file wins and closes the choice. With neither, a send fails with `no_destination`. | 26.3a, 28.7, 30.17 |
 
 ## 3. Architecture
 

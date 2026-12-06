@@ -5,7 +5,7 @@
 //! (persistence, access method, storage options, replica identity), the columns (name, type, not null, default,
 //! collation, storage), the constraints (name and definition) and the indexes (name and definition). The constants
 //! come from a database that the released SQL made (schema numbers 1 and 2) and from `schema/base.sql` (schema
-//! numbers 3 and 4). A test of the crate checks each constant against a real database (SP-74).
+//! numbers 3, 4 and 5). A test of the crate checks each constant against a real database (SP-74).
 
 const SCHEMA_1: &str = r#"
 table persistence=p am=heap reloptions=- replident=d
@@ -513,6 +513,21 @@ index hune_alert_silences_pkey CREATE UNIQUE INDEX hune_alert_silences_pkey ON p
 index hune_alert_silences_uid CREATE INDEX hune_alert_silences_uid ON public.hune_alert_silences USING btree (uid)
 "#;
 
+const ALERT_CHANNEL_TARGETS_5: &str = r#"
+table persistence=p am=heap reloptions=- replident=d
+column changed_at timestamp with time zone notnull=true default=- collation=- storage=p
+column changed_by text notnull=true default=- collation=pg_catalog.default storage=x
+column channel text notnull=true default=- collation=pg_catalog.default storage=x
+column target_id text notnull=true default=- collation=pg_catalog.default storage=x
+column target_label text notnull=true default=- collation=pg_catalog.default storage=x
+constraint hune_alert_channel_targets_changed_by_check CHECK (((char_length(changed_by) >= 1) AND (char_length(changed_by) <= 256)))
+constraint hune_alert_channel_targets_channel_check CHECK ((channel ~ '^[a-z0-9][a-z0-9-]{0,39}$'::text))
+constraint hune_alert_channel_targets_pkey PRIMARY KEY (channel)
+constraint hune_alert_channel_targets_target_id_check CHECK ((target_id ~ '^[0-9]{1,20}$'::text))
+constraint hune_alert_channel_targets_target_label_check CHECK (((char_length(target_label) >= 1) AND (char_length(target_label) <= 256)))
+index hune_alert_channel_targets_pkey CREATE UNIQUE INDEX hune_alert_channel_targets_pkey ON public.hune_alert_channel_targets USING btree (channel)
+"#;
+
 /// One fingerprint of a table: the first schema number for which it holds, the table and the lines.
 pub(super) const FINGERPRINTS: &[(i32, &str, &str)] = &[
     (1, "hune_schema", SCHEMA_1),
@@ -534,6 +549,7 @@ pub(super) const FINGERPRINTS: &[(i32, &str, &str)] = &[
     (4, "hune_alert_outbox", ALERT_OUTBOX_4),
     (4, "hune_alert_transitions", ALERT_TRANSITIONS_4),
     (4, "hune_alert_silences", ALERT_SILENCES_4),
+    (5, "hune_alert_channel_targets", ALERT_CHANNEL_TARGETS_5),
 ];
 
 /// The lines of a fingerprint text, without the empty lines.

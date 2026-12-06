@@ -25,6 +25,7 @@ fn options(port: u16, sslmode: PgSslMode) -> PgOptions {
         poll_interval: Duration::from_secs(1),
         history_keep: 100,
         check_role: false,
+        shared_owner: false,
     }
 }
 
@@ -82,16 +83,19 @@ async fn prepare_schema_without_server_is_temporary() {
 
 #[test]
 fn schema_constants() {
-    // Step 4 only adds: the binary has M = 4, and K stays 3 (26.4 rule 1).
-    assert_eq!(postgres::SCHEMA_VERSION, 4);
+    // Steps 4 and 5 only add: the binary has M = 5, and K stays 3 (26.4 rule 1).
+    assert_eq!(postgres::SCHEMA_VERSION, 5);
     assert_eq!(postgres::MIN_READER, 3);
     assert!(postgres::schema::BASE_SQL.contains("CREATE TABLE public.hune_versions"));
-    assert!(postgres::schema::BASE_SQL.starts_with("-- The Hune schema, version 4, for an empty database.\n"));
+    assert!(postgres::schema::BASE_SQL.starts_with("-- The Hune schema, version 5, for an empty database.\n"));
     let steps: Vec<i32> = postgres::schema::STEP_SQL.iter().map(|s| s.0).collect();
-    assert_eq!(steps, vec![2, 3, 4]);
+    assert_eq!(steps, vec![2, 3, 4, 5]);
     assert!(postgres::schema::STEP_SQL[1].1.contains("ADD COLUMN min_reader integer CHECK (min_reader >= 1)"));
-    // The base holds the statements of step 4 after those of step 3 (26.3).
-    assert!(postgres::schema::BASE_SQL.ends_with(postgres::schema::STEP_SQL[2].1));
+    // The base holds the statements of step 4 and then those of step 5 after those of step 3 (26.3, 26.3a).
+    assert!(postgres::schema::BASE_SQL.ends_with(postgres::schema::STEP_SQL[3].1));
+    assert!(postgres::schema::BASE_SQL.contains(postgres::schema::STEP_SQL[2].1));
     assert_eq!(postgres::schema::STEP_SQL[2].1.matches("CREATE TABLE public.").count(), 12);
     assert_eq!(postgres::schema::STEP_SQL[2].1.matches("CREATE INDEX ").count(), 12);
+    assert_eq!(postgres::schema::STEP_SQL[3].1.matches("CREATE TABLE public.").count(), 1);
+    assert_eq!(postgres::schema::STEP_SQL[3].1.matches("CREATE INDEX ").count(), 0);
 }

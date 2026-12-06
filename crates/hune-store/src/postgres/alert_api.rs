@@ -1319,3 +1319,73 @@ fn outbox_read_at(row: &Row, at: usize) -> Result<OutboxRead, StoreError> {
         finished_at: opt_time(row, c(20))?,
     })
 }
+
+// ------------------------------------------------------------------ the Discord channel of the page (28.7, 30.17)
+
+/// The Discord channel that a person chose in the page for one channel of the configuration (28.7). The table is
+/// `hune_alert_channel_targets`, with one row for each channel name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelTarget {
+    /// The name of the channel of the configuration.
+    pub channel: String,
+    /// The id of the Discord channel: 1 to 20 digits.
+    pub target_id: String,
+    /// The label of the choice at the time of the write: `<guild> › #<channel>`.
+    pub target_label: String,
+    /// The subject that made the choice.
+    pub changed_by: String,
+    /// The time of the choice.
+    pub changed_at: UtcMillis,
+}
+
+const T_ONE: &str = "SELECT channel, target_id, target_label, changed_by, changed_at
+  FROM hune_alert_channel_targets WHERE channel = $1";
+const T_MANY: &str = "SELECT channel, target_id, target_label, changed_by, changed_at
+  FROM hune_alert_channel_targets WHERE channel = ANY($1) ORDER BY channel";
+const T_UPSERT: &str =
+    "INSERT INTO hune_alert_channel_targets (channel, target_id, target_label, changed_by, changed_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (channel) DO UPDATE SET target_id = EXCLUDED.target_id, target_label = EXCLUDED.target_label,
+       changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at
+RETURNING channel, target_id, target_label, changed_by, changed_at";
+
+fn target_row(row: &Row) -> Result<ChannelTarget, StoreError> {
+    Ok(ChannelTarget {
+        channel: col(row, 0)?,
+        target_id: col(row, 1)?,
+        target_label: col(row, 2)?,
+        changed_by: col(row, 3)?,
+        changed_at: time(row, 4)?,
+    })
+}
+
+impl PgStore {
+    /// The choice of one channel, or `None` when no person chose a Discord channel (28.7 rule 10). The dispatcher and
+    /// the test send read it with one indexed read, at each attempt.
+    pub async fn alert_channel_target(&self, channel: &str) -> Result<Option<ChannelTarget>, StoreError> {
+        let obj = self.conn().await?;
+        let st = obj.prepare_cached(T_ONE).await.map_err(|e| db(&e))?;
+        let rows = obj.query(&st, &[&channel]).await.map_err(|e| db(&e))?;
+        rows.first().map(target_row).transpose()
+    }
+
+    /// The choices of the channels `names`, in byte order of the channel name. A channel with no choice gives no row.
+    pub async fn alert_channel_targets(&self, names: &[String]) -> Result<Vec<ChannelTarget>, StoreError> {
+        let obj = self.conn().await?;
+        let st = obj.prepare_cached(T_MANY).await.map_err(|e| db(&e))?;
+        let rows = obj.query(&st, &[&names]).await.map_err(|e| db(&e))?;
+        rows.iter().map(target_row).collect()
+    }
+
+    /// Writes the choice of one channel: an insert, or a replace of the row (30.17). The last write wins. The write
+    /// is one statement, so two writes at one time leave one complete row.
+    pub async fn alert_channel_target_set(&self, new: &ChannelTarget) -> Result<ChannelTarget, StoreError> {
+        let obj = self.conn().await?;
+        let st = obj.prepare_cached(T_UPSERT).await.map_err(|e| db(&e))?;
+        let params: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
+            [&new.channel, &new.target_id, &new.target_label, &new.changed_by, &ts(new.changed_at)];
+        let rows = obj.query(&st, &params).await.map_err(|e| db(&e))?;
+        let row = rows.first().ok_or_else(|| StoreError::Unavailable("the upsert gave no row".to_owned()))?;
+        target_row(row)
+    }
+}

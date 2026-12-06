@@ -40,7 +40,7 @@ fn stores_read_only_postgres(text: &str) -> String {
 }
 
 /// The secret files that the example files name, and the test files that replace them.
-const FILES: [(&str, &str, &str); 43] = [
+const FILES: [(&str, &str, &str); 44] = [
     ("/run/secrets/clickhouse/password", "ch-pw", "chpass\n"),
     ("/run/secrets/clickhouse-client/tls.crt", "chc-tls.crt", CLIENT_CERT),
     ("/run/secrets/clickhouse-client/tls.key", "chc-tls.key", CLIENT_KEY),
@@ -79,6 +79,7 @@ const FILES: [(&str, &str, &str); 43] = [
     ("/run/secrets/portal-oncall/api-key", "portal-key", "api_portal-key\n"),
     ("/run/secrets/billing-webhook/api-key", "webhook-key", "webhook key\n"),
     ("/run/secrets/discord/webhook", "discord-url", "https://discord.com/api/webhooks/1/token\n"),
+    ("/run/secrets/discord/bot-token", "discord-bot", "discord-bot-token\n"),
     ("/run/secrets/smtp/password", "smtp-pw", "smtppass\n"),
     ("/run/secrets/alerting-pg/username", "apg-user", "hune_alerting\n"),
     ("/run/secrets/alerting-pg/password", "apg-pw", "apgpass\n"),
@@ -715,6 +716,12 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
     // A key of a `channel` block: the distributed file with one block `channel "ops"` of the type of the key (29.5).
     if path.starts_with("channel.") {
         let kind = SCHEMA.local_term(&key.applies).map_or("telegram", |t| t.equals);
+        // The keys of the bot form of the type `discord` need a block with the bot form.
+        let kind = if kind == "discord" && matches!(key.name(), "base_url" | "bot_token" | "channel_id") {
+            "discord_bot"
+        } else {
+            kind
+        };
         let portal_user = kind == "portal" && key.name() == "user";
         text = alerting::with_one_channel(fx, &fx.distributed(), &alerting::channel_block("ops", kind, portal_user));
     }

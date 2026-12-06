@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The clients of the channel types (28.4 to 28.8) and the classes of an attempt (28.9).
 //!
+//! - [`discord`]: the discovery of the Discord channels that a bot can use (28.7).
 //! - [`http`]: one request of the types `portal`, `webhook`, `telegram` and `discord`, with TLS or, for `portal` and
 //!   `webhook` with `plain_http = true`, with no TLS layer (28.2 rules 4 and 11).
 //! - [`smtp`]: the SMTP client of the type `email` (28.8).
@@ -9,10 +10,11 @@
 //! status or the SMTP reply, the remote code of a closed form and, for `portal`, `targets`. No log line, no event and
 //! no error text of this module holds a URL, a token, a header value, a password or a message text (28.2 rule 10).
 
+pub(crate) mod discord;
 pub(crate) mod http;
 pub(crate) mod smtp;
 
-use crate::config::{AlertingEnabled, ChannelConfig, ChannelKind, PortalRecipient};
+use crate::config::{AlertingEnabled, ChannelConfig, ChannelKind, DiscordTarget, PortalRecipient};
 use hune_core::alert::message::{ChannelType, PortalTarget, discord_body, email_message, portal_body, telegram_body};
 use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
@@ -44,6 +46,9 @@ pub enum Class {
     Rejected,
     /// An SMTP reply `4xx` or `5xx`.
     Smtp,
+    /// A channel of the type `discord` with a bot has no `channel_id` in the file and no choice in the state database
+    /// (28.7 rule 10). Hune makes no request.
+    NoDestination,
 }
 
 impl Class {
@@ -58,6 +63,7 @@ impl Class {
             Class::Status => "status",
             Class::Rejected => "rejected",
             Class::Smtp => "smtp",
+            Class::NoDestination => "no_destination",
         }
     }
 }
@@ -109,6 +115,9 @@ pub struct Outgoing<'a> {
     pub key: &'a str,
     /// The time `at:` of the text: the header `Date` of an email (28.8 rule 5).
     pub at: UtcMillis,
+    /// The Discord channel that the state database holds for a bot channel with no `channel_id` in the file (28.7
+    /// rule 9). `None` for each other channel, and when the state holds no choice.
+    pub destination: Option<&'a str>,
 }
 
 /// The client of one channel.
@@ -187,6 +196,22 @@ impl Client {
         self.ty
     }
 
+    /// True for a channel of the type `discord` with a bot and no `channel_id` in the file: the destination is the
+    /// choice in the state database, if any (28.7 rule 10).
+    pub fn needs_state_destination(&self) -> bool {
+        matches!(&self.config.kind, ChannelKind::Discord { target: DiscordTarget::Bot { channel_id: None, .. } })
+    }
+
+    /// Reads the Discord channels that the bot can use (28.7 rule 14). `None` for a channel that has no bot.
+    pub async fn discover(&self, limits: &discord::Limits) -> Option<Result<Vec<discord::Guild>, discord::Failure>> {
+        let ChannelKind::Discord { target: DiscordTarget::Bot { base_url, bot_token, .. } } = &self.config.kind else {
+            return None;
+        };
+        let api =
+            discord::Api::new(base_url, bot_token.expose(), self.tls.clone(), self.config.timeout, limits.response);
+        Some(discord::discover(&api, limits).await)
+    }
+
     /// Sends one attempt within the key `timeout` of the channel, on `mono()` (28.2 rule 5).
     pub async fn send(&self, out: &Outgoing<'_>) -> Attempt {
         let deadline = tokio::time::Instant::now() + self.config.timeout;
@@ -245,8 +270,19 @@ impl Client {
                 let url = format!("{}/bot{}/sendMessage", base_url.trim_end_matches('/'), bot_token.expose());
                 (url, telegram_body(chat_id, out.text), Vec::new())
             }
-            ChannelKind::Discord { webhook_url } => {
-                (webhook_url.expose().to_owned(), discord_body(out.text), Vec::new())
+            ChannelKind::Discord { target: DiscordTarget::Webhook { url } } => {
+                (url.expose().to_owned(), discord_body(out.text), Vec::new())
+            }
+            ChannelKind::Discord { target: DiscordTarget::Bot { base_url, bot_token, channel_id } } => {
+                // The file wins over the state database (28.7 rule 10). With neither, no request goes out.
+                // The id goes into the path: it has 1 to 20 digits, as the CHECK of the table says (26.3).
+                let id = channel_id.as_deref().or(out.destination);
+                let Some(channel_id) = id.filter(|id| is_channel_id(id)) else {
+                    return Attempt::failed(Class::NoDestination, false, None, None);
+                };
+                let url = format!("{}/channels/{channel_id}/messages", base_url.trim_end_matches('/'));
+                let headers = vec![("authorization", format!("Bot {}", bot_token.expose()))];
+                (url, discord_body(out.text), headers)
             }
             ChannelKind::Email { .. } => return Attempt::no_answer(Class::Protocol),
         };
@@ -259,6 +295,11 @@ impl Client {
             Err(f) => Attempt::failed(f.class, true, f.status, None),
         }
     }
+}
+
+/// True for the id of a Discord channel: 1 to 20 digits (29.7).
+fn is_channel_id(id: &str) -> bool {
+    (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Reads a JSON body. A body that is not JSON, or that is deeper than the limit of the parser, gives `None`.

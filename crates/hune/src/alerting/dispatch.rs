@@ -468,11 +468,31 @@ fn ended_by_check(shared: &Shared, row: &OutboxRow, client: Option<&Client>, sta
     }
 }
 
+/// The Discord channel of a bot channel with no `channel_id` in the file: one indexed read of the table
+/// `hune_alert_channel_targets` for the attempt (28.7 rule 10). `Some(None)` is a channel with no choice, or a channel
+/// that needs no choice. `None` is a state database that cannot answer.
+async fn destination(shared: &Shared, job: &SendJob) -> Option<Option<String>> {
+    if !job.client.needs_state_destination() {
+        return Some(None);
+    }
+    let pool = shared.state.state_pool()?;
+    match pool.alert_channel_target(&job.row.channel).await {
+        Ok(target) => Some(target.map(|t| t.target_id)),
+        Err(_) => None,
+    }
+}
+
 /// One send and its second transaction (26.13 rules 5 to 8).
 async fn send(shared: Arc<Shared>, queue: Arc<SessionQueue>, job: SendJob) -> Result<(), Lost> {
     let key = format!("hune-{}", id_text(job.row.id));
     let started = tokio::time::Instant::now();
-    let attempt = job.client.send(&Outgoing { text: &job.text, key: &key, at: job.at }).await;
+    let attempt = match destination(&shared, &job).await {
+        Some(dest) => {
+            job.client.send(&Outgoing { text: &job.text, key: &key, at: job.at, destination: dest.as_deref() }).await
+        }
+        // The state database cannot say where the message goes: the attempt fails and Hune tries it again (28.7).
+        None => Attempt::no_answer(Class::Connect),
+    };
     let elapsed = started.elapsed();
     shared.state.metrics.alert.notification_duration.observe_duration(&[&job.row.channel], elapsed);
     #[cfg(test)]
@@ -586,18 +606,25 @@ impl ChannelTests {
     /// Sends one test message of the channel `name` with one attempt (28.10 rules 4 to 7): the fixed text, the time
     /// `at` (`wall()`), the key `hune-test-<UUID v7>` and the `timeout` of the channel. The test writes no state.
     /// A name with no client is the class `connect`: the route checks the name against the configuration first.
-    pub async fn send_test(&self, name: &str, at: UtcMillis) -> Attempt {
+    pub async fn send_test(&self, name: &str, at: UtcMillis, destination: Option<&str>) -> Attempt {
         let Some(client) = self.channels.get(name) else { return Attempt::no_answer(Class::Connect) };
         let k = Keys { public_url: &self.public_url, max_series_listed: self.max_series_listed };
         let text = test_text(client.channel_type(), &k, name, at);
         let key = format!("hune-test-{}", id_text(RowId(*hune_source::Uuid::now_v7().as_bytes())));
-        client.send(&Outgoing { text: &text, key: &key, at }).await
+        client.send(&Outgoing { text: &text, key: &key, at, destination }).await
     }
 }
 
 impl TestSender for ChannelTests {
-    fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis) -> TestFuture<'a> {
-        Box::pin(self.send_test(&channel.name, at))
+    fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis, destination: Option<&'a str>) -> TestFuture<'a> {
+        Box::pin(self.send_test(&channel.name, at, destination))
+    }
+
+    fn discover<'a>(&'a self, channel: &'a str) -> crate::server::alerts::channels::DiscoverFuture<'a> {
+        Box::pin(async move {
+            let client = self.channels.get(channel)?;
+            client.discover(&super::channels::discord::Limits::RELEASE).await
+        })
     }
 }
 

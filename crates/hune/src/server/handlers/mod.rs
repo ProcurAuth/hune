@@ -80,7 +80,9 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         | RouteId::SilenceCancel
         | RouteId::ChannelsList
         | RouteId::ChannelSends
-        | RouteId::ChannelTest => crate::server::alerts::dispatch(ctx, req).await,
+        | RouteId::ChannelTest
+        | RouteId::ChannelTargets
+        | RouteId::ChannelTargetPut => crate::server::alerts::dispatch(ctx, req).await,
     }
 }
 

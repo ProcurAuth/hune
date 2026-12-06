@@ -39,11 +39,15 @@ pub(super) fn channel_block(name: &str, kind: &str, portal_user: bool) -> String
             "  url               = \"https://hooks.example.org/v1/alerts\"\n  plain_http        = false\n  header_name       = \"X-Api-Key\"\n  header_value_file = \"/run/secrets/billing-webhook/api-key\"\n"
         }
         "discord" => "  webhook_url_file = \"/run/secrets/discord/webhook\"\n",
+        "discord_bot" => {
+            "  base_url       = \"https://discord.com/api/v10\"\n  bot_token_file = \"/run/secrets/discord/bot-token\"\n  channel_id     = \"123456789012345678\"\n"
+        }
         "email" => {
             "  smtp_host     = \"smtp.example.org\"\n  smtp_port     = 465\n  tls           = \"implicit\"\n  user          = \"alerts@example.org\"\n  password_file = \"/run/secrets/smtp/password\"\n  from          = \"alerts@example.org\"\n  to            = [\"oncall@example.org\"]\n"
         }
         other => panic!("{other}"),
     };
+    let kind = if kind == "discord_bot" { "discord" } else { kind };
     format!(
         "channel \"{name}\" {{\n  type    = \"{kind}\"\n  label   = \"Label of {name}\"\n  timeout = \"10s\"\n{keys}}}\n"
     )
@@ -817,8 +821,10 @@ fn al_k05_a_block_of_each_type_loads_into_the_typed_configuration() {
         (url.expose(), *plain_http, header_name.as_str(), header_value.expose()),
         ("https://hooks.example.org/v1/alerts", false, "X-Api-Key", "webhook key")
     );
-    let ChannelKind::Discord { webhook_url } = &a.channels[3].kind else { panic!("discord") };
-    assert_eq!(webhook_url.expose(), "https://discord.com/api/webhooks/1/token");
+    let ChannelKind::Discord { target: DiscordTarget::Webhook { url } } = &a.channels[3].kind else {
+        panic!("discord")
+    };
+    assert_eq!(url.expose(), "https://discord.com/api/webhooks/1/token");
     let ChannelKind::Email { smtp_host, smtp_port, tls, user, password, from, to } = &a.channels[4].kind else {
         panic!("email")
     };
@@ -1087,6 +1093,7 @@ fn al_k06_the_email_user_accepts_the_three_forms() {
             "alerting.postgres.owner.password Ef true",
             "channel.bot_token Ef true",
             "channel.webhook_url Ef true",
+            "channel.bot_token Ef true",
             "channel.api_key Ef true",
             "channel.url Vef false",
             "channel.header_value Ef true",
@@ -1558,4 +1565,136 @@ fn wh_url_of_env_and_file_is_not_read_by_the_modes_that_read_no_channel() {
     }
     let e = fx.load_env(&text, &[]).unwrap_err();
     assert!(e.iter().any(|m| m.contains("HOOK_URL_NOT_SET is not set")), "{e:#?}");
+}
+
+// ---------------------------------------------------------------------------------------
+// AL-K18: the bot form of the type `discord` (28.7, 29.5, C105).
+// ---------------------------------------------------------------------------------------
+
+/// The lines of the bot form of the block `chat-discord`, with a fixed channel. The token comes from `HUNE_TEST_BOT`.
+const DISCORD_BOT_LINES: &str = "  base_url        = \"https://discord.com/api/v10\"\n  bot_token_env   = \"HUNE_TEST_BOT\"\n  channel_id      = \"123456789012345678\"\n";
+/// The same lines with no `channel_id`: the page chooses the channel (30.17).
+const DISCORD_BOT_NO_CHANNEL: &str =
+    "  base_url        = \"https://discord.com/api/v10\"\n  bot_token_env   = \"HUNE_TEST_BOT\"\n";
+
+/// The text of `five_types` with `lines` in place of the webhook line of the block `chat-discord`.
+fn discord_lines(fx: &Fx, lines: &str) -> String {
+    let five = five_types(fx);
+    let webhook = five.lines().find(|l| l.contains("webhook_url_file")).unwrap().to_owned() + "\n";
+    replace_once(&five, &webhook, lines)
+}
+
+fn load_bot(fx: &Fx, text: &str) -> Result<LoadedConfig, Vec<String>> {
+    fx.load_env(text, &[("HUNE_TEST_BOT", "bot-secret-token")])
+}
+
+#[test]
+fn al_k18_a_discord_channel_with_a_bot_has_the_three_keys_and_hides_the_token() {
+    let fx = Fx::new();
+    let loaded = load_bot(&fx, &discord_lines(&fx, DISCORD_BOT_LINES)).unwrap_or_else(|e| panic!("{e:#?}"));
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    let ChannelKind::Discord { target: DiscordTarget::Bot { base_url, bot_token, channel_id } } = &a.channels[3].kind
+    else {
+        panic!("discord bot")
+    };
+    assert_eq!(
+        (base_url.as_str(), bot_token.expose(), channel_id.as_deref()),
+        ("https://discord.com/api/v10", "bot-secret-token", Some("123456789012345678"))
+    );
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains("channel \"chat-discord\".base_url = \"https://discord.com/api/v10\"  # file\n"), "{out}");
+    assert!(out.contains("channel \"chat-discord\".bot_token = <hidden>  # env:HUNE_TEST_BOT\n"), "{out}");
+    assert!(out.contains("channel \"chat-discord\".channel_id = \"123456789012345678\"  # file\n"), "{out}");
+    assert!(!out.contains("channel \"chat-discord\".webhook_url"), "{out}");
+    assert!(!out.contains("bot-secret-token"), "{out}");
+    // With no `channel_id`, the page chooses the channel: the value is `None` and the key is not printed.
+    let loaded = load_bot(&fx, &discord_lines(&fx, DISCORD_BOT_NO_CHANNEL)).unwrap_or_else(|e| panic!("{e:#?}"));
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    let ChannelKind::Discord { target: DiscordTarget::Bot { channel_id, .. } } = &a.channels[3].kind else {
+        panic!("discord bot")
+    };
+    assert_eq!(channel_id, &None);
+    assert!(!fx.back(&render_print_config(&loaded)).contains("chat-discord\".channel_id"));
+}
+
+#[test]
+fn al_k18_c105_a_discord_channel_has_the_webhook_or_the_bot_keys_and_never_both() {
+    let fx = Fx::new();
+    let five = five_types(&fx);
+    let webhook = five.lines().find(|l| l.contains("webhook_url_file")).unwrap().to_owned() + "\n";
+    // Both forms.
+    let e = load_bot(&fx, &discord_lines(&fx, &format!("{webhook}{DISCORD_BOT_LINES}"))).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert!(
+        e[0].starts_with(
+            "channel \"chat-discord\".webhook_url, channel \"chat-discord\".base_url, channel \"chat-discord\".bot_token, channel \"chat-discord\".channel_id: "
+        ),
+        "{e:#?}"
+    );
+    assert!(e[0].contains("give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both"), "{e:#?}");
+    // One bot key and the webhook.
+    let e = load_bot(&fx, &discord_lines(&fx, &format!("{webhook}  channel_id = \"1\"\n"))).unwrap_err();
+    assert!(has(&e, "channel \"chat-discord\".webhook_url, channel \"chat-discord\".channel_id: "), "{e:#?}");
+    // No key.
+    let e = load_bot(&fx, &discord_lines(&fx, "")).unwrap_err();
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert!(
+        e[0].contains("channel \"chat-discord\"")
+            && e[0].contains("missing attribute; give `webhook_url`, or `base_url` and `bot_token`"),
+        "{e:#?}"
+    );
+    // A bot form with a key missing. `channel_id` is optional.
+    for (lines, missing) in [
+        ("  bot_token_env = \"HUNE_TEST_BOT\"\n  channel_id = \"1\"\n", "`base_url`"),
+        ("  base_url = \"https://discord.com/api/v10\"\n  channel_id = \"1\"\n", "`bot_token`"),
+        ("  channel_id = \"1\"\n", "`base_url`, `bot_token`"),
+    ] {
+        let e = load_bot(&fx, &discord_lines(&fx, lines)).unwrap_err();
+        assert_eq!(e.len(), 1, "{e:#?}");
+        assert!(
+            e[0].contains(&format!(
+                "missing attribute {missing}; the bot form of the type discord needs `base_url` and `bot_token`"
+            )),
+            "{e:#?}"
+        );
+    }
+}
+
+#[test]
+fn al_k18_the_bot_keys_follow_the_rules_of_29_7() {
+    let fx = Fx::new();
+    let bad = |lines: &str| match load_bot(&fx, &discord_lines(&fx, lines)) {
+        Ok(_) => panic!("accepted: {lines}"),
+        Err(e) => e,
+    };
+    // `channel_id`: 1 to 20 digits.
+    for value in ["", "abc", "12 3", "123456789012345678901", "-1", "@name"] {
+        let e = bad(&DISCORD_BOT_LINES.replace("123456789012345678", value));
+        assert!(!e.is_empty() && has(&e, "channel \"chat-discord\".channel_id"), "{value}: {e:#?}");
+    }
+    // `base_url`: `https`, a host and a path. No path, `http`, a query or a trailing `/`.
+    for value in [
+        "https://discord.com",
+        "http://discord.com/api/v10",
+        "https://discord.com/api/v10?x=1",
+        "https://discord.com/api/v10/",
+        "https://user@discord.com/api/v10",
+    ] {
+        let e = bad(&DISCORD_BOT_LINES.replace("https://discord.com/api/v10", value));
+        assert_eq!(e.len(), 1, "{value}: {e:#?}");
+        assert!(
+            e[0].starts_with("channel \"chat-discord\".base_url: expected an absolute URL in canonical form with the scheme https, a host, an optional port and a path"),
+            "{value}: {e:#?}"
+        );
+    }
+    // `bot_token`: only `_env` or `_file`.
+    let e = bad(&DISCORD_BOT_LINES.replace("bot_token_env   = \"HUNE_TEST_BOT\"", "bot_token = \"clear-token\""));
+    assert_eq!(e.len(), 1, "{e:#?}");
+    assert!(e[0].contains("a secret accepts only `bot_token_env` or `bot_token_file`"), "{e:#?}");
+    assert!(!e[0].contains("clear-token"), "{e:#?}");
+    // A token with a space or a control character.
+    let fx_env =
+        |token: &str| fx.load_env(&discord_lines(&fx, DISCORD_BOT_LINES), &[("HUNE_TEST_BOT", token)]).unwrap_err();
+    assert!(!fx_env("two words").is_empty());
+    assert!(!fx_env("tab\there").is_empty());
 }

@@ -31,6 +31,8 @@ pub const WRITE: &str = "alert.write";
 pub const CONTROL: &str = "alert.control";
 /// `channel.notify` (27.5).
 pub const NOTIFY: &str = "channel.notify";
+/// `alert.channel.write` (27.5).
+pub const CHANNEL_WRITE: &str = "alert.channel.write";
 /// `source.query` (11.18).
 pub const QUERY: &str = "source.query";
 /// `dashboard.write` (11.18): the flag `access.rename` of a folder (27.15a).
@@ -70,6 +72,7 @@ pub fn route_action(id: RouteId) -> &'static str {
         | RouteId::AlertDryRun => WRITE,
         RouteId::AlertControl | RouteId::SilenceCreate | RouteId::SilenceCancel => CONTROL,
         RouteId::ChannelSends | RouteId::ChannelTest => NOTIFY,
+        RouteId::ChannelTargets | RouteId::ChannelTargetPut => CHANNEL_WRITE,
         // The lists ask display questions only: a display question hides an item and never refuses the route.
         _ => "unknown",
     }
@@ -91,6 +94,7 @@ pub fn fresh_route(id: RouteId) -> bool {
             | RouteId::SilenceCreate
             | RouteId::SilenceCancel
             | RouteId::ChannelTest
+            | RouteId::ChannelTargetPut
     )
 }
 
@@ -224,6 +228,12 @@ pub async fn read_service(ctx: &Ctx) -> Result<(), ApiError> {
 pub async fn channel(ctx: &Ctx, name: &str) -> Result<(), ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(()) };
     decide(ctx, &access, &who, Operation::new(NOTIFY, access.tree().channel(name)), false).await.map(|_| ())
+}
+
+/// The two routes of the target of a channel (27.12): `alert.channel.write` on C(name), with no other permission.
+pub async fn channel_write(ctx: &Ctx, name: &str) -> Result<(), ApiError> {
+    let Some((access, who)) = parts(ctx)? else { return Ok(()) };
+    decide(ctx, &access, &who, Operation::new(CHANNEL_WRITE, access.tree().channel(name)), false).await.map(|_| ())
 }
 
 /// The ceilings of the answer for `source.query` on each source of a dry run (27.12). Empty for a source with no
@@ -507,6 +517,14 @@ pub async fn channels(ctx: &Ctx, names: &[String]) -> Result<Vec<bool>, ApiError
     display(&access, &who, perms).await
 }
 
+/// `alert.channel.write` on C(c) for each channel, as display questions (30.17, 27.14). In the mode `open`, each is
+/// `true`.
+pub async fn channels_write(ctx: &Ctx, names: &[String]) -> Result<Vec<bool>, ApiError> {
+    let Some((access, who)) = parts(ctx)? else { return Ok(vec![true; names.len()]) };
+    let perms = names.iter().map(|c| Permission::new(CHANNEL_WRITE, access.tree().channel(c))).collect();
+    display(&access, &who, perms).await
+}
+
 /// The flags of an alert in a list (27.15a): the flags of its folder. `control` is `false` for a read-only store,
 /// and `silence` keeps the answer of `alert.control`.
 pub fn list_flags(ctx: &Ctx, folder: &FolderFlags, read_only: bool) -> AlertFlags {
@@ -546,6 +564,8 @@ mod tests {
             ("DELETE /api/silences/{id}", CONTROL),
             ("GET /api/channels/{name}/sends", NOTIFY),
             ("POST /api/channels/{name}/test", NOTIFY),
+            ("GET /api/channels/{name}/targets", CHANNEL_WRITE),
+            ("PUT /api/channels/{name}/target", CHANNEL_WRITE),
         ];
         for (label, action) in expected {
             let spec = ROUTES.iter().find(|r| r.label == label).unwrap();
@@ -569,7 +589,7 @@ mod tests {
         let table_27_8 = section("### 27.8 The questions of each route", "### 27.9");
         let table_30_3 = section("### 30.3 The route table", "### 30.4");
         let alert_routes: Vec<&str> = ROUTES.iter().filter(|r| r.id.is_alert()).map(|r| r.label).collect();
-        assert_eq!(alert_routes.len(), 23);
+        assert_eq!(alert_routes.len(), 25);
         for label in &alert_routes {
             let (method, path) = label.split_once(' ').unwrap();
             // A row names the route, with its parameters in some rows: `GET /api/alert-values?folder=<f>`.

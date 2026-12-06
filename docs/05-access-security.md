@@ -537,7 +537,7 @@ The document for `audience = "dashboards"`, `server.history` and `server.export`
 These rules make the document:
 
 - `server` is `access.identity.audience`.
-- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when the PostgreSQL store is the primary store (27.2).
+- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when the PostgreSQL store is the primary store (27.2). `alert.channel.write` is the last alert action, for the types `service` and `channel` (27.5).
 - `dashboard.read` and `dashboard.view_query` are always in `actions`. `dashboard.write` and `source.query` are in `actions` only when a store is the
   primary store (13.10). `dashboard.history` is in `actions` only when `server.history` is `true`. `dashboard.export` is in `actions`
   only when `server.export` is `true`. The order is `dashboard.read`, `dashboard.history`, `dashboard.export`,
@@ -1302,7 +1302,7 @@ The names of the tests in this section are the layers of section 16:
 | The MySQL source credentials | `password_env` or `password_file` of each `mysql` block | They give each read that the account permits, on the tables of its grants. |
 | The Redis source credentials | `password_env` or `password_file` of each `redis` block | They give each read that the ACL user permits, on the keys of the account. |
 | The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
-| The alert documents and the state of the alert module | PostgreSQL (schema step 4): the PostgreSQL store, or the state database of `alerting.postgres` (26.1a). Alert files of a volume, read only. | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
+| The alert documents and the state of the alert module | PostgreSQL (schema steps 4 and 5): the PostgreSQL store, or the state database of `alerting.postgres` (26.1a). Alert files of a volume, read only. | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
 | The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
 | The PDP credential | `access.pdp.token_env` or `token_file` | A program with it can ask the PDP as Hune. |

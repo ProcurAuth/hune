@@ -492,7 +492,7 @@ fn al_k14_print_config_gives_the_lines_of_the_block_and_the_derived_line() {
         ]
     );
     // The schema number of the spec (29.10).
-    assert_eq!(hune_store::SCHEMA_VERSION, 4);
+    assert_eq!(hune_store::SCHEMA_VERSION, 5);
     // One derived line for each Hune database of the file.
     assert!(!out.contains("storage.postgres."));
     let dist = fx.back(&render_print_config(&fx.load(&fx.distributed()).unwrap()));

@@ -865,5 +865,5 @@ async fn the_log_line_and_the_comment_have_the_ref_and_the_route_table_has_no_ne
         assert!(!l.contains("mem_marker"), "{l}");
     }
     // The feature adds no route: the 25 routes of before stay (6.9).
-    assert_eq!(crate::server::route::ROUTES.len(), 49);
+    assert_eq!(crate::server::route::ROUTES.len(), 51);
 }

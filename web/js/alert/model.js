@@ -1,6 +1,6 @@
 // The pure functions of the alert pages (30a.1 rule 5): the state words and the lines (25.16), the escalation line and the channel marks (30a.7),
 // the texts of the times (30a.21), the filters and the address (30a.5, 30a.2), the model of a group card (30a.6), the series of a chart and the lane
-// of the runs (30a.7, 30a.8), and the places of the problems of a draft (30a.13). Pure module: no DOM access. Each exported function has a vector
+// of the runs (30a.7, 30a.8), the places of the problems of a draft (30a.13), and the destination of a Discord channel (30a.18). Pure module: no DOM access. Each exported function has a vector
 // file FE-203 to FE-209 (32.15), and the test alert_model_coverage.test.mjs fails when a function has none.
 
 import { formatNumber, joinParts } from "../units.js";
@@ -32,8 +32,8 @@ export function leastAge(ms) {
 const pad = (n, w = 2) => String(n).padStart(w, "0");
 
 /**
- * A time in UTC (30a.2 rule 2). `form` is "hm" (`HH:MM`), "hms" (`HH:MM:SS`), "mdhm" (`MM-DD HH:MM`), "md" (`MM-DD`) or "file"
- * (`YYYYMMDD-HHmmss`, the file name of a draft, 22.3).
+ * A time in UTC (30a.2 rule 2). `form` is "hm" (`HH:MM`), "hms" (`HH:MM:SS`), "mdhm" (`MM-DD HH:MM`), "ymdhm" (`YYYY-MM-DD HH:MM`), "md" (`MM-DD`)
+ * or "file" (`YYYYMMDD-HHmmss`, the file name of a draft, 22.3).
  */
 export function utcText(ms, form = "hm") {
   if (!Number.isFinite(ms)) return "";
@@ -42,6 +42,7 @@ export function utcText(ms, form = "hm") {
   const md = `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   if (form === "hms") return `${hm}:${pad(d.getUTCSeconds())}`;
   if (form === "mdhm") return `${md} ${hm}`;
+  if (form === "ymdhm") return `${d.getUTCFullYear()}-${md} ${hm}`;
   if (form === "md") return md;
   if (form === "file") return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
   return hm;
@@ -930,6 +931,101 @@ export function saveState({ json = null, problems = [], changed = false, isNew =
   if (needs.channels.length) parts.push(`channel.notify on ${needs.channels.join(", ")}`);
   lines.push(`The save needs: ${parts.join(", ")}.`);
   return { active, lines };
+}
+
+// --- FE-203: the destination of a Discord channel (30a.18) -------------------------------------------------------------------------------
+
+const NOT_SET = "Nothing is sent until a channel is chosen.";
+const CHOOSE_FIRST = "Choose a channel first";
+
+/** The server and the channel of the label of a choice, `<server> › #<channel>` (26.3a), or null. A channel name has no space, so the last " › #" splits it. */
+export function splitTarget(label) {
+  const at = typeof label === "string" ? label.lastIndexOf(" › #") : -1;
+  return at < 0 ? null : { guild: label.slice(0, at), channel: label.slice(at + 4) };
+}
+
+/** The channel of an id in the list of the targets (30.17), as `{ id, guild, channel }`, or null. */
+export function findTarget(guilds, id) {
+  for (const g of guilds || []) for (const c of g.channels || []) if (c.id === id) return { id, guild: g.name, channel: c.name };
+  return null;
+}
+
+/** The targets whose channel name holds the text (no case; a first "#" does not count). A server with no channel left is absent. */
+export function filterTargets(guilds, text) {
+  const q = String(text ?? "").trim().replace(/^#/, "").toLowerCase();
+  if (!q) return guilds || [];
+  return (guilds || []).map((g) => ({ ...g, channels: (g.channels || []).filter((c) => c.name.toLowerCase().includes(q)) })).filter((g) => g.channels.length);
+}
+
+/** The sentence for a failed route of the targets or of the choice (30.17, 30.19). `error` has `code` and `extra` (`status`, `reason`, `retry_after`). */
+export function destinationError(error) {
+  const code = error && error.code;
+  const extra = (error && error.extra) || {};
+  if (code === "channel_failed") {
+    if (extra.status === 401) return "Discord refused the bot token (401)";
+    if (extra.status === 403) return "Discord refused the access of the bot (403)";
+    if (extra.reason === "too_large") return "The Discord server list is too large to read";
+    if (extra.reason === "timeout") return "Discord did not answer in time";
+    if (Number.isFinite(extra.status)) return `Discord answered with status ${extra.status}`;
+    return `Hune cannot reach Discord${extra.reason ? ` (${extra.reason})` : ""}`;
+  }
+  if (code === "server_busy") return `Discord asks Hune to wait. Try again in ${extra.retry_after || 1} s`;
+  if (code === "alerting_unavailable") return "The state database does not answer. Try again later";
+  if (code === "forbidden") return "You cannot change this channel";
+  if (code === "target_fixed") return "The configuration file now sets this channel";
+  if (code === "bad_target") return "The bot cannot send to this channel. Reload the list, then choose again";
+  return `The request failed: ${code || "network_error"}`;
+}
+
+/**
+ * What the Destination of a Discord channel shows (30a.18): the state line, the selector, the notes, the buttons and the reason that "Send a test" is off.
+ * `destination` is the member of `GET /api/channels` (30.17). `targets` is `{ status: "idle" | "loading" | "ok" | "error", guilds?, error? }`. `draft` is
+ * the id that the reader picked and did not save, or null. `stateDown` is true while PostgreSQL does not answer (30a.19).
+ */
+export function destinationView({ destination: d, targets = { status: "idle" }, draft = null, stateDown = false }) {
+  if (d.kind !== "bot") return { mode: "webhook", head: "Discord webhook", badge: { tone: "ok", word: "Ready" }, line: "Messages go to the webhook.", why: null };
+  const place = (s) => (s.guild === null ? s.channel : `${s.guild}, #${s.channel}`);
+  const saved = d.source === "state" ? { id: d.id, ...(splitTarget(d.label) || { guild: null, channel: String(d.label ?? d.id) }) } : null;
+  const when = Date.parse(d.changed_at);
+  const view = {
+    mode: "edit", head: "Discord bot", why: saved ? null : CHOOSE_FIRST, selector: { choice: null, off: false, lock: false, invalid: false }, selectedId: saved ? saved.id : null,
+    badge: saved ? { tone: "ok", word: "Ready" } : { tone: null, word: "Not set" }, line: saved ? `Messages go to ${place(saved)}.` : NOT_SET,
+    fixedId: null, readOnly: false, callout: null, retry: null, dirty: false, note: null,
+    changed: d.changed_by ? `Changed by ${d.changed_by}${Number.isFinite(when) ? `, ${utcText(when, "ymdhm")} UTC` : ""}` : null,
+  };
+  const sel = view.selector;
+  const choice = saved ? { guild: saved.guild, channel: saved.channel, plain: saved.guild === null } : null;
+  if (d.source === "config") {
+    return { ...view, mode: "config", why: null, badge: { tone: "ok", word: "Ready" }, line: "Messages go to the channel set by the configuration file.", fixedId: d.id, changed: null,
+      selector: { ...sel, off: true, lock: true, choice: { text: "Set by the configuration file" } } };
+  }
+  if (!d.writable) {
+    if (stateDown && !saved) return { ...view, mode: "unknown", why: null, badge: { tone: "unknown", word: "Unknown" }, line: "Unknown: PostgreSQL does not answer.", selector: { ...sel, off: true, choice: { placeholder: "Unknown" } } };
+    return { ...view, mode: "readonly", readOnly: true, selector: { ...sel, off: true, lock: true, choice: choice || { placeholder: "No channel chosen" } } };
+  }
+  if (targets.status === "idle" || targets.status === "loading") return { ...view, mode: "loading", selector: { ...sel, off: true, choice: choice || { placeholder: "Loading the channels…" } } };
+  if (targets.status === "error") {
+    const refused = targets.error && targets.error.code === "channel_failed";
+    const failed = { ...view, mode: "failed", retry: "Retry", callout: { level: refused ? "error" : "warning", text: destinationError(targets.error) }, selector: { ...sel, off: true, choice: { placeholder: "Cannot load the list" } } };
+    return refused ? { ...failed, badge: { tone: "error", word: "Error" }, line: "Hune cannot read the Discord server list.", why: "Fix the destination first" } : failed;
+  }
+  const guilds = targets.guilds || [];
+  const gone = saved !== null && !findTarget(guilds, saved.id);
+  if (gone) Object.assign(view, { badge: { tone: "error", word: "Error" }, line: "Sends to this channel fail." });
+  if (!guilds.length) {
+    return { ...view, mode: "empty", retry: "Reload the list", callout: { level: "warning", text: "The bot is in no server. Invite it, then reload the list." }, selector: { ...sel, off: true, choice: { placeholder: "No server" } } };
+  }
+  const pick = draft !== null ? findTarget(guilds, draft) : null;
+  const dirty = pick !== null && pick.id !== (saved ? saved.id : null);
+  view.dirty = dirty;
+  if (dirty) {
+    view.selectedId = pick.id;
+    view.why = "Save or discard the change first";
+    view.note = gone ? "Not saved. Sends to the old channel still fail." : saved ? `Not saved. Hune still sends to #${saved.channel}.` : "Not saved. Nothing is sent until you save.";
+  }
+  if (gone) view.callout = { level: "error", text: "The chosen channel is gone or the bot lost access. Choose another channel." };
+  view.selector = { ...sel, invalid: gone && !dirty, choice: dirty ? pick : gone ? { placeholder: "Choose another channel" } : choice || { placeholder: "Choose a channel" } };
+  return view;
 }
 
 // --- shared -----------------------------------------------------------------------------------------------------------------------------

@@ -67,7 +67,9 @@ pub fn rule_of(id: RouteId) -> Option<Rule> {
         | RouteId::SilenceCancel
         | RouteId::ChannelsList
         | RouteId::ChannelSends
-        | RouteId::ChannelTest => Rule::Questions,
+        | RouteId::ChannelTest
+        | RouteId::ChannelTargets
+        | RouteId::ChannelTargetPut => Rule::Questions,
     })
 }
 

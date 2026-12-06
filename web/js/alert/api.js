@@ -169,6 +169,12 @@ export const channelSends = (name, { limit, result }, signal) => request("GET", 
 /** `POST /api/channels/{name}/test` (30.17, 28.10): the body is `{}`. */
 export const testChannel = (name, signal) => request("POST", `api/channels/${enc(name)}/test`, { body: {}, signal, timeoutMs: WRITE_TIMEOUT_MS });
 
+/** `GET /api/channels/{name}/targets` (30.17): `{ guilds: [{ id, name, channels: [{ id, name }] }] }`, the Discord channels where the bot can send. */
+export const channelTargets = (name, signal) => request("GET", `api/channels/${enc(name)}/targets`, { signal });
+
+/** `PUT /api/channels/{name}/target` (30.17): the choice of the Discord channel, body `{ id }`. The answer is `{ channel, destination }`. */
+export const setChannelTarget = (name, id, signal) => request("PUT", `api/channels/${enc(name)}/target`, { body: { id }, signal, timeoutMs: WRITE_TIMEOUT_MS });
+
 // --- folders and sources (10.7, 6.22) -------------------------------------------------------------------------------------------------------
 
 /** `PUT api/folders/{id}`: the rename of a group (30a.6, 10.7). The editor keeps its own route, which a page module cannot import (9.30). */

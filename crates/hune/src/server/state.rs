@@ -219,7 +219,9 @@ pub struct AppState {
     /// The dry runs of each subject in flight, in the mode `authzen` (30.21).
     pub dry_run_subjects: Arc<SubjectCaps>,
     /// The places of the channel tests (30.21, 28.10).
-    channel_tests: crate::server::alerts::channels::TestPlaces,
+    channel_tests: crate::server::alerts::channels::Places,
+    /// The places of the reads of the Discord targets (30.21, 28.7).
+    channel_discoveries: crate::server::alerts::channels::Places,
     /// The test send of the channels (28.10). The channel clients of section 28 give it.
     test_sender: Mutex<Arc<dyn crate::server::alerts::channels::TestSender>>,
 }
@@ -280,7 +282,8 @@ impl AppState {
             dry_run_subjects: Arc::new(SubjectCaps::new(
                 crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT,
             )),
-            channel_tests: crate::server::alerts::channels::TestPlaces::default(),
+            channel_tests: crate::server::alerts::channels::Places::tests(),
+            channel_discoveries: crate::server::alerts::channels::Places::discoveries(),
             test_sender: Mutex::new(Arc::new(crate::server::alerts::channels::NoTestSender)),
         })
     }
@@ -303,8 +306,13 @@ impl AppState {
     }
 
     /// The places of the channel tests (30.21).
-    pub fn channel_tests(&self) -> &crate::server::alerts::channels::TestPlaces {
+    pub fn channel_tests(&self) -> &crate::server::alerts::channels::Places {
         &self.channel_tests
+    }
+
+    /// The places of the reads of the Discord targets (30.21).
+    pub fn channel_discoveries(&self) -> &crate::server::alerts::channels::Places {
+        &self.channel_discoveries
     }
 
     /// The test send of the channels (28.10).

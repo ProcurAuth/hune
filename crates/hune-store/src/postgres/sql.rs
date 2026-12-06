@@ -92,7 +92,7 @@ pub(super) const P25: &str = r#"SELECT uid FROM (SELECT uid FROM hune_versions U
 pub(super) const P26: &str =
     "SELECT version, kind, folder_id, document, etag, saved_at, saved_by, message, save_id::text
   FROM hune_versions WHERE uid = $1 ORDER BY version";
-/// P27: the store is empty. It counts the rows of the twelve tables of step 4 too, the state included (22.20 item 4).
+/// P27: the store is empty. It counts the rows of the twelve tables of step 4 and of the table of step 5 too, the state included (22.20 item 4).
 pub(super) const P27: &str = "SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboards)
      + (SELECT count(*) FROM hune_versions) + (SELECT count(*) FROM hune_alerts)
      + (SELECT count(*) FROM hune_alert_versions) + (SELECT count(*) FROM hune_alert_runs)
@@ -100,7 +100,7 @@ pub(super) const P27: &str = "SELECT (SELECT count(*) FROM hune_folders) + (SELE
      + (SELECT count(*) FROM hune_alert_values) + (SELECT count(*) FROM hune_alert_incidents)
      + (SELECT count(*) FROM hune_alert_members) + (SELECT count(*) FROM hune_alert_incident_channels)
      + (SELECT count(*) FROM hune_alert_outbox) + (SELECT count(*) FROM hune_alert_transitions)
-     + (SELECT count(*) FROM hune_alert_silences)";
+     + (SELECT count(*) FROM hune_alert_silences) + (SELECT count(*) FROM hune_alert_channel_targets)";
 /// P30: rights of the role.
 pub(super) const P30: &str = "SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t
@@ -110,7 +110,8 @@ pub(super) const P30: &str = "SELECT r.rolsuper,
                                       'hune_alert_run_log', 'hune_alert_series', 'hune_alert_values',
                                       'hune_alert_incidents', 'hune_alert_members',
                                       'hune_alert_incident_channels', 'hune_alert_outbox',
-                                      'hune_alert_transitions', 'hune_alert_silences')
+                                      'hune_alert_transitions', 'hune_alert_silences',
+                                      'hune_alert_channel_targets')
                   AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
   FROM pg_roles r WHERE r.rolname = current_user";
 /// P32: schema version N and `min_reader` K in one statement, so the two numbers come from one snapshot. A schema
@@ -269,7 +270,7 @@ pub(super) fn of(kind: crate::types::DocKind) -> &'static Statements {
     }
 }
 
-/// The statements of schema 4: the ids and the texts of the DML fixture `tests/fixtures/dml/schema-4.sql`.
+/// The statements of schema 5: the ids and the texts of the DML fixture `tests/fixtures/dml/schema-5.sql`.
 #[cfg(test)]
 pub(super) const ALL: &[(&str, &str)] = &[
     ("P1", P1),
@@ -343,17 +344,29 @@ mod tests {
         out.into_iter().map(|(id, lines)| (id, lines.join("\n").trim().to_owned())).collect()
     }
 
-    /// The DML fixture of schema 4 holds exactly the statements of the binary. A change of a statement
+    /// The DML fixture of schema 5 holds exactly the statements of the binary. A change of a statement
     /// needs a new fixture file, so that the fixtures of the older schemas stay as the old binaries sent them.
     #[test]
-    fn the_fixture_of_schema_4_is_the_set_of_statements_of_the_binary() {
-        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-4.sql"));
+    fn the_fixture_of_schema_5_is_the_set_of_statements_of_the_binary() {
+        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-5.sql"));
         let mut have: Vec<(String, String)> = fixture.clone();
         have.sort();
         let mut want: Vec<(String, String)> =
             super::ALL.iter().map(|(id, sql)| ((*id).to_owned(), sql.trim().to_owned())).collect();
         want.sort();
         assert_eq!(have, want);
+    }
+
+    /// The DML fixture of schema 4 keeps the statements of the binary of schema 4. It differs from the fixture of
+    /// schema 5 in P27 and P30 only: these two name the table of step 5 in the new binary (26.17 rule 9).
+    #[test]
+    fn the_fixture_of_schema_4_has_the_statements_of_the_old_binary() {
+        let four = entries(include_str!("../../tests/fixtures/dml/schema-4.sql"));
+        let five = entries(include_str!("../../tests/fixtures/dml/schema-5.sql"));
+        assert_eq!(four.len(), five.len());
+        let differ: Vec<&str> = four.iter().zip(&five).filter(|(a, b)| a != b).map(|(a, _)| a.0.as_str()).collect();
+        assert_eq!(differ, ["P27", "P30"]);
+        assert!(four.iter().all(|(_, sql)| !sql.contains("hune_alert_channel_targets")), "no table of step 5");
     }
 
     /// The DML fixture of schema 3 keeps the statements of the binary of schema 3: the four tables of schema 3 and no

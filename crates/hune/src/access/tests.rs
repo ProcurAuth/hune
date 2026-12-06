@@ -793,7 +793,8 @@ fn al_x16_the_action_document_with_the_alert_module() {
             "alert.read",
             "alert.write",
             "alert.control",
-            "channel.notify"
+            "channel.notify",
+            "alert.channel.write"
         ]
     );
     let action = |name: &str| doc["actions"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap().clone();
@@ -802,12 +803,13 @@ fn al_x16_the_action_document_with_the_alert_module() {
         "Run SQL that is not saved on this source. Save dashboards whose SQL uses this source, and alerts whose queries use this source."
     );
     // 27.5: the alert actions declare no limit.
-    for name in ["alert.read", "alert.write", "alert.control", "channel.notify"] {
+    for name in ["alert.read", "alert.write", "alert.control", "channel.notify", "alert.channel.write"] {
         let a = action(name);
         assert!(a.get("limits").is_none_or(|l| l.as_array().is_none_or(Vec::is_empty)), "{name}: {a}");
         assert!(a["description"].as_str().unwrap().len() < 160);
     }
     assert_eq!(action("channel.notify")["resource_types"], json!(["service", "channel"]));
+    assert_eq!(action("alert.channel.write")["resource_types"], json!(["service", "channel"]));
     assert_eq!(action("alert.control")["resource_types"], json!(["service", "folder", "alert"]));
     assert_eq!(
         doc["resources"],
@@ -836,7 +838,8 @@ fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
             "dashboard.view_query",
             "alert.read",
             "alert.control",
-            "channel.notify"
+            "channel.notify",
+            "alert.channel.write"
         ]
     );
 }
@@ -867,7 +870,7 @@ fn the_largest_document_passes_the_checks_of_11_19() {
     assert!(bytes < 65_536, "{bytes}");
     let value = doc.to_value();
     assert_eq!(value["resources"].as_array().unwrap().len(), 128);
-    assert_eq!(value["actions"].as_array().unwrap().len(), 10);
+    assert_eq!(value["actions"].as_array().unwrap().len(), 11);
 }
 
 /// The key of a fault of a channel names the channel (13.14): the channels come before the sources in the resources.

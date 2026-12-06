@@ -2,7 +2,9 @@
 // A fake API of the alert module with the answer shapes of section 30, for the harness page of the alert pages (server.mjs). It is a test tool:
 // it is not shipped and it is not the server of section 30. The data is a fixed set of 16 alerts in four groups, made from the time of each request,
 // so each age and each chart is fresh. `scenario` changes the whole answer set: "normal", "pgaway" (PostgreSQL does not answer, 30a.19),
-// "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false).
+// "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false). A scenario "discord-<variant>" adds
+// the channel ops-discord with a bot (30.17, 30a.18): "set", "none", "config", "readonly", "token" (Discord refuses the token), "noserver", "gone",
+// "busy" and "webhook" give the states of its Destination.
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -34,6 +36,15 @@ const CHANNELS = [
   { name: "team-discord", type: "discord", label: "Team room", last: "failed", inRow: 3 },
   { name: "ops-mail", type: "email", label: "Ops mailbox", last: null },
 ];
+// The channel ops-discord of the scenarios "discord-<variant>", and the servers of its bot (30.17).
+const DISCORD = { name: "ops-discord", type: "discord", label: "Ops team", last: "sent" };
+const OPS_CHANNELS = ["general", "deploys", "incidents", "on-call", "platform", "database", "backups", "network", "security", "billing", "releases", "support", "hune-test", "hune-alerts", "random", "status"];
+const GUILDS = [
+  { id: "100", name: "Ops Alerts", channels: OPS_CHANNELS.map((name, i) => ({ id: String(200 + i), name })) },
+  { id: "101", name: "Staging", channels: ["general", "hune-staging", "qa"].map((name, i) => ({ id: String(300 + i), name })) },
+];
+const SAVED = { id: "213", label: "Ops Alerts › #hune-alerts", changed_by: "alice", changed_at: "2026-12-05T14:32:00.000Z" };
+
 // billing-webhook exists in hune.hcl, but the subject of the harness has no channel.notify on it: GET /api/channels does not list it.
 
 const N = (after, ...channels) => ({ after, channels });
@@ -110,6 +121,18 @@ export function createFakeApi() {
   const readOnlyAll = () => state.scenario === "readonly";
   const viewer = () => state.scenario === "viewer";
   const pgAway = () => state.scenario === "pgaway";
+  const discord = () => (state.scenario.startsWith("discord-") ? state.scenario.slice(8) : null);
+  const channelList = () => (discord() ? [...CHANNELS, DISCORD] : CHANNELS);
+  /** The member `destination` of ops-discord for the variant of the scenario (30.17). A save (PUT) replaces the saved choice. */
+  function destination() {
+    const v = discord();
+    if (v === "webhook") return { kind: "webhook" };
+    if (v === "config") return { kind: "bot", source: "config", id: "111111111111111111", label: null, changed_by: null, changed_at: null, writable: false };
+    const saved = state.discordChoice || (["set", "readonly", "busy"].includes(v) ? SAVED : v === "gone" ? { ...SAVED, id: "999", label: "Old Server › #old-alerts" } : null);
+    const writable = v !== "readonly";
+    return saved ? { kind: "bot", source: "state", id: saved.id, label: saved.label, changed_by: saved.changed_by, changed_at: saved.changed_at, writable }
+      : { kind: "bot", source: "none", id: null, label: null, changed_by: null, changed_at: null, writable };
+  }
 
   function silenceState(s, now) {
     if (s.cancelled_at || s.end_ms <= now) return "ended";
@@ -386,13 +409,32 @@ export function createFakeApi() {
     const alertsList = () => visible().map((a) => item(a, now)).sort((x, y) => (x.folder + x.title < y.folder + y.title ? -1 : 1));
     if (path === "/api/alerts" && method === "GET") return ok({ alerting: alerting(), folders: folders(), items: alertsList(), next: null });
     if (path === "/api/channels" && method === "GET") {
-      return ok({ alerting: alerting(), items: CHANNELS.map((c) => ({ name: c.name, type: c.type, label: c.label,
+      return ok({ alerting: alerting(), items: channelList().map((c) => ({ name: c.name, type: c.type, label: c.label, ...(c === DISCORD ? { destination: destination() } : {}),
         last_send: pgAway() || !c.last ? null : { word: "FIRING", result: c.last, ended_at: iso(now - (c.last === "sent" ? 9 : 31) * MIN), detail: c.last === "sent" ? "status 200, 1 attempt" : "status 403, 3 attempts: final", failed_in_a_row: c.inRow || 0 } })) });
+    }
+    // The targets and the choice of the Discord channel (30.17). The fake has no check of the right: "readonly" gives writable = false and 403.
+    const target = /^\/api\/channels\/ops-discord\/(targets|target)$/.exec(path);
+    if (target && discord()) {
+      const v = discord();
+      if (v === "readonly") return err(403, "forbidden", "No right.", { action: "alert.channel.write" });
+      if (v === "config") return err(409, "target_fixed", "The file fixes the channel.");
+      if (target[1] === "targets" && method === "GET") {
+        if (v === "token") return err(502, "channel_failed", "The list of the Discord channels was not read: status 401, class status.", { channel: DISCORD.name, reason: "status", status: 401, remote_code: null });
+        if (v === "busy") return err(503, "server_busy", "Wait.");
+        return ok({ guilds: v === "noserver" ? [] : GUILDS });
+      }
+      if (target[1] === "target" && method === "PUT") {
+        const found = GUILDS.flatMap((g) => g.channels.map((c) => ({ id: c.id, label: `${g.name} › #${c.name}` }))).find((c) => c.id === (body && body.id));
+        if (!found) return err(422, "bad_target", "The bot cannot send to this Discord channel.");
+        state.discordChoice = { ...found, changed_by: "bob", changed_at: iso(now) };
+        return ok({ channel: DISCORD.name, destination: destination() });
+      }
     }
     let m = /^\/api\/channels\/([a-z0-9-]+)\/(sends|test)$/.exec(path);
     if (m) {
-      const c = CHANNELS.find((x) => x.name === m[1]);
+      const c = channelList().find((x) => x.name === m[1]);
       if (!c) return err(404, "not_found", "Not found.");
+      if (m[2] === "test" && c === DISCORD && destination().source === "none") return err(409, "no_destination", "No destination.");
       if (m[2] === "test") return c.last === "failed" ? err(502, "channel_failed", "status 403: final", { channel: c.name, reason: "http_status", status: 403, remote_code: null }) : ok({ channel: c.name, type: c.type, sent: true, at: iso(now), elapsed_ms: 412 });
       if (pgAway()) return err(503, "alerting_unavailable", "PostgreSQL does not answer.");
       const failedOnly = query.get("result") === "failed";
@@ -517,5 +559,5 @@ export function createFakeApi() {
     return null;
   }
 
-  return { state, handle, setScenario: (name) => { state.scenario = name; } };
+  return { state, handle, setScenario: (name) => { state.scenario = name; state.discordChoice = null; } };
 }

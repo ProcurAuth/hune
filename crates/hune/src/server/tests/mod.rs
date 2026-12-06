@@ -15,6 +15,7 @@ mod authzen_pdp;
 mod bounded_checks;
 mod bucket_panels;
 mod core;
+mod discord_targets;
 mod f27_interval_constant;
 mod f28_more_transforms;
 mod f41_open_variables;

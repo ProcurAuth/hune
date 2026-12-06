@@ -1,6 +1,6 @@
 {
  "id": "FE-205",
- "paragraph": "30a.21 (ages, times in UTC, kept periods), 30a.17 (lengths), 30a.8 (durations), 4.4 (durations of a document)",
+ "paragraph": "30a.21 (ages, times in UTC, kept periods), 30a.17 (lengths), 30a.8 (durations), 4.4 (durations of a document), 30a.18",
  "cases": [
   {
    "id": "FE-205-01",
@@ -359,6 +359,25 @@
     null
    ],
    "expect": null
+  },
+  {
+   "id": "FE-205-44",
+   "fn": "utcText",
+   "args": [
+    "@2026-12-05T14:32:09.000Z",
+    "ymdhm"
+   ],
+   "expect": "2026-12-05 14:32",
+   "note": "the date of the line Changed by (30a.18)"
+  },
+  {
+   "id": "FE-205-45",
+   "fn": "utcText",
+   "args": [
+    "@2026-01-02T03:04:05.000Z",
+    "ymdhm"
+   ],
+   "expect": "2026-01-02 03:04"
   }
  ]
 }

@@ -2342,6 +2342,8 @@ The upgrade to schema 4 (the alert module) adds these rules (26.17):
 
 During the update, the new pod answers `/readyz` with 503 while it does the schema work. The old pods continue to serve.
 
+The upgrade to schema 5 adds one table, for the Discord channel that a person chooses (26.3a). An old pod of schema 4 stays inside the window and continues to work. It does not read the table. An old pod does not know the bot form of a `discord` channel, so keep the old configuration object for it.
+
 The window decides if an old pod continues to work after the schema step. An old pod with the schema number M works when
 K <= M <= N, where K is the `min_reader` of the new schema. The `CHANGELOG.md` says whether the new schema keeps the old
 binary inside the window. An old pod outside the window writes `store.schema.refused` and exits with 1. The update

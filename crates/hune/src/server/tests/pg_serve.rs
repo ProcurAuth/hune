@@ -341,21 +341,21 @@ async fn pg_serve_on_an_empty_database_makes_the_schema() {
     assert_eq!(plan["level"], "info");
     assert_eq!(
         (plan["from"].as_i64(), plan["to"].as_i64(), plan["min_reader"].as_i64(), plan["steps"].as_str()),
-        (Some(0), Some(4), Some(3), Some(""))
+        (Some(0), Some(5), Some(3), Some(""))
     );
     assert!(plan["wal_lsn"].as_str().is_some_and(|l| l.contains('/')), "{plan}");
     let created = find(&events, "store.schema.created");
     assert_eq!(created["level"], "info");
     assert_eq!(
         (created["from"].as_i64(), created["to"].as_i64(), created["min_reader"].as_i64()),
-        (Some(0), Some(4), Some(3))
+        (Some(0), Some(5), Some(3))
     );
     assert!(created["duration_ms"].is_u64(), "{created}");
     let names: Vec<&str> = events.iter().map(|e| e["event"].as_str().unwrap()).collect();
     let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
     assert!(at("store.schema.plan") < at("store.schema.created") && at("store.schema.created") < at("store.loaded"));
     assert!(at("store.loaded") < at("server.ready"));
-    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "4,3");
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "5,3");
     assert_eq!(h.stop().await, 0);
 }
 
@@ -374,15 +374,15 @@ async fn pg_serve_twice_gives_current_the_second_time() {
     let current = find(&events, "store.schema.current");
     assert_eq!(
         (current["from"].as_i64(), current["to"].as_i64(), current["min_reader"].as_i64(), current["binary"].as_i64()),
-        (Some(4), Some(4), Some(3), Some(4))
+        (Some(5), Some(5), Some(3), Some(5))
     );
     assert!(current["duration_ms"].is_u64());
     let plan = find(&events, "store.schema.plan");
-    assert_eq!((plan["from"].as_i64(), plan["steps"].as_str()), (Some(4), Some("")));
+    assert_eq!((plan["from"].as_i64(), plan["steps"].as_str()), (Some(5), Some("")));
     assert_eq!(second.stop().await, 0);
 }
 
-/// `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the step 3, the
+/// `serve` on a store of schema 2 that the released SQL made, with rows: the start applies the steps 3, 4 and 5, the
 /// rows stay byte-identical and the API serves the old dashboard.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
@@ -396,20 +396,20 @@ async fn pg_serve_upgrades_a_store_of_schema_2_and_serves_its_dashboards() {
     let mut h = start_pg(pg_config(&env, &db, Role::App, false)).await;
     assert_eq!(
         schema_events(&h.logger),
-        ["store.schema.plan", "store.schema.migrated", "store.schema.migrated"],
+        ["store.schema.plan", "store.schema.migrated", "store.schema.migrated", "store.schema.migrated"],
         "{:?}",
         events_of(&h.logger)
     );
     let events = events_of(&h.logger);
     let plan = find(&events, "store.schema.plan");
-    assert_eq!((plan["from"].as_i64(), plan["to"].as_i64(), plan["steps"].as_str()), (Some(2), Some(4), Some("3,4")));
+    assert_eq!((plan["from"].as_i64(), plan["to"].as_i64(), plan["steps"].as_str()), (Some(2), Some(5), Some("3,4,5")));
     let migrated = find(&events, "store.schema.migrated");
     assert_eq!(
         (migrated["from"].as_i64(), migrated["to"].as_i64(), migrated["step"].as_i64()),
         (Some(2), Some(3), Some(3))
     );
     assert!(migrated["duration_ms"].is_u64());
-    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "4,3");
+    assert_eq!(env.query(&db, "SELECT version || ',' || min_reader FROM public.hune_schema"), "5,3");
     assert_eq!(env.query(&db, ALL_ROWS), before, "the rows are byte-identical after the upgrade");
     // The API serves the old dashboard with its stored etag.
     let got = get(h.addr, "/api/dashboards/nodes").await;
@@ -578,11 +578,11 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     assert_eq!(count(&events, "store.schema.waiting") + count(&events, "store.sync_failed"), 0);
     assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.tls.ca_file");
     // A schema that left the window of the binary: K is above M.
-    env.admin(&empty, "UPDATE public.hune_schema SET version = 5, min_reader = 5");
+    env.admin(&empty, "UPDATE public.hune_schema SET version = 6, min_reader = 6");
     let (result, logger) = try_start(pg_config(&env, &empty, Role::App, false)).await;
     let e = result.err().expect("outside the window");
     assert!(e.error.starts_with("storage.postgres.database"), "{}", e.error);
-    assert!(e.error.contains("min_reader is 5") && e.error.contains("schema number 4"), "{}", e.error);
+    assert!(e.error.contains("min_reader is 6") && e.error.contains("schema number 5"), "{}", e.error);
     assert_eq!(find(&events_of(&logger), "store.schema.refused")["key"], "storage.postgres.database");
 }
 
@@ -602,11 +602,12 @@ async fn pg_serve_starts_with_the_owner_role_as_the_application_role() {
     assert_eq!(h.stop().await, 0);
 }
 
-/// Drops the sixteen tables of schema 4 (26.4 rule 1).
+/// Drops the seventeen tables of schema 5 (26.4 rule 1).
 const DROP_ALL_TABLES: &str = "DROP TABLE public.hune_alert_outbox, public.hune_alert_incident_channels, public.hune_alert_members, \
      public.hune_alert_transitions, public.hune_alert_incidents, public.hune_alert_series, public.hune_alert_values, \
      public.hune_alert_run_log, public.hune_alert_runs, public.hune_alert_silences, public.hune_alert_versions, \
-     public.hune_alerts, public.hune_versions, public.hune_dashboards, public.hune_folders, public.hune_schema";
+     public.hune_alerts, public.hune_alert_channel_targets, public.hune_versions, public.hune_dashboards, public.hune_folders, \
+     public.hune_schema";
 
 /// Starts `run` (the loop of `serve` with the exit code) on PostgreSQL. It gives the task, the logger, the addresses
 /// and the sender of the signals.
@@ -635,8 +636,8 @@ async fn wait_for_end(task: JoinHandle<u8>) -> u8 {
     tokio::time::timeout(Duration::from_secs(15), task).await.expect("the process ends").unwrap()
 }
 
-/// The schema of a running server moves to N = 5 and K = 3 (a newer binary made an expand-only step 5): the window
-/// holds, so the server keeps serving, and it writes no `store.schema.refused`. Then K moves to 5: the next poll
+/// The schema of a running server moves to N = 6 and K = 3 (a newer binary made an expand-only step 6): the window
+/// holds, so the server keeps serving, and it writes no `store.schema.refused`. Then K moves to 6: the next poll
 /// writes `store.schema.refused` and the exit code is 1 after the stop.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
@@ -644,10 +645,10 @@ async fn pg_a_running_server_follows_the_window_of_its_schema() {
     let env = PgEnv::from_env();
     let db = env.fresh_database("serve_window");
     let (task, logger, ops, _tx) = run_pg(pg_config(&env, &db, Role::App, false)).await;
-    // The expand-only step 5 of a newer binary: a new table, then N = 5 and K = 3.
+    // The expand-only step 6 of a newer binary: a new table, then N = 6 and K = 3.
     env.admin(
         &db,
-        "CREATE TABLE public.hune_x (id integer); UPDATE public.hune_schema SET version = 5, min_reader = 3",
+        "CREATE TABLE public.hune_x (id integer); UPDATE public.hune_schema SET version = 6, min_reader = 3",
     );
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(get(ops, "/readyz").await.status, 200, "the old server keeps serving inside the window");
@@ -657,7 +658,7 @@ async fn pg_a_running_server_follows_the_window_of_its_schema() {
     let state_ok = get(ops, "/readyz").await.json();
     assert_eq!(state_ok["store"]["state"], "up", "{state_ok}");
     // K moves above the number of the binary: the schema leaves the window.
-    env.admin(&db, "UPDATE public.hune_schema SET min_reader = 5");
+    env.admin(&db, "UPDATE public.hune_schema SET min_reader = 6");
     assert_eq!(wait_for_end(task).await, 1);
     let events = events_of(&logger);
     let refused = find(&events, "store.schema.refused");
@@ -666,7 +667,7 @@ async fn pg_a_running_server_follows_the_window_of_its_schema() {
         (Some("error"), Some("storage.postgres.database"))
     );
     let reason = refused["reason"].as_str().unwrap();
-    assert!(reason.contains("min_reader 5") && reason.contains("left the window"), "{reason}");
+    assert!(reason.contains("min_reader 6") && reason.contains("left the window"), "{reason}");
     assert_eq!(count(&events, "store.schema.refused"), 1, "one line");
     let names: Vec<&str> = events.iter().map(|e| e["event"].as_str().unwrap()).collect();
     let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
