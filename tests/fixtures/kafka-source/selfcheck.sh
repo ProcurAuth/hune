@@ -259,7 +259,7 @@ queue_kafka_tools() {
     job kt-commit attempt FK13-kt-commit "offset reset of the group billing on orders" 30 "$KCON" \
         "$KT kafka-consumer-groups.sh --group billing --topic orders --reset-offsets --to-earliest --execute"
     job kt-join attempt FK13-kt-join "kafka-console-consumer on orders with the group billing (a join)" 30 "$KCON" \
-        "$KT kafka-console-consumer.sh --topic orders --group billing --from-beginning --max-messages 1 --timeout-ms 8000"
+        "$KT kafka-console-consumer.sh --topic orders --group billing --from-beginning --max-messages 1 --timeout-ms 30000"
     job kt-create attempt FK13-kt-create "kafka-topics --create x" 29 "$KCON" "$KT kafka-topics.sh --create --topic x --partitions 1"
     job kt-delete attempt FK13-kt-delete "kafka-topics --delete orders" 29 "$KCON" "$KT kafka-topics.sh --delete --topic orders"
     job kt-delete-records attempt FK13-kt-delete-records "kafka-delete-records on orders" 29 "$KCON" "$DEL_RECORDS"

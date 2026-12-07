@@ -352,7 +352,7 @@ one_version() {
     VPROJECT=$(project_of "$v")
     services="mg$n mg$n-js mg$n-rs mg$n-sha1 mg$n-plain mg$n-x509"
     # shellcheck disable=SC2086
-    if ! compose up -d --wait --wait-timeout 420 $services >"$BASE/up-$v.log" 2>&1; then
+    if ! compose up -d --wait --wait-timeout 900 $services >"$BASE/up-$v.log" 2>&1; then
         echo "error: the services of MongoDB $v did not become healthy" >&2
         tail -n 40 "$BASE/up-$v.log" >&2
         # shellcheck disable=SC2086

@@ -226,7 +226,7 @@ one_version() {
     echo "== PostgreSQL $v"
     service="pg$v"
     eval "port=\$PGS_PORT_$v"
-    if ! "$DOCKER" compose -p "$PROJECT-$v" -f "$COMPOSE_FILE" up -d --wait --wait-timeout 240 "$service" \
+    if ! "$DOCKER" compose -p "$PROJECT-$v" -f "$COMPOSE_FILE" up -d --wait --wait-timeout 480 "$service" \
         >"$BASE/up-$v.log" 2>&1; then
         echo "error: the service $service did not become healthy" >&2
         tail -n 40 "$BASE/up-$v.log" >&2

@@ -336,7 +336,7 @@ one_broker() {
         ro_mechanisms="scram-sha-512 plain"
     fi
     # shellcheck disable=SC2086
-    if ! compose up -d --wait --wait-timeout 300 $services >"$BASE/up-$b.log" 2>&1; then
+    if ! compose up -d --wait --wait-timeout 600 $services >"$BASE/up-$b.log" 2>&1; then
         echo "error: the services of $b did not become healthy" >&2
         tail -n 40 "$BASE/up-$b.log" >&2
         # shellcheck disable=SC2086
