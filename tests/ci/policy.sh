@@ -14,6 +14,7 @@
 #   no file of the repository holds a word of the forbidden word list (check "No forbidden word",
 #          over every file outside target/, .git/ and private/). The list stays outside the
 #          repository: see words_checks below.
+#   "No forbidden word" skips the findings of vendor/libsqlite3-sys/sqlite3/, the locked copy of the SQLite source.
 #   "Addresses in tests" accepts the wildcard 0.0.0.0 (tools/check-addresses.sh).
 #   "No remote load" and "No inline script" skip web/js/vendor/ and web/css/vendor/ only for the lines that
 #          the copied files trigger (they hold data: URLs with http://www.w3.org/...).
@@ -108,8 +109,12 @@ words_checks() {
     wc_out=$(printf '%s\n' "$wc_words" | grep -rniwF -f - tests deploy 2>&1 | cut -d: -f1,2 || true)
     words_report "Synthetic fixtures" "$wc_out"
     # Extra: any text, in any case, in each file outside target/,.git/ and private/.
+    # The SQLite source under vendor/libsqlite3-sys/sqlite3/ is a copy of a third party. Its comments use ordinary words of the C language.
+    # The lock of tools/check-vendor-lock.sh --sqlite fixes each byte of the copy, so the
+    # check skips the findings of this one directory and no other.
     wc_out=$(printf '%s\n' "$wc_words" |
-        grep -rniIF -f - --exclude-dir=target --exclude-dir=.git --exclude-dir=private . 2>&1 | cut -d: -f1,2 || true)
+        grep -rniIF -f - --exclude-dir=target --exclude-dir=.git --exclude-dir=private . 2>&1 |
+        grep -v '^\./vendor/libsqlite3-sys/sqlite3/' | cut -d: -f1,2 || true)
     words_report "No forbidden word in the repository" "$wc_out"
 }
 
