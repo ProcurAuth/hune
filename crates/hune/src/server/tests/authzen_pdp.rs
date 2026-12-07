@@ -341,7 +341,7 @@ pub fn authzen(c: &mut Config, pdp_url: &str, cache_ttl: Duration) {
     let mut conf = c.clickhouse[0].clone();
     conf.id = "conf".to_owned();
     conf.label = "Conformance".to_owned();
-    c.clickhouse[0].max_concurrent_per_subject = Some(4);
-    conf.max_concurrent_per_subject = Some(4);
+    c.clickhouse[0].limits.max_concurrent_per_subject = Some(4);
+    conf.limits.max_concurrent_per_subject = Some(4);
     c.clickhouse.push(conf);
 }

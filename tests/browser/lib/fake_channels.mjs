@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The fake receivers of the channels of the alert cases (28.4 to 28.7, 32.16): one HTTP server for the types `portal` and `webhook` (the test
-// channels have `plain_http = true`), and one HTTPS server for `telegram` and `discord`, with the synthetic certificate of
+// channels have an `http` URL), and one HTTPS server for `telegram` and `discord`, with the synthetic certificate of
 // `crates/hune-source/tests/fixtures/tls/` (the names `clickhouse-test` and `127.0.0.1`; `alerting.ca_file` names its CA). Each server keeps the
 // requests that it gets. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`. A test tool: it is not shipped.
 import { createServer as createHttp } from "node:http";

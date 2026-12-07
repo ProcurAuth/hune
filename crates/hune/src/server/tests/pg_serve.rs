@@ -29,8 +29,7 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
     let (user, password) = env.credentials(role);
     let (owner_user, owner_password) = env.credentials(Role::Owner);
     PostgresConfig {
-        title: None,
-        primary: true,
+        seed_path: None,
         poll_interval: Duration::from_millis(200),
         history_keep: Some(100),
         connection: PostgresConnection {
@@ -64,7 +63,7 @@ fn pg_config(env: &PgEnv, database: &str, role: Role, tls: bool) -> PostgresConf
 fn config_for(pg: PostgresConfig) -> Config {
     let dir = tempfile::tempdir().unwrap();
     let mut config = test_config(dir.path());
-    config.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+    config.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
     config
 }
 
@@ -88,7 +87,7 @@ async fn start_pg(pg: PostgresConfig) -> Harness {
     Harness::start_with(
         test_timing(),
         |_| {},
-        |c| c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) },
+        |c| c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) },
     )
     .await
 }
@@ -105,8 +104,7 @@ fn count(events: &[Value], name: &str) -> usize {
 
 fn sample(sslmode: SslMode, tls: Option<TlsConfig>) -> PostgresConfig {
     PostgresConfig {
-        title: None,
-        primary: true,
+        seed_path: None,
         poll_interval: Duration::from_secs(4),
         history_keep: Some(42),
         connection: PostgresConnection {
@@ -170,13 +168,13 @@ fn pg_options_verify_full_carries_the_ca_bytes_and_the_name() {
 }
 
 #[test]
-fn pg_options_verify_full_needs_the_tls_block() {
+fn pg_options_verify_full_needs_the_ca_file() {
     let e = pg_options(&sample(SslMode::VerifyFull, None), false).unwrap_err();
-    assert!(e.starts_with("storage.postgres.tls:"), "{e}");
+    assert!(e.starts_with("storage.postgres.ca_file:"), "{e}");
 }
 
 #[test]
-fn pg_options_ignore_the_tls_block_with_sslmode_disable() {
+fn pg_options_ignore_the_ca_file_with_tls_mode_disable() {
     let tls = TlsConfig { ca_file: "/x".into(), ca_pem: b"x".to_vec(), server_name: "n".to_owned() };
     let o = pg_options(&sample(SslMode::Disable, Some(tls)), false).unwrap();
     assert_eq!(o.sslmode, PgSslMode::Disable);
@@ -576,7 +574,7 @@ async fn pg_serve_stops_at_once_on_a_permanent_error() {
     result.err().expect("the certificate check fails");
     let events = events_of(&logger);
     assert_eq!(count(&events, "store.schema.waiting") + count(&events, "store.sync_failed"), 0);
-    assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.tls.ca_file");
+    assert_eq!(find(&events, "store.schema.refused")["key"], "storage.postgres.ca_file");
     // A schema that left the window of the binary: K is above M.
     env.admin(&empty, "UPDATE public.hune_schema SET version = 6, min_reader = 6");
     let (result, logger) = try_start(pg_config(&env, &empty, Role::App, false)).await;
@@ -857,4 +855,156 @@ async fn pg_serve_a_restore_validates_its_version_one_time() {
     }
     assert_eq!(etag_of(&get(h.addr, "/api/dashboards/pgrestore").await), e1);
     assert_eq!(h.stop().await, 0);
+}
+
+// ---- The seed of `storage.postgres.seed_path` (5.45) ----
+
+/// A seed directory: the folders `ops` and `spare`, the dashboards `seed-one` (in `ops`) and `seed-root`, and the
+/// alert `seed-alert` (in `ops`).
+fn seed_directory() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("ops")).unwrap();
+    std::fs::create_dir_all(root.join("spare")).unwrap();
+    std::fs::write(root.join("ops/_folder.json"), hune_core::document::folder_file_bytes("Seed ops")).unwrap();
+    std::fs::write(root.join("spare/_folder.json"), hune_core::document::folder_file_bytes("Spare")).unwrap();
+    std::fs::write(root.join("ops/seed-one.json"), doc_text("seed-one", "Seed one")).unwrap();
+    std::fs::write(root.join("seed-root.json"), doc_text("seed-root", "Seed root")).unwrap();
+    std::fs::write(root.join("ops/seed-alert.alert.json"), super::alerting_pg::alert_json("seed-alert", true, "ops"))
+        .unwrap();
+    dir
+}
+
+/// A server on the database with the seed directory and the alert module on the state of the store.
+async fn start_seeded(env: &PgEnv, db: &str, seed: &std::path::Path) -> Harness {
+    let mut pg = pg_config(env, db, Role::App, false);
+    pg.seed_path = Some(seed.to_owned());
+    Harness::start_with(
+        test_timing(),
+        |_| {},
+        |c| {
+            c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
+            c.alerting = crate::config::AlertingConfig::Enabled(super::alerting_pg::keys(None));
+        },
+    )
+    .await
+}
+
+fn seed_done(h: &Harness) -> Value {
+    let events = events_of(&h.logger);
+    assert_eq!(count(&events, "store.seed.done"), 1, "{events:?}");
+    find(&events, "store.seed.done").clone()
+}
+
+/// The seed makes what the store never held, before the first load, with the author `seed`. A second start counts the
+/// documents as unchanged. A change and a delete of a person stay: the seed never touches them.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_with_a_seed_makes_the_documents_once_and_never_touches_a_change_or_a_delete() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("seed_once");
+    let seed = seed_directory();
+    let seed_path = std::fs::canonicalize(seed.path()).unwrap();
+    let mut h = start_seeded(&env, &db, &seed_path).await;
+    let done = seed_done(&h);
+    assert_eq!(
+        (
+            done["folders_created"].as_u64(),
+            done["created"].as_u64(),
+            done["unchanged"].as_u64(),
+            done["kept"].as_u64(),
+            done["deleted"].as_u64()
+        ),
+        (Some(1), Some(3), Some(0), Some(0), Some(0)),
+        "{done}"
+    );
+    // The line comes after the schema work and before the first load.
+    let names = h.events();
+    let at = |n: &str| names.iter().position(|x| x == n).unwrap();
+    assert!(at("store.schema.created") < at("store.seed.done") && at("store.seed.done") < at("store.loaded"));
+    let list = get(h.addr, "/api/dashboards").await.json();
+    let mut uids: Vec<&str> = list["items"].as_array().unwrap().iter().map(|i| i["uid"].as_str().unwrap()).collect();
+    uids.sort_unstable();
+    assert_eq!(uids, ["seed-one", "seed-root"]);
+    let history = get(h.addr, "/api/dashboards/seed-one/history").await.json();
+    assert_eq!(history["items"][0]["saved_by"], "seed", "{history}");
+    assert_eq!(history["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(get(h.addr, "/api/alerts/seed-alert").await.status, 200);
+    assert_eq!(env.query(&db, "SELECT count(*) FROM hune_alert_versions WHERE saved_by = 'seed'"), "1");
+    // A person saves another content of `seed-one` and deletes `seed-root`.
+    let one = get(h.addr, "/api/dashboards/seed-one").await;
+    let saved = put(&h, "seed-one", &etag_of(&one), &doc_text("seed-one", "Changed by a person"), &key()).await;
+    assert_eq!(saved.status, 200, "{}", saved.text());
+    let root_etag = etag_of(&get(h.addr, "/api/dashboards/seed-root").await);
+    let r = call(
+        h.addr,
+        "DELETE",
+        "/api/dashboards/seed-root",
+        &[("If-Match", &format!("\"{root_etag}\"")), ("Idempotency-Key", &key())],
+        b"",
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(h.stop().await, 0);
+    let mut again = start_seeded(&env, &db, &seed_path).await;
+    let done = seed_done(&again);
+    assert_eq!(
+        (
+            done["folders_created"].as_u64(),
+            done["created"].as_u64(),
+            done["unchanged"].as_u64(),
+            done["kept"].as_u64(),
+            done["deleted"].as_u64()
+        ),
+        (Some(0), Some(0), Some(1), Some(1), Some(1)),
+        "{done}"
+    );
+    assert_eq!(done["kept_ids"], json!(["dashboard:seed-one"]));
+    let one = get(again.addr, "/api/dashboards/seed-one").await.json();
+    assert_eq!(one["document"]["title"], "Changed by a person");
+    assert_eq!(get(again.addr, "/api/dashboards/seed-root").await.status, 404);
+    assert_eq!(again.stop().await, 0);
+}
+
+/// Two replicas start at once on one empty database with the same seed: each document has one version 1, whichever
+/// replica makes it, and no start fails.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_two_replicas_with_one_seed_make_one_version_one_of_each_document() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("seed_race");
+    let seed = seed_directory();
+    let seed_path = std::fs::canonicalize(seed.path()).unwrap();
+    let (mut a, mut b) = tokio::join!(start_seeded(&env, &db, &seed_path), start_seeded(&env, &db, &seed_path));
+    for h in [&a, &b] {
+        let done = seed_done(h);
+        let made = done["created"].as_u64().unwrap() + done["unchanged"].as_u64().unwrap();
+        assert_eq!(made, 3, "{done}");
+    }
+    let list = get(a.addr, "/api/dashboards").await.json();
+    assert_eq!(list["items"].as_array().map(Vec::len), Some(2));
+    for uid in ["seed-one", "seed-root"] {
+        let history = get(b.addr, &format!("/api/dashboards/{uid}/history")).await.json();
+        assert_eq!(history["items"].as_array().map(Vec::len), Some(1), "{uid}: {history}");
+    }
+    assert_eq!(a.stop().await, 0);
+    assert_eq!(b.stop().await, 0);
+}
+
+/// A seed with a file that is not valid stops the start before any connection: the database has no schema.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/pgwire.sh"]
+async fn pg_serve_stops_for_a_seed_that_is_not_valid_before_it_connects() {
+    let env = PgEnv::from_env();
+    let db = env.fresh_database("seed_bad");
+    let seed = seed_directory();
+    std::fs::write(seed.path().join("ops/broken.json"), b"{ not json").unwrap();
+    let mut pg = pg_config(&env, &db, Role::App, false);
+    pg.seed_path = Some(std::fs::canonicalize(seed.path()).unwrap());
+    let (result, logger) = try_start(pg).await;
+    let e = result.err().expect("the start stops");
+    assert_eq!(e.step, "store.seed");
+    assert!(e.error.starts_with("storage.postgres.seed_path: ") && e.error.contains("broken.json"), "{}", e.error);
+    assert!(schema_events(&logger).is_empty(), "no schema work: {:?}", schema_events(&logger));
+    assert_eq!(env.query(&db, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'hune_schema'"), "0");
 }

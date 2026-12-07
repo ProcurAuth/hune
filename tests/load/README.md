@@ -24,7 +24,7 @@ needs only Node 22. A k6 script `dashboard.js` can replace it later, with the sa
 2. The script writes a volume with the folder `load` and the dashboard `load45`. The dashboard has 45 panels.
    The panels are `table` and `timeseries` in turn. Each panel runs `SELECT number FROM numbers(100)`.
 3. The script writes the configuration from `hune print-reference --format hcl --profile local`. It sets the
-   addresses, the volume path, the ClickHouse URL and `max_concurrent`. It removes the `tls` block.
+   addresses, the volume path, the ClickHouse URL and `max_concurrent`. It removes the key `ca_file` of the source.
 4. The script starts the release binary with `hune serve`.
 5. The driver reads `GET /api/dashboards`. It stops when the dashboard is not `valid`.
 6. Baseline phase: each viewer sends the SQL straight to ClickHouse over HTTP, with the settings of 8.3.

@@ -90,6 +90,22 @@ impl Hooks {
         }
     }
 
+    /// Replaces the current alert of a uid with outside bytes, as `git pull` does.
+    pub async fn outside_write_alert(&self, folder: &FolderId, uid: &Uid, bytes: &[u8]) {
+        match self {
+            Hooks::Volume(h) => h.write_alert(folder, uid, bytes).expect("outside write of an alert"),
+            Hooks::Postgres(h) => h.outside_write_alert(folder, uid, bytes).await,
+        }
+    }
+
+    /// Fills a folder with the alerts of the list, outside the trait.
+    pub async fn fill_alerts(&self, folder: &FolderId, docs: impl Iterator<Item = (Uid, Vec<u8>)>) {
+        match self {
+            Hooks::Volume(h) => h.fill_alerts(folder, docs).expect("fill alerts"),
+            Hooks::Postgres(h) => h.fill_alerts(folder, docs).await,
+        }
+    }
+
     /// Opens a second store on the same data. It sees the changes of the first store after a poll.
     pub async fn second_store(&self) -> AnyStore {
         match self {

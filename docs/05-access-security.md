@@ -50,17 +50,17 @@ the same in both modes.
 | Subject in the history, the audit and the logs | `-` | The claim `sub` of the token. | 14.11 |
 | `GET /.well-known/procurauth/actions` | 404 | 200, no token, no question. | 11.18 |
 | `GET /.well-known/procurauth/resources` | 404 | 200 with a valid token. | 11.26 |
-| Display filter of lists and controls | Off. Each item shows. The edit controls follow the primary store (13.10). | On. | 11.25 |
+| Display filter of lists and controls | Off. Each item shows. The edit controls follow `storage.read_only` (13.10). | On. | 11.25 |
 | Ceilings `max_rows` and `max_duration` | Off. The limits of the source apply alone. | On. | 11.24 |
 | Check of `source.query` at a save and at a draft run | Off. | On. | 11.21 |
 | Checks of the alert routes, the display filter of the alert lists and the results of the sends (with the alert module) | Off. | On. | 27.17 |
 | Unknown dashboard uid or folder id | 404, no question. | 403 or 404 by the rule of 11.23. | 11.23 |
 | Concurrency limit for each subject | Off. The key `max_concurrent_per_subject` is forbidden. | On. The key is necessary. | 13.12 |
-| Edits (save, create, delete, move, restore, folder changes) | Permitted when a store is the primary store, and only in this store (11.35). | Permitted when a store is the primary store, only in this store, and the PDP answers `true`. | 11.21 |
+| Edits (save, create, delete, move, restore, folder changes) | Permitted when `storage.read_only` is `false` (11.35). | Permitted when `storage.read_only` is `false` and the PDP answers `true`. | 11.21 |
 | Answers 401 `unauthenticated` and 503 `pdp_unavailable` | Never. | Possible. | 11.30 |
 | Log events `access.*` | Never. | Yes. | 14.7 |
 | Metrics `hune_pdp_*` | Present, always 0. | Yes. | 14.8 |
-| Start warning `config.warning` | Always (the mode itself). | When `access.pdp.plain_http = true` or `server.listen` has a wildcard host. | 13.15 |
+| Start warning `config.warning` | Always (the mode itself). | When `access.pdp.url` has the scheme `http` or `server.listen` has a wildcard host. | 13.15 |
 | Write guard (CSRF) and security headers | On. | On. | 12.7, 12.8 |
 | Symbolic links in the volume | Refused. | Refused. | section 5 |
 | Conformance series U | Not run. | Run in CI. | 11.32 |
@@ -85,10 +85,9 @@ key.
 
 | Key | Role | Protocol |
 |---|---|---|
-| `url`, `url_env`, `url_file` | The base URL of the PDP. The PEP finds the metadata and the endpoints of the PDP from this URL by the rule of 11.12. | P 10.0 |
+| `url`, `url_env`, `url_file` | The base URL of the PDP. The scheme `http` is the explicit choice of a link with no TLS. The PEP finds the metadata and the endpoints of the PDP from this URL by the rule of 11.12. | P 10.0 |
 | `token_env`, `token_file` | The credential of Hune at the PDP, sent in `Authorization: Bearer`. A secret. | P 10.0 |
-| `ca_file` | The CA certificates that check the certificate of the PDP. Only with `plain_http = false`. | P 10.0 |
-| `plain_http` | `true` accepts an `http` URL. It must agree with the scheme of `url`. | P 10.0 |
+| `ca_file` | The CA certificates that check the certificate of the PDP. Only with an `https` URL. | P 10.0 |
 | `timeout` | The longest wait for the connection to the PDP, and the longest wait for one exchange. | P 10.6 |
 | `cache_ttl` | The longest life of a kept answer. `0s` keeps no answer. The cache never keeps the questions of a write route and the question of 11.23 (11.27). | P 10.1 |
 | `max_connections` | The most connections to the PDP, and the size of the pool of 11.13. | P 10.7 |
@@ -112,7 +111,6 @@ access {
     url             = "https://pdp.example:4182"
     token_file      = "/run/secrets/pdp/token"
     ca_file         = "/run/secrets/pdp/ca.pem"
-    plain_http      = false
     timeout         = "500ms"
     cache_ttl       = "30s"
     max_connections = 4
@@ -135,8 +133,7 @@ These items stop the start, before Hune serves. 13.14 gives the exact error text
 - No block `access`, no key `access.mode`, or a value other than `open` or `authzen` (lower case).
 - `mode = "open"` with a block `identity` or a block `pdp`.
 - `mode = "authzen"` without the block `identity` or the block `pdp`, or without one key of these blocks.
-- An `http` URL in `pdp.url` with `plain_http = false`, or an `https` URL with `plain_http = true`.
-- `pdp.ca_file` with `plain_http = true`, or no `pdp.ca_file` with `plain_http = false`.
+- `pdp.ca_file` with an `http` URL in `pdp.url`, or no `pdp.ca_file` with an `https` URL (C5).
 - A `pdp.url` with a user name, a password, a query or a fragment.
 - The PDP token in clear text. Give `token_env` or `token_file`.
 - Two forms of one key, for example `public_keys` and `public_keys_file`.
@@ -197,7 +194,7 @@ removes no rule.
 - Hune refuses a token when its clock is later than `exp` plus `clock_skew`. It refuses a token whose `iat` is later
   than its clock plus `clock_skew`. It refuses a token whose `exp` minus `iat` is more than `max_age`.
 - The subject rule of Hune: `sub` has 1 to 256 bytes of UTF-8 with no control character. It is not one of the
-  reserved texts of the history: `-`, `external` and `import-grafana` (section 5). Another `sub` is refused.
+  reserved texts of the history: `-`, `external`, `import-grafana` and `seed` (section 5). Another `sub` is refused.
 - Hune treats `sub` as opaque text. It sends `sub` to the PDP as the subject id with the type `user`. It sends no
   other claim (P 3.3, P 9.6).
 - Hune ignores each unknown claim. It writes `owner` in the access log only. It never uses `owner` in a decision
@@ -299,7 +296,7 @@ Hune builds the PEP one time at start with these values:
 | `PepConfig.display_max_questions` | 200 |
 | `PdpConfig.url` | `access.pdp.url` |
 | `PdpConfig.credential` | the PDP token |
-| `PdpConfig.allow_plain_http` | `access.pdp.plain_http` |
+| `PdpConfig.allow_plain_http` | `true` when `access.pdp.url` has the scheme `http` |
 | `PdpConfig.request_timeout` | `access.pdp.timeout` |
 | `PdpConfig.usage_wait_margin` | 1 s (no effect: Hune declares no budget) |
 | `PdpConfig.idle_close_after` | 5 s |
@@ -337,7 +334,7 @@ the trait `procurauth_pep::transport::PdpTransport`. These are its rules:
 - The answer can use `Content-Length` or chunked encoding. An answer of more than 262144 bytes is the failure
   `TooLarge`.
 - No redirect: a status 3xx is an answer with that status. No proxy. The transport reads no environment variable.
-- `supports_scheme("https")` is true. `supports_scheme("http")` is true only when `access.pdp.plain_http = true`.
+- `supports_scheme("https")` is true. `supports_scheme("http")` is true only when `access.pdp.url` has the scheme `http`.
 - The transport keeps idle connections, at most `access.pdp.max_connections`. It closes an idle connection after 5 s,
   or earlier when the PDP publishes `procurauth_idle_max_seconds`: after half of that time (P 10.7).
 - The deadline of one exchange is the `timeout` that the library gives. It starts at the first byte written.
@@ -471,7 +468,7 @@ Both backends give the same tree, because the tree comes from the catalog above 
 | `folder:<f>` | The directory `<path of the volume>/<f>/` | The row of the table of folders with the id `<f>` |
 | `dashboard:<u>` | The file `<path of the volume>/<f>/<u>.json`, whose member `uid` is `<u>` | The row of the table of dashboards with the uid `<u>` and the folder id `<f>` |
 | `source:<s>` | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"`, `mysql "<s>"` or `redis "<s>"` of the configuration | The block `clickhouse "<s>"`, `postgres "<s>"`, `mongodb "<s>"`, `kafka "<s>"`, `prometheus "<s>"`, `mysql "<s>"` or `redis "<s>"` of the configuration |
-| `alert:<u>` | The file `<path of the volume>/<f>/<u>.alert.json`, whose member `uid` is `<u>`. It is read-only (27.18). | The row of the table `hune_alerts` with the uid `<u>` and the folder id `<f>` (22.13) |
+| `alert:<u>` | The file `<path of the volume>/<f>/<u>.alert.json`, whose member `uid` is `<u>` (22.10) | The row of the table `hune_alerts` with the uid `<u>` and the folder id `<f>` (22.13) |
 | `channel:<c>` | The block `channel "<c>"` of the configuration | The block `channel "<c>"` of the configuration |
 
 A move changes the chain of a dashboard. The grants on the old folder no longer apply to it, and the grants
@@ -508,7 +505,7 @@ The document for `audience = "dashboards"`, `server.history` and `server.export`
       "description": "List and open dashboards, and run their saved queries and the queries of their variables.",
       "limits": ["max_rows", "max_duration"] },
     { "name": "dashboard.history", "resource_types": ["service", "folder", "dashboard"],
-      "description": "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version." },
+      "description": "List the versions of a dashboard, read one version and compare two versions. With dashboard.write, restore a version." },
     { "name": "dashboard.export", "resource_types": ["service", "folder", "dashboard"],
       "description": "Download the file of the current document of a dashboard." },
     { "name": "dashboard.view_query", "resource_types": ["service", "folder", "dashboard"],
@@ -537,9 +534,9 @@ The document for `audience = "dashboards"`, `server.history` and `server.export`
 These rules make the document:
 
 - `server` is `access.identity.audience`.
-- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when the PostgreSQL store is the primary store (27.2). `alert.channel.write` is the last alert action, for the types `service` and `channel` (27.5).
-- `dashboard.read` and `dashboard.view_query` are always in `actions`. `dashboard.write` and `source.query` are in `actions` only when a store is the
-  primary store (13.10). `dashboard.history` is in `actions` only when `server.history` is `true`. `dashboard.export` is in `actions`
+- The three types and the two limit declarations never change. With `alerting.enabled = true`, 27.5 adds two types, the alert actions of 27.2 after `source.query` and the `channel` resources, and changes the descriptions of `folder` and `source.query`. `alert.write` is in `actions` only when `storage.read_only` is `false` (27.2). A volume and a PostgreSQL store both write alerts. `alert.channel.write` is the last alert action, for the types `service` and `channel` (27.5).
+- `dashboard.read` and `dashboard.view_query` are always in `actions`. `dashboard.write` and `source.query` are in `actions` only when `storage.read_only` is
+  `false` (13.10). `dashboard.history` is in `actions` only when `server.history` is `true`. `dashboard.export` is in `actions`
   only when `server.export` is `true`. The order is `dashboard.read`, `dashboard.history`, `dashboard.export`,
   `dashboard.view_query`, `dashboard.write` and `source.query`. Hune sends no question for an action that it does not publish.
 - The two keys are the ceiling of the two actions, also in the mode `open`. The PDP can only restrict: when the key is
@@ -681,8 +678,8 @@ Rules for the table:
   and exactly one of `panel` and `variable` (6.22). With `panel`, the query of the draft panel runs. With `variable`,
   the options query of the draft variable runs. With `uid`, the other permission is on N(uid). With `folder`, it is on
   F(f), with f the member `folder`.
-- Inspect (panel query row): when `server.query_inspect` is `true`, Hune asks one more question in one operation. The question is `source.query` on S(s), with s the source of the query that the request runs (4.15a). A subject can see the SQL of a query of one source and not of another. The other permission is `dashboard.write` on N(uid). When the answer is `false`, or for a dashboard of a read-only store, Hune asks again with `dashboard.view_query` on N(uid) as the other permission. A `false` answer to both, or an error, removes `sql` and does not change the status (6.20).
-- The read of a dashboard (6.14) asks `dashboard.read`, and it asks the display answer for `dashboard.write` too. When this answer is `false`, or for a dashboard of a read-only store, it asks the display answer for `dashboard.view_query` on N(uid). The member `document` of the answer holds the SQL text only when one of the two answers is `true`. A subject with `dashboard.read` and neither right gets the document with no member `sql`. This rule does not depend on `server.query_inspect`. The export and the history have their own actions, and they give the SQL (case B608).
+- Inspect (panel query row): when `server.query_inspect` is `true`, Hune asks one more question in one operation. The question is `source.query` on S(s), with s the source of the query that the request runs (4.15a). A subject can see the SQL of a query of one source and not of another. The other permission is `dashboard.write` on N(uid). When the answer is `false`, or when `storage.read_only` is `true`, Hune asks again with `dashboard.view_query` on N(uid) as the other permission. A `false` answer to both, or an error, removes `sql` and does not change the status (6.20).
+- The read of a dashboard (6.14) asks `dashboard.read`, and it asks the display answer for `dashboard.write` too. When this answer is `false`, or when `storage.read_only` is `true`, it asks the display answer for `dashboard.view_query` on N(uid). The member `document` of the answer holds the SQL text only when one of the two answers is `true`. A subject with `dashboard.read` and neither right gets the document with no member `sql`. This rule does not depend on `server.query_inspect`. The export and the history have their own actions, and they give the SQL (case B608).
 - A panel with several queries needs no new question. Each request of 6.20 runs one query and asks `dashboard.read` on N(uid), as before. The questions of the requests of one panel are equal. The cache and the one-flight rule of 11.27 make one call of the library for them. With `cache_ttl = "0s"` each request asks its own question, so the PDP gets one question for each request that the page sends (9.8d). The PDP does not see the ref or the source of the query.
 - The server refuses a hidden query after the question `dashboard.read` and before any byte to a source. It gives `400 bad_request` (6.20). A subject without `dashboard.read` gets `403`, so it learns nothing about the queries.
 - A query with a lookup (4.25b, 7.99) needs no new action. The sources that a document names include the member `source` of each `lookup`, also in a hidden query. Thus a create, a save and a restore ask `source.query` on the source of each lookup.
@@ -836,8 +833,8 @@ The list of dashboards (`GET /api/dashboards`) uses this procedure:
 1. Hune asks `dashboard.read` on F(F) for each folder F of the catalog, in one call of `Pep::display`.
 2. A folder with `false` is hidden, with each of its dashboards.
 3. For each visible folder, Hune asks `dashboard.read`, `dashboard.write`, `dashboard.history` and `dashboard.export` on
-   F(F), each with one call of `Pep::check`. It skips `dashboard.write` and `dashboard.history` for a folder of a read-only
-   store, and each action whose key is `false` (`server.history`, `server.export`). These calls run at the same time, within the pool of 11.13.
+   F(F), each with one call of `Pep::check`. It skips `dashboard.write` and `dashboard.history` when `storage.read_only` is `true`,
+   and each action whose key is `false` (`server.history`, `server.export`). These calls run at the same time, within the pool of 11.13.
 4. A folder with `true` for `dashboard.read` shows with each of its dashboards. A grant on the folder covers each
    dashboard below it (P 4.3), so Hune asks no more question.
 5. For the dashboards of the other visible folders, Hune asks `dashboard.read` on N(u) of each dashboard u, in one call
@@ -855,7 +852,7 @@ The other answers of the display filter:
 | Answer | Member | Question |
 |---|---|---|
 | `GET /api/dashboards/{uid}` | `access.write` | `dashboard.write` on N(uid), one call of `Pep::check` after the `true` answer for the use |
-| `GET /api/dashboards/{uid}` | `access.history` | `dashboard.history` on N(uid), one call of `Pep::check`; no question for a dashboard of a read-only store or with `server.history` equal to `false` |
+| `GET /api/dashboards/{uid}` | `access.history` | `dashboard.history` on N(uid), one call of `Pep::check`; no question with `storage.read_only = true` or with `server.history` equal to `false` |
 | `GET /api/dashboards/{uid}` | `access.export` | `dashboard.export` on N(uid), one call of `Pep::check`; no question with `server.export` equal to `false` |
 | `GET /api/sources` | the list itself | `source.query` on S(s) for each source s, in one call of `Pep::display`; a source has no node below it; a source with `true` is in the list |
 
@@ -865,14 +862,13 @@ of a dashboard without `access.export`. It hides "New dashboard" in a folder wit
 The source picker and "Run draft" of the editor show only the sources of `GET /api/sources`. The move dialog offers
 only the folders with `access.write`.
 
-A folder or a dashboard of a read-only store has the flag `access.write` equal to `false`. Hune asks no question for
+With `storage.read_only = true`, each folder and each dashboard has the flag `access.write` equal to `false`. Hune asks no question for
 `dashboard.write` (11.35). The flag `access.history` is `false` too, with no question for `dashboard.history`, because
-only the primary store has history (5.18). With `server.history` or `server.export` equal to `false`, the flag is `false`
+a read-only store keeps no history (5.18). With `server.history` or `server.export` equal to `false`, the flag is `false`
 and Hune asks no question.
 
-In the mode `open`, each item shows. The flag `access.create` is `true`. The flag `access.write` is `true` for an item of the
-primary store, and `false` for an item of a read-only store. The flag `access.history` is the value of `server.history` for an
-item of the primary store, and `false` for an item of a read-only store. The flag `access.export` is the value of
+In the mode `open`, each item shows. The flag `access.create` is `true`. The flag `access.write` is `true`, and `false` with `storage.read_only = true`. The flag `access.history` is the value of `server.history`,
+and `false` with `storage.read_only = true`. The flag `access.export` is the value of
 `server.export`. `GET /api/sources` gives each source.
 
 A PDP failure during a list gives `503 pdp_unavailable`. A list never shows a result that a failure made empty (fail
@@ -1035,7 +1031,7 @@ These routes need the token but ask no question:
 |---|---|
 | The pages `/`, `/d/{uid}[/{slug}]` and `/alerts` | The shell is the same for each uid. It holds no data of a dashboard or of an alert. |
 | The files under `/static/{build-hash}/` | They hold the code of the page, not data. |
-| `GET /api/session` | It gives the subject of the token, the mode, `editing` (`false` with `storage.read_only = true`, else `true`), the stores and the object `alerting` of 30.18. |
+| `GET /api/session` | It gives the subject of the token, the mode, `editing` (`false` with `storage.read_only = true`, else `true`), `read_only`, `backend` and the object `alerting` of 30.18. |
 
 The routes of `server.ops_listen` (`/livez`, `/readyz`, `/metrics`) need no token. They are on a second listener that
 the edge does not reach (14.2). Thus no route through the edge is exempt from the token, except the action document,
@@ -1047,7 +1043,7 @@ The deviations from ProcurAuth:
 |---|---|
 | The pages, the static files and `GET /api/session` need the token but ask no question (P 10.1, P 15 item 6). | They hold no data of a dashboard or of a source. |
 | `server.ops_listen` serves three routes without a token (P 10.0, step 2). | They are for the container platform and the monitoring. They give no data of a dashboard. The edge must not route to this listener (12.6). |
-| `plain_http = true` accepts an `http` URL for the PDP (P 10.0, step 4). | A trusted network can be enough. Hune writes a warning at start. |
+| An `http` URL in `access.pdp.url` is accepted for the PDP (P 10.0, step 4). | A trusted network can be enough. The scheme is the explicit choice, and Hune writes a warning at start for a host that is not a loopback address. |
 | A `false` answer with `budget_exceeded` gives 403, not 429 (P 10.3). | Hune declares no budget, so a correct PDP never gives this answer. The error table of section 6 has no code with the status 429. |
 | The options route searches a substring of the id or of the label. | P 5.6 lets the service choose its search rules. |
 
@@ -1064,8 +1060,8 @@ layer uses these codes:
 | 403 | `ceiling_exceeded` | A query above an effective limit that a ceiling gave (11.24), also a query of a dry run of an alert (27.12). The body also has `action`, `ceiling` and `limit`. | `false` |
 | 403 | `history_disabled` | A history route or the restore of a dashboard or of an alert, with `server.history` equal to `false`. No question. | `false` |
 | 403 | `export_disabled` | A read of a dashboard with `download=true`, with `server.export` equal to `false`. No question. | `false` |
-| 404 | `history_unavailable` | A history route for a dashboard of a read-only store, after `dashboard.read` (6.17), or for an alert of a read-only store, after `alert.read` (27.18). | `false` |
-| 403 | `read_only_store` | A write whose target is in a read-only store, after a `true` answer for `dashboard.read` (11.35), or for `alert.read` for an alert (27.18). | `false` |
+| 404 | `history_unavailable` | A history route for a dashboard or an alert of a read-only store, after `dashboard.read` (6.17) or `alert.read` (27.18). | `false` |
+| 403 | `read_only_store` | A write when `storage.read_only` is `true`, after a `true` answer for `dashboard.read` (11.35), or for `alert.read` for an alert (27.18). | `false` |
 | 404 | `not_found` | An unknown item after the rule of 11.23, or a ProcurAuth route in the mode `open`. | `false` |
 | 400 | `invalid_options_request` | A query string of the options route that is not valid. | `false` |
 | 409 | `already_exists` | A create of a uid that exists and that the subject can read (11.23). | `false` |
@@ -1137,8 +1133,8 @@ values:
 
 - `access.mode = "authzen"`, `identity.audience = "hune-conf"`, and the test JWK Set of ProcurAuth in
   `public_keys_file`.
-- `pdp.url = "http://127.0.0.1:8181"`, `plain_http = true`, a `token_file`, `timeout = "2s"` and `cache_ttl = "0s"`.
-- A primary volume on the fixture.
+- `pdp.url = "http://127.0.0.1:8181"`, a `token_file`, `timeout = "2s"` and `cache_ttl = "0s"`.
+- A volume on the fixture, with `read_only = false`.
 - One block `clickhouse "conf"` with the URL `http://127.0.0.1:8123`, `auth = "password"`, `user = "hune"`,
   `database = "analytics"` and `password_file = "/conformance/clickhouse_password"`. The file holds the test password of the init file.
 
@@ -1259,17 +1255,16 @@ A `mysql` block is a node `source:<id>` of the tree of 11.15, as the blocks of t
 
 ### 11.35 A write into a read-only store
 
-A configuration can have a primary store. Each other store is read-only (5.42). Hune never writes into a read-only store, whatever the PDP says.
+With `storage.read_only = true`, the one store is read-only (5.42). Hune never writes into it, whatever the PDP says.
 
 1. The rule applies to a create, a save, a delete, a restore, a move and a change of a folder. It applies to a draft of a dashboard or of a folder (the preview and `validate_only`).
-2. A move needs the primary store for the dashboard and for the target folder.
-3. Hune finds the store of the target in the catalog, with no read of the store.
-4. In the mode `open`, Hune answers `403 read_only_store` at once.
-5. In the mode `authzen`, Hune asks one question first: `dashboard.read` on `N(uid)`, or on `F(folder)` for a folder. The question uses no kept answer (11.27).
-6. When the PDP answers `false`, the answer is the `403 forbidden` of any other write of the route, with the member `action` equal to `dashboard.write` (11.30). The body does not show that the target is in a read-only store. The same holds for a uid or a folder that does not exist (11.23).
-7. When the PDP answers `true`, the answer is `403 read_only_store`. Hune never asks `dashboard.write` for the target. A grant of `dashboard.write` on the service, on a folder or on a dashboard of a read-only store changes nothing.
-8. The flag `access.write` of a folder and of a dashboard of a read-only store is `false`, with no question (11.25). The right to see the SQL is `dashboard.write` or `dashboard.view_query`. A dashboard of a read-only store has no question for `dashboard.write`, so only `dashboard.view_query` decides.
-9. The action document is the same as for any configuration with a primary store (11.18). It names the actions by type of resource, not by store. For a resource of a read-only store, the actions that matter are `dashboard.read` and `source.query` of the query routes. Hune never uses `dashboard.write` for such a resource.
+2. A write of the state of an alert is not a write of the store (26.1b). A silence and a channel target still work.
+3. In the mode `open`, Hune answers `403 read_only_store` at once.
+4. In the mode `authzen`, Hune asks one question first: `dashboard.read` on `N(uid)`, or on `F(folder)` for a folder. The question uses no kept answer (11.27).
+5. When the PDP answers `false`, the answer is the `403 forbidden` of any other write of the route, with the member `action` equal to `dashboard.write` (11.30). The body does not show that the store is read-only. The same holds for a uid or a folder that does not exist (11.23).
+6. When the PDP answers `true`, the answer is `403 read_only_store`. Hune never asks `dashboard.write` for the target. A grant of `dashboard.write` on the service, on a folder or on a dashboard changes nothing.
+7. The flag `access.write` of a folder and of a dashboard is `false`, with no question (11.25). The right to see the SQL is `dashboard.write` or `dashboard.view_query`. Hune asks no question for `dashboard.write`, so only `dashboard.view_query` decides.
+8. The action document does not publish `dashboard.write` and `source.query` (11.18). For a read-only store, the actions that matter are `dashboard.read` and `dashboard.view_query`. Hune never uses `dashboard.write`.
 
 The case K321 holds for a target of a read-only store. A subject with no right on it gets the same answer for a target that exists and for one that does not. 27.18 applies this rule to the alerts, with `alert.read` in place of `dashboard.read`.
 
@@ -1301,8 +1296,8 @@ The names of the tests in this section are the layers of section 16:
 | The Prometheus source credentials | `password`, `token` and `header_value` of each `prometheus` block, from `_env` or `_file` | Prometheus has no roles: the credential gives each route of the port of the server (8d.12). |
 | The MySQL source credentials | `password_env` or `password_file` of each `mysql` block | They give each read that the account permits, on the tables of its grants. |
 | The Redis source credentials | `password_env` or `password_file` of each `redis` block | They give each read that the ACL user permits, on the keys of the account. |
-| The dashboards and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
-| The alert documents and the state of the alert module | PostgreSQL (schema steps 4 and 5): the PostgreSQL store, or the state database of `alerting.postgres` (26.1a). Alert files of a volume, read only. | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
+| The dashboards, the alert documents and their history | The volume or PostgreSQL | The SQL and the layout. A bad change shows wrong data or runs heavy SQL. |
+| The alert documents and the state of the alert module | The alert documents are files of the volume or rows of the PostgreSQL store. The state is the SQLite file of a volume (26.1b), the PostgreSQL store, or the state database of `alerting.postgres` (26.1a). | An alert runs queries as the service and sends messages. Its state holds copies of source data (31.2). |
 | The PostgreSQL credentials | `storage.postgres.password_env` or `password_file` | They give write access to each dashboard. |
 | The PostgreSQL owner credentials | `storage.postgres.owner.password_env` or `password_file` | They give the right to change the schema and to read and write every table. |
 | The PDP credential | `access.pdp.token_env` or `token_file` | A program with it can ask the PDP as Hune. |
@@ -1347,9 +1342,10 @@ The names of the tests in this section are the layers of section 16:
 | Hune to a MySQL source | SQL text in one `COM_STMT_PREPARE`, the constant statements of 8e.6, credentials. The server returns binary rows. | The server applies the grants of the account and its own limits. | TLS (12.14), a read-only account (8e.14), a pinned read-only session and a read-only transaction (8e.5, 8e.6), a closed grammar (7.61, 7.65), a closed list of commands (8e.17), limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to a Redis source | The commands of the closed list of 8f.5, credentials. The server returns replies of RESP2. | The server applies the ACL of the user and its own limits. | TLS (12.14), a read-only account (8f.14), a closed list of commands (8f.5), one host (8f.4), a closed grammar (7.81 to 7.86), the caps of 8f.7, limits and ceilings (11.24). The page renders each value as text (12.8). |
 | Hune to PostgreSQL | Documents and history. The owner role also sends the DDL of the schema work at start. | PostgreSQL keeps the bytes. | TLS (12.14), a pool role with DML only (12.13), the schema work on one owner session (5.28), closed parse of each document at load (section 4). |
-| Hune to the volume | Documents and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one writer (section 5). |
+| Hune to the volume | Documents, alerts and history. | Nothing: people and git also write the files. | Closed parse, id rule, size limits, no symbolic link, one Hune instance for each volume with a file lock (section 5). |
+| Hune to the SQLite state file | The state of the alerts of a volume: rows, incidents, silences, channel targets. | The file keeps the bytes. Only Hune opens it. | File mode 0600, the lock of the file, closed schema and fixed bounds (26.1b). A second process on the file stops at start. |
 | Hune to the PDP | Questions and the credential. The PDP returns the decisions. | The decisions of the PDP. | TLS (11.12), check of each answer, fail closed (11.28). |
-| Hune to an alert channel | A fixed message with series keys and values (28.3). | The configuration of the channel. | TLS with `alerting.ca_file` (12.14), or plain HTTP on a private network with `plain_http = true` (T193). The escape of 28.3, no redirect (28.2). |
+| Hune to an alert channel | A fixed message with series keys and values (28.3). | The configuration of the channel. | TLS with `alerting.ca_file` (12.14), or plain HTTP on a private network with an `http` URL (T193). The escape of 28.3, no redirect (28.2). |
 | Hune to the OTLP collector | Spans with no SQL and no row data. | Nothing. | Best effort, bounded queue (14.9). |
 | Monitoring to `server.ops_listen` | Probes and metrics. | Nothing. No token. | A private network only (12.6). No data of a dashboard in it (12.15). |
 
@@ -1453,7 +1449,7 @@ The names of the tests in this section are the layers of section 16:
 | T101 | Data | A viewer sends a value for a query parameter of ClickHouse (`{name:Type}`) to change the statement. An author writes a loose form, a type such as `Identifier`, or author text that makes a new form. | The value goes in the URL as `param_<name>` and never in the SQL text (property PQ). Only the strict form, with a closed list of 8 types and a shape for each kind of variable, at save and at run. A second scan of the final text refuses a form that the stored text has not. Each value passes the grammar of its type before any byte to the source. The caps are 32 names, 1,000 items and 4,096 bytes. A status 414 or 431 of a proxy changes no state of the source (7.6a, 8.5). | Unit: each loose form, the grammar of each type, PQ with seeded random values, a forged `{x:Identifier}`. ClickHouse suite: C40, the round trip of a hostile set for each type. API suite: A140 and A141. |
 | T103 | Data | A viewer sends ad hoc filters (`$__adhocFilters`, 7.10a) to change the statement, to read a column that the author did not list, or to find hidden values by bisection. A git document or a change of the configuration names a column that the operator removed. | The key is only compared, byte for byte, with the keys of the variable and with `clickhouse "<id>".adhoc_columns`; the identifier text comes from the configured string, in backquotes. The operators are `=` and `!=` only, so no bisection with `<` or `>`. Each value is a string literal with the escapes of 7.8, and the property P checks it. The caps are 16 filters and 1,024 bytes for each value. The macro MUST be one term of the top-level `AND` of the `WHERE` or `PREWHERE` clause of the outer statement, so a filter never adds a row that the rest of the clause refuses. A `LIMIT` or an aggregate can still show other rows (7.10a, rule 4). A fault gives `422` before any source query, and a filter is never ignored. The log holds the count and the keys, never a value (4.10c, 7.7a, 7.10a, 13.12). The `sql_sha256` of `query.run` is a fingerprint of the values: treat the log as `system.query_log` (12.15). | Unit: seeded hostile values through the macro (P holds, each literal decodes to its value), a test that no byte of the request key reaches the SQL, the place rule, the save checks. API: an unknown key, an unknown operator and 17 filters give 422 and no source query; a change of the list fails closed. ClickHouse suite: the comparison of a string literal with each column type. Browser: B218, B219. |
 | T104 | Data, availability | A log line of the logs panel (4.33f, 9.19h) holds markup, a script, a URL, a bidirectional control or a very long text. The text comes from the data source, so any person who writes logs can put such a text on the page of a viewer. A frame of many lines or of very long lines can also block the page. | The page writes each time, level, body, field name and field value with `textContent` only: no markup, no attribute and no link come from the text. Each text has `unicode-bidi: isolate`, so a control character changes the order inside its own element only. The level is a closed value of 7.16e, and its colour comes from a class of a closed list. The page draws 10,000 lines at most, 10,000 characters of a body or a value, and 2,000,000 characters of all the bodies (9.19h, section 4). The level scan is one linear pass. The caps of 8.3 bound the frame before it comes to the page. | Front: FE-81 and the hostile lines of `logs_panel.test.mjs` (no markup, no event attribute, the caps, the time of 10,000 lines). Browser: B221. |
-| T105 | Data, privacy | A dashboard sends data of the page to a host outside Hune through the map: a tile URL in the document, a value in the URL of a tile, a view that follows the data, or a policy that permits more than the tile host. The tile host learns the address of each viewer and the area of the map. | The feature is off by default. The tile source comes only from the closed block `geomap` (13.12c): value form only, no environment variable, the strict grammar of 13.13. The document holds no tile URL (4.33g). The policy gets one source from the parsed parts only, in `img-src`, and `connect-src` does not change (12.8). The URL of a tile holds three whole numbers only. With tiles, the view `fit` does not apply. A tile is an image with `crossOrigin` "anonymous" (no cookie) and `referrerPolicy` "no-referrer". W9 and the privacy note of 12.8b tell the operator. | Unit: each refusal of the grammar (the shared list FE-85), the header from the parts, the header of 12.8 byte for byte with no block, the session member. Front unit FE-85. Browser cases B226 and B227 (no Referer, no cookie, z/x/y only, no request off the page origin with no block). |
+| T105 | Data, privacy | A dashboard sends data of the page to a host outside Hune through the map: a tile URL in the document, a value in the URL of a tile, a view that follows the data, or a policy that permits more than the tile host. The tile host learns the address of each viewer and the area of the map. | The feature is off by default. The tile source comes only from the closed block `geomap` (13.12c): value form only, no environment variable, the strict grammar of 13.13. The document holds no tile URL (4.33g). The policy gets one source from the parsed parts only, in `img-src`, and `connect-src` does not change (12.8). The URL of a tile holds three whole numbers only. With tiles, the view `fit` does not apply. A tile is an image with `crossOrigin` "anonymous" (no cookie) and `referrerPolicy` "no-referrer". W10 and the privacy note of 12.8b tell the operator. | Unit: each refusal of the grammar (the shared list FE-85), the header from the parts, the header of 12.8 byte for byte with no block, the session member. Front unit FE-85. Browser cases B226 and B227 (no Referer, no cookie, z/x/y only, no request off the page origin with no block). |
 | T106 | Availability, integrity | A hostile or broken tile host sends large images, images of another size, slow answers or redirects, or a map makes many requests to the host, which then refuses the instance. | The page asks only for the tiles of a map in the viewport, 200 ms after the last pan or zoom, with 6 requests in flight on a page, 256 tiles for one view, no prefetch and a cache of 256 tiles. It does not ask again for a failed tile in the same view, also after a refresh or a new result: the view and its failed tiles stay through a new draw of the map. It drops a tile that is not 256 x 256. The cache keeps decoded bitmaps, 64 MiB at most: the image and its downloaded bytes go after the decode. A host with no CORS header gives no tile. The policy permits only the path of the template, so a redirect to another host gives no tile. An image runs no script (9.19i). Residual risk: the page cannot cap the downloaded bytes of a tile, because it loads the tile as an image and `connect-src` stays `'self'`. A hostile tile host can use the bandwidth of each viewer (12.8b). | Front unit FE-85 (the queue, the cache of bitmaps and their close, the caps, the size check, and the real panel frame through the refreshes). Browser case B227 (6 in flight, the delay after a pan, CORS fail closed, a tile of 512 px, one request for each failed tile through refreshes of 10 s, and the memory of 24 tiles of 16 MiB). |
 | T107 | Data, availability | The schema work at start changes or damages a database that is not a Hune database, or a schema that a newer binary owns. | The owner role MUST own the database. A database counts as empty only with no user object. A foreign object, a partial schema, a table that does not match its fingerprint and a window that does not hold stop the start. The work never repairs. One advisory lock serialises the instances, and one transaction holds the whole work (5.28). | Store suite: SP-25 to SP-28, SP-43 and SP-68 to SP-74. |
 | T108 | Credentials, data | A role of Hune has a power that lets it leave its own limits: `SUPERUSER`, `BYPASSRLS`, `REPLICATION`, `CREATEROLE` or `CREATEDB`, a predefined role, an entry of `pg_parameter_acl` (`SET` or `ALTER SYSTEM` on a parameter), or `EXECUTE` on a function of `pg_catalog` that is not open to `PUBLIC`. The role has it directly or through a group role. A parameter right can also come through `PUBLIC`. A role that is a member of the application role gets the rights of that role. | The schema work refuses the owner role and the application role in these cases. It also refuses each member of the application role. The open of `serve` checks the powers of the application role again, the parameter rights and the function rights included. The message names the role, the right and the key (5.25, items 1 and 2). A superuser role passes these checks by design, because it has every power. The operator accepts this risk: a flaw in a query of Hune then gives each right on the server. With one role for both, the same flaw also lets a person change the schema, as the owner role can. | Store suite: SP-17, SP-38, SP-59 to SP-61, SP-82, SP-83, SP-87 and SP-88. |
@@ -1465,7 +1461,7 @@ The names of the tests in this section are the layers of section 16:
 | T114 | Other topics | A query, or a value of a variable, reads a topic, a group or a partition that the operator did not list. | The lists `topics` and `groups`, checked at save and at run (7.44); no placeholder in a name place (7.45); OffsetFetch with the listed topics only (8c.5). | Kafka suite: KF03, KF08. |
 | T115 | Data | A value of a variable becomes a member name, a header name, a pointer, a topic or a time of the range. | Each value is a typed operand of a filter, and the property PK holds (7.45, 7.46). | The property R11 (16.4); Kafka suite: KF03. |
 | T116 | Other servers | An answer of a broker steers Hune to a host that the operator did not list. | The closed list `brokers`: Hune compares each address of a Metadata or a FindCoordinator answer with it, and the probe check K1 gives `misconfigured` (8c.4, 8c.13). | Kafka suite: KF18. |
-| T117 | Credentials | The account has more rights than a read: `Write`, `Create`, `Delete` or `Alter` on a topic, a right on the cluster, or `Read` on a group. | The probe reads the authorized operations of KIP-430 and refuses the account (K2 to K4 of 8c.13). PLAIN needs TLS (C44). | Kafka suite: KF01, KF09, KF13. |
+| T117 | Credentials | The account has more rights than a read: `Write`, `Create`, `Delete` or `Alter` on a topic, a right on the cluster, or `Read` on a group. | The probe reads the authorized operations of KIP-430 and refuses the account (K2 to K4 of 8c.13). PLAIN needs TLS (C21). | Kafka suite: KF01, KF09, KF13. |
 | T118 | Kafka capacity | A wide range, a large batch, a compressed batch that grows a lot, or many partitions load the broker or Hune. | The scan bound before the first fetch, the caps of 8c.7, `max_wait_ms` of 0, the deadline, and a close of the connections at a cancel. A fetch with no session leaves no state on the broker (8c.8). | Kafka suite: KF05, KF06, KF14. |
 | T119 | Availability | A broker, or a person in the middle, sends a wrong size, a wrong CRC, a hostile batch or a decompression bomb. | The size of each answer is checked before its body, the CRC-32C of each batch, `max_batch_bytes` bounds the decompression, and the codec crates stay in one module (8c.4, 8c.6, 8c.7, 16.18). | Fuzz target `kafka_wire_decode`; Kafka suite: KF06, KF14. |
 | T120 | Data | Authored query text, or a value of a variable, writes samples, deletes series, takes a snapshot, or stops or reloads a Prometheus server. | Three layers: the closed list of six read requests (8d.5), PromQL with no statement that writes, and the probe that refuses a server with a write route or an admin route on (8d.11, P2). The network of the operator closes the rest (8d.12). | Prometheus suite: PQ01, PQ12, PQ13. Policy check of 16.18. |
@@ -1478,7 +1474,7 @@ The names of the tests in this section are the layers of section 16:
 | T127 | Other keys | A query, or a value of a variable, reads a key that the operator did not list, or the value of a redacted key. | The lists `keys` and `redact`, checked at save and at run (7.83); no placeholder in a name place (7.87); no command that reads a redacted value. | Redis suite: RD04, RD08. |
 | T128 | Data | A value of a variable becomes a name, a pattern, a section or a number, or it breaks the framing of RESP with a line end, a length or a second command. | A value is a key, or a part of a key, and nothing else. The property PR holds (7.87), and the client sends each key as one bulk string with its exact length (8f.5). | The property R13 (16.4); Redis suite: RD03. |
 | T129 | Other servers | A reply of the server (`MOVED`, `ASK`) steers Hune to a host that the operator did not list, or to a node of a cluster. | One host and one port: Hune opens no connection to another address. `MOVED` and `ASK` stop the query and give `misconfigured`, and the check R0 refuses a server that is not standalone (8f.4, 8f.9, 8f.13). | Redis suite: RD12. |
-| T130 | Credentials | The account has more rights than a read: a write command, a category, `~*`, `nopass`, a script command, or the grant `acl|getuser`, which shows the password hashes of the other users. | With `account_check = "acl"`, the probe reads ACL GETUSER and refuses the account (R1 of 8f.13). The key has no default, and `none` gives the warning W18. The grant `acl|getuser` is a known limit (8f.14, 8f.16). | Redis suite: RD01, RD13. |
+| T130 | Credentials | The account has more rights than a read: a write command, a category, `~*`, `nopass`, a script command, or the grant `acl|getuser`, which shows the password hashes of the other users. | With `account_check = "acl"`, the probe reads ACL GETUSER and refuses the account (R1 of 8f.13). The key has no default, and `none` gives the warning W15. The grant `acl|getuser` is a known limit (8f.14, 8f.16). | Redis suite: RD01, RD13. |
 | T131 | Redis capacity | One command blocks all clients of the server: a walk of a large key space, a large range, a large value or many connections. | The step cap, the byte cap and the count cap of 8f.7, `scan_count` of 1,000 at most, the deadline, a close of the connection at a cancel, and `max_concurrent + 1` connections (8f.8, 8f.10). | Redis suite: RD05, RD06, RD14. |
 | T132 | Availability | A server, or a person in the middle, sends a hostile reply: a huge length or count, a deep array, a cursor that is not a number, or a type of RESP3. | The caps of the decoder (8f.7): Hune checks the length of a bulk string before its bytes, a count reserves no memory, and an array has 4 levels at most. Each fault gives `502 source_bad_response`. | Fuzz target `redis_resp_decode`; Redis suite: RD12. |
 | T133 | Data, privacy | The slow log gives the arguments of the commands of other clients, or a log of Hune holds a key, a value, a field or a password hash. | The query `slowlog` drops each argument after the command name (7.84). The probe reads only `flags`, `commands`, `keys` and `selectors` of ACL GETUSER. No key, value, field, server message or hash goes to a log (12.15). | Redis suite: RD01, RD15. |
@@ -1486,8 +1482,14 @@ The names of the tests in this section are the layers of section 16:
 | T135 | Data, integrity | A key of A gets the values of B for another key, for example a wrong e-mail address on a row. The causes are a double of 2^53 or more, a `Float32` value, a domain over `real`, two cases of one text and two rows of B with one match value. | The key rule is in Rust only, and the page never compares two keys (7.94). Two values join only when their canonical texts are equal, byte for byte, with no trim and no case fold. A fraction, a value of 2^53 or more, a `Float32` value, `nan` and `inf` give `bad_key`. A text with `.` or an exponent is a key only in a column of `Float64`, `float8` or `double`. Two rows of B with one match value give `duplicate_match`, and a match value that is not a key of A gives `unknown_match` (7.94, 7.97). | Unit: LJ04, LJ06 and LJ07 (16.3). Browser case B572: the `UInt64` keys 2^53 and 2^53 + 1 each get the value of their own document. |
 | T136 | Availability | A lookup makes Hune hold memory or do work above its caps. The causes are many keys, one large row of B on many rows of A, a client that reads the answer slowly, and a lookup that waits for the budget. | The key `server.lookup_max_keys` caps the distinct keys, and B never runs above the cap (7.96). The server checks the size of the output before it builds a cell (7.96). Thus 1,000 rows of A with one row of B of 32 MiB give `422 query_limit`. The lookup takes one memory reservation in the order of 8.8, so it holds no byte of the budget while it waits. The answer of zero keys takes its reservation with no wait. The server releases each reservation after it builds the text of the answer and before it writes it (7.93, 7.96). The cost before each cap is linear (7.96). | Unit: LJ05 and LJ09 (16.3). API suite: LJ31, LJ32, LJ34, LJ35 and LJ45 (16.8). |
 | T137 | Credentials, data | The client certificate of a ClickHouse source (`auth = "client_certificate"`) gives the login to another person or to another server. The causes are a copy of the private key, a server that is not ClickHouse, a login as `default` or a login with a password. | The key is a secret: `_env` or `_file` only, never in a log, an error or `print-config` (12.10). Hune checks the server certificate and its subjectAltName before it sends the certificate (8.6). It always sends `X-ClickHouse-User` and never sends `X-ClickHouse-Key` in this mode, so ClickHouse checks the certificate and no password (8.3). The account has the contract of 8.12: `readonly = 2` and `SELECT` grants only. The key gives no more rights than the password of the same account. | ClickHouse suite: C16, C17 and C18 (16.9). Configuration suite: K29 (16.5). |
-| T138 | Data, credentials | The URI of a MongoDB source turns off the check of the certificate and of the host name with `tlsInsecure` or `tlsAllowInvalidCertificates`, for example for a server certificate with no subjectAltName. A person in the middle then reads and changes the queries and the results, and the password of PLAIN. | Hune accepts the option, because the URI has no list of permitted options (19.33). The warning W16 names the source at each start, and `print-config` shows the option (13.15, 13.20). MONGODB-X509 and SCRAM send no password in clear text. A certificate with a subjectAltName needs no such option. | Config tests (K18): W16 for each option. MongoDB suite: MS21. |
+| T138 | Data, credentials | The URI of a MongoDB source turns off the check of the certificate and of the host name with `tlsInsecure` or `tlsAllowInvalidCertificates`, for example for a server certificate with no subjectAltName. A person in the middle then reads and changes the queries and the results, and the password of PLAIN. | Hune accepts the option, because the URI has no list of permitted options (19.33). The warning W14 names the source at each start, and `print-config` shows the option (13.15, 13.20). MONGODB-X509 and SCRAM send no password in clear text. A certificate with a subjectAltName needs no such option. | Config tests (K18): W14 for each option. MongoDB suite: MS21. |
 | T139 | Credentials | The password of a MongoDB URI shows in `print-config`, the start log, an error of the configuration or a `Debug` text. | A URI in the file that holds a secret stops the start, so a secret comes only from `uri_env` or `uri_file` (13.13). Each output hides the password and the options of a credential (13.20). The type that holds the URI shows only the hidden form in `Debug`. | Config tests (K18): the hidden text of each form and of each error. Rust units of the type. |
+| T140 | Integrity, availability | A second Hune process opens the same volume or the same SQLite state file, for example a second replica, and the two processes write the same files. | One instance for each volume. A writable volume holds a file lock `.hune/lock`. A read-only volume that runs `serve` holds a lock on its root. The state file has its own lock file. A second `serve` stops at start and names `storage.volume.path` or `alerting.state_path`. Several replicas need PostgreSQL (5.19, 26.1b). | Store suite: a second open of a held volume and of a held state file is refused (`sqlite_open`). |
+| T141 | Data, credentials | Another user of the host reads or changes the SQLite state file. The file holds the state of the alerts, with copies of source data (31.2). | Hune makes the state file with the mode 0600 and the lock file with the mode 0600. A state file outside the volume keeps its own directory rights. The operator sets the rights of the directory. | Store suite: the mode of the new state file and of its side files (`sqlite_open`). |
+| T142 | All | A false SQLite library enters the build: a system library, a library from a download, a build script that reads the environment, or a change of the compile options. | The library is a local copy under `vendor/` with a lock file and a patch list. It is compiled in and linked static. The build script reads only `OUT_DIR` and looks for no tool (`pkg-config`, `vcpkg`, `bindgen`). `deny.toml` bans these crates and `sqlcipher-src`. The compile options are a fixed list, with no extension loading. | Policy job: `tools/check-vendor-lock.sh --sqlite`, no environment read in the build script, no SQLite crate outside its module. Store suite: `sqlite_vendored_lib`. |
+| T143 | Integrity, data | The files of the seed directory of a PostgreSQL store are changed before the start, so a dashboard or an alert that nobody reviewed enters the store. | The seed files are part of the image or of a mount that the operator controls. At start, Hune creates only a document that the store never held. It never changes, moves or deletes a document. Each file gets the class S checks of the volume reader. The subject of the version is the reserved text `seed`. `check-files` proves the files before a deploy (13.19a). | API suite and store suite: a seed run makes each document once and touches no change and no delete (`pg_serve`). |
+| T144 | Integrity | A person with `alert.write` on a folder of a writable volume changes an alert, and the file reaches a git tree or a mount that other tools read. | The write goes through the PDP question `alert.write` on the folder (27.8) and through the checks of a save. The file has the mode 0640 and the canonical bytes. The version history keeps the old versions. | API suite: an alert save on a volume asks `alert.write` and writes a version. |
+| T145 | Availability | The scheduler of the alerts on the SQLite state does not move, so no alert runs and no message goes. | A watchdog finds the stuck scheduler. Hune writes the log event `alerting.leader.stuck` and stops the process. A supervisor restarts it (14.13). | Store suite: the watchdog test. |
 | T150 to T199 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
 
 ### 12.5 The open mode warning
@@ -1497,10 +1499,10 @@ At each start in the mode `open`, Hune writes one `config.warning` line with `ke
 route of server.listen."
 
 In the mode `open`, each request that reaches `server.listen` can read each dashboard and run its queries. With
-a primary store, it can also change each dashboard of this store. A change of the SQL runs that SQL with the ClickHouse
+`storage.read_only = false`, it can also change each dashboard. A change of the SQL runs that SQL with the ClickHouse
 account of Hune. The mode `open` is thus safe only behind a proxy that authenticates each request.
 
-With `alerting.enabled = true` and a primary store, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel. With `storage.read_only = true`, each request can silence each alert and send a test through each channel (27.17).
+With `alerting.enabled = true` and `storage.read_only = false`, each request that reaches `server.listen` can also save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel. With `storage.read_only = true`, each request can silence each alert and send a test through each channel (27.17).
 
 The mode `open` fits a deployment where the proxy guards each prefix of Hune with `auth_request` (12.6a). A proxy can
 guard the prefix `/grafana/` of a Grafana instance in the same way.
@@ -1757,16 +1759,16 @@ The secrets are the passwords of the sources of each kind, and the private key o
 - A secret never shows in a log line, an error, `print-config`, a metric, a span or an answer. `print-config` and the
   start log show `<hidden>`.
 - The type that holds a secret has no `Debug` or `Display` form that shows the value.
-- The ClickHouse credentials go in the headers `X-ClickHouse-User` and `X-ClickHouse-Key`, never in a URL (section 8). With `auth = "client_certificate"`, the private key never leaves Hune: it only signs the TLS handshake, and no header holds a secret (8.3, 8.6). With `auth = "user_only"`, Hune holds no secret for the login. The networks of the ClickHouse user are the only guard. Hune gives the warning W37 for a host that is not a loopback address (8.12).
-- The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`, Hune also requires channel binding (8a.4).
+- The ClickHouse credentials go in the headers `X-ClickHouse-User` and `X-ClickHouse-Key`, never in a URL (section 8). With `auth = "client_certificate"`, the private key never leaves Hune: it only signs the TLS handshake, and no header holds a secret (8.3, 8.6). With `auth = "user_only"`, Hune holds no secret for the login. The networks of the ClickHouse user are the only guard. Hune gives the warning W21 for a host that is not a loopback address (8.12).
+- The password of a `postgres` source goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `tls_mode = "verify-full"`, Hune also requires channel binding (8a.4).
 - The password of a `mongodb` source is part of its URI (8b.4). A URI with a password comes only from `uri_env` or `uri_file`, and each output hides the password (13.13, 13.20). The password goes in the login of the URI. With no `authMechanism`, the driver uses SCRAM-SHA-256 or SCRAM-SHA-1, so a server cannot make it send the password in clear text. PLAIN sends it in clear text inside the link (8b.4).
-- The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C44, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
-- The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C62, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key. It also goes over TLS only (C62).
-- The password of a `mysql` source goes in the login of the key `auth_plugin` (8e.4). With `caching_sha2_password`, the full login sends the password inside TLS only, and C74 refuses this plugin with no TLS. With `mysql_native_password`, the password never crosses the link. Hune never asks for the RSA key of the server and never answers another plugin. Hune reads no option file and no login path file.
-- The password of a `redis` source goes only in the command `AUTH <user> <password>`, the first command of each connection (8f.4). With `tls_mode = "verify-full"`, it goes after the TLS handshake and the certificate check. With `tls_mode = "disable"`, it crosses the network in clear text (W19). The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12r).
+- The password of a `kafka` source goes in the SASL exchange of the key `sasl_mechanism`: SCRAM-SHA-256 or SCRAM-SHA-512, or PLAIN over TLS only (C21, 8c.4). Hune offers no other mechanism. The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12d). Hune reads no property file and no JAAS file.
+- The password or the token of a `prometheus` source goes in the header `Authorization` of each request, over TLS only (C28, 8d.4). The value of `header_name` is a secret too, because a proxy can use it as a key. It also goes over TLS only (C28).
+- The password of a `mysql` source goes in the login of the key `auth_plugin` (8e.4). With `caching_sha2_password`, the full login sends the password inside TLS only, and C30 refuses this plugin with no TLS. With `mysql_native_password`, the password never crosses the link. Hune never asks for the RSA key of the server and never answers another plugin. Hune reads no option file and no login path file.
+- The password of a `redis` source goes only in the command `AUTH <user> <password>`, the first command of each connection (8f.4). With `tls_mode = "verify-full"`, it goes after the TLS handshake and the certificate check. With `tls_mode = "disable"`, it crosses the network in clear text (W8). The user name is not a secret, but it has the forms `user`, `user_env` and `user_file` (13.12r).
 - The PDP token goes in `Authorization: Bearer` on the link to the PDP (11.12).
 - The keys of an alert channel are secrets: `bot_token`, `webhook_url`, `api_key`, `header_value` and `password` (29.6). The Telegram Bot API and the Discord webhooks need the token in the URL path. This is the one exception to the rule of the ClickHouse credentials (28.6, 28.7, T178).
-- The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `sslmode = "verify-full"`,
+- The PostgreSQL password goes in the SCRAM-SHA-256 exchange of `tokio-postgres`. With `tls_mode = "verify-full"`,
   the pool prefers channel binding and the owner session requires it (12.13). The password of the owner role goes the
   same way.
 - A secret file is readable by the user 65532 (the user of the image) and by no other user of the host. Hune does not
@@ -1831,11 +1833,11 @@ each check of 8.12, with the database `analytics`.
 
 ### 12.13 The PostgreSQL account
 
-- The platform makes the two roles. Hune never makes a role. It makes the database only for a superuser owner role (5.25, 5.28).
+- The platform makes the roles: the application role, and the owner role when the file has the block `storage.postgres.owner`. Hune never makes a role. It makes the database only for a superuser owner role (5.25, 5.28).
 - The pool of every process uses the application role. It has `CONNECT` on the database and only `SELECT`, `INSERT`,
   `UPDATE` and `DELETE` on the tables of Hune. It reads `hune_schema` only. This role cannot change the schema.
 - The schema work at start uses the owner role (5.28). It connects directly to the primary, with the block
-  `storage.postgres.owner`. The session closes before the pool opens.
+  `storage.postgres.owner`. With no such block, it uses the application role, and the host and the port of `storage.postgres`. The session closes before the pool opens.
 - The pod holds the secret of the owner role for its life: the mounted file stays in the pod. A person who runs code
   in the pod can read it and change the schema. The operator accepts this risk (T33). The pool role stays DML only,
   so a flaw in a query of Hune cannot change the schema.
@@ -1872,7 +1874,7 @@ each check of 8.12, with the database `analytics`.
   owner of the large object.
 - The message of a refusal names the key, the value and the reason. It never gives the DETAIL of a PostgreSQL error.
 - The server authenticates the roles with `scram-sha-256` in `pg_hba.conf`.
-- With `sslmode = "verify-full"`, the owner session sets `channel_binding = require` in `tokio-postgres`. The server
+- With `tls_mode = "verify-full"`, the owner session sets `channel_binding = require` in `tokio-postgres`. The server
   must then authenticate the owner role with SCRAM-SHA-256 with channel binding. The methods `password`, `md5` and
   `trust` fail. A server that does not use channel binding gives a refusal with the key `storage.postgres.owner.host`.
 - The pool sets `channel_binding = prefer`. The pool can go through PgBouncer in session mode, and PgBouncer never
@@ -1882,25 +1884,25 @@ each check of 8.12, with the database `analytics`.
 - The server certificate MUST have a signature algorithm with a channel binding digest. These are RSA (PKCS#1 v1.5)
   with SHA-1, SHA-256, SHA-384 or SHA-512, and ECDSA with SHA-256 or SHA-384. Ed25519, RSA-PSS and ECDSA with SHA-512
   have none.
-- With `sslmode = "disable"`, both sessions prefer channel binding, and so they do not use it. Hune cannot refuse a weak method. `pg_hba.conf` is then the only control.
-- `storage.postgres.sslmode = "verify-full"` is the rule. `sslmode = "disable"` is only for a private network or the
+- With `tls_mode = "disable"`, both sessions prefer channel binding, and so they do not use it. Hune cannot refuse a weak method. `pg_hba.conf` is then the only control.
+- `storage.postgres.tls_mode = "verify-full"` is the rule. `tls_mode = "disable"` is only for a private network or the
   loopback interface. Hune writes a `config.warning` for it when the host is not a loopback address (13.15).
 
 ### 12.14 TLS links
 
 | Link | Library | Trust roots | Name that Hune checks | Plain link |
 |---|---|---|---|---|
-| ClickHouse | `rustls` in the own `hyper` client | `tls.ca_file` of the block | `tls.server_name` of the block, in subjectAltName only | `http` URL, no `tls` block; warning when the host is not a loopback address. The value `auth = "client_certificate"` needs TLS (C47). |
-| PostgreSQL source | `tokio-postgres-rustls` | `tls.ca_file` of the block | `tls.server_name` of the block | `sslmode = "disable"`; warning when the host is not a loopback address |
-| MongoDB source | the driver `mongodb` with `rustls` (8b.2) | The file of `tlsCAFile` of the URI; with no `tlsCAFile`, the Mozilla list of the build | The host name of each address, in the subjectAltName only; no check with `tlsInsecure` (W16) | A URI with no TLS; warning when a host is not a loopback address (W8) |
-| Kafka source | `rustls` in the own client of 8c.4 | `tls.ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W10) |
-| Prometheus source | `rustls` in the client of 8.3 | `tls.ca_file` of the block | `tls.server_name`, also in SNI | An `http` URL; warning when the host is not a loopback address (W12) |
-| MySQL source | `rustls` in the own client of 8e.4, after `SSLRequest` | `tls.ca_file` of the block | The `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W15) |
-| Redis source | `rustls` in the own client of 8f.4 | `tls.ca_file` of the block | The key `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W19) |
-| PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.tls.ca_file` | `storage.postgres.tls.server_name` | `sslmode = "disable"`; warning when the host is not a loopback address |
-| PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | `plain_http = true`; warning always |
+| ClickHouse | `rustls` in the own `hyper` client | `ca_file` of the block | `server_name` of the block, or the host of `url`, in subjectAltName only | `http` URL; warning when the host is not a loopback address. The value `auth = "client_certificate"` needs TLS (C24). |
+| PostgreSQL source | `tokio-postgres-rustls` | `ca_file` of the block | `server_name` of the block, or its `host` | `tls_mode = "disable"`; warning when the host is not a loopback address (W8) |
+| MongoDB source | the driver `mongodb` with `rustls` (8b.2) | The file of `tlsCAFile` of the URI; with no `tlsCAFile`, the Mozilla list of the build | The host name of each address, in the subjectAltName only; no check with `tlsInsecure` (W14) | A URI with no TLS; warning when a host is not a loopback address (W9) |
+| Kafka source | `rustls` in the own client of 8c.4 | `ca_file` of the block | The host of each address that Hune connects to, also in SNI | `tls_mode = "disable"`; warning when a host is not a loopback address (W8) |
+| Prometheus source | `rustls` in the client of 8.3 | `ca_file` of the block | `server_name` of the block, or the host of `url`, also in SNI | An `http` URL; warning when the host is not a loopback address (W4) |
+| MySQL source | `rustls` in the own client of 8e.4, after `SSLRequest` | `ca_file` of the block | The `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W8) |
+| Redis source | `rustls` in the own client of 8f.4 | `ca_file` of the block | The key `host` of the block, also in SNI | `tls_mode = "disable"`; warning when the host is not a loopback address (W8) |
+| PostgreSQL store (pool and owner connection) | `tokio-postgres-rustls` | `storage.postgres.ca_file` | `storage.postgres.server_name`, or `storage.postgres.host` | `tls_mode = "disable"`; warning when the host is not a loopback address (W5, W6) |
+| PDP | the own `PdpTransport` with `rustls` (11.12) | `access.pdp.ca_file` | the host of `access.pdp.url` | An `http` URL; warning when the host is not a loopback address (W3) |
 | OTLP collector | `rustls` in the own `hyper` client | `telemetry.ca_file` | the host of `telemetry.otlp_endpoint` | `http` endpoint, no `ca_file` |
-| Alert channels | `rustls` in the client of 8.3 for the HTTP types, and the SMTP client of 28.8 | `alerting.ca_file` | The host of the URL of the channel, or `smtp_host` | `plain_http = true` for the types `portal` and `webhook` only (28.2); warning when the host is not a loopback address (W36) |
+| Alert channels | `rustls` in the client of 8.3 for the HTTP types, and the SMTP client of 28.8 | `alerting.ca_file` | The host of the URL of the channel, or `smtp_host` | An `http` URL for the types `portal` and `webhook` only (28.2); warning when the host is not a loopback address (W20) |
 
 Rules for all links:
 
@@ -2045,7 +2047,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - `rust-toolchain.toml` pins the toolchain. The builder image is pinned by its digest.
 - `cargo deny check` runs in the CI job `policy`. It checks the advisories, the licences (a list of permitted licences),
   the bans and the sources.
-- The bans include `openssl`, `native-tls`, `rustls-native-certs`, `webpki-roots`, `reqwest` and `aws-lc-rs`.
+- The bans include `openssl`, `native-tls`, `rustls-native-certs`, `webpki-roots`, `reqwest` and `aws-lc-rs`. They also include `bindgen`, `pkg-config`, `vcpkg` and `sqlcipher-src`, so no build looks for a system SQLite or makes bindings.
 - The permitted sources are crates.io and the one git URL of 11.10. The policy `unknown-git` and `unknown-registry` is
   `deny`.
 - `deps.lock.txt` is in the repository: the sorted list of `name version` of the resolved graph for the two musl
@@ -2058,6 +2060,9 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - The code has no `std::process::Command`. The job `policy` checks it with a search of the sources.
 - The job `policy` searches the sources for the pattern `std::env::(var|var_os|vars|vars_os|set_var|remove_var)\b`.
   It permits a match only in `crates/hclconf/src/env.rs`, in the tests and in each `build.rs`.
+- The SQLite library of the alert state is a local copy of the crate `libsqlite3-sys` under `vendor/`, with the C source of SQLite (public domain). The copy has a lock file and a patch list. Hune compiles the source with the crate `cc` and links it static.
+- The job `policy` runs `tools/check-vendor-lock.sh --sqlite` for this copy. It checks that the build script reads no environment variable except `OUT_DIR`. It checks that the script looks for no tool. It checks that no code outside `crates/hune-store/src/sqlite/` names a SQLite crate.
+- The fixed compile options of SQLite give no extension and no shared cache (26.1b). `LICENSE-THIRD-PARTY` holds the notice of SQLite (17.4).
 - The copy of the chart engine of ClickHouse Dash has a lock file with the SHA-256 of each file (section 9). The job
   `policy` checks the copy against its lock file. The crate `hclconf` has a `PROVENANCE` file. It records that the crate is not a copy.
 - The product has no npm package. npm runs only inside the image of the browser tests.
@@ -2090,7 +2095,8 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - The client of a Redis source has the limits of 8f.16. SCAN, DBSIZE and INFO ignore the key patterns of the account, so it can see the name of each key. A close of the connection does not stop a command that the server runs.
 - The grant `acl|getuser` shows the password hashes of each user to the account (8f.14). The slow log keeps the arguments of the commands of each client, and the account can read them with `slowlog|get`.
 - The probe cannot see a rule `%RW~` or `%W~` on Redis 7 and later. It cannot see the settings of the server that 8f.14 gives as advice.
-- Several writers on one shared volume (NFS, FUSE) are not supported. `flock` on these file systems is best effort.
+- Several Hune instances on one shared volume (NFS, FUSE) are not supported. A file system with no `flock` gives the event `store.lock_unsupported`, and the start continues with no lock. Several replicas need PostgreSQL.
+- The scheduler of the alerts on the SQLite state stops the process when it does not move (T145). A supervisor of the platform MUST restart the process.
 - A compromised edge can sign any identity. A compromised PDP can grant anything.
 - 31.7 lists what the alert module does not protect.
 - The draft of the editor stays in `localStorage` of the browser until the save succeeds (section 10). Another program
@@ -2099,7 +2105,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - In the mode `open`, each history version and each `dashboard.changed` line has the subject `-` (14.11). The durable
   audit then holds no author.
 - A person who can read a dashboard can copy its data, for example with a screenshot or a download.
-- Hune does not encrypt the volume or the database at rest. The operator does it when it is necessary.
+- Hune does not encrypt the volume, the SQLite state file or the database at rest. The operator does it when it is necessary.
 - The link from the proxy to Hune has no TLS. It must stay on a private network (12.6).
 - A valid user can load ClickHouse up to the limits of 12.16. The limits bound the cost. They do not remove it.
 - Differences of time can show that an operation reached the PDP or the store. Hune makes the body, the headers and

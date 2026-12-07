@@ -295,6 +295,17 @@ impl SaveId {
     pub fn from_bytes(b: [u8; 16]) -> Self {
         SaveId(b)
     }
+    /// Makes the deterministic save id of one transition: a UUID version 8 from the SHA-256 of the text. The same
+    /// text always gives the same id, so two writers of the same transition give the same save id and the store
+    /// answers `Replayed` to the second (5.5, rule 3). `hune import-grafana` and the seed use it.
+    pub fn of_transition(transition: &str) -> Self {
+        let hash = Etag::of(transition.as_bytes());
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&hash.as_bytes()[..16]);
+        bytes[6] = (bytes[6] & 0x0f) | 0x80;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        SaveId(bytes)
+    }
     /// The 16 raw bytes.
     pub fn as_bytes(&self) -> &[u8; 16] {
         &self.0
@@ -349,8 +360,8 @@ impl fmt::Debug for SaveId {
     }
 }
 
-/// The author of a write: a ProcurAuth subject, or one of the reserved texts `-`,
-/// `external` and `import-grafana` (5.2). A text of 1 to 256 characters.
+/// The author of a write: a ProcurAuth subject, or one of the reserved texts `-`, `external`, `import-grafana` and
+/// `seed` (5.2). A text of 1 to 256 characters.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Subject(String);
 
@@ -361,6 +372,9 @@ impl Subject {
     pub const EXTERNAL: &'static str = "external";
     /// The subject of the Grafana importer (section 15).
     pub const IMPORT_GRAFANA: &'static str = "import-grafana";
+    /// The subject of the seed of a PostgreSQL store: the start of `serve` makes the documents of
+    /// `storage.postgres.seed_path` that the store never held (5.45).
+    pub const SEED: &'static str = "seed";
 
     /// Checks the subject: 1 to 256 characters, no control character.
     pub fn parse(s: &str) -> Result<Self, TypeError> {
@@ -381,6 +395,10 @@ impl Subject {
     /// The subject `import-grafana`.
     pub fn import_grafana() -> Self {
         Subject(Self::IMPORT_GRAFANA.to_owned())
+    }
+    /// The subject `seed`.
+    pub fn seed() -> Self {
+        Subject(Self::SEED.to_owned())
     }
     /// The subject as text.
     pub fn as_str(&self) -> &str {
@@ -735,8 +753,8 @@ pub enum StoreError {
     Conflict(Box<ConflictInfo>),
     /// The folder holds a dashboard, an alert or another entry (22.16). 409 `folder_not_empty`.
     FolderNotEmpty,
-    /// The store is read-only: it is not the primary store, or it is a volume that a command opened read-only, or the
-    /// target is an alert of a volume (22.11). 403 `read_only_store`.
+    /// The store is read-only: `storage.read_only` is true, or a command opened the volume read-only. This holds for
+    /// the dashboards and the alerts. 403 `read_only_store`.
     ReadOnly,
     /// A stored document is not valid in the current format. 422 `stored_document_invalid`.
     Invalid(Vec<ValidationError>),

@@ -100,29 +100,29 @@ impl MySqlSource {
         check(config.port != 0, "port: the value is 0")?;
         check(!config.user.is_empty(), "user: the value is empty")?;
         check(!config.database.is_empty(), "database: the value is empty")?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_query_size >= 1, "max_query_size: the value is below 1")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let connector = Connector::new(&config)?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(MySqlSource {
             inner: Arc::new(Inner {
-                pool: Pool::new(config.max_concurrent as usize),
+                pool: Pool::new(config.limits.max_concurrent as usize),
                 killer: Arc::new(Killer::new(connector.clone())),
                 connector,
                 config,

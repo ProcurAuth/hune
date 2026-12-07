@@ -23,9 +23,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "1s"
     history_keep    = 100
   }
@@ -46,7 +47,6 @@ access {
   pdp {
     url             = "http://fake-pdp:8181"
     token_file      = "/run/secrets/pdp/token"
-    plain_http      = true
     timeout         = "500ms"
     cache_ttl       = "30s"
     max_connections = 4

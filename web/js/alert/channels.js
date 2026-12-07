@@ -34,7 +34,7 @@ function reasonText(S, name) {
   if (st === "bad") return `The last send failed: ${c.last_send.detail}.`;
   if (st === "gone") return `${name} is not in hune.hcl: the alert does not run.`;
   if (st === "hidden") return `You have no channel.notify on ${name}: not known.`;
-  if (st === "pg") return "Unknown: PostgreSQL does not answer.";
+  if (st === "pg") return "Unknown: the alert state database does not answer.";
   return "No send in the kept rows: not checked yet.";
 }
 
@@ -48,7 +48,7 @@ function chanMark(S, name, large = false) {
 
 /** The text of the last send of a channel (30a.21). */
 function lastSendNode(S, c) {
-  if (S.channels.alerting && S.channels.alerting.reason === "state_unavailable") return el("span", { class: "chl__sub", text: "Unknown: PostgreSQL does not answer" });
+  if (S.channels.alerting && S.channels.alerting.reason === "state_unavailable") return el("span", { class: "chl__sub", text: "Unknown: the alert state database does not answer" });
   const ls = c.last_send;
   if (!ls) return el("span", { class: "chl__sub", text: "No send in the kept rows" });
   const ago = age(S.now() - Date.parse(ls.ended_at));
@@ -261,7 +261,7 @@ export function createChannelPage(S, name) {
     const body = el("div", { class: "ws-card__body card__body--stack" });
     card.append(body);
     if (S.channels.alerting && S.channels.alerting.reason === "state_unavailable") {
-      body.append(el("p", { class: "muted-note", text: "Unknown: the sends are in PostgreSQL, which does not answer." }));
+      body.append(el("p", { class: "muted-note", text: "Unknown: the sends are in the alert state database, which does not answer." }));
       return card;
     }
     const ls = c.last_send;

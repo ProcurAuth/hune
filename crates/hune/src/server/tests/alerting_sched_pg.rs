@@ -17,11 +17,12 @@ use super::fake_ch::{Fake, Rec, Step, healthy, ok};
 use super::harness::*;
 use super::pg_env::PgEnv;
 use crate::alerting::scheduler::Scheduler;
-use crate::alerting::{Clock, Dispatch, DispatchTick, SessionQueue, Shared, StateDb, SystemClock};
+use crate::alerting::{Clock, Dispatch, DispatchTick, SessionQueue, Shared, SystemClock};
 use crate::config::AlertingConfig;
 use hune_core::time::UtcMillis;
 use hune_store::postgres::alert_state::{LockSession, LockTry, StateBlock};
 use hune_store::{Catalog, DocKey, FolderId, Store, Uid, VersionKind};
+use hune_store::{StateCfg, StateDb};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
@@ -95,10 +96,10 @@ impl Driven {
         let clock = Arc::new(TestClock::default());
         let shared = Arc::new(Shared {
             state: state.clone(),
-            stores: services.store.clone(),
+            store: services.store.clone(),
             catalog: catalog.clone(),
             keys: keys(None),
-            db: StateDb { options, owner: None, block: StateBlock::Storage },
+            db: StateCfg::Pg { options, owner: None, block: StateBlock::Storage },
             instance: crate::alerting::new_row_id(),
             clock: clock.clone(),
             timing: test_timing().alerting,
@@ -107,12 +108,18 @@ impl Driven {
         Driven { env: env.clone(), db, h, shared, catalog, clock, leader: None }
     }
 
+    /// The state database of the pod: the pool of the store and the connection of the application role.
+    fn state_db(&self) -> StateDb {
+        let StateCfg::Pg { options, block, .. } = &self.shared.db else { panic!("a PostgreSQL state") };
+        StateDb::pg(self.shared.store.pg().expect("a PostgreSQL store").clone(), options.clone(), *block)
+    }
+
     /// Ends the leadership of the test, if any, and starts a new one: the start of a leader of 26.10 rule 6.
     async fn lead(&mut self) {
         self.leader = None;
         let end = Instant::now() + Duration::from_secs(15);
         loop {
-            let mut session = LockSession::connect(&self.shared.db.options, StateBlock::Storage).await.unwrap();
+            let mut session = self.state_db().session().await.unwrap();
             if let Ok(LockTry::Granted { .. }) = session.try_lock().await {
                 let queue = Arc::new(tokio::sync::Mutex::new(session));
                 let started = Scheduler::start(self.shared.clone(), queue.clone()).await.expect("the start");
@@ -150,7 +157,7 @@ impl Driven {
         self.env.query(&self.db, sql)
     }
 
-    fn store(&self) -> hune_store::Stores {
+    fn store(&self) -> hune_store::OpenStore {
         self.h.state().services().unwrap().store.clone()
     }
 
@@ -424,22 +431,25 @@ async fn the_watchdog_ends_the_session_of_a_stuck_runtime(name: &str, tls: bool)
     let env = PgEnv::from_env();
     let fake = fake_cpu(cell(95.0)).await;
     let d = Driven::start(&env, name, &fake).await;
-    let mut options = d.shared.db.options.clone();
+    let StateCfg::Pg { options, .. } = &d.shared.db else { panic!("a PostgreSQL state") };
+    let mut options = options.clone();
     if tls {
         let ca_pem = std::fs::read(&env.ca_file).expect("the CA file of the test server");
         options.sslmode = hune_store::PgSslMode::VerifyFull { ca_pem, server_name: env.server_name.clone() };
     }
     let shared = Arc::new(Shared {
         state: d.shared.state.clone(),
-        stores: d.shared.stores.clone(),
+        store: d.shared.store.clone(),
         catalog: d.shared.catalog.clone(),
         keys: d.shared.keys.clone(),
-        db: StateDb { options: options.clone(), owner: None, block: StateBlock::Storage },
+        db: StateCfg::Pg { options: options.clone(), owner: None, block: StateBlock::Storage },
         instance: crate::alerting::new_row_id(),
         clock: Arc::new(SystemClock),
         timing: test_timing().alerting,
         dispatch: Arc::new(NoDispatch),
     });
+    let open =
+        StateDb::pg(d.shared.store.pg().expect("a PostgreSQL store").clone(), options.clone(), StateBlock::Storage);
     let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let release = Release(flag.clone());
     let hook = &crate::alerting::leader::tests_hook::BLOCK_WORKER;
@@ -449,7 +459,7 @@ async fn the_watchdog_ends_the_session_of_a_stuck_runtime(name: &str, tls: bool)
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         rt.block_on(async move {
             tokio::select! {
-                () = crate::alerting::leader::run(shared) => {}
+                () = crate::alerting::leader::run(shared, Some(open)) => {}
                 _ = stop_rx => {}
             }
         });
@@ -582,16 +592,18 @@ async fn m1_alerts_with_many_series_keep_the_ticks_of_the_leader_under_leader_st
     let services = state.services().unwrap();
     let shared = Arc::new(Shared {
         state: state.clone(),
-        stores: services.store.clone(),
+        store: services.store.clone(),
         catalog: services.catalog.clone(),
         keys: keys.clone(),
-        db: StateDb { options, owner: None, block: StateBlock::Storage },
+        db: StateCfg::Pg { options: options.clone(), owner: None, block: StateBlock::Storage },
         instance: crate::alerting::new_row_id(),
         clock: Arc::new(SystemClock),
         timing: test_timing().alerting,
         dispatch: dispatch.clone(),
     });
-    let leader = tokio::spawn(crate::alerting::leader::run(shared));
+    let open =
+        StateDb::pg(services.store.pg().expect("a PostgreSQL store").clone(), options.clone(), StateBlock::Storage);
+    let leader = tokio::spawn(crate::alerting::leader::run(shared, Some(open)));
     wait_leader(&h, Duration::from_secs(15)).await;
     for i in 0..2 {
         create_alert(&h, &load_alert(&format!("load-{i}"))).await;
@@ -653,10 +665,10 @@ async fn l4_a_run_that_ends_starts_an_alert_that_waits_for_a_slot_before_the_nex
     timing.scheduler_tick = Duration::from_secs(2);
     let shared = Arc::new(Shared {
         state: state.clone(),
-        stores: services.store.clone(),
+        store: services.store.clone(),
         catalog: services.catalog.clone(),
         keys: keys.clone(),
-        db: StateDb { options, owner: None, block: StateBlock::Storage },
+        db: StateCfg::Pg { options: options.clone(), owner: None, block: StateBlock::Storage },
         instance: crate::alerting::new_row_id(),
         clock: Arc::new(SystemClock),
         timing,
@@ -666,7 +678,9 @@ async fn l4_a_run_that_ends_starts_an_alert_that_waits_for_a_slot_before_the_nex
     for i in 0..12 {
         create_alert(&h, &alert(&format!("wait-{i:02}"), true, "ops")).await;
     }
-    let leader = tokio::spawn(crate::alerting::leader::run(shared));
+    let open =
+        StateDb::pg(services.store.pg().expect("a PostgreSQL store").clone(), options.clone(), StateBlock::Storage);
+    let leader = tokio::spawn(crate::alerting::leader::run(shared, Some(open)));
     wait_leader(&h, Duration::from_secs(15)).await;
     let end = Instant::now() + Duration::from_secs(6);
     let mut ran = 0;

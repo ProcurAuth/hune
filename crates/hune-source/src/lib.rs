@@ -57,7 +57,7 @@ pub use config::{
     ClickHouseAuth, ClickHouseSourceConfig, ClientIdentity, KafkaBroker, KafkaIsolation, KafkaSaslMechanism,
     KafkaSourceConfig, KafkaTlsMode, MongoHost, MongoMechanism, MongoSourceConfig, MongoUri, MySqlAuthPlugin,
     MySqlSourceConfig, MySqlTlsMode, PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck, PromHeader,
-    PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
+    PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceLimits, SourceTls,
 };
 pub use error::{Ceiling, ErrorCtx, LimitName, MESSAGE_MAX_BYTES, Member, SourceError, SourceSetupError, first_line};
 // The modules of the Kafka wire client that the fuzz target and the tests of the binary read.

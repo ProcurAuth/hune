@@ -159,6 +159,7 @@ async fn a39_each_rule_of_the_token_has_its_reason() {
         ("subject", sign(hdr("Ed25519", "JWT"), with("sub", json!("-")))),
         ("subject", sign(hdr("Ed25519", "JWT"), with("sub", json!("external")))),
         ("subject", sign(hdr("Ed25519", "JWT"), with("sub", json!("import-grafana")))),
+        ("subject", sign(hdr("Ed25519", "JWT"), with("sub", json!("seed")))),
         ("structure", "not.a.token".to_owned()),
     ];
     for (reason, tok) in &cases {

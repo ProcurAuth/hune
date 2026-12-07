@@ -38,14 +38,16 @@ fn rw_config() -> PostgresSourceConfig {
         search_path: vec![env("HUNE_TEST_PGS_SCHEMA")],
         sslmode: PostgresSslMode::Disable,
         tls: None,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1000,
-        max_result_bytes: 1_000_000,
         max_query_size: 100_000,
-        max_concurrent: 1,
-        queue_wait: Duration::from_secs(15),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1000,
+            max_result_bytes: 1_000_000,
+            max_concurrent: 1,
+            queue_wait: Duration::from_secs(15),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -309,8 +311,8 @@ async fn ps04_four_huge_values_do_not_fill_the_memory_and_give_query_limit() {
     // Finding M4. The fixture holds one row with a text of 50,000,000 bytes. Without the limit on the message,
     // the client buffers the whole row for each query: four queries cost about 200 MB.
     let mut config = ro_config();
-    config.max_concurrent = 4;
-    config.max_result_bytes = 1 << 20;
+    config.limits.max_concurrent = 4;
+    config.limits.max_result_bytes = 1 << 20;
     let source = PostgresSource::new(config, ResultMemoryBudget::new(1 << 30)).expect("builds");
     assert_eq!(source.probe().await.state, SourceState::Up);
     let before = resident_bytes();
@@ -358,7 +360,7 @@ async fn ps04_a_huge_value_over_tls_gives_query_limit() {
         ca_pem: std::fs::read(env("HUNE_TEST_PGS_CA_FILE")).expect("ca file"),
         server_name: env("HUNE_TEST_PGS_SERVER_NAME"),
     });
-    config.max_result_bytes = 1 << 20;
+    config.limits.max_result_bytes = 1 << 20;
     let source = PostgresSource::new(config, ResultMemoryBudget::new(1 << 30)).expect("builds");
     assert_eq!(source.probe().await.state, SourceState::Up);
     let e = error_of(run_with(&source, "SELECT v FROM metrics.big_value", limits_of(1000, 1 << 20)).await);

@@ -453,7 +453,7 @@ async fn kf05_a_drop_of_the_query_closes_each_broker_connection_within_two_secon
     let mut config = plain_config(proxy.broker());
     config.max_scan_offsets = 100_000_000;
     config.max_fetch_bytes = 1 << 30;
-    config.max_execution_time = Duration::from_secs(120);
+    config.limits.max_execution_time = Duration::from_secs(120);
     let source = make_source(config);
     assert_eq!(source.probe().await.state, SourceState::Up);
     // Each answer of Fetch takes 400 ms, so the scan runs for seconds.
@@ -1311,7 +1311,7 @@ async fn kf03_a_random_value_in_a_placeholder_finds_exactly_its_records() {
     make_topic(&name, &records);
     let mut config = ro_config();
     config.topics.push(name.clone());
-    config.max_concurrent = 8;
+    config.limits.max_concurrent = 8;
     let source = make_source(config.clone());
     assert_eq!(source.probe().await.state, SourceState::Up);
     let defs = vec![VariableDef::text("v", TextValueType::Text)];

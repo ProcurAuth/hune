@@ -500,7 +500,7 @@ async function kindsServer(t, name) {
   chmodSync(passwordFile, 0o600);
   const pg = [
     'postgres "pgdown" {', '  label              = "PostgreSQL down"', '  host               = "127.0.0.1"', "  port               = 1", '  database           = "analytics"',
-    '  user               = "hune_ro"', `  password_file      = ${JSON.stringify(passwordFile)}`, '  search_path        = "metrics"', '  sslmode            = "disable"',
+    '  user               = "hune_ro"', `  password_file      = ${JSON.stringify(passwordFile)}`, '  search_path        = "metrics"', '  tls_mode           = "disable"',
     '  connect_timeout    = "1s"', '  max_execution_time = "1m"', "  max_result_rows    = 100000", "  max_result_bytes   = 33554432", "  max_query_size     = 1048576",
     "  max_concurrent     = 16", '  queue_wait         = "5s"', "}",
   ].join("\n");

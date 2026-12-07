@@ -141,6 +141,7 @@ pub struct Delta {
 
 impl Delta {
     /// A delta with no change and the marks `marks`.
+    #[cfg(test)]
     pub(crate) fn unchanged(marks: Marks) -> Delta {
         Delta {
             folders: Vec::new(),
@@ -192,10 +193,10 @@ pub enum StoreEvent {
         /// The error number.
         errno: i32,
     },
-    /// `store.rescan_rejected`: a poll of a store did not take a change: a file of a volume that is not valid, or a
-    /// folder id or a uid that another store holds (5.44).
+    /// `store.rescan_rejected`: a poll of the store did not take a change: a file of a volume that is not valid
+    /// (5.44).
     RescanRejected {
-        /// The id of the store.
+        /// The name of the backend: `volume` or `postgres`.
         store: String,
         /// The path of the file, or the folder and the uid.
         path: String,

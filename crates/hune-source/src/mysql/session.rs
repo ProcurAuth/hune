@@ -105,11 +105,11 @@ impl Connector {
         let tls = match (cfg.tls_mode, &cfg.tls_ca_pem) {
             (MySqlTlsMode::VerifyFull, Some(pem)) => Some(tls_settings(pem, &cfg.host)?),
             (MySqlTlsMode::VerifyFull, None) => {
-                return Err(SourceSetupError::new("tls.ca_file: verify-full needs the CA file"));
+                return Err(SourceSetupError::new("ca_file: verify-full needs the CA file"));
             }
             (MySqlTlsMode::Disable, None) => None,
             (MySqlTlsMode::Disable, Some(_)) => {
-                return Err(SourceSetupError::new("tls.ca_file: the mode disable takes no CA file"));
+                return Err(SourceSetupError::new("ca_file: the mode disable takes no CA file"));
             }
         };
         Ok(Connector {
@@ -122,7 +122,7 @@ impl Connector {
                 plugin: cfg.auth_plugin.into(),
                 tls,
             },
-            connect_timeout: cfg.connect_timeout,
+            connect_timeout: cfg.limits.connect_timeout,
         })
     }
 

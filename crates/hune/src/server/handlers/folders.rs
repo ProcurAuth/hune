@@ -23,10 +23,8 @@ struct FolderItem<'a> {
     id: &'a str,
     title: &'a str,
     access: FolderAccess,
-    /// True when the store of the folder is read-only (5.42). Then `access.write` is false.
+    /// True when the store is read-only (`storage.read_only`). Then `access.write` is false.
     read_only: bool,
-    /// The id of the store of the folder.
-    store: String,
 }
 
 #[derive(Serialize)]
@@ -38,10 +36,8 @@ struct ListAccess {
 #[derive(Serialize)]
 struct RootItem {
     access: FolderAccess,
-    /// True when no primary store exists: nothing can be created at the root.
+    /// True when the store is read-only (`storage.read_only`): nothing can be created at the root.
     read_only: bool,
-    /// The id of the primary store, or null when no primary store exists.
-    store: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -87,17 +83,9 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let mut ids: Vec<String> = folders.iter().map(|f| f.id.as_str().to_owned()).collect();
     // The node of the dashboards without a folder is the last question of the display filter (ACCESS.md).
     ids.push(hune_core::ids::ROOT_FOLDER_TEXT.to_owned());
-    let primary = services.store.primary_id().map(str::to_owned);
-    let root_item = |write: bool| RootItem {
-        access: FolderAccess { write: write && primary.is_some() },
-        read_only: primary.is_none(),
-        store: primary.clone(),
-    };
-    let facts = |f: &hune_store::FolderRecord| match services.store.store_of_folder(&f.id) {
-        Some(info) => (info.id.clone(), !info.primary),
-        None => (services.store.primary_id().unwrap_or_default().to_owned(), false),
-    };
-    let in_read_only_store = |folder: &str| services.store.folder_text_is_read_only(folder);
+    let read_only = services.store.read_only();
+    let root_item = |write: bool| RootItem { access: FolderAccess { write: write && !read_only }, read_only };
+    let in_read_only_store = |_folder: &str| services.store.read_only();
     let body = match gate::filter_folders(&ctx, &ids, &in_read_only_store).await? {
         // Mode `authzen`: the display filter keeps some folders and gives the flags (11.25).
         Some(filter) => FolderList {
@@ -107,15 +95,11 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                 .iter()
                 .zip(&filter.folders)
                 .filter_map(|(f, flag)| {
-                    flag.map(|write| {
-                        let (store, read_only) = facts(f);
-                        FolderItem {
-                            id: f.id.as_str(),
-                            title: f.title.as_str(),
-                            access: FolderAccess { write: write && !read_only },
-                            read_only,
-                            store,
-                        }
+                    flag.map(|write| FolderItem {
+                        id: f.id.as_str(),
+                        title: f.title.as_str(),
+                        access: FolderAccess { write: write && !read_only },
+                        read_only,
                     })
                 })
                 .collect(),
@@ -123,19 +107,15 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         None => {
             let write = true;
             FolderList {
-                access: ListAccess { create: write && primary.is_some() },
+                access: ListAccess { create: write && !read_only },
                 root: root_item(write),
                 items: folders
                     .iter()
-                    .map(|f| {
-                        let (store, read_only) = facts(f);
-                        FolderItem {
-                            id: f.id.as_str(),
-                            title: f.title.as_str(),
-                            access: FolderAccess { write: write && !read_only },
-                            read_only,
-                            store,
-                        }
+                    .map(|f| FolderItem {
+                        id: f.id.as_str(),
+                        title: f.title.as_str(),
+                        access: FolderAccess { write: write && !read_only },
+                        read_only,
                     })
                     .collect(),
             }
@@ -177,7 +157,7 @@ async fn path_folder_gated(ctx: &Ctx) -> Result<FolderId, ApiError> {
         if !services.catalog.folders().iter().any(|f| f.id == id) {
             return Err(gate::unknown(ctx, "No such folder.").await);
         }
-        if services.store.folder_is_read_only(&id) {
+        if services.store.read_only() {
             return Err(gate::read_only_refusal(ctx, id.as_str(), None).await);
         }
         gate::folder_write_with_sources(ctx, id.as_str(), &[]).await?;

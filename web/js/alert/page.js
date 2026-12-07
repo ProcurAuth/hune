@@ -324,7 +324,7 @@ function createPage(ctx) {
     const a = S.list.alerting;
     if (!a || a.running !== false) return;
     const since = a.since ? ` since ${utcText(Date.parse(a.since))}` : "";
-    const text = a.reason === "state_unavailable" ? `Alerting does not run: PostgreSQL does not answer${since}.` : `Alerting does not run: no Hune pod leads${since}.`;
+    const text = a.reason === "state_unavailable" ? `Alerting does not run: the alert state database does not answer${since}.` : `Alerting does not run: no Hune pod leads${since}.`;
     bannerBox.append(el("div", { class: "callout acall--error abanner", role: "alert", dataset: { testid: "alerts-banner" } }, icon("error", 16), el("div", { class: "callout__text" }, el("span", { text }))));
   }
 

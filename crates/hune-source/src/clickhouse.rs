@@ -87,25 +87,25 @@ impl ClickHouseSource {
         check(!cfg.host.is_empty(), "host: the value is empty")?;
         check(cfg.port != 0, "port: the value is 0")?;
         check(!cfg.user.is_empty(), "user: the value is empty")?;
-        check(cfg.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(cfg.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(cfg.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(cfg.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(cfg.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(cfg.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(cfg.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(cfg.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            cfg.max_result_bytes.saturating_mul(2) <= crate::budget::MAX_RESERVATION,
+            cfg.limits.max_result_bytes.saturating_mul(2) <= crate::budget::MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(cfg.max_query_size >= 1, "max_query_size: the value is below 1")?;
-        check(cfg.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!cfg.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(cfg.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!cfg.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let template = RequestTemplate::new(&cfg)?;
         let connector = Connector::new(&cfg)?;
         let admission = Admission::new(
-            cfg.max_concurrent,
-            cfg.max_concurrent_per_subject,
-            cfg.queue_wait,
+            cfg.limits.max_concurrent,
+            cfg.limits.max_concurrent_per_subject,
+            cfg.limits.queue_wait,
             budget,
-            cfg.max_result_bytes * 2,
+            cfg.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(ClickHouseSource {
@@ -114,14 +114,14 @@ impl ClickHouseSource {
                 label: cfg.label,
                 user: cfg.user,
                 database: cfg.database,
-                max_execution_time: cfg.max_execution_time,
-                max_result_rows: cfg.max_result_rows,
-                max_result_bytes: cfg.max_result_bytes,
+                max_execution_time: cfg.limits.max_execution_time,
+                max_result_rows: cfg.limits.max_result_rows,
+                max_result_bytes: cfg.limits.max_result_bytes,
                 max_query_size: cfg.max_query_size,
-                connect_timeout: cfg.connect_timeout,
+                connect_timeout: cfg.limits.connect_timeout,
                 template,
                 connector,
-                pool: Pool::new(cfg.max_concurrent as usize, IDLE_TIMEOUT),
+                pool: Pool::new(cfg.limits.max_concurrent as usize, IDLE_TIMEOUT),
                 admission,
                 state: AtomicU8::new(SourceState::Unknown.to_u8()),
                 state_tx,

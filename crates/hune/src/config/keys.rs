@@ -2,6 +2,7 @@
 //! The key table of Hune (13.7 to 13.12). The reference files, `print-config` and the
 //! checks all come from this table.
 
+use super::source_keys::{Shown, shared_key};
 use hclconf::{BlockDesc, Forms, KeyDesc, Kind, Profile, Ref, RefBlock, Schema, Term, TextRule};
 use hune_core::limits::{
     MAX_REPEAT_PER_DASHBOARD, MAX_REPEAT_PER_PANEL, MAX_REPEAT_PER_SECTION, REPEAT_BOUND_PER_DASHBOARD,
@@ -9,18 +10,23 @@ use hune_core::limits::{
 };
 
 const AUTHZEN: &[Term] = &[Term { key: "access.mode", equals: "authzen" }];
-const SSL_VERIFY_FULL: &[Term] = &[Term { key: "storage.postgres.sslmode", equals: "verify-full" }];
+const READ_WRITE: &[Term] = &[Term { key: "storage.read_only", equals: "false" }];
+// `history_keep` exists with a writable store and `server.history = true` (C16).
+const READ_WRITE_HISTORY: &[Term] =
+    &[Term { key: "storage.read_only", equals: "false" }, Term { key: "server.history", equals: "true" }];
+// The mode key of a TLS link (A3): the keys `ca_file` and `server_name` exist only with `tls_mode = "verify-full"`.
+const SSL_VERIFY_FULL: &[Term] = &[Term { key: "storage.postgres.tls_mode", equals: "verify-full" }];
+const POSTGRES_VERIFY_FULL: &[Term] = &[Term { key: "postgres.tls_mode", equals: "verify-full" }];
 const TELEMETRY_ON: &[Term] = &[Term { key: "telemetry.enabled", equals: "true" }];
-const PLAIN_HTTP_OFF: &[Term] = &[Term { key: "access.pdp.plain_http", equals: "false" }];
 const ALERTING_ON: &[Term] = &[Term { key: "alerting.enabled", equals: "true" }];
-const ALERTING_SSL_VERIFY_FULL: &[Term] = &[Term { key: "alerting.postgres.sslmode", equals: "verify-full" }];
-// The local mode key of a `channel` block (29.5): the keys of a type exist only with that type (C98).
+const ALERTING_SSL_VERIFY_FULL: &[Term] = &[Term { key: "alerting.postgres.tls_mode", equals: "verify-full" }];
+// The local mode key of a `channel` block (29.5): the keys of a type exist only with that type (C38).
 const CHANNEL_TELEGRAM: &[Term] = &[Term { key: "channel.type", equals: "telegram" }];
 const CHANNEL_DISCORD: &[Term] = &[Term { key: "channel.type", equals: "discord" }];
 const CHANNEL_PORTAL: &[Term] = &[Term { key: "channel.type", equals: "portal" }];
 const CHANNEL_WEBHOOK: &[Term] = &[Term { key: "channel.type", equals: "webhook" }];
 const CHANNEL_EMAIL: &[Term] = &[Term { key: "channel.type", equals: "email" }];
-// The local mode key of a `clickhouse` block (13.12): the keys of a login method exist only with that method (C46).
+// The local mode key of a `clickhouse` block (13.12): the keys of a login method exist only with that method (C23).
 const CLICKHOUSE_PASSWORD: &[Term] = &[Term { key: "clickhouse.auth", equals: "password" }];
 const CLICKHOUSE_CERTIFICATE: &[Term] = &[Term { key: "clickhouse.auth", equals: "client_certificate" }];
 
@@ -52,9 +58,6 @@ pub const LOOKUP_MAX_KEYS_DEFAULT: u32 = 1000;
 /// of a lookup (7.96).
 pub const LOOKUP_MAX_KEYS_BOUND: u32 = 10_000;
 
-/// The most `storage.volume` blocks of a file (13.10).
-pub const MAX_VOLUMES: usize = 16;
-
 /// The most `channel` blocks of a file (29.3).
 pub const MAX_CHANNELS: usize = 64;
 
@@ -81,7 +84,6 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
             ("label", Ref::Str("Portal on-call")),
             ("timeout", Ref::Str("10s")),
             ("base_url", Ref::Str("https://portal.example.org")),
-            ("plain_http", Ref::Bool(false)),
             ("api_key", Ref::File("/run/secrets/portal-oncall/api-key")),
             ("group", Ref::Str("oncall")),
         ],
@@ -94,7 +96,6 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
             ("label", Ref::Str("Billing webhook")),
             ("timeout", Ref::Str("10s")),
             ("url", Ref::Str("https://hooks.example.org/v1/alerts")),
-            ("plain_http", Ref::Bool(false)),
             ("header_name", Ref::Str("X-Api-Key")),
             ("header_value", Ref::File("/run/secrets/billing-webhook/api-key")),
         ],
@@ -102,48 +103,40 @@ static CHANNEL_REFERENCES: [RefBlock; 3] = [
 ];
 
 /// The blocks, in table order. A parent comes before its children.
-static BLOCKS: [BlockDesc; 30] = [
+static BLOCKS: [BlockDesc; 22] = [
     BlockDesc::new("server", "server", "The two listeners and the limits of the server (section 14)."),
     BlockDesc::new("log", "log", "The log level (14.6)."),
     BlockDesc::new("telemetry", "telemetry", "The export of the spans with OTLP (14.9)."),
-    BlockDesc::new("storage", "storage", "The store of the dashboards (section 5)."),
+    BlockDesc::new("storage", "storage", "The store of the dashboards and the alerts (section 5)."),
     BlockDesc::new(
         "storage.volume",
         "storage.volume",
-        "One volume store: one file for each dashboard. The label is the store id. The store with `primary = true` is writable. Each other store is read-only.",
+        "The volume store: one file for each dashboard and for each alert. The block has no label. The file has exactly one of the blocks `storage.volume` and `storage.postgres` (C2).",
     )
-    .labelled(0, MAX_VOLUMES, "main"),
+    .manual("the block `storage.postgres` does not exist (C2)", "the block `storage.postgres` exists (C2)"),
     BlockDesc::new(
         "storage.postgres",
         "storage.postgres",
-        "The PostgreSQL store: one row for each dashboard. The store with `primary = true` is writable. Each other store is read-only.",
+        "The PostgreSQL store: one row for each dashboard and for each alert. The file has exactly one of the blocks `storage.volume` and `storage.postgres` (C2).",
     )
-    .manual("no `storage.volume` block exists", "never"),
-    BlockDesc::new("storage.postgres.tls", "storage.postgres.tls", "The TLS link to PostgreSQL (12.14).")
-        .when(SSL_VERIFY_FULL),
-    BlockDesc {
-        necessary_text: "the block `storage.postgres` exists",
-        ..BlockDesc::new(
-            "storage.postgres.owner",
-            "storage.postgres.owner",
-            "The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.",
-        )
-    },
+    .manual("the block `storage.volume` does not exist (C2)", "the block `storage.volume` exists (C2)"),
+    BlockDesc::new(
+        "storage.postgres.owner",
+        "storage.postgres.owner",
+        "The owner role of the PostgreSQL store. Hune uses it at start to create or upgrade the schema. The block is optional. When it is absent, the role of `serve` is the owner, and the owner connection uses the host and the port of `storage.postgres`. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `storage.postgres`.",
+    )
+    .manual("never (the block is optional)", "never"),
     BlockDesc::new("access", "access", "The access mode (section 11)."),
     BlockDesc::new("access.identity", "access.identity", "The identity token of the edge (11.4).").when(AUTHZEN),
     BlockDesc::new("access.pdp", "access.pdp", "The link to the policy decision point (11.5).").when(AUTHZEN),
     BlockDesc::new("clickhouse", "clickhouse", "One ClickHouse server (section 8). The label is the source id.")
         .labelled(0, 64, "prod"),
-    BlockDesc::new("clickhouse.tls", "clickhouse.tls", "The TLS link to one ClickHouse server (12.14).")
-        .manual("the `url` of the block has the scheme `https`", "the `url` of the block has the scheme `http`"),
     BlockDesc::new(
         "postgres",
         "postgres",
         "One PostgreSQL server for panel queries (section 8a). It is not the storage backend. The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "metrics"),
-    BlockDesc::new("postgres.tls", "postgres.tls", "The TLS link to one PostgreSQL source (12.14).")
-        .manual("`sslmode = \"verify-full\"` of the block", "`sslmode = \"disable\"` of the block"),
     BlockDesc::new(
         "mongodb",
         "mongodb",
@@ -156,32 +149,24 @@ static BLOCKS: [BlockDesc; 30] = [
         "One Apache Kafka cluster or one Redpanda cluster for panel queries (section 8c). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "events"),
-    BlockDesc::new("kafka.tls", "kafka.tls", "The TLS link to one Kafka source (12.14).")
-        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "prometheus",
         "prometheus",
         "One server of the Prometheus HTTP API for panel queries (section 8d): Prometheus, VictoriaMetrics, Mimir or Thanos. The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "metrics"),
-    BlockDesc::new("prometheus.tls", "prometheus.tls", "The TLS link to one Prometheus source (12.14).")
-        .manual("the `url` of the block has the scheme `https`", "the `url` of the block has the scheme `http`"),
     BlockDesc::new(
         "mysql",
         "mysql",
         "One MySQL or MariaDB server for panel queries (section 8e). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "shop"),
-    BlockDesc::new("mysql.tls", "mysql.tls", "The TLS link to one MySQL source (12.14).")
-        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "redis",
         "redis",
         "One standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). The label is the source id and it is unique across the kinds of source.",
     )
     .labelled(0, 64, "cache"),
-    BlockDesc::new("redis.tls", "redis.tls", "The TLS link to one Redis source (12.14).")
-        .manual("`tls_mode = \"verify-full\"` of the block", "`tls_mode = \"disable\"` of the block"),
     BlockDesc::new(
         "geomap",
         "geomap",
@@ -195,26 +180,25 @@ static BLOCKS: [BlockDesc; 30] = [
         "The alert module (section 29). The block is always in the file. With `alerting.enabled = false`, it has no other key and no block.",
     ),
     // 29.3 and 29.4a: the state database of a file with no block `storage.postgres` (26.1a). The engine forbids the block
-    // with `alerting.enabled = false` (C97). C101 decides if the block is necessary.
+    // with `alerting.enabled = false` (C37). C41 and C44 decide if the block is permitted.
     BlockDesc {
-        forbidden_text: "`alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101)",
+        forbidden_text: "`alerting.enabled = false` (C37), the block `storage.postgres` exists (C41), or the key `alerting.state_path` exists (C44)",
         ..BlockDesc::new(
             "alerting.postgres",
             "alerting.postgres",
-            "The state database of the alerts in a file with no block `storage.postgres` (26.1a). Its keys are the connection keys of `storage.postgres`, with the same checks. The database is not a store: the catalog never reads it, and only `serve` connects to it.",
+            "The PostgreSQL state database of the alerts of a volume store (26.1a). It replaces the SQLite file of the state (26.1b). It is exclusive with `alerting.state_path` (C44). Its keys are the connection keys of `storage.postgres`, with the same checks. The database is not a store: the catalog never reads it, and only `serve` connects to it.",
         )
-        .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has no block `storage.postgres` (C101)")
-    },
-    BlockDesc::new("alerting.postgres.tls", "alerting.postgres.tls", "The TLS link to the state database (12.14).")
-        .when(ALERTING_SSL_VERIFY_FULL),
-    BlockDesc {
-        necessary_text: "the block `alerting.postgres` exists",
-        ..BlockDesc::new(
-            "alerting.postgres.owner",
-            "alerting.postgres.owner",
-            "The owner role of the state database. The leader loop of `serve` uses it to create or upgrade the schema (26.1a). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `alerting.postgres`.",
+        .when_optional(
+            ALERTING_ON,
+            "never (the block is optional); a read-only volume store needs this block or `alerting.state_path` (C46)",
         )
     },
+    BlockDesc::new(
+        "alerting.postgres.owner",
+        "alerting.postgres.owner",
+        "The owner role of the state database. The leader loop of `serve` uses it to create or upgrade the schema (26.1a). The block is optional. When it is absent, the role of `serve` is the owner, and the owner connection uses the host and the port of `alerting.postgres`. The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings are those of `alerting.postgres`.",
+    )
+    .manual("never (the block is optional)", "never"),
     BlockDesc::new(
         "channel",
         "channel",
@@ -226,46 +210,31 @@ static BLOCKS: [BlockDesc; 30] = [
     .reference_blocks(&CHANNEL_REFERENCES),
 ];
 
-/// The text of the column "Necessary when" of a key of `postgres "<id>".tls`.
-const TLS_NECESSARY: &str = "`sslmode = \"verify-full\"`";
-/// The text of the column "Forbidden when" of a key of `postgres "<id>".tls`.
-const TLS_FORBIDDEN: &str = "`sslmode = \"disable\"`";
-
-/// The text of the column "Necessary when" of a key of `kafka "<id>".tls`.
-const KAFKA_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
-/// The text of the column "Forbidden when" of a key of `kafka "<id>".tls`.
-const KAFKA_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
-/// The texts of the columns of the keys `user` and `password` of a `kafka` block (C43).
+/// The text of the column "Necessary when" of the key `server_name` of a TLS link (A2): the key is optional, and the host
+/// gives the name when the key is absent.
+const SERVER_NAME_OPTIONAL: &str = "never (the key is optional)";
+/// The texts of the columns of the keys `user` and `password` of a `kafka` block (C20).
 const KAFKA_SASL_NECESSARY: &str = "`sasl_mechanism` is not `\"none\"`";
 const KAFKA_SASL_FORBIDDEN: &str = "`sasl_mechanism = \"none\"`";
 
-/// The texts of the columns of the keys of the login methods of a `clickhouse` block (C46).
+/// The texts of the columns of the keys of the login methods of a `clickhouse` block (C23).
 const CLICKHOUSE_PASSWORD_NECESSARY: &str = "`auth = \"password\"`";
 const CLICKHOUSE_CERTIFICATE_NECESSARY: &str = "`auth = \"client_certificate\"`";
 const CLICKHOUSE_PASSWORD_FORBIDDEN: &str = "`auth` is not `\"password\"`";
 const CLICKHOUSE_CERTIFICATE_FORBIDDEN: &str = "`auth` is not `\"client_certificate\"`";
 
-/// The text of the column "Necessary when" of a key of `prometheus "<id>".tls` (C60).
-const PROM_TLS_NECESSARY: &str = "an `https` URL";
-/// The text of the column "Forbidden when" of a key of `prometheus "<id>".tls` (C60).
-const PROM_TLS_FORBIDDEN: &str = "an `http` URL";
-/// The texts of the columns of the key `user` and `password` of a `prometheus` block (C61).
+/// The texts of the columns of the keys `ca_file` and `server_name` of a link that the scheme of its URL decides (C5).
+const URL_TLS_NECESSARY: &str = "the URL has the scheme `https` (C5)";
+const URL_TLS_FORBIDDEN: &str = "the URL has the scheme `http` (C5)";
+/// The texts of the columns of the key `user` and `password` of a `prometheus` block (C27).
 const PROM_BASIC_NECESSARY: &str = "`auth = \"basic\"`";
 const PROM_BASIC_FORBIDDEN: &str = "`auth` is not `\"basic\"`";
-/// The texts of the columns of the key `token` of a `prometheus` block (C61).
+/// The texts of the columns of the key `token` of a `prometheus` block (C27).
 const PROM_BEARER_NECESSARY: &str = "`auth = \"bearer\"`";
 const PROM_BEARER_FORBIDDEN: &str = "`auth` is not `\"bearer\"`";
-/// The texts of the columns of the pair `header_name` and `header_value` (C63).
+/// The texts of the columns of the pair `header_name` and `header_value` (C29).
 const PROM_HEADER_NAME_NECESSARY: &str = "`header_value` exists";
 const PROM_HEADER_VALUE_NECESSARY: &str = "`header_name` exists";
-/// The text of the column "Necessary when" of a key of `mysql "<id>".tls`.
-const MYSQL_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
-/// The text of the column "Forbidden when" of a key of `mysql "<id>".tls`.
-const MYSQL_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
-/// The text of the column "Necessary when" of a key of `redis "<id>".tls`.
-const REDIS_TLS_NECESSARY: &str = "`tls_mode = \"verify-full\"`";
-/// The text of the column "Forbidden when" of a key of `redis "<id>".tls`.
-const REDIS_TLS_FORBIDDEN: &str = "`tls_mode = \"disable\"`";
 
 /// The texts of the columns of the keys of one type of a `channel` block (29.5).
 const CHANNEL_TELEGRAM_NECESSARY: &str = "the type is `\"telegram\"`";
@@ -280,7 +249,7 @@ const CHANNEL_EMAIL_NECESSARY: &str = "the type is `\"email\"`";
 const CHANNEL_OTHER_TYPE: &str = "the type is another";
 
 /// The keys, in table order.
-static KEYS: [KeyDesc; 256] = [
+static KEYS: [KeyDesc; 251] = [
     // 13.8: server
     KeyDesc::new(
         "server.listen",
@@ -297,8 +266,9 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "server.history",
         Kind::Bool,
-        "The value `true` gives the history of a dashboard of the primary store: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling, and the PDP can only restrict it with the action `dashboard.history` (11.18).",
+        "The value `true` gives the history of a dashboard and of an alert: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it when `storage.read_only = false`. It is not permitted with `storage.read_only = true`: a read-only store keeps no history. In the mode `authzen`, the value `true` is the ceiling, and the PDP can only restrict it with the action `dashboard.history` (11.18).",
     )
+    .when(READ_WRITE)
     .both(Ref::Bool(true)),
     KeyDesc::new(
         "server.export",
@@ -309,9 +279,9 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "server.query_inspect",
         Kind::Bool,
-        "The value `true` adds the expanded SQL to the answer of a panel query, for the menu item Inspect (6.20). The key is optional. The default is `false`.",
+        "The value `true` adds the expanded SQL to the answer of a panel query, for the menu item Inspect (6.20). The key is optional. The default is `false`. It is not permitted with `storage.read_only = true`.",
     )
-    .manual("never (the key is optional)", "never")
+    .when_optional(READ_WRITE, "never (the key is optional)")
     .doc_ref(Ref::Bool(false)),
     KeyDesc::new(
         "server.repeat_max_per_panel",
@@ -330,7 +300,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "server.repeat_max_per_dashboard",
         Kind::Integer { min: 1, max: REPEAT_BOUND_PER_DASHBOARD as u64 },
-        "The most copies of panels that repeat in one dashboard (4.13a). The key is optional. The default is 120. The upper bound is the limit of panels of one document (4.35). Contradictions C28 and C29 compare it with the two keys above.",
+        "The most copies of panels that repeat in one dashboard (4.13a). The key is optional. The default is 120. The upper bound is the limit of panels of one document (4.35). Contradictions C14 and C15 compare it with the two keys above.",
     )
     .manual("never (the key is optional)", "never")
     .doc_ref(Ref::Int(MAX_REPEAT_PER_DASHBOARD as u64)),
@@ -426,30 +396,15 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "storage.read_only",
         Kind::Bool,
-        "The value `true` says that no store is the primary store: each store is read-only and Hune accepts no write, no history and no editor. The key is necessary when no store has `primary = true`. The value `false` is not valid (section 5).",
+        "The value `true` makes the store read-only: Hune accepts no write of a dashboard, an alert or a folder, and keeps no history. The page shows no editor. The alert state of a read-only store stays writable (26.1b). The value `false` makes the store writable. The key has no default: the file always says it. With `true`, the keys `server.history`, `server.query_inspect` and `history_keep` are not permitted (section 5).",
     )
-    .manual("no store has `primary = true`", "a store has `primary = true`")
-    .refs(Ref::Absent, Ref::Absent),
+    .both(Ref::Bool(false)),
     KeyDesc::new(
         "storage.volume.path",
         Kind::Path,
-        "The directory of the dashboards. The path is canonical: it has no `.` or `..` segment and no repeated or last `/` (section 5).",
+        "The directory of the dashboards and the alerts. The path is canonical: it has no `.` or `..` segment and no repeated or last `/` (section 5). One Hune process holds a lock on the directory: a second process on the same directory stops at start.",
     )
     .refs(Ref::Str("/var/lib/hune/dashboards"), Ref::Absent),
-    KeyDesc::new(
-        "storage.volume.title",
-        text(1, 128, TextRule::NoControl),
-        "The name of the root folder of the store in the page. A read-only store needs it, and the primary store has none (section 5).",
-    )
-    .manual("the store is not the primary", "the store is the primary")
-    .doc_ref(Ref::Str("Lab")),
-    KeyDesc::new(
-        "storage.volume.primary",
-        Kind::Bool,
-        "The value `true` makes this store the primary store: the only store that accepts writes. At most one store has it. The key is optional (section 5).",
-    )
-    .manual("never (the key is optional)", "another store has `primary = true`")
-    .refs(Ref::Bool(true), Ref::Absent),
     KeyDesc::new(
         "storage.volume.rescan_interval",
         seconds(1, 3600),
@@ -459,9 +414,9 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "storage.volume.history_keep",
         Kind::Integer { min: 1, max: 10_000 },
-        "The versions kept for each dashboard. Only the primary store has history, and only when `server.history` is `true`.",
+        "The versions kept for each dashboard and each alert. It exists only with a writable store and `server.history = true` (C16).",
     )
-    .manual("the store is the primary and `server.history` is `true`", "the store is not the primary, or `server.history` is `false`")
+    .when(READ_WRITE_HISTORY)
     .refs(Ref::Int(100), Ref::Absent),
     KeyDesc::new("storage.postgres.host", text(1, 253, TextRule::HostOrIp), "The host of the PostgreSQL server.")
         .refs(Ref::Absent, Ref::Str("hune-pg-rw")),
@@ -476,19 +431,21 @@ static KEYS: [KeyDesc; 256] = [
         .secret()
         .refs(Ref::Absent, Ref::File("/run/secrets/pg/password")),
     KeyDesc::new(
-        "storage.postgres.sslmode",
+        "storage.postgres.tls_mode",
         Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the name (12.14).",
+        "The value `verify-full` checks the certificate and the name (12.14). It needs `ca_file`. The value `disable` uses no TLS.",
     )
     .refs(Ref::Absent, Ref::Str("verify-full")),
-    KeyDesc::new("storage.postgres.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+    KeyDesc::new("storage.postgres.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .when(SSL_VERIFY_FULL)
         .refs(Ref::Absent, Ref::Str("/run/secrets/pg-ca/ca.crt")),
     KeyDesc::new(
-        "storage.postgres.tls.server_name",
+        "storage.postgres.server_name",
         text(1, 253, TextRule::DnsName),
-        "The name that the certificate must hold.",
+        "The name that the certificate must hold. The key is optional. When it is absent, the name is `host`. It is necessary when `host` is an IP address (C49).",
     )
-    .refs(Ref::Absent, Ref::Str("hune-pg-rw")),
+    .when_optional(SSL_VERIFY_FULL, SERVER_NAME_OPTIONAL)
+    .doc_ref(Ref::Str("hune-pg-rw")),
     KeyDesc::new(
         "storage.postgres.max_connections",
         Kind::Integer { min: 2, max: 64 },
@@ -516,54 +473,49 @@ static KEYS: [KeyDesc; 256] = [
     )
     .refs(Ref::Absent, Ref::Str("60s")),
     KeyDesc::new(
-        "storage.postgres.title",
-        text(1, 128, TextRule::NoControl),
-        "The name of the root folder of the store in the page. A read-only store needs it, and the primary store has none (section 5).",
-    )
-    .manual("the store is not the primary", "the store is the primary")
-    .doc_ref(Ref::Str("Archive")),
-    KeyDesc::new(
-        "storage.postgres.primary",
-        Kind::Bool,
-        "The value `true` makes this store the primary store: the only store that accepts writes. At most one store has it. The key is optional (section 5).",
-    )
-    .manual("never (the key is optional)", "another store has `primary = true`")
-    .refs(Ref::Absent, Ref::Bool(true)),
-    KeyDesc::new(
         "storage.postgres.history_keep",
         Kind::Integer { min: 1, max: 10_000 },
-        "The versions kept for each dashboard. Only the primary store has history, and only when `server.history` is `true`.",
+        "The versions kept for each dashboard and each alert. It exists only with a writable store and `server.history = true` (C16).",
     )
-    .manual("the store is the primary and `server.history` is `true`", "the store is not the primary, or `server.history` is `false`")
+    .when(READ_WRITE_HISTORY)
     .refs(Ref::Absent, Ref::Int(100)),
+    KeyDesc::new(
+        "storage.postgres.seed_path",
+        Kind::Path,
+        "A directory of dashboards, alerts and folders in the volume layout. At each start, after the schema work, `serve` creates in the store each document of the directory that the store never held. It never changes, moves or deletes a document. The key is optional. When it is absent, there is no seed. The path is canonical, as `storage.volume.path`. It is not permitted with `storage.read_only = true`.",
+    )
+    .when_optional(READ_WRITE, "never (the key is optional)")
+    .doc_ref(Ref::Str("/var/lib/hune/seed")),
     KeyDesc::new(
         "storage.postgres.owner.host",
         text(1, 253, TextRule::HostOrIp),
-        "The host of the owner connection. Give the primary server itself, never a pooler.",
+        "The host of the owner connection. Give the primary server itself, never a pooler. The key is optional. When it is absent, the host is `storage.postgres.host`.",
     )
-    .refs(Ref::Absent, Ref::Str("hune-pg-rw")),
+    .manual("never (the key is optional)", "never")
+    .doc_ref(Ref::Str("hune-pg-primary")),
     KeyDesc::new(
         "storage.postgres.owner.port",
         Kind::Integer { min: 1, max: 65535 },
-        "The port of the owner connection.",
+        "The port of the owner connection. The key is optional. When it is absent, the port is `storage.postgres.port`.",
     )
-    .refs(Ref::Absent, Ref::Int(5432)),
+    .manual("never (the key is optional)", "never")
+    .doc_ref(Ref::Int(5432)),
     KeyDesc::new(
         "storage.postgres.owner.user",
         text(1, 63, TextRule::NoControl),
         "The name of the owner role: the role that owns the database. It can be the same role as `storage.postgres.user`.",
     )
     .forms(Forms::Vef)
-    .refs(Ref::Absent, Ref::File("/run/secrets/pg-owner/username")),
+    .doc_ref(Ref::File("/run/secrets/pg-owner/username")),
     KeyDesc::new("storage.postgres.owner.password", text(1, 1024, TextRule::Any), "The password of the owner role.")
         .secret()
-        .refs(Ref::Absent, Ref::File("/run/secrets/pg-owner/password")),
+        .doc_ref(Ref::File("/run/secrets/pg-owner/password")),
     KeyDesc::new(
         "storage.postgres.owner.statement_timeout",
         seconds(1, 3600),
-        "The longest statement of the schema work. The owner session uses `storage.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `storage.postgres.schema_lock_timeout` (C38).",
+        "The longest statement of the schema work. The owner session uses `storage.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `storage.postgres.schema_lock_timeout` (C19). Without the block `owner`, the longest statement is twice `storage.postgres.schema_lock_timeout`.",
     )
-    .refs(Ref::Absent, Ref::Str("120s")),
+    .doc_ref(Ref::Str("120s")),
     // 13.11: access
     KeyDesc::new("access.mode", Kind::Enum(&["open", "authzen"]), "The access mode (11.2).")
         .refs(Ref::Str("open"), Ref::Str("authzen")),
@@ -607,7 +559,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "access.pdp.url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `http` or `https`, a host, an optional port and an optional path. It has no user info, query or fragment.",
+        "A URL with the scheme `http` or `https`, a host, an optional port and an optional path. It has no user info, query or fragment. The scheme `http` sends the token and the questions in clear text: use it on a private network only. Hune warns at each start (W3).",
     )
     .forms(Forms::Vef)
     .refs(Ref::Absent, Ref::Str("https://pdp.example:4182")),
@@ -619,16 +571,11 @@ static KEYS: [KeyDesc; 256] = [
     .secret()
     .refs(Ref::Absent, Ref::File("/run/secrets/pdp/token")),
     KeyDesc::new("access.pdp.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .when(PLAIN_HTTP_OFF)
-        .necessary("`access.pdp.plain_http = false`")
-        .forbidden("`access.pdp.plain_http = true`, or `access.mode = \"open\"`")
+        .manual(
+            "`access.pdp.url` has the scheme `https` (C5)",
+            "`access.pdp.url` has the scheme `http` (C5), or `access.mode = \"open\"`",
+        )
         .refs(Ref::Absent, Ref::Str("/run/secrets/pdp/ca.pem")),
-    KeyDesc::new(
-        "access.pdp.plain_http",
-        Kind::Bool,
-        "The value `true` accepts an `http` URL. It must agree with the scheme of `access.pdp.url`.",
-    )
-    .refs(Ref::Absent, Ref::Bool(false)),
     KeyDesc::new("access.pdp.timeout", Kind::Duration { min_ms: 10 * MS, max_ms: 60_000 }, "The longest wait for the PDP.")
         .refs(Ref::Absent, Ref::Str("500ms")),
     KeyDesc::new("access.pdp.cache_ttl", seconds(0, 3600), "The longest life of a kept answer.")
@@ -636,12 +583,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new("access.pdp.max_connections", Kind::Integer { min: 1, max: 32 }, "The most connections to the PDP.")
         .refs(Ref::Absent, Ref::Int(4)),
     // 13.12: clickhouse
-    KeyDesc::new(
-        "clickhouse.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .both(Ref::Str("Production")),
+    shared_key!(label, "clickhouse", Shown::Files, "Production"),
     KeyDesc::new(
         "clickhouse.url",
         text(1, 2048, TextRule::NoControl),
@@ -649,7 +591,7 @@ static KEYS: [KeyDesc; 256] = [
     )
     .both(Ref::Str("https://clickhouse:8443")),
     // The login method has no default: a wrong default would hide the credential that the account needs (13.12). It is
-    // the local mode key of the keys of each method (C46).
+    // the local mode key of the keys of each method (C23).
     KeyDesc::new(
         "clickhouse.auth",
         Kind::Enum(&["password", "client_certificate", "user_only"]),
@@ -694,59 +636,24 @@ static KEYS: [KeyDesc; 256] = [
         "The default database of the queries: a ClickHouse identifier that matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`.",
     )
     .both(Ref::Str("analytics")),
-    KeyDesc::new("clickhouse.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+    KeyDesc::new("clickhouse.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .manual(URL_TLS_NECESSARY, URL_TLS_FORBIDDEN)
         .both(Ref::Str("/run/secrets/clickhouse/ca.pem")),
     KeyDesc::new(
-        "clickhouse.tls.server_name",
+        "clickhouse.server_name",
         text(1, 253, TextRule::DnsName),
-        "The name that the certificate must hold.",
+        "The name that the certificate must hold. The key is optional. When it is absent, the name is the host of `url`. It is necessary when the host of `url` is an IP address (C49).",
     )
-    .both(Ref::Str("clickhouse")),
-    KeyDesc::new(
-        "clickhouse.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest wait for a connection.",
-    )
-    .both(Ref::Str("5s")),
-    KeyDesc::new(
-        "clickhouse.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8). A whole number of seconds.",
-    )
-    .both(Ref::Str("1m")),
-    KeyDesc::new(
-        "clickhouse.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .both(Ref::Int(100_000)),
-    KeyDesc::new(
-        "clickhouse.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .both(Ref::Int(33_554_432)),
-    KeyDesc::new(
-        "clickhouse.max_query_size",
-        Kind::Size { min: 262_144, max: 16_777_216 },
-        "The largest expanded SQL. Hune also sends it as the setting `max_query_size` (section 7).",
-    )
-    .both(Ref::Int(1_048_576)),
-    KeyDesc::new(
-        "clickhouse.max_concurrent",
-        Kind::Integer { min: 1, max: 1024 },
-        "The most queries at one time on this source.",
-    )
-    .both(Ref::Int(16)),
-    KeyDesc::new("clickhouse.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .both(Ref::Str("5s")),
-    KeyDesc::new(
-        "clickhouse.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 1024 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .refs(Ref::Absent, Ref::Int(6)),
+    .manual(SERVER_NAME_OPTIONAL, URL_TLS_FORBIDDEN)
+    .doc_ref(Ref::Str("clickhouse")),
+    shared_key!(connect_timeout, "clickhouse", Shown::Files, "The longest wait for a connection."),
+    shared_key!(max_execution_time, "clickhouse", Shown::Files, "The longest run of a query (11.24, section 8). A whole number of seconds.", "1m"),
+    shared_key!(max_result_rows, "clickhouse", Shown::Files, "The most rows of a result.", 100_000),
+    shared_key!(max_result_bytes, "clickhouse", Shown::Files, "The most bytes of a result.", 33_554_432),
+    shared_key!(max_query_size, "clickhouse", Shown::Files, (262_144, 16_777_216), "The largest expanded SQL. Hune also sends it as the setting `max_query_size` (section 7).", 1_048_576),
+    shared_key!(max_concurrent, "clickhouse", Shown::Files, 1024, "The most queries at one time on this source.", 16),
+    shared_key!(queue_wait, "clickhouse", Shown::Files),
+    shared_key!(max_concurrent_per_subject, "clickhouse", Shown::Files, 1024, 6),
     // The ad hoc filters. The key is optional and has no default: absent, no ad hoc filter applies on
     // the source. The reference files hold no such key (`doc_ref` only), so no filter is on by default.
     KeyDesc::new(
@@ -758,12 +665,7 @@ static KEYS: [KeyDesc; 256] = [
     .doc_ref(Ref::StrList(&["service", "host", "env"])),
     // 13.12a: postgres. The reference files hold no `postgres` block, so each reference value
     // is a value of the reference document only (`doc_ref`).
-    KeyDesc::new(
-        "postgres.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Metrics")),
+    shared_key!(label, "postgres", Shown::Document, "Metrics"),
     KeyDesc::new(
         "postgres.host",
         text(1, 253, TextRule::HostOrIp),
@@ -794,77 +696,26 @@ static KEYS: [KeyDesc; 256] = [
         "1 to 8 names separated by `,` with no blank. A name matches `^[a-z_][a-z0-9_]{0,62}$`, does not start with `pg_temp` and is not repeated. Hune sends it as the session value (8a.4).",
     )
     .doc_ref(Ref::Str("metrics")),
+    shared_key!(tls_mode, "postgres", false),
+    shared_key!(ca_file, "postgres", "/run/secrets/postgres-metrics-ca/ca.crt"),
     KeyDesc::new(
-        "postgres.sslmode",
-        Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the name (12.14).",
-    )
-    .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("postgres.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(TLS_NECESSARY)
-        .forbidden(TLS_FORBIDDEN)
-        .doc_ref(Ref::Str("/run/secrets/postgres-metrics-ca/ca.crt")),
-    KeyDesc::new(
-        "postgres.tls.server_name",
+        "postgres.server_name",
         text(1, 253, TextRule::DnsName),
-        "The name that the certificate must hold.",
+        "The name that the certificate must hold. The key is optional. When it is absent, the name is `host`. It is necessary when `host` is an IP address (C49).",
     )
-    .necessary(TLS_NECESSARY)
-    .forbidden(TLS_FORBIDDEN)
+    .when_optional(POSTGRES_VERIFY_FULL, SERVER_NAME_OPTIONAL)
     .doc_ref(Ref::Str("hune-pg-ro")),
-    KeyDesc::new(
-        "postgres.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, the TLS handshake, the login and the setup check (8a.4).",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "postgres.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8a). A whole number of seconds.",
-    )
-    .doc_ref(Ref::Str("1m")),
-    KeyDesc::new(
-        "postgres.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .doc_ref(Ref::Int(100_000)),
-    KeyDesc::new(
-        "postgres.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .doc_ref(Ref::Int(33_554_432)),
-    KeyDesc::new(
-        "postgres.max_query_size",
-        Kind::Size { min: 262_144, max: 16_777_216 },
-        "The largest expanded SQL (section 7). Hune checks it itself.",
-    )
-    .doc_ref(Ref::Int(1_048_576)),
-    KeyDesc::new(
-        "postgres.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source, and the size of its pool (8a.9).",
-    )
-    .doc_ref(Ref::Int(16)),
-    KeyDesc::new("postgres.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "postgres.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(6)),
+    shared_key!(connect_timeout, "postgres", Shown::Document, "The longest time for the connection, the TLS handshake, the login and the setup check (8a.4)."),
+    shared_key!(max_execution_time, "postgres", Shown::Document, "The longest run of a query (11.24, section 8a). A whole number of seconds.", "1m"),
+    shared_key!(max_result_rows, "postgres", Shown::Document, "The most rows of a result.", 100_000),
+    shared_key!(max_result_bytes, "postgres", Shown::Document, "The most bytes of a result.", 33_554_432),
+    shared_key!(max_query_size, "postgres", Shown::Document, (262_144, 16_777_216), "The largest expanded SQL (section 7). Hune checks it itself.", 1_048_576),
+    shared_key!(max_concurrent, "postgres", Shown::Document, 256, "The most queries at one time on this source, and the size of its pool (8a.9).", 16),
+    shared_key!(queue_wait, "postgres", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "postgres", Shown::Document, 256, 6),
     // 13.12b: mongodb. The reference files hold no `mongodb` block, so each reference value is a
     // value of the reference document only (`doc_ref`). The key `uri` is the only key of the connection (8b.4).
-    KeyDesc::new(
-        "mongodb.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Events")),
+    shared_key!(label, "mongodb", Shown::Document, "Events"),
     KeyDesc::new(
         "mongodb.uri",
         text(1, 4096, TextRule::NoControlNoSpace),
@@ -891,76 +742,26 @@ static KEYS: [KeyDesc; 256] = [
         "The read preference of each command (8b.5). The URI cannot set it (8b.4).",
     )
     .doc_ref(Ref::Str("secondaryPreferred")),
-    KeyDesc::new(
-        "mongodb.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, the TLS handshake, the login and the server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have this value (C49).",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "mongodb.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8b). A whole number of seconds.",
-    )
-    .doc_ref(Ref::Str("1m")),
-    KeyDesc::new(
-        "mongodb.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .doc_ref(Ref::Int(100_000)),
-    KeyDesc::new(
-        "mongodb.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .doc_ref(Ref::Int(33_554_432)),
-    KeyDesc::new(
-        "mongodb.max_query_size",
-        Kind::Size { min: 262_144, max: 8_388_608 },
-        "The largest BSON size of the expanded command (7.35). Hune checks it itself.",
-    )
-    .doc_ref(Ref::Int(1_048_576)),
-    KeyDesc::new(
-        "mongodb.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source (8b.9).",
-    )
-    .doc_ref(Ref::Int(16)),
-    KeyDesc::new("mongodb.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "mongodb.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(6)),
+    shared_key!(connect_timeout, "mongodb", Shown::Document, "The longest time for the connection, the TLS handshake, the login and the server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have this value (C26)."),
+    shared_key!(max_execution_time, "mongodb", Shown::Document, "The longest run of a query (11.24, section 8b). A whole number of seconds.", "1m"),
+    shared_key!(max_result_rows, "mongodb", Shown::Document, "The most rows of a result.", 100_000),
+    shared_key!(max_result_bytes, "mongodb", Shown::Document, "The most bytes of a result.", 33_554_432),
+    shared_key!(max_query_size, "mongodb", Shown::Document, (262_144, 8_388_608), "The largest BSON size of the expanded command (7.35). Hune checks it itself.", 1_048_576),
+    shared_key!(max_concurrent, "mongodb", Shown::Document, 256, "The most queries at one time on this source (8b.9).", 16),
+    shared_key!(queue_wait, "mongodb", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "mongodb", Shown::Document, 256, 6),
     // 13.12d: kafka. The reference files hold no `kafka` block, so each reference value is a value of the
     // reference document only (`doc_ref`). The keys `user` and `password` depend on `sasl_mechanism`, a key
-    // of the same block: they are `manual`, and the contradiction C43 decides.
-    KeyDesc::new(
-        "kafka.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Events")),
+    // of the same block: they are `manual`, and the contradiction C20 decides.
+    shared_key!(label, "kafka", Shown::Document, "Events"),
     KeyDesc::new(
         "kafka.brokers",
         Kind::TextList { min_items: 1, max_items: 64, item_min: 1, item_max: 262, rule: TextRule::NoControlNoSpace },
         "The brokers of the cluster, all of them: Hune connects to no other host (8c.4). Each item is `host:port`, with an IPv6 address in brackets and a port from 1 to 65535. No item is repeated.",
     )
     .doc_ref(Ref::StrList(&["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"])),
-    KeyDesc::new(
-        "kafka.tls_mode",
-        Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the host name (12.14).",
-    )
-    .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("kafka.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(KAFKA_TLS_NECESSARY)
-        .forbidden(KAFKA_TLS_FORBIDDEN)
-        .doc_ref(Ref::Str("/run/secrets/kafka-events-ca/ca.crt")),
+    shared_key!(tls_mode, "kafka", true),
+    shared_key!(ca_file, "kafka", "/run/secrets/kafka-events-ca/ca.crt"),
     KeyDesc::new(
         "kafka.sasl_mechanism",
         Kind::Enum(&["none", "plain", "scram-sha-256", "scram-sha-512"]),
@@ -1000,30 +801,10 @@ static KEYS: [KeyDesc; 256] = [
         "The value `read_committed` hides the records of aborted transactions and reads up to the last stable offset (8c.6).",
     )
     .doc_ref(Ref::Str("read_committed")),
-    KeyDesc::new(
-        "kafka.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, TLS, the version check and the login of one broker (8c.4).",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "kafka.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8c). A whole number of seconds.",
-    )
-    .doc_ref(Ref::Str("1m")),
-    KeyDesc::new(
-        "kafka.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .doc_ref(Ref::Int(100_000)),
-    KeyDesc::new(
-        "kafka.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .doc_ref(Ref::Int(33_554_432)),
+    shared_key!(connect_timeout, "kafka", Shown::Document, "The longest time for the connection, TLS, the version check and the login of one broker (8c.4)."),
+    shared_key!(max_execution_time, "kafka", Shown::Document, "The longest run of a query (11.24, section 8c). A whole number of seconds.", "1m"),
+    shared_key!(max_result_rows, "kafka", Shown::Document, "The most rows of a result.", 100_000),
+    shared_key!(max_result_bytes, "kafka", Shown::Document, "The most bytes of a result.", 33_554_432),
     KeyDesc::new(
         "kafka.max_scan_offsets",
         Kind::Integer { min: 1, max: 100_000_000 },
@@ -1048,47 +829,28 @@ static KEYS: [KeyDesc; 256] = [
         "The most partitions that one query reads (8c.7).",
     )
     .doc_ref(Ref::Int(256)),
-    KeyDesc::new(
-        "kafka.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source (8c.10).",
-    )
-    .doc_ref(Ref::Int(16)),
-    KeyDesc::new("kafka.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "kafka.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(6)),
+    shared_key!(max_concurrent, "kafka", Shown::Document, 256, "The most queries at one time on this source (8c.10).", 16),
+    shared_key!(queue_wait, "kafka", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "kafka", Shown::Document, 256, 6),
     // 13.12p: prometheus. The reference files hold no `prometheus` block, so each reference value is a value of the
     // reference document only (`doc_ref`). The keys `user`, `password` and `token` depend on `auth`, and the pair
-    // `header_name` and `header_value` depends on itself: they are `manual`, and C61 and C63 decide.
-    KeyDesc::new(
-        "prometheus.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Metrics")),
+    // `header_name` and `header_value` depends on itself: they are `manual`, and C27 and C29 decide.
+    shared_key!(label, "prometheus", Shown::Document, "Metrics"),
     KeyDesc::new(
         "prometheus.url",
         text(1, 2048, TextRule::NoControl),
         "The HTTP API of the server: a URL with the scheme `http` or `https`, a host, an optional port and an optional path prefix (13.13). It has no query, fragment or user info.",
     )
     .doc_ref(Ref::Str("https://prometheus:9090")),
-    KeyDesc::new("prometheus.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(PROM_TLS_NECESSARY)
-        .forbidden(PROM_TLS_FORBIDDEN)
+    KeyDesc::new("prometheus.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .manual(URL_TLS_NECESSARY, URL_TLS_FORBIDDEN)
         .doc_ref(Ref::Str("/run/secrets/prometheus-ca/ca.crt")),
     KeyDesc::new(
-        "prometheus.tls.server_name",
+        "prometheus.server_name",
         text(1, 253, TextRule::DnsName),
-        "The name that the certificate must hold.",
+        "The name that the certificate must hold. The key is optional. When it is absent, the name is the host of `url`. It is necessary when the host of `url` is an IP address (C49).",
     )
-    .necessary(PROM_TLS_NECESSARY)
-    .forbidden(PROM_TLS_FORBIDDEN)
+    .manual(SERVER_NAME_OPTIONAL, URL_TLS_FORBIDDEN)
     .doc_ref(Ref::Str("prometheus")),
     KeyDesc::new(
         "prometheus.auth",
@@ -1140,69 +902,27 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "prometheus.flags_check",
         Kind::Enum(&["required", "none"]),
-        "The value `required`: the probe reads the start flags and refuses a write route (8d.11). The value `none`: the server shows no flags, and the start gives the warning W13.",
+        "The value `required`: the probe reads the start flags and refuses a write route (8d.11). The value `none`: the server shows no flags, and the start gives the warning W12.",
     )
     .doc_ref(Ref::Str("required")),
-    KeyDesc::new(
-        "prometheus.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection and the TLS handshake.",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "prometheus.max_execution_time",
-        seconds(1, 3600),
-        "The member `timeout` of each query (11.24, section 8d). A whole number of seconds.",
-    )
-    .doc_ref(Ref::Str("1m")),
-    KeyDesc::new(
-        "prometheus.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most samples of a range query, series of an instant query, or names of a variable query.",
-    )
-    .doc_ref(Ref::Int(100_000)),
-    KeyDesc::new(
-        "prometheus.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of an answer, of the decoded answer and of a frame (8d.6).",
-    )
-    .doc_ref(Ref::Int(33_554_432)),
+    shared_key!(connect_timeout, "prometheus", Shown::Document, "The longest time for the connection and the TLS handshake."),
+    shared_key!(max_execution_time, "prometheus", Shown::Document, "The member `timeout` of each query (11.24, section 8d). A whole number of seconds.", "1m"),
+    shared_key!(max_result_rows, "prometheus", Shown::Document, "The most samples of a range query, series of an instant query, or names of a variable query.", 100_000),
+    shared_key!(max_result_bytes, "prometheus", Shown::Document, "The most bytes of an answer, of the decoded answer and of a frame (8d.6).", 33_554_432),
     KeyDesc::new(
         "prometheus.max_series",
         Kind::Integer { min: 1, max: 100_000 },
         "The most series of an answer (8d.6).",
     )
     .doc_ref(Ref::Int(2000)),
-    KeyDesc::new(
-        "prometheus.max_query_size",
-        Kind::Size { min: 1024, max: 65_536 },
-        "The largest final PromQL text (7.55). The upper bound is 64 KiB: some servers need a time that grows with the square of the text (8d.14).",
-    )
-    .doc_ref(Ref::Int(16_384)),
-    KeyDesc::new(
-        "prometheus.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source (8d.9).",
-    )
-    .doc_ref(Ref::Int(16)),
-    KeyDesc::new("prometheus.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "prometheus.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(6)),
+    shared_key!(max_query_size, "prometheus", Shown::Document, (1024, 65_536), "The largest final PromQL text (7.55). The upper bound is 64 KiB: some servers need a time that grows with the square of the text (8d.14).", 16_384),
+    shared_key!(max_concurrent, "prometheus", Shown::Document, 256, "The most queries at one time on this source (8d.9).", 16),
+    shared_key!(queue_wait, "prometheus", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "prometheus", Shown::Document, 256, 6),
     // 13.12e: mysql. The reference files hold no `mysql` block, so each reference value is a value of the
-    // reference document only (`doc_ref`). The rule C74 compares `auth_plugin` with `tls_mode`: two keys of the
+    // reference document only (`doc_ref`). The rule C30 compares `auth_plugin` with `tls_mode`: two keys of the
     // same block, so the table needs no mode for them.
-    KeyDesc::new(
-        "mysql.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Shop")),
+    shared_key!(label, "mysql", Shown::Document, "Shop"),
     KeyDesc::new(
         "mysql.host",
         text(1, 253, TextRule::HostOrIp),
@@ -1226,72 +946,22 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "mysql.auth_plugin",
         Kind::Enum(&["caching_sha2_password", "mysql_native_password"]),
-        "The only plugin of the login (8e.4). The plugin `caching_sha2_password` needs `tls_mode = \"verify-full\"` (C74).",
+        "The only plugin of the login (8e.4). The plugin `caching_sha2_password` needs `tls_mode = \"verify-full\"` (C30).",
     )
     .doc_ref(Ref::Str("caching_sha2_password")),
-    KeyDesc::new(
-        "mysql.tls_mode",
-        Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the host name (12.14).",
-    )
-    .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("mysql.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(MYSQL_TLS_NECESSARY)
-        .forbidden(MYSQL_TLS_FORBIDDEN)
-        .doc_ref(Ref::Str("/run/secrets/mysql-shop-ca/ca.crt")),
-    KeyDesc::new(
-        "mysql.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, the TLS handshake, the login and the session setup (8e.4, 8e.5).",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "mysql.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8e). A whole number of seconds. It sets the time limit of the session and the base of the deadline (8e.8).",
-    )
-    .doc_ref(Ref::Str("1m")),
-    KeyDesc::new(
-        "mysql.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .doc_ref(Ref::Int(100_000)),
-    KeyDesc::new(
-        "mysql.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .doc_ref(Ref::Int(33_554_432)),
-    KeyDesc::new(
-        "mysql.max_query_size",
-        Kind::Size { min: 262_144, max: 16_777_216 },
-        "The largest expanded SQL (section 7). Hune checks it itself.",
-    )
-    .doc_ref(Ref::Int(1_048_576)),
-    KeyDesc::new(
-        "mysql.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source, and the size of its pool (8e.10).",
-    )
-    .doc_ref(Ref::Int(16)),
-    KeyDesc::new("mysql.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "mysql.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(6)),
+    shared_key!(tls_mode, "mysql", true),
+    shared_key!(ca_file, "mysql", "/run/secrets/mysql-shop-ca/ca.crt"),
+    shared_key!(connect_timeout, "mysql", Shown::Document, "The longest time for the connection, the TLS handshake, the login and the session setup (8e.4, 8e.5)."),
+    shared_key!(max_execution_time, "mysql", Shown::Document, "The longest run of a query (11.24, section 8e). A whole number of seconds. It sets the time limit of the session and the base of the deadline (8e.8).", "1m"),
+    shared_key!(max_result_rows, "mysql", Shown::Document, "The most rows of a result.", 100_000),
+    shared_key!(max_result_bytes, "mysql", Shown::Document, "The most bytes of a result.", 33_554_432),
+    shared_key!(max_query_size, "mysql", Shown::Document, (262_144, 16_777_216), "The largest expanded SQL (section 7). Hune checks it itself.", 1_048_576),
+    shared_key!(max_concurrent, "mysql", Shown::Document, 256, "The most queries at one time on this source, and the size of its pool (8e.10).", 16),
+    shared_key!(queue_wait, "mysql", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "mysql", Shown::Document, 256, 6),
     // 13.12r: redis. The reference files hold no `redis` block, so each reference value is a value of the
     // reference document only (`doc_ref`). Each key has no default, except the eight keys of 13.2, rule 7.
-    KeyDesc::new(
-        "redis.label",
-        text(1, 240, TextRule::NoControl),
-        "The label in the page and in the action document: 1 to 60 characters.",
-    )
-    .doc_ref(Ref::Str("Cache")),
+    shared_key!(label, "redis", Shown::Document, "Cache"),
     KeyDesc::new(
         "redis.host",
         text(1, 253, TextRule::HostOrIp),
@@ -1300,16 +970,8 @@ static KEYS: [KeyDesc; 256] = [
     .doc_ref(Ref::Str("keydb")),
     KeyDesc::new("redis.port", Kind::Integer { min: 1, max: 65535 }, "The port of the host.")
         .doc_ref(Ref::Int(6379)),
-    KeyDesc::new(
-        "redis.tls_mode",
-        Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the host name (12.14).",
-    )
-    .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("redis.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
-        .necessary(REDIS_TLS_NECESSARY)
-        .forbidden(REDIS_TLS_FORBIDDEN)
-        .doc_ref(Ref::Str("/run/secrets/redis-cache-ca/ca.crt")),
+    shared_key!(tls_mode, "redis", true),
+    shared_key!(ca_file, "redis", "/run/secrets/redis-cache-ca/ca.crt"),
     KeyDesc::new(
         "redis.user",
         text(1, 128, TextRule::NoControlNoSpace),
@@ -1323,7 +985,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "redis.account_check",
         Kind::Enum(&["acl", "none"]),
-        "The value `acl` makes the probe read the rules of the account with ACL GETUSER and refuse an account that can do more than read (8f.13). The value `none` makes the probe skip this check (W18).",
+        "The value `acl` makes the probe read the rules of the account with ACL GETUSER and refuse an account that can do more than read (8f.13). The value `none` makes the probe skip this check (W15).",
     )
     .doc_ref(Ref::Str("acl")),
     KeyDesc::new(
@@ -1338,30 +1000,10 @@ static KEYS: [KeyDesc; 256] = [
         "The keys whose values Hune never reads. Each item is a key pattern of 7.83, and `*` alone is valid. No item is repeated. The key has no default: `[]` redacts no value.",
     )
     .doc_ref(Ref::StrList(&["rpc:token:*"])),
-    KeyDesc::new(
-        "redis.connect_timeout",
-        Kind::Duration { min_ms: 100 * MS, max_ms: 60_000 },
-        "The longest time for the connection, TLS and the login (8f.4).",
-    )
-    .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "redis.max_execution_time",
-        seconds(1, 3600),
-        "The longest run of a query (11.24, section 8f). A whole number of seconds.",
-    )
-    .doc_ref(Ref::Str("30s")),
-    KeyDesc::new(
-        "redis.max_result_rows",
-        Kind::Integer { min: 1, max: 1_000_000_000 },
-        "The most rows of a result.",
-    )
-    .doc_ref(Ref::Int(10_000)),
-    KeyDesc::new(
-        "redis.max_result_bytes",
-        Kind::Size { min: 1_048_576, max: 1_073_741_824 },
-        "The most bytes of a result.",
-    )
-    .doc_ref(Ref::Int(16_777_216)),
+    shared_key!(connect_timeout, "redis", Shown::Document, "The longest time for the connection, TLS and the login (8f.4)."),
+    shared_key!(max_execution_time, "redis", Shown::Document, "The longest run of a query (11.24, section 8f). A whole number of seconds.", "30s"),
+    shared_key!(max_result_rows, "redis", Shown::Document, "The most rows of a result.", 10_000),
+    shared_key!(max_result_bytes, "redis", Shown::Document, "The most bytes of a result.", 16_777_216),
     KeyDesc::new(
         "redis.max_value_bytes",
         Kind::Size { min: 1024, max: 67_108_864 },
@@ -1380,21 +1022,9 @@ static KEYS: [KeyDesc; 256] = [
         "The value of `COUNT` of each call of SCAN, HSCAN or SSCAN (8f.5). A higher value blocks the other clients of the server for a longer time (8f.7).",
     )
     .doc_ref(Ref::Int(100)),
-    KeyDesc::new(
-        "redis.max_concurrent",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time on this source (8f.10).",
-    )
-    .doc_ref(Ref::Int(4)),
-    KeyDesc::new("redis.queue_wait", seconds(0, 60), "The longest wait for a place (12.16).")
-        .doc_ref(Ref::Str("5s")),
-    KeyDesc::new(
-        "redis.max_concurrent_per_subject",
-        Kind::Integer { min: 1, max: 256 },
-        "The most queries at one time for one subject on this source. It is at most `max_concurrent`.",
-    )
-    .when(AUTHZEN)
-    .doc_ref(Ref::Int(2)),
+    shared_key!(max_concurrent, "redis", Shown::Document, 256, "The most queries at one time on this source (8f.10).", 4),
+    shared_key!(queue_wait, "redis", Shown::Document),
+    shared_key!(max_concurrent_per_subject, "redis", Shown::Document, 256, 2),
     // 13.12c: geomap. The block is optional. In the block each key is necessary, and each key accepts
     // the value form only: the values are public. The reference files hold no block `geomap` (`doc_ref` only).
     KeyDesc::new(
@@ -1419,17 +1049,17 @@ static KEYS: [KeyDesc; 256] = [
     .necessary(GEOMAP_NECESSARY)
     .doc_ref(Ref::Int(19)),
     // 29.4: alerting. No key of the block has a default (29.1). Each key except `enabled` and `ca_file` is necessary
-    // with `enabled = true` and forbidden with `enabled = false` (C97).
+    // with `enabled = true` and forbidden with `enabled = false` (C37).
     KeyDesc::new(
         "alerting.enabled",
         Kind::Bool,
-        "The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. It needs the PostgreSQL store as the primary store, or `storage.read_only = true` (C90). The state database follows 26.1a (C101).",
+        "The value `true` starts the module: the leader, the scheduler and the dispatcher (26.10, 26.11, 26.13), the routes of section 30 and the actions of 27.2. Both stores, a volume and PostgreSQL, hold alerts. The state of the alerts follows 26.1a and 26.1b (C41, C44 to C47).",
     )
     .refs(Ref::Bool(false), Ref::Bool(true)),
     KeyDesc::new(
         "alerting.min_interval",
         seconds(1, 3600),
-        "The lowest `every` of an alert (class C, 22.5). It is at least `alerting.max_evaluation_time` (C91): a run ends before the next run of the fastest alert. A floor above 1h would refuse an hourly alert.",
+        "The lowest `every` of an alert (class C, 22.5). It is at least `alerting.max_evaluation_time` (C32): a run ends before the next run of the fastest alert. A floor above 1h would refuse an hourly alert.",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Str("30s")),
@@ -1443,14 +1073,14 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "alerting.max_concurrent_evaluations",
         Kind::Integer { min: 1, max: 256 },
-        "The most runs at one time on the leader (24.3). Each run holds up to `alerting.max_cells` cells, so the key bounds the memory of the runs: at most `max_concurrent_evaluations` x `max_cells` x 16 bytes (W31).",
+        "The most runs at one time on the leader (24.3). Each run holds up to `alerting.max_cells` cells, so the key bounds the memory of the runs: at most `max_concurrent_evaluations` x `max_cells` x 16 bytes (W17).",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Int(8)),
     KeyDesc::new(
         "alerting.max_series",
         Kind::Integer { min: 1, max: 10_000 },
-        "The most series or items of one ref, and of the condition (23.23). Above it, the run error `too_many_series`; Hune never cuts the data. A decided run writes one value row for each condition series, in one transaction (26.12). The upper bound keeps this transaction under 10000 value rows, and 40000 rows of series and of members. It is at most `alerting.max_cells` (C95).",
+        "The most series or items of one ref, and of the condition (23.23). Above it, the run error `too_many_series`; Hune never cuts the data. A decided run writes one value row for each condition series, in one transaction (26.12). The upper bound keeps this transaction under 10000 value rows, and 40000 rows of series and of members. It is at most `alerting.max_cells` (C36).",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Int(1000)),
@@ -1471,7 +1101,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "alerting.quick_silence",
         Kind::Duration { min_ms: 60_000, max_ms: 720 * 3_600_000 },
-        "The length of the silence that the Silence button of a card or of a group card makes, with the fixed note \"Silenced from the card\" (25.13, 30a.17). It is at most `alerting.max_silence` (C94). The session gives the value to the page (30.18).",
+        "The length of the silence that the Silence button of a card or of a group card makes, with the fixed note \"Silenced from the card\" (25.13, 30a.17). It is at most `alerting.max_silence` (C35). The session gives the value to the page (30.18).",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Str("1h")),
@@ -1492,14 +1122,14 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "alerting.transition_retention",
         Kind::Duration { min_ms: 3_600_000, max_ms: 8760 * 3_600_000 },
-        "How long a transition stays (25.15, 26.9). It is at most `alerting.incident_retention` (C93): a transition has no meaning without its incident.",
+        "How long a transition stays (25.15, 26.9). It is at most `alerting.incident_retention` (C34): a transition has no meaning without its incident.",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Str("720h")),
     KeyDesc::new(
         "alerting.repeat_interval",
         Kind::Duration { min_ms: 60_000, max_ms: 168 * 3_600_000 },
-        "The time between two `REPEAT` messages of one pair (25.12). It is more than `alerting.group_window` (C92). The upper bound is one week: a longer wait hides an incident that stays open.",
+        "The time between two `REPEAT` messages of one pair (25.12). It is more than `alerting.group_window` (C33). The upper bound is one week: a longer wait hides an incident that stays open.",
     )
     .when(ALERTING_ON)
     .refs(Ref::Absent, Ref::Str("4h")),
@@ -1530,8 +1160,16 @@ static KEYS: [KeyDesc; 256] = [
         "A PEM file of CA certificates (13.13): the trust roots of the TLS link of each channel with TLS (28.2 rule 2). Hune uses no system store (12.14), so the file holds the root of each host of such a channel, a public host too.",
     )
     .when_optional(ALERTING_ON, "`alerting.enabled = true` and the file has a channel with TLS")
-    .forbidden("`alerting.enabled = false`, or the file has no channel with TLS (C100)")
+    .forbidden("`alerting.enabled = false`, or the file has no channel with TLS (C40)")
     .refs(Ref::Absent, Ref::Str("/run/secrets/alerting-ca/ca.pem")),
+    KeyDesc::new(
+        "alerting.state_path",
+        Kind::Path,
+        "The SQLite file of the alert state of a volume store (26.1b): rows, incidents, silences and the choice of a channel. The path is absolute and canonical, and its parent directory exists. The key is optional. When it is absent, a writable volume uses the file `<storage.volume.path>/.hune/state.sqlite3`. It is necessary when `storage.read_only = true`, the store is a volume and the block `alerting.postgres` is absent (C46). It is not permitted with the block `alerting.postgres` (C44), or with `storage.postgres` (C45). With `storage.read_only = true`, the path is not inside `storage.volume.path` (C47). One Hune process holds a lock on the file.",
+    )
+    .when_optional(ALERTING_ON, "`storage.read_only = true`, the store is a volume and the block `alerting.postgres` is absent (C46)")
+    .forbidden("`alerting.enabled = false` (C37), the block `storage.postgres` exists (C45), or the block `alerting.postgres` exists (C44)")
+    .doc_ref(Ref::Str("/var/lib/hune/state.sqlite3")),
     // 29.4a: alerting.postgres. The connection keys of `storage.postgres` (13.10), with the same kinds, forms and checks,
     // and no key of a store. No reference file holds the block, so each value is a value of the reference document only.
     KeyDesc::new(
@@ -1560,22 +1198,23 @@ static KEYS: [KeyDesc; 256] = [
         .necessary(STATE_NECESSARY)
         .doc_ref(Ref::File("/run/secrets/alerting-pg/password")),
     KeyDesc::new(
-        "alerting.postgres.sslmode",
+        "alerting.postgres.tls_mode",
         Kind::Enum(&["verify-full", "disable"]),
-        "The value `verify-full` checks the certificate and the name (12.14).",
+        "The value `verify-full` checks the certificate and the name (12.14). It needs `ca_file`. The value `disable` uses no TLS.",
     )
     .necessary(STATE_NECESSARY)
     .doc_ref(Ref::Str("verify-full")),
-    KeyDesc::new("alerting.postgres.tls.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+    KeyDesc::new("alerting.postgres.ca_file", Kind::Path, "A PEM file of CA certificates (13.13).")
+        .when(ALERTING_SSL_VERIFY_FULL)
         .necessary(STATE_TLS_NECESSARY)
         .forbidden(STATE_TLS_FORBIDDEN)
         .doc_ref(Ref::Str("/run/secrets/alerting-pg-ca/ca.crt")),
     KeyDesc::new(
-        "alerting.postgres.tls.server_name",
+        "alerting.postgres.server_name",
         text(1, 253, TextRule::DnsName),
-        "The name that the certificate must hold.",
+        "The name that the certificate must hold. The key is optional. When it is absent, the name is `host`. It is necessary when `host` is an IP address (C49).",
     )
-    .necessary(STATE_TLS_NECESSARY)
+    .when_optional(ALERTING_SSL_VERIFY_FULL, SERVER_NAME_OPTIONAL)
     .forbidden(STATE_TLS_FORBIDDEN)
     .doc_ref(Ref::Str("hune-alerting-rw")),
     KeyDesc::new(
@@ -1605,16 +1244,16 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "alerting.postgres.owner.host",
         text(1, 253, TextRule::HostOrIp),
-        "The host of the owner connection. Give the primary server itself, never a pooler.",
+        "The host of the owner connection. Give the primary server itself, never a pooler. The key is optional. When it is absent, the host is `alerting.postgres.host`.",
     )
-    .necessary(STATE_NECESSARY)
-    .doc_ref(Ref::Str("hune-alerting-rw")),
+    .manual("never (the key is optional)", "never")
+    .doc_ref(Ref::Str("hune-alerting-primary")),
     KeyDesc::new(
         "alerting.postgres.owner.port",
         Kind::Integer { min: 1, max: 65535 },
-        "The port of the owner connection.",
+        "The port of the owner connection. The key is optional. When it is absent, the port is `alerting.postgres.port`.",
     )
-    .necessary(STATE_NECESSARY)
+    .manual("never (the key is optional)", "never")
     .doc_ref(Ref::Int(5432)),
     KeyDesc::new(
         "alerting.postgres.owner.user",
@@ -1622,21 +1261,18 @@ static KEYS: [KeyDesc; 256] = [
         "The name of the owner role: the role that owns the database. It can be the same role as `alerting.postgres.user`.",
     )
     .forms(Forms::Vef)
-    .necessary(STATE_NECESSARY)
     .doc_ref(Ref::File("/run/secrets/alerting-pg-owner/username")),
     KeyDesc::new("alerting.postgres.owner.password", text(1, 1024, TextRule::Any), "The password of the owner role.")
         .secret()
-        .necessary(STATE_NECESSARY)
         .doc_ref(Ref::File("/run/secrets/alerting-pg-owner/password")),
     KeyDesc::new(
         "alerting.postgres.owner.statement_timeout",
         seconds(1, 3600),
-        "The longest statement of the schema work. The owner session uses `alerting.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `alerting.postgres.schema_lock_timeout` (C103).",
+        "The longest statement of the schema work. The owner session uses `alerting.postgres.connect_timeout` as its `idle_in_transaction_session_timeout`. The value is more than `alerting.postgres.schema_lock_timeout` (C42). Without the block `owner`, the longest statement is twice `alerting.postgres.schema_lock_timeout`.",
     )
-    .necessary(STATE_NECESSARY)
     .doc_ref(Ref::Str("120s")),
-    // 29.5: channel. The key `type` is the local mode key: the keys of a type exist only with that type (C98). The keys
-    // `base_url`, `plain_http` and `user` have one variant for each type that uses them. The reference values of the types
+    // 29.5: channel. The key `type` is the local mode key: the keys of a type exist only with that type (C38). The keys
+    // `base_url` and `user` have one variant for each type that uses them. The reference values of the types
     // `telegram`, `portal` and `webhook` come from the reference blocks (`CHANNEL_REFERENCES`). Each other value is a
     // value of the reference document only (`doc_ref`).
     KeyDesc::new(
@@ -1682,7 +1318,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "channel.webhook_url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info (29.7). The URL holds the token of the webhook, so the key is a secret. Exactly one of `webhook_url` and the bot form: `base_url`, `bot_token` and `channel_id` (C105).",
+        "A URL with the scheme `https`, a host, an optional port and a path. No query, fragment or user info (29.7). The URL holds the token of the webhook, so the key is a secret. Exactly one of `webhook_url` and the bot form: `base_url`, `bot_token` and `channel_id` (C43).",
     )
     .secret()
     .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_WEBHOOK_NECESSARY)
@@ -1691,7 +1327,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "channel.base_url",
         text(1, 2048, TextRule::NoControl),
-        "The server of the API of Discord, with its version: a URL with the scheme `https`, a host, an optional port and a path, for example `https://discord.com/api/v10`. No query, fragment or user info (29.7). Hune sends the message to `<base_url>/channels/<channel_id>/messages`. The bot form needs `base_url` and `bot_token` (C105).",
+        "The server of the API of Discord, with its version: a URL with the scheme `https`, a host, an optional port and a path, for example `https://discord.com/api/v10`. No query, fragment or user info (29.7). Hune sends the message to `<base_url>/channels/<channel_id>/messages`. The bot form needs `base_url` and `bot_token` (C43).",
     )
     .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_BOT_NECESSARY)
     .forbidden(CHANNEL_DISCORD_BOT_FORBIDDEN)
@@ -1716,15 +1352,7 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "channel.base_url",
         text(1, 2048, TextRule::NoControl),
-        "The portal of the Inbox (28.4): a URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host and an optional port. No path, query, fragment or user info (29.7).",
-    )
-    .when(CHANNEL_PORTAL)
-    .necessary(CHANNEL_PORTAL_NECESSARY)
-    .forbidden(CHANNEL_OTHER_TYPE),
-    KeyDesc::new(
-        "channel.plain_http",
-        Kind::Bool,
-        "The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `base_url` (C104).",
+        "The portal of the Inbox (28.4): a URL with the scheme `https` or `http`, a host and an optional port. No path, query, fragment or user info (29.7). The scheme `http` sends each request in clear text: use it on a private network only (W20).",
     )
     .when(CHANNEL_PORTAL)
     .necessary(CHANNEL_PORTAL_NECESSARY)
@@ -1741,32 +1369,24 @@ static KEYS: [KeyDesc; 256] = [
     KeyDesc::new(
         "channel.group",
         text(1, 64, TextRule::NoControlNoSpace),
-        "The id of an Inbox group: 1 to 64 characters of `a-z`, `0-9`, `-` and `_`. Exactly one of `group` and `user` (C99).",
+        "The id of an Inbox group: 1 to 64 characters of `a-z`, `0-9`, `-` and `_`. Exactly one of `group` and `user` (C39).",
     )
     .when_optional(CHANNEL_PORTAL, "the type is `\"portal\"` and `user` is absent")
     .forbidden("the type is another, or `user` is present"),
     KeyDesc::new(
         "channel.user",
         text(1, 128, TextRule::NoControl),
-        "The login of an account of the portal. Exactly one of `group` and `user` (C99).",
+        "The login of an account of the portal. Exactly one of `group` and `user` (C39).",
     )
     .when_optional(CHANNEL_PORTAL, "the type is `\"portal\"` and `group` is absent")
     .forbidden("the type is another, or `group` is present"),
     KeyDesc::new(
         "channel.url",
         text(1, 2048, TextRule::NoControl),
-        "A URL with the scheme `https`, or `http` with `plain_http = true` (C104), a host, an optional port and an optional path. No query, fragment or user info (29.7). Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. `print-config` and the start log show a value of `url_env` or `url_file` as `<hidden>`, with its source. Each error shows it as `(value hidden)`.",
+        "A URL with the scheme `https` or `http`, a host, an optional port and an optional path. No query, fragment or user info (29.7). The scheme `http` sends each request in clear text: use it on a private network only (W20). Hune sends a `POST` with a JSON body (28.5). The URL can hold a token: give it with `url_env` or `url_file`. `print-config` and the start log show a value of `url_env` or `url_file` as `<hidden>`, with its source. Each error shows it as `(value hidden)`.",
     )
     .forms(Forms::Vef)
     .hide_value()
-    .when(CHANNEL_WEBHOOK)
-    .necessary(CHANNEL_WEBHOOK_NECESSARY)
-    .forbidden(CHANNEL_OTHER_TYPE),
-    KeyDesc::new(
-        "channel.plain_http",
-        Kind::Bool,
-        "The value `true` sends each request with no TLS, on a private network only (28.2 rule 11). It must agree with the scheme of `url` (C104).",
-    )
     .when(CHANNEL_WEBHOOK)
     .necessary(CHANNEL_WEBHOOK_NECESSARY)
     .forbidden(CHANNEL_OTHER_TYPE),
@@ -1802,7 +1422,7 @@ static KEYS: [KeyDesc; 256] = [
         .forbidden(CHANNEL_OTHER_TYPE)
         .doc_ref(Ref::Int(465)),
     KeyDesc::new(
-        "channel.tls",
+        "channel.tls_mode",
         Kind::Enum(&["implicit", "starttls"]),
         "`implicit` starts TLS at the connection. `starttls` starts TLS after the greeting, and refuses the send when the server does not offer it. No mode sends in clear text.",
     )
@@ -1840,8 +1460,9 @@ static KEYS: [KeyDesc; 256] = [
 
 /// The texts of the columns of the keys of the block `alerting.postgres` (29.4a).
 const STATE_NECESSARY: &str = "the block `alerting.postgres` exists";
-const STATE_TLS_NECESSARY: &str = "`alerting.postgres.sslmode = \"verify-full\"`";
-const STATE_TLS_FORBIDDEN: &str = "`alerting.postgres.sslmode = \"disable\"`";
+const STATE_TLS_NECESSARY: &str =
+    "the block `alerting.postgres` exists and `alerting.postgres.tls_mode = \"verify-full\"`";
+const STATE_TLS_FORBIDDEN: &str = "`alerting.postgres.tls_mode = \"disable\"`";
 
 /// The text of the column "Necessary when" of a key of the block `geomap`.
 const GEOMAP_NECESSARY: &str = "the block `geomap` exists";

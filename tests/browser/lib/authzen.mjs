@@ -120,7 +120,6 @@ export async function startAuthzen(ch, name, tools, { cacheTtl = "0s", pdpTimeou
   pdp {
     url             = "http://127.0.0.1:${pdpPort}"
     token_file      = "${credFile}"
-    plain_http      = true
     timeout         = "${pdpTimeout}"
     cache_ttl       = "${cacheTtl}"
     max_connections = 4

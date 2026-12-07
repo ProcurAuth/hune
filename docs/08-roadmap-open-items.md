@@ -210,7 +210,7 @@ Content:
 - The save with `If-Match` and `Idempotency-Key`, the draft in `localStorage`, the conflict screen.
 - The history list, the read-only view, the diff and the restore. The export and the import of one document. The delete
   and `hune restore`.
-- The write guard and the primary store (sections 12 and 13).
+- The write guard and the read-only flag of the store (sections 12 and 13).
 
 Exit criteria:
 
@@ -564,6 +564,10 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.33 | The security choices of the MongoDB source | Open question |
 | 19.34 | The query model of the MongoDB plugin and the MongoDB version | Open question |
 | 19.35 | The card view of the list page, the threshold of its filters and the new look | Decision to read again |
+| 19.37 | One store for each instance | Decision to read again |
+| 19.39 | The history and the export as explicit rights | Decision to read again |
+| 19.40 | The key `storage.read_only` | Decision to read again |
+| 19.44 | The alert state in SQLite, the alert files of a volume and the seed of PostgreSQL | Decision to read again |
 | 19.41 | The security choices of the Kafka source | Open question |
 | 19.41p | The security choices of the Prometheus source | Open question |
 | 19.41r | The security choices of the Redis source | Open question |
@@ -1299,7 +1303,7 @@ The design of section 8a has choices that no review of real use has validated. E
 | The protocol | One Parse message for the SQL of a caller. `DISCARD ALL` after each query. A connection lives 1 hour at most. | 8a.5, 8a.9 |
 | The limits | A cap of rows plus one, a count of bytes, a deadline of 5 s above the time limit, a cancel request, and a check of the connection every second. | 8a.6, 8a.7 |
 | The link | `verify-full` with channel binding, or `disable` with a warning. One host, one port, no Unix socket, no variable. | 8a.4 |
-| The role of the store | A source on the server of the store MUST NOT use the user of the store (C20). | 13.14 |
+| The role of the store | A source on the server of the store MUST NOT use the user of the store (C12). | 13.14 |
 | The errors | The page shows the first line of the server message. The logs hold the SQLSTATE only. | 8a.8, 12.15 |
 | The attribution | A comment before the SQL and the `application_name` of each query. | 8a.11 |
 | The accepted limits | One large row, `statement_timeout` for each message, the trust in the functions of the administrator, and the foreign tables. | 8a.15 |
@@ -1322,7 +1326,7 @@ The design of section 8b and of 7.27 to 7.36 has choices that no review of real 
 | The connection | One MongoDB connection string in the key `uri`, with the forms V, E and F. The parser of the driver reads it at start, with no list of permitted options. Hune refuses only the options that change its own rules, and a secret in the file. | 8b.4, 13.12b |
 | SRV | The scheme `mongodb+srv` stops the start: the build has no resolver of DNS SRV records. A resolver needs the feature `dns-resolver` of the driver and new crates. This is an open question. | 8b.4 |
 | The topology | The hosts and the options of the URI: one host with `directConnection=true`, or a replica set with all its members and the check M4. | 8b.4, 8b.12 |
-| The check of the certificate | `tlsInsecure` and `tlsAllowInvalidCertificates` are accepted, with the warning W16 at each start. Some servers have a certificate with the name in the Common Name only, and `rustls` refuses it. | 8b.4, 13.15, T138 |
+| The check of the certificate | `tlsInsecure` and `tlsAllowInvalidCertificates` are accepted, with the warning W14 at each start. Some servers have a certificate with the name in the Common Name only, and `rustls` refuses it. | 8b.4, 13.15, T138 |
 | The variables | A value is a typed leaf of the tree, never text of the query. A free value never starts with `$`. A placeholder is refused in a key and in a name place. | 7.34, 7.35 |
 | The frame | A nested document or an array is a JSON text. A mix of types is refused, except the number widening of 7.16c. No rule like 7.16b. | 7.16c, 7.16d |
 | The limits | The stage `$limit` of `R + 1`, `maxTimeMS`, a deadline of 5 s above it, `allowDiskUse: false`, a kill of the cursor, the read concern `local`. | 8b.5 to 8b.7 |
@@ -1376,27 +1380,24 @@ The threads made the test 12 times faster (17 s). They need no change of the pro
 
 The owner MUST read again these choices. They are the parallel run on one host, the resources that it needs, and the threads for the random tests. The options of `all.sh` (`--only`, `--from`, `--max-jobs`) are the last choice. The jobs `pgsource` and `mongosource` also run their two versions at the same time now.
 
-### 19.37 Several stores, the primary store and the read-only stores
+### 19.37 One store for each instance
 
-A file can name several stores. The store with `primary = true` is the only store that accepts writes. Each other store is read-only. The text of 5.42 to 5.44, 11.35 and 13.10 gives the rules.
+An instance has one store: a volume (`storage.volume`) or a PostgreSQL database (`storage.postgres`). The store is writable or read-only (`storage.read_only`). The text of 5.42 to 5.44, 11.35 and 13.10 gives the rules.
 
-The owner set the shape of the blocks and the key `primary` on a block. The owner set the removal of three keys and the title of a read-only store. The owner set the failure at start for a volume and the last valid state after the start. The owner MUST read again these choices, which the owner did not set:
+The owner set the model: one store for each instance, and a plain Boolean `read_only` with no default. Dashboards and alerts are on both kinds of store. One Hune instance holds one volume. The owner set that an old key is an unknown key, with no alias. The owner MUST read again these choices, which the owner did not set:
 
-- The ids. The id of a volume is its label, and the id of the PostgreSQL store is `postgres`. A volume cannot have this label (C33). A file has 16 volumes at most. A `title` has 1 to 128 bytes.
-- The `title`. A read-only store needs it and the primary store has none (C30). The titles of two read-only stores are different (C34). A read-only store shows as one root folder, and its folders are below it. The primary store shows at the root with no title.
-- The `history_keep`. Only the primary store has it, and it needs it (C31). A read-only store has no history: the list is empty and the version is `404`.
-- The clashes between stores. A folder id and a dashboard uid exist in one store only. A folder of the primary store has not the title of a read-only store. A break stops the start. A `create_folder` or a `rename_folder` with such a title gives `409 already_exists`. After the start, the catalog keeps the entry of the store that holds the id and ignores the other.
-- The error `read_only_store`, status 403. Hune asks `dashboard.read` of the target first. A subject that cannot read it gets the refusal of any other write, with the same bytes (the case K321). A subject that can read it gets `read_only_store`. Hune never asks `dashboard.write` for a target of a read-only store. The mode `open` answers `read_only_store` at once.
-- The routes that the rule covers. A move needs the primary store for the dashboard and for the target folder. The preview of a draft of a read-only dashboard or folder, and `validate_only` of a save or a create, are refused too. Nobody gets the SQL (`server.query_inspect`) of a read-only dashboard in the mode `authzen`, because this right needs `dashboard.write`.
-- The flags. `access.write` of a read-only item is `false` with no question to the PDP. The item has `read_only` and `store`. The session keeps the name `editing`, and it adds `stores`.
-- The empty store. The primary store can be empty, so the owner can create the first dashboard. A read-only store with no dashboard stops the start.
-- The files that are not valid. A file of a volume that cannot be read, or that is not valid, stops the start. This holds for each volume, also the primary volume. The message has the label, the file and the reason. A foreign entry is still ignored, as before. A row of the PostgreSQL store that is not valid stays an invalid entry.
-- The last valid state. After the start, a file that becomes not valid keeps its last valid state. The dashboard has `stale = "file_invalid"` for each subject that can read it. The member never holds the path or the message of the parser. A new file that is not valid is ignored. The log line is `store.rescan_rejected`, and the gauge is `hune_store_invalid_files{store}`.
-- The period of the poll. Each store has its own period. The poller wakes at the shortest period.
-- The commands. They work on the primary store only.
-- The replicas. A primary volume that more than one instance writes needs a shared volume and the lock. A read-only volume can be a copy for each instance. For the homelab, the PostgreSQL store is the primary store, and the volumes of the repository are read-only stores.
-- The loss. A replica cannot be made view-only on a shared PostgreSQL primary with the same file any more. Each file needs exactly one primary store (19.39).
-- The version. The change removes keys, so it is a minor version.
+- The session names the store only by `read_only` and `backend`. The value of `backend` is `volume` or `postgres`. A store has no id and no title, and the API answers carry no member for it.
+- The history. `history_keep` exists only with a writable store and `server.history = true` (C16). A read-only store keeps no history, so `server.history`, `history_keep` and `server.query_inspect` are not permitted with it (C16 to C18). The history routes and the restore give `403 history_disabled`.
+- The empty store. A writable store can be empty, so the owner can create the first dashboard. A read-only store with no dashboard and no alert stops the start.
+- The error `read_only_store`, status 403. Hune asks `dashboard.read` of the target first. A subject that cannot read it gets the refusal of any other write, with the same bytes (the case K321). A subject that can read it gets `read_only_store`. Hune never asks `dashboard.write` for a write into a read-only store. The mode `open` answers `read_only_store` at once.
+- The routes that the rule covers. Each write of a dashboard, an alert or a folder is refused. The preview of a draft, and `validate_only` of a save or a create, are refused too. Nobody gets the SQL of a dashboard in the mode `authzen`, because `server.query_inspect` is not permitted and this right needs `dashboard.write`.
+- The state of an alert is not a document. A silence, a channel target and the run state still work with a read-only store. They go to the state backend (26.1a, 26.1b).
+- The flags. `access.write` is `false` with no question to the PDP. The item has `read_only`. The session keeps the name `editing`, and it is `false` with a read-only store.
+- The files that are not valid. A file of a volume that cannot be read, or that is not valid, stops the start. The message has the file and the reason. A foreign entry is still ignored. A row of the PostgreSQL store that is not valid stays an invalid entry.
+- The last valid state. After the start, a file that becomes not valid keeps its last valid state. The dashboard has `stale = "file_invalid"` for each subject that can read it. The member never holds the path or the message of the parser. A new file that is not valid is ignored. The log line is `store.rescan_rejected`, and the gauge is `hune_store_invalid_files`, with no label.
+- The instances. A volume belongs to one Hune instance, also when it is read-only. The lock is `flock`: a writable volume locks `.hune/lock`, and `serve` on a read-only volume locks the root directory. A second `serve` stops at start and names `storage.volume.path` or `alerting.state_path`. Several instances need PostgreSQL.
+- The commands. They work on the store of their file. `copy-store` reads the source of one file and writes the target of another file, which is writable. `export` works on a read-only store. `import`, `restore` and `import-grafana --write` refuse a read-only store.
+- The version. The change removes keys and API members, so it is a minor version.
 
 Open question: are these choices right? Default today: the text of the sections above.
 
@@ -1412,43 +1413,42 @@ The owner set the form `null` in the API and the file at the root of a volume. T
 - `GET /api/folders` has the member `root`, and it does not list the root as a folder. `root.access.write` follows `dashboard.write` on the node `_root`.
 - The order. A dashboard without a folder comes before each dashboard of a folder, in all lists. In the display, the cards of the root come first, without a title.
 - The rights. A person who has rights on real folders only does not see a dashboard without a folder (fail closed). The author of a policy adds a grant on `folder:_root`. The portal list of folders gets the item `_root`, "Root (no folder)", as the first item.
-- The root of each store is the same node `_root`, because a uid is unique in all stores. A dashboard without a folder in a read-only store is read-only, and each write to it gives `read_only_store`.
+- The root of the store is the node `_root`. A dashboard without a folder in a read-only store is read-only, and each write to it gives `read_only_store`.
 - The break for a volume. A file `<name>.json` at the root of a volume, with a name that fits the uid rule, was ignored before. It is now a dashboard. A file that is not a valid dashboard, for example `package.json`, stops the start. The message names the volume, the file and the reason. A file with another kind of name is still ignored.
 - The schema. The column `folder_id` of the PostgreSQL store accepts `NULL` (schema step 2). The schema work of 14.12 applies this step at the start of `serve`. The step is one way (14.19).
 - The importer of Grafana puts the dashboards of the root of Grafana in no folder. The id `general` is no more reserved: a folder map can name a folder `general`.
 - The version. This change moves the schema, so the release is a minor version.
 
-### 19.39 The primary store, the history and the export as explicit rights
+### 19.39 The history and the export as explicit rights
 
-A file needs exactly one primary store. The history and the export are two explicit rights, with two mandatory keys and two actions of the PDP. The text of 5.42, 6.14, 6.17, 11.18, 11.21, 13.8 and 13.10 and of the file ACCESS.md gives the rules.
+The history and the export are two explicit rights, with two mandatory keys and two actions of the PDP. The text of 5.42, 6.14, 6.17, 11.18, 11.21, 13.8 and 13.10 and of the file ACCESS.md gives the rules.
 
-The owner set three rules. A file has exactly one primary store. A store with no history gives no history. The history and the export are explicit rights. The owner set the form of the right: two mandatory keys and two actions. The owner MUST read again the defaults below, which the owner did not set.
+The owner set two rules. A store with no history gives no history. The history and the export are explicit rights. The owner set the form of the right: two mandatory keys and two actions. The owner MUST read again the defaults below, which the owner did not set.
 
-- The start. A file with no primary store, and a file with two or more, stop the start (C10). The mode "no primary store" is removed, and so are the contradiction C21 and the code `editing_disabled`. This is a break for each file that has no `primary`: add it to one store.
-- The keys `server.history` and `server.export`. Both are Booleans with no default. A key that is not in the file stops the start. The value `false` is a ceiling in all modes, also in the mode `open`.
+- The keys `server.history` and `server.export`. Both are Booleans with no default. `server.export` is always necessary. `server.history` is necessary with `storage.read_only = false`, and it is not permitted with `storage.read_only = true` (19.37). A key that is not in the file when it is necessary stops the start. The value `false` is a ceiling in all modes, also in the mode `open`.
 - The actions `dashboard.history` and `dashboard.export`. Hune publishes each one only when its key is `true`. A PDP can only restrict: it cannot give a right that the key refuses. A policy that grants neither action removes the history and the export for all subjects (fail closed).
-- The history. It covers the list, one version, the diff and the restore. The restore needs `dashboard.history` and `dashboard.write`. A dashboard of a read-only store has no history: the routes give `404 history_unavailable` after `dashboard.read`, and the page has no "History".
+- The history. It covers the list, one version, the diff and the restore. The restore needs `dashboard.history` and `dashboard.write`. A read-only store has no history: the routes give `403 history_disabled`, and the page has no "History".
 - The export. It covers `download=true` on the read of a dashboard. The download of one version belongs to the history right, because the history page reads the stored text of a version this way. The page shows "Export this version" only with both rights. The commands of the command line are not concerned.
 - The flags. Each dashboard has `access` with `write`, `history` and `export`. The page hides each entry that its flag refuses. A user who opens the history URL by hand gets the standard refusal page.
-- The session. The member `editing` stays and is always `true`. Its removal is a follow-up.
+- The session. The member `editing` stays. It is `true` with a writable store.
 - The alerts. The history of an alert has no action of its own: `alert.read` and `server.history` cover it. No route exports an alert, so `server.export` does not apply to it (27.5).
-- The version. The change adds two mandatory keys and removes a mode, so each file of an installation must change. The release is a minor version.
+- The version. The change adds two mandatory keys, so each file of an installation must change. The release is a minor version.
 
 Open question: are these choices right? Default today: the text of the sections above.
 
-### 19.40 A file with no primary store: `storage.read_only`
+### 19.40 The key `storage.read_only`
 
-An installation can have only read-only stores, for example volumes inside an image. The key `storage.read_only = true` says this. The text of 5.42, 6.10, 11.18, 13.10 and 13.14 and of the file ACCESS.md gives the rules. This change reverses one choice of 19.39: a file can have no primary store, but it must say so.
+An installation can serve a store that Hune never writes, for example a volume inside an image, or a PostgreSQL database that another tool fills. The key `storage.read_only = true` says this. The text of 5.42, 6.10, 11.18, 13.10 and 13.14 and of the file ACCESS.md gives the rules.
 
-The owner asked for the case with no primary store and for an explicit statement, not an omission. The syntax is a choice of the agent. The owner set neither a form nor a name for the key. The owner MUST read again the points below, which the owner did not set.
+The owner asked for an explicit statement, not an omission. The syntax is a choice of the agent. The owner set neither a form nor a name for the key. The owner MUST read again the points below, which the owner did not set.
 
-- The key. `storage.read_only` is a Boolean with no default. It is necessary when no store has `primary = true`. It is not permitted when a store has it. The value `false` stops the start. The value `null` is not a Boolean in the file format: it reads as an absent key.
-- The contradictions. `server.history` is `false` (C35), because only the primary store has history. `server.query_inspect` is not `true` (C36), because the SQL needs `source.query`, which Hune does not publish.
-- The actions of the PDP. Hune does not publish `dashboard.write` and `source.query`. It publishes `dashboard.read` and, when `server.export` is `true`, `dashboard.export`. A policy that names these two actions has no effect. The flags `access.write` and `access.create` are `false` with no question to the PDP, also for the root. `GET /api/sources` is for the editor, so it gives an empty list.
-- The routes. Each write route and the preview of a draft answer `403 read_only_store` at once. Hune asks no question to the PDP. The session member `editing` is `false`, and the flag `access.create` is `false`.
-- The alerts. A file with `storage.read_only = true` and `alerting.enabled = true` runs the alert files of its stores, and no route writes them. The block `alerting.postgres` names the state database when the file has no block `storage.postgres` (22.11, 26.1a).
-- The history. `history_keep` is necessary only for a primary store when `server.history` is `true`. With `server.history = false`, the key is not permitted and the store keeps the newest version only. The save protocol needs this version. A file of 0.3.0 with `history = false` and `history_keep` must remove the key.
-- The version. A file of 0.3.0 that sets `server.history = false` and `history_keep` stops the start. The release is 0.3.1, because the file of the installation that asked for this change is the only known one. The owner can ask for 0.4.0.
+- The key. `storage.read_only` is a Boolean with no default. Each file says it. The value `null` is not a Boolean in the file format: it reads as an absent key.
+- The contradictions. With `storage.read_only = true`, the keys `server.history`, `history_keep`, `server.query_inspect` and `storage.postgres.seed_path` are not permitted (C16 to C18). A read-only store has no history, and the SQL needs `source.query`, which Hune does not publish.
+- The actions of the PDP. Hune does not publish `dashboard.write` and `source.query`. It publishes `dashboard.read`, `alert.read` and, when `server.export` is `true`, `dashboard.export`. A policy that names these actions has no effect. The flags `access.write` and `access.create` are `false` with no question to the PDP, also for the root. `GET /api/sources` is for the editor, so it gives an empty list.
+- The routes. Each write route and the preview of a draft answer `403 read_only_store` at once, except the history routes (19.37). Hune asks no question to the PDP. The session member `editing` is `false`, and the flag `access.create` is `false`.
+- The alerts. A read-only store runs its alert definitions, and no route writes them. For a volume, the state goes to the SQLite file of `alerting.state_path`, or to the block `alerting.postgres`. For PostgreSQL, it goes to the store database (22.11, 26.1a, 26.1b).
+- The history. `history_keep` is necessary only with a writable store when `server.history` is `true`. With `server.history = false`, the key is not permitted and the store keeps the newest version only. The save protocol needs this version.
+- The version. A file with `storage.read_only = true` that sets one of the refused keys stops the start. The release is a minor version.
 
 Open question: are these choices right? Default today: the text of the sections above.
 
@@ -1484,7 +1484,7 @@ The design of section 8d and of 7.50 to 7.59 has choices that no review of real 
 | The query form | PromQL text in `sql`, and the optional member `instant`. A JSON object would need an escape of each quote mark of PromQL, and it would hide the PromQL from the colours of the editor. | 4.15, 7.51 |
 | The client | Code of Hune on the HTTP client of the ClickHouse source, with no new crate. | 8d.1, 17.9 |
 | The read-only rule | The closed list of six requests, the probe of the start flags, and the network of the operator. Prometheus has no roles. | 8d.3, 8d.12 |
-| The flags check | A necessary key with no default: `required` for Prometheus, `none` with the warning W13 for a server that shows no flags. | 8d.11, 13.12p |
+| The flags check | A necessary key with no default: `required` for Prometheus, `none` with the warning W12 for a server that shows no flags. | 8d.11, 13.12p |
 | The variables | A matcher value only, also for author text. No value in a duration, a number, a name or a function. Without a format, a regex matcher escapes the value. | 7.53 |
 | The macros | `$__interval`, `$__interval_ms`, `$__rate_interval`, `$__rate_interval_ms`, `$__range`, `$__range_s` and `$__range_ms`, with an exact duration text. No `$__from` and no `$__to`. | 7.54 |
 | The step | The interval of 7.4 with the scrape interval as floor, at least the range divided by 11,000, and times on a multiple of the step in UTC. | 7.51 |
@@ -1504,10 +1504,10 @@ The design of section 8f and of 7.80 to 7.89 has choices that no review of real 
 | The client | Code of Hune on RESP2, with no crate and no RESP3. It adds 49,152 bytes to a static build. The crate `redis` 1.8.3 adds 655,392 bytes and 37 crates, one of them under BSL-1.0, and reads `SSL_CERT_FILE`. | 8f.1, 8f.4 |
 | The read-only rule | Three sides: the ACL rules of the account, the closed list of commands, and the closed grammar. | 8f.3 |
 | The account rules | The explicit list of commands of 8f.14. A category fails check R1, `@read` too, because KeyDB puts MEMORY and RREPLAY in it. | 8f.13, 8f.14 |
-| The account check | A necessary key with no default. `acl` reads the rules of the own user with ACL GETUSER, and needs the grant `acl|getuser`, which shows the password hashes of the other users. `none` gives W18. | 8f.13, 8f.14 |
+| The account check | A necessary key with no default. `acl` reads the rules of the own user with ACL GETUSER, and needs the grant `acl|getuser`, which shows the password hashes of the other users. `none` gives W15. | 8f.13, 8f.14 |
 | The keys | A closed list of key patterns: one key or one prefix, with no other glob. No placeholder in a pattern. | 7.83, 13.12r |
 | The values | A list `redact` with no default. Hune never reads a redacted value. Key names are never redacted. | 7.83 |
-| TLS | A necessary key. `disable` is valid, with W19 for a host that is not a loopback address, because AUTH sends the password in clear text. | 8f.4, 13.15 |
+| TLS | A necessary key. `disable` is valid, with W8 for a host that is not a loopback address, because AUTH sends the password in clear text. | 8f.4, 13.15 |
 | The variables | A key, or a part of a key, only. No placeholder in a pattern, a field or a number. | 7.87 |
 | The walks | SCAN, HSCAN and SSCAN with `scan_count` of 10 to 1,000 and the step cap `max_scan_steps`. No pause between two steps: a step of `COUNT 1000` cost less than 0.5 ms of server time. | 7.85, 8f.7 |
 | The values on the server | GETRANGE stops at `max_value_bytes`. An item of a hash, a list, a set or a sorted set has no bound on the server. | 8f.7, 8f.16 |
@@ -1549,6 +1549,26 @@ Closed. The owner asked that Hune works under a path prefix with no prefix in th
 - The report of the importer. The members `link_prefix` and `redirects` change form, so `report_version` is 2 (15.11).
 - The browser storage. Two prefixes on one origin share `localStorage`. This is right for one Hune. One host name for
   each instance of Hune is enough to keep the drafts of two instances apart (12.6a).
+
+### 19.44 The alert state in SQLite, the alert files of a volume and the seed of PostgreSQL
+
+A volume holds the alert definitions as files, and the state of the alerts is a SQLite file. A PostgreSQL store holds both in its database, and it can be filled from files at start. The text of 5.28, 22.10, 22.11, 26.1a, 26.1b and 29.4 gives the rules.
+
+The owner set these points. The SQLite library is part of the binary: it is static, and it comes from the local copy `vendor/libsqlite3-sys`. A volume belongs to one Hune instance. The key `alerting.state_path` is necessary when the volume is read-only. The block `alerting.postgres` stays possible for the state of a volume.
+
+The owner set the seed too. Its key is `storage.postgres.seed_path`, its subject is `seed`, and it only creates. The owner MUST read again the choices below, which the owner did not set.
+
+- The alert files. A save, a move, a delete, a restore and an enable or a disable write `<folder>/<uid>.alert.json` with canonical bytes, as for a dashboard. The versions are in `.history-alert/`. An outside change, for example a `git pull`, gives the event `alert.changed` with the action `external` and no version.
+- The default file of the state. A writable volume keeps the state in `<storage.volume.path>/.hune/state.sqlite3`. A `git clean` or a restore of the volume loses this file, and `print-config` shows the resolved path. To make a backup, stop Hune and copy the file. No command does it in 0.10.0.
+- The leader. An instance with SQLite is always the leader. A scheduler that is stuck on SQLite writes the log line `alerting.leader.stuck` and aborts the process, so a supervisor must restart it.
+- The bounds. The readers, the statement timeout, the maintenance timeout and the vacuum size are constants of the code. They are not keys.
+- The seed. It reads the directory with the reader of a volume. It creates only what does not exist: the folders, then the dashboards, then the alerts. A document that exists, a deleted one included, is never touched, so a later edit of a file in git does not reach the store. The page "Replace" applies a file of git.
+- The seed faults. A seed that is not valid, an empty directory and a full store stop the start. Two replicas that start together are safe. `check-files` checks the seed directory.
+- The trust. The files of a seed come from the image. Hune trusts them as it trusts the files of a volume.
+- The importer of Grafana. The transition of a write holds the number of the current version, so a repeated pair of etags gets a new `save_id` (15.13).
+- The version. The change adds keys and a library, so it is a minor version.
+
+Open question: are these choices right? Default today: the text of the sections above.
 
 ## 20. Glossary and references
 
@@ -1614,7 +1634,8 @@ Closed. The owner asked that Hune works under a path prefix with no prefix in th
 | series U | The conformance cases of ProcurAuth for a PEP. |
 | source | One data source of the configuration: a `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"` or `redis "<id>"` block. |
 | SQLSTATE | The five-character error code of PostgreSQL. Hune maps it to a code of section 6 (8a.8). |
-| store | The place of the documents, behind the `Store` trait (section 5). |
+| seed | The files of the key `storage.postgres.seed_path`. At each start, `serve` creates in PostgreSQL the documents that the store never held (5.45). |
+| store | The place of the documents, behind the `Store` trait (section 5). An instance has one store. |
 | subject | The person or key of a request. In mode `open`, the subject is `-`. |
 | T | The day of the proxy switch of the cutover (15.15). |
 | tombstone | The history version that a delete writes. |

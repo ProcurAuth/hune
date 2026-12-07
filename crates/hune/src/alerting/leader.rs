@@ -3,9 +3,14 @@
 //!
 //! 1. With the block `alerting.postgres`, the loop first runs the schema work of 5.28 and opens the pool with the
 //!    checks of 5.29. While the work waits, the module pauses with the reason `schema_waiting`.
-//! 2. The loop opens the lock session and tries the lock each `LEADER_RETRY`. Each try reads the version row first.
+//! 2. The loop opens the session. With PostgreSQL it is the lock session, and the loop tries the lock each
+//!    `LEADER_RETRY`. Each try reads the version row first.
 //! 3. A pod that gets the lock runs the scheduler, the dispatcher, the retention and the check of the session, until
 //!    one of them ends the leadership, the watchdog finds no complete tick, or the process stops.
+//!
+//! With the SQLite state (26.1b) there is no election: the process holds the lock of the file since the start, so it is
+//! the leader at once. The loop skips step 2 and goes to step 3. A stuck scheduler gives the line
+//! `alerting.leader.stuck`, then the stop of the process by `StateEnd::end`.
 //!
 //! No step of the loop delays `/readyz`, and no state of the loop changes its status (26.16).
 
@@ -13,10 +18,9 @@ use super::scheduler::Scheduler;
 use super::{Lost, LostReason, Role, SessionQueue, Shared, retention};
 use crate::config::LogLevel;
 use crate::server::state::StopStage;
-use hune_store::postgres::alert_state::{
-    LockSession, LockTry, SessionEnd, StateBlock, id_text, open_state_pool, prepare_state_schema,
-};
-use hune_store::{SchemaError, SchemaErrorKind};
+use hune_store::postgres::alert_state::{LockTry, open_state_pool, prepare_state_schema};
+use hune_store::state::{StateBlock, id_text};
+use hune_store::{SchemaError, SchemaErrorKind, StateBackend, StateCfg, StateDb, StateEnd, StateSession};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
@@ -80,37 +84,47 @@ async fn wait(shared: &Shared, d: Duration) -> bool {
 /// A refusal of the schema work, or a schema outside the window: `store.schema.refused`, then the stop of the
 /// process with the exit code 1 (26.1a rules 9 and 12, 5.30 rule 2).
 fn refuse(shared: &Shared, e: &SchemaError) {
-    shared.state.logger.store_schema_refused(e.key, &e.message, shared.db.block.name());
+    shared.state.logger.store_schema_refused(e.key, &e.message, block_name(&shared.db));
     shared.state.request_failure_exit();
 }
 
-/// The leader loop of the pod, until the stop of the process or a refusal.
-pub async fn run(shared: Arc<Shared>) {
+/// The name of the block of the state database for the events `store.schema.*`: `storage.postgres`,
+/// `alerting.postgres`, or `alerting.state_path` for the SQLite file.
+fn block_name(db: &StateCfg) -> &'static str {
+    match db {
+        StateCfg::Pg { block, .. } => block.name(),
+        StateCfg::Sqlite(_) => "alerting.state_path",
+    }
+}
+
+/// The leader loop of the pod, until the stop of the process or a refusal. `open` is the state database that the start
+/// opened: the SQLite file, or the database of the store. For `alerting.postgres` it is `None`: the loop makes it
+/// after the schema work.
+pub async fn run(shared: Arc<Shared>, open: Option<StateDb>) {
     let mut pause = Pause { since: None };
     // 26.1a rules 6 to 10: the state database of `alerting.postgres` needs the schema work and the pool first. The
     // pool stays open for the reads of the state.
-    let _pool = match &shared.db.owner {
-        Some(owner) => {
+    let db = match (open, &shared.db) {
+        (Some(db), _) => db,
+        (None, StateCfg::Pg { options, owner: Some(owner), block }) => {
             if !schema_work(&shared, owner, &mut pause).await {
                 return;
             }
-            match open_pool(&shared, &mut pause).await {
-                Some(pool) => {
-                    // The routes of the state read and write through this pool from now on (30.1 rule 6).
-                    shared.state.set_state_pool(pool.clone());
-                    Some(pool)
-                }
-                None => return,
-            }
+            let Some(pool) = open_pool(&shared, &mut pause).await else { return };
+            let db = StateDb::pg(pool, options.clone(), *block);
+            // The routes of the state read and write through this pool from now on (30.1 rule 6).
+            shared.state.set_alert_api(db.api());
+            db
         }
-        None => None,
+        // The start opens each other state database before it starts the loop.
+        (None, _) => return,
     };
     let mut had_session = false;
     loop {
         if stopped(&shared) {
             break;
         }
-        let session = match LockSession::connect(&shared.db.options, shared.db.block).await {
+        let session = match db.session().await {
             Ok(s) => s,
             Err(e) => {
                 pause.enter(&shared, if had_session { "session_lost" } else { "connect_failed" }, e.sqlstate());
@@ -144,13 +158,14 @@ pub async fn run(shared: Arc<Shared>) {
 /// `schema_waiting`, and tries again after `connect_timeout`. It gives `false` on a refusal or a stop.
 async fn schema_work(shared: &Shared, owner: &hune_store::PgOwnerOptions, pause: &mut Pause) -> bool {
     let log = shared.state.logger.clone();
-    let block = shared.db.block.name();
+    let block = block_name(&shared.db);
+    let StateCfg::Pg { options, .. } = &shared.db else { return true };
     let mut waiting: Option<SchemaError> = None;
     loop {
         if stopped(shared) {
             return false;
         }
-        let result = prepare_state_schema(&shared.db.options, owner, &mut |e| log.store_schema_event(&e, block)).await;
+        let result = prepare_state_schema(options, owner, &mut |e| log.store_schema_event(&e, block)).await;
         let e = match result {
             Ok(()) => return true,
             Err(e) => e,
@@ -164,7 +179,7 @@ async fn schema_work(shared: &Shared, owner: &hune_store::PgOwnerOptions, pause:
         }
         pause.enter(shared, "schema_waiting", e.sqlstate.as_deref());
         waiting = Some(e);
-        if wait(shared, shared.db.options.connect_timeout).await {
+        if wait(shared, options.connect_timeout).await {
             return false;
         }
     }
@@ -174,15 +189,16 @@ async fn schema_work(shared: &Shared, owner: &hune_store::PgOwnerOptions, pause:
 /// (26.1a rule 10). A temporary failure pauses the module and tries again. A permanent failure stops the process as
 /// a refusal of the schema work does. `None` on a refusal or a stop.
 async fn open_pool(shared: &Shared, pause: &mut Pause) -> Option<hune_store::PgStore> {
+    let StateCfg::Pg { options, .. } = &shared.db else { return None };
     loop {
         if stopped(shared) {
             return None;
         }
-        match open_state_pool(shared.db.options.clone()).await {
+        match open_state_pool(options.clone()).await {
             Ok(pool) => return Some(pool),
             Err(e) if e.is_temporary() => {
                 pause.enter(shared, "connect_failed", None);
-                if wait(shared, shared.db.options.connect_timeout).await {
+                if wait(shared, options.connect_timeout).await {
                     return None;
                 }
             }
@@ -212,7 +228,10 @@ enum Next {
 
 /// The follower part of the loop on one session: the window read and the lock try, each `LEADER_RETRY` (26.10 rule 3,
 /// 26.1a rule 12). The drop of the session closes it.
-async fn follow(shared: &Arc<Shared>, mut session: LockSession, pause: &mut Pause) -> Next {
+async fn follow(shared: &Arc<Shared>, mut session: StateSession, pause: &mut Pause) -> Next {
+    if session.backend() == StateBackend::Sqlite {
+        return lead_sqlite(shared, session, pause).await;
+    }
     loop {
         if stopped(shared) {
             return Next::Exit;
@@ -253,7 +272,7 @@ async fn follow(shared: &Arc<Shared>, mut session: LockSession, pause: &mut Paus
             }
             Ok(LockTry::Granted { pid }) => {
                 pause.resume(shared);
-                let reason = lead(shared, session, pid).await;
+                let reason = lead(shared, session, Some(pid)).await;
                 return if reason == LostReason::Stop { Next::Exit } else { Next::RetryWait };
             }
         }
@@ -261,6 +280,22 @@ async fn follow(shared: &Arc<Shared>, mut session: LockSession, pause: &mut Paus
             return Next::Exit;
         }
     }
+}
+
+/// The SQLite state (26.1b): there is no election. The process holds the lock of the file since the start, so it is the
+/// leader. The loop reads the window of the schema one time, then leads.
+async fn lead_sqlite(shared: &Arc<Shared>, mut session: StateSession, pause: &mut Pause) -> Next {
+    match session.check_window().await {
+        Ok(()) => {}
+        Err(e) if e.kind == SchemaErrorKind::Refused => {
+            refuse(shared, &e);
+            return Next::Exit;
+        }
+        Err(_) => return Next::RetryWait,
+    }
+    pause.resume(shared);
+    let reason = lead(shared, session, None).await;
+    if reason == LostReason::Stop { Next::Exit } else { Next::RetryWait }
 }
 
 /// The complete ticks of the scheduler and of the dispatcher, for the watchdog and for
@@ -318,13 +353,28 @@ impl Ticks {
 /// or the dispatcher has no complete tick for `LEADER_STUCK`, it shuts the TCP socket of the lock session down and
 /// stops its connection task. The shutdown needs no worker of the runtime: the server reads the end of the connection,
 /// ends the session and frees the lock.
+///
+/// A SQLite session has no connection to cut (26.1b). The watchdog writes the line `alerting.leader.stuck`, then calls
+/// `StateEnd::end`, which stops the process: a stuck scheduler on the only instance is an outage either way, and a
+/// supervisor restarts the process.
 struct Watchdog {
     stuck: Arc<AtomicBool>,
     ended: Arc<AtomicBool>,
 }
 
 impl Watchdog {
-    fn spawn(ticks: Arc<Ticks>, session: SessionEnd, limit: Duration) -> Watchdog {
+    fn spawn(shared: &Shared, ticks: Arc<Ticks>, session: StateEnd, limit: Duration) -> Watchdog {
+        Watchdog::start(shared.state.logger.clone(), id_text(shared.instance), ticks, session, limit)
+    }
+
+    /// The watchdog thread of an instance. The tests give a handle that sets a flag in place of the end of the process.
+    fn start(
+        log: Arc<crate::log::Logger>,
+        instance: String,
+        ticks: Arc<Ticks>,
+        session: StateEnd,
+        limit: Duration,
+    ) -> Watchdog {
         let stuck = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let (s, e) = (stuck.clone(), ended.clone());
@@ -335,6 +385,13 @@ impl Watchdog {
                 std::thread::sleep(period);
                 if ticks.age_ms() > limit_ms {
                     s.store(true, Ordering::SeqCst);
+                    if matches!(session, StateEnd::Sqlite(_)) {
+                        log.event(LogLevel::Error, "alerting.leader.stuck")
+                            .field("instance", instance)
+                            .field("backend", "sqlite")
+                            .field("stuck_ms", ticks.age_ms())
+                            .emit();
+                    }
                     session.end();
                     return;
                 }
@@ -366,7 +423,7 @@ fn report(tx: &watch::Sender<Option<Lost>>, lost: Lost) {
 }
 
 /// The leadership on one session (26.10 rules 6 to 13). It gives the reason of its end.
-async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReason {
+async fn lead(shared: &Arc<Shared>, session: StateSession, pid: Option<i32>) -> LostReason {
     let end_handle = session.end_handle();
     let queue: Arc<SessionQueue> = Arc::new(tokio::sync::Mutex::new(session));
     let started = match Scheduler::start(shared.clone(), queue.clone()).await {
@@ -378,7 +435,7 @@ async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReaso
         .logger
         .event(LogLevel::Info, "alerting.leader.acquired")
         .field("instance", id_text(shared.instance))
-        .field("backend_pid", pid)
+        .field("backend_pid", pid.map_or(serde_json::Value::Null, |p| serde_json::Value::from(i64::from(p))))
         .field("runs", started.runs)
         .field("open_incidents", started.open_incidents)
         .emit();
@@ -392,7 +449,7 @@ async fn lead(shared: &Arc<Shared>, session: LockSession, pid: i32) -> LostReaso
     tasks.spawn(dispatch_loop(shared.clone(), queue.clone(), ticks.clone(), lost_tx.clone()));
     tasks.spawn(retention_loop(shared.clone(), queue.clone(), lost_tx.clone()));
     tasks.spawn(check_loop(shared.clone(), queue.clone(), lost_tx.clone()));
-    let watchdog = Watchdog::spawn(ticks, end_handle, shared.timing.leader_stuck);
+    let watchdog = Watchdog::spawn(shared, ticks, end_handle, shared.timing.leader_stuck);
     let mut stop = shared.state.stop_signal();
     let lost = loop {
         if watchdog.stuck.load(Ordering::SeqCst) {
@@ -470,11 +527,11 @@ async fn scheduler_loop(
             }
         }
         #[cfg(test)]
-        if tests_hook::stalled(&shared.db.options.database) {
+        if tests_hook::stalled(&tests_hook::key(&shared.db)) {
             std::future::pending::<()>().await;
         }
         #[cfg(test)]
-        tests_hook::block_worker(&shared.db.options.database);
+        tests_hook::block_worker(&tests_hook::key(&shared.db));
         if let Err(l) = scheduler.tick().await {
             report(&lost, l);
             return;
@@ -520,7 +577,7 @@ async fn retention_loop(shared: Arc<Shared>, queue: Arc<SessionQueue>, lost: Arc
 
 /// Reads the counts of the state for the gauges of 26.20 after a check. A failed read keeps the last values: the next
 /// check reads them again.
-async fn publish_gauges(shared: &Shared, session: &mut LockSession) {
+async fn publish_gauges(shared: &Shared, session: &mut StateSession) {
     let now = shared.clock.wall();
     let at = std::time::UNIX_EPOCH + Duration::from_millis(u64::try_from(now.as_millis()).unwrap_or(0));
     let Ok(Ok(g)) = tokio::time::timeout(shared.timing.check_deadline, session.gauges(at)).await else { return };
@@ -580,6 +637,15 @@ pub(crate) mod tests_hook {
     /// a stuck async runtime when the runtime has one worker. A blocked worker runs no other task of the runtime.
     pub static BLOCK_WORKER: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 
+    /// The key of the hooks for a state database: the name of the database for PostgreSQL, the path of the file for
+    /// SQLite.
+    pub fn key(db: &hune_store::StateCfg) -> String {
+        match db {
+            hune_store::StateCfg::Pg { options, .. } => options.database.clone(),
+            hune_store::StateCfg::Sqlite(o) => o.path.display().to_string(),
+        }
+    }
+
     /// Tells if the scheduler of a leader of this database stops.
     pub fn stalled(database: &str) -> bool {
         STALL_SCHEDULER.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|d| d == database)
@@ -597,5 +663,51 @@ pub(crate) mod tests_hook {
         while !flag.load(Ordering::SeqCst) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+#[cfg(test)]
+mod watchdog_tests {
+    use super::*;
+    use hune_store::sqlite::SqliteEnd;
+
+    fn lines(log: &crate::log::Logger) -> Vec<serde_json::Value> {
+        log.memory_lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    /// A SQLite session that has no complete tick for `LEADER_STUCK`: the watchdog writes `alerting.leader.stuck`
+    /// before it calls the end handle, and the handle runs one time.
+    #[test]
+    fn a_stuck_sqlite_leader_logs_the_line_and_then_calls_the_end_handle() {
+        let log = crate::log::Logger::memory(LogLevel::Debug);
+        let flag = Arc::new(AtomicBool::new(false));
+        let end = StateEnd::Sqlite(SqliteEnd::flag(flag.clone()));
+        let ticks = Arc::new(Ticks::new());
+        let watchdog = Watchdog::start(log.clone(), "i-1".to_owned(), ticks, end, Duration::from_millis(100));
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !flag.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(flag.load(Ordering::SeqCst), "the end handle ran");
+        assert!(watchdog.stuck.load(Ordering::SeqCst));
+        let stuck: Vec<_> = lines(&log).into_iter().filter(|l| l["event"] == "alerting.leader.stuck").collect();
+        assert_eq!(stuck.len(), 1, "{stuck:?}");
+        assert_eq!((stuck[0]["backend"].as_str(), stuck[0]["instance"].as_str()), (Some("sqlite"), Some("i-1")));
+        assert!(stuck[0]["stuck_ms"].as_u64().unwrap() >= 100, "{}", stuck[0]);
+    }
+
+    /// A leader that ticks in time is never ended, and the end of the watchdog by a drop stops its thread.
+    #[test]
+    fn a_leader_that_ticks_and_a_dropped_watchdog_never_call_the_end_handle() {
+        let log = crate::log::Logger::memory(LogLevel::Debug);
+        let flag = Arc::new(AtomicBool::new(false));
+        let end = StateEnd::Sqlite(SqliteEnd::flag(flag.clone()));
+        let ticks = Arc::new(Ticks::new());
+        let watchdog = Watchdog::start(log.clone(), "i-2".to_owned(), ticks, end, Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(300));
+        drop(watchdog);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!flag.load(Ordering::SeqCst));
+        assert!(lines(&log).iter().all(|l| l["event"] != "alerting.leader.stuck"));
     }
 }

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The alerting module at run time (sections 24 to 26): the leader, the scheduler, one run, the write of one run and
 //! the retention. The pure parts are in `hune_core::alert`: the document, the expressions and the state machine. The
-//! statements of the state tables are in `hune_store::postgres::alert_state`.
+//! statements of the state tables are in `hune_store::state` (the contract of the two backends: PostgreSQL and SQLite).
 //!
 //! - [`leader`]: the schema work of `alerting.postgres` (26.1a), the lock session, the checks, the fence, the
-//!   watchdog, the pause and the stop (26.10, 26.15, 26.18).
+//!   watchdog, the pause and the stop (26.10, 26.15, 26.18). With the SQLite state (26.1b) the process is the
+//!   leader at once: there is no election.
 //! - [`scheduler`]: the schedule in memory, the grid, the reconcile of 25.14 and the class C checks (26.11).
 //! - [`run`]: one run of an alert: the clock, the ranges, the queries and the class of 24.5 (24.1 to 24.5).
 //! - [`write`]: the transaction of one run (26.12), of a failed check and of a removal, and their events.
@@ -23,15 +24,16 @@ pub(crate) mod run;
 pub(crate) mod scheduler;
 pub(crate) mod write;
 
-use crate::config::{AlertingConfig, AlertingEnabled, Config};
+use crate::config::{AlertingConfig, AlertingEnabled, Config, StateConfig};
+use crate::server::lifecycle::StartError;
 use crate::server::source_blocks;
 use crate::server::state::AppState;
 use hune_core::alert::state::RowId;
 use hune_core::alert::{AlertConfig, SourceChecks};
 use hune_core::time::UtcMillis;
 use hune_source::SourceKind;
-use hune_store::postgres::alert_state::{LockSession, StateBlock};
-use hune_store::{Catalog, PgOptions, PgOwnerOptions, Stores};
+use hune_store::state::{StateBlock, StateError};
+use hune_store::{Catalog, OpenStore, SqliteOptions, StateCfg, StateDb, StateSession};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -217,8 +219,7 @@ pub struct Lost {
 impl Lost {
     /// The end of the leadership for an error of the lock session that `reason` names, except the fence, which has
     /// its own reason.
-    pub fn of(reason: LostReason, e: &hune_store::postgres::alert_state::StateError) -> Lost {
-        use hune_store::postgres::alert_state::StateError;
+    pub fn of(reason: LostReason, e: &StateError) -> Lost {
         match e {
             StateError::Fence => Lost { reason: LostReason::FenceFailed, sqlstate: None },
             other => Lost { reason, sqlstate: other.sqlstate().map(str::to_owned) },
@@ -226,10 +227,11 @@ impl Lost {
     }
 }
 
-/// The lock session behind the queue of 26.10 rule 7: a fair lock, so the transactions go one at a time in the order
-/// of their arrival. The holders are the runs (at most `alerting.max_concurrent_evaluations`), the reconcile, the
-/// dispatcher, the retention and the check.
-pub type SessionQueue = tokio::sync::Mutex<LockSession>;
+/// The session of the leader behind the queue of 26.10 rule 7: a fair lock, so the transactions go one at a time in the
+/// order of their arrival. The session is the lock session of PostgreSQL or the writer of the SQLite file. The holders
+/// are the runs (at most `alerting.max_concurrent_evaluations`), the reconcile, the dispatcher, the retention and the
+/// check.
+pub type SessionQueue = tokio::sync::Mutex<StateSession>;
 
 /// The future of one tick of the dispatcher.
 pub type DispatchTick<'a> = Pin<Box<dyn Future<Output = Result<(), Lost>> + Send + 'a>>;
@@ -237,7 +239,7 @@ pub type DispatchTick<'a> = Pin<Box<dyn Future<Output = Result<(), Lost>> + Send
 /// The dispatcher of 26.13. The leader calls [`Dispatch::tick`] each `DISPATCH_TICK` while it leads, and counts the
 /// complete ticks for the watchdog (26.10 rule 12) and for `hune_alert_last_tick_timestamp_seconds`. A tick reads at
 /// most `DISPATCH_BATCH` rows and sends its transactions through `queue`: each one starts with the fence of
-/// [`LockSession::begin`]. A tick starts its sends in `sends` and does not wait for them, so a slow channel never
+/// [`StateSession::begin`]. A tick starts its sends in `sends` and does not wait for them, so a slow channel never
 /// stops the tick. A tick that gives `Err` ends the leadership. At the end of the leadership, the leader drops
 /// `sends` with the loop of the dispatcher: the sends in flight stop (26.10 rule 13).
 pub trait Dispatch: Send + Sync {
@@ -250,31 +252,18 @@ pub trait Dispatch: Send + Sync {
     ) -> DispatchTick<'a>;
 }
 
-/// The state database (26.1a): the connection of its block, and the owner role for the schema work of
-/// `alerting.postgres`.
-#[derive(Clone)]
-pub struct StateDb {
-    /// The connection of the application role: the lock session and the pool use it (26.10 rule 1).
-    pub options: PgOptions,
-    /// The owner role of `alerting.postgres` (26.1a rule 6). `None` for the database of `storage.postgres`: the open
-    /// of the store did the schema work already.
-    pub owner: Option<PgOwnerOptions>,
-    /// The block.
-    pub block: StateBlock,
-}
-
 /// What the tasks of the module share.
 pub struct Shared {
     /// The state of the server.
     pub state: Arc<AppState>,
-    /// The stores.
-    pub stores: Stores,
+    /// The one store.
+    pub store: OpenStore,
     /// The catalog.
     pub catalog: Arc<Catalog>,
     /// The keys of the block `alerting`.
     pub keys: AlertingEnabled,
-    /// The state database.
-    pub db: StateDb,
+    /// What the configuration says about the state database (26.1a, 26.1b).
+    pub db: StateCfg,
     /// The id of the pod (26.10 rule 15).
     pub instance: RowId,
     /// The clock.
@@ -347,57 +336,82 @@ impl AlertConfig for ConfigChecks<'_> {
 /// Starts the module of a pod with `alerting.enabled = true`, at step 9 of 14.12 (26.18 rule 1). The function sends
 /// nothing on the network: the leader loop runs in a task, so the module never delays `/readyz` (26.16 rule 2).
 ///
-/// `store_pool` is the store of `storage.postgres` when the file has the block. Its database is then the state
-/// database (26.1a rule 1), and its pool serves the routes of the state at once. Else the leader loop gives the pool
-/// of `alerting.postgres` to the routes after the schema work.
+/// The state database is one of three places (26.1a, 26.1b). With a SQLite file, the function opens it here: it takes
+/// the lock of the file, so a second process on the same file refuses to start (`alert_state.sqlite.locked`), and the
+/// routes of the state read through it at once. With the store `storage.postgres`, its database is the state database
+/// (26.1a rule 1) and the pool of the store serves the routes at once. Else the leader loop gives the pool of
+/// `alerting.postgres` to the routes after the schema work.
 ///
 /// Each pod sends the tests of its requests (28.10 rule 1): the function gives the route of the test the clients of
 /// the channels.
-pub fn start(
-    state: Arc<AppState>,
-    stores: Stores,
-    catalog: Arc<Catalog>,
-    store_pool: Option<hune_store::PgStore>,
-) -> Result<(), String> {
+pub async fn start(state: Arc<AppState>, store: OpenStore, catalog: Arc<Catalog>) -> Result<(), StartError> {
     let AlertingConfig::Enabled(keys) = &state.config.alerting else { return Ok(()) };
-    let db = state_db(&state.config)?;
-    if db.block == StateBlock::Storage
-        && let Some(pool) = store_pool
-    {
-        state.set_state_pool(pool);
+    let cfg = state_cfg(&state.config).map_err(|e| StartError::new("alerting", e))?;
+    let open = open_state(&cfg, &store).await?;
+    if let Some(db) = &open {
+        state.set_alert_api(db.api());
     }
+    state.metrics.alert_state_backend(cfg.backend().as_str());
     let shared = Arc::new(Shared {
         keys: keys.clone(),
         state: state.clone(),
-        stores,
+        store,
         catalog,
-        db,
+        db: cfg,
         instance: new_row_id(),
         clock: Arc::new(SystemClock),
         timing: state.timing.alerting,
-        dispatch: Arc::new(dispatch::Dispatcher::new(keys)?),
+        dispatch: Arc::new(dispatch::Dispatcher::new(keys).map_err(|e| StartError::new("alerting", e))?),
     });
-    state.set_test_sender(Arc::new(dispatch::ChannelTests::new(keys)?));
-    let task = tokio::spawn(leader::run(shared));
+    state.set_test_sender(Arc::new(dispatch::ChannelTests::new(keys).map_err(|e| StartError::new("alerting", e))?));
+    let task = tokio::spawn(leader::run(shared, open));
     state.set_alerting_task(task);
     Ok(())
 }
 
-/// The state database of the configuration (26.1a rules 1 and 2).
-pub fn state_db(config: &Config) -> Result<StateDb, String> {
-    if let Some(pg) = &config.storage.postgres {
-        return Ok(StateDb {
-            options: crate::server::startup::pg_options(pg, true)?,
-            owner: None,
-            block: StateBlock::Storage,
-        });
+/// Opens the state database that exists at the start: the SQLite file, or the database of the PostgreSQL store. The
+/// database of `alerting.postgres` opens in the leader loop after the schema work, so it gives `None`.
+async fn open_state(cfg: &StateCfg, store: &OpenStore) -> Result<Option<StateDb>, StartError> {
+    match cfg {
+        StateCfg::Sqlite(options) => {
+            let db = StateDb::open_sqlite(options).await.map_err(|e| StartError::new("alerting.state", e.message))?;
+            Ok(Some(db))
+        }
+        StateCfg::Pg { options, block: StateBlock::Storage, .. } => {
+            let pool = store.pg().ok_or_else(|| {
+                StartError::new(
+                    "alerting.state",
+                    "storage.postgres: the state of the alerts needs the PostgreSQL store",
+                )
+            })?;
+            Ok(Some(StateDb::pg(pool.clone(), options.clone(), StateBlock::Storage)))
+        }
+        StateCfg::Pg { block: StateBlock::Alerting, .. } => Ok(None),
     }
-    let Some(conn) = config.state_database() else {
-        return Err("alerting.postgres: the block is necessary when the file has no block storage.postgres".to_owned());
+}
+
+/// The state database of the configuration (26.1a rules 1 and 2, 26.1b): the typed state of the configuration mapped
+/// to `hune_store::StateCfg`.
+pub fn state_cfg(config: &Config) -> Result<StateCfg, String> {
+    let Some(state) = config.state() else {
+        return Err("alerting.enabled: the module is off, so it has no state database".to_owned());
     };
-    Ok(StateDb {
-        options: crate::server::startup::state_pg_options(conn)?,
-        owner: Some(crate::server::startup::owner_options(conn)),
-        block: StateBlock::Alerting,
-    })
+    match state {
+        StateConfig::StorePostgres => {
+            let Some(pg) = config.storage.postgres() else {
+                return Err("storage.postgres: the block is necessary for the state of the store".to_owned());
+            };
+            Ok(StateCfg::Pg {
+                options: crate::server::startup::pg_options(pg, true)?,
+                owner: None,
+                block: StateBlock::Storage,
+            })
+        }
+        StateConfig::AlertingPostgres(conn) => Ok(StateCfg::Pg {
+            options: crate::server::startup::state_pg_options(conn)?,
+            owner: Some(crate::server::startup::owner_options(conn)),
+            block: StateBlock::Alerting,
+        }),
+        StateConfig::Sqlite(sqlite) => Ok(StateCfg::Sqlite(SqliteOptions { path: sqlite.path.clone() })),
+    }
 }

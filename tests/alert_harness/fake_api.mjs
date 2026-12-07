@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // A fake API of the alert module with the answer shapes of section 30, for the harness page of the alert pages (server.mjs). It is a test tool:
 // it is not shipped and it is not the server of section 30. The data is a fixed set of 16 alerts in four groups, made from the time of each request,
-// so each age and each chart is fresh. `scenario` changes the whole answer set: "normal", "pgaway" (PostgreSQL does not answer, 30a.19),
+// so each age and each chart is fresh. `scenario` changes the whole answer set: "normal", "pgaway" (the alert state database does not answer, 30a.19),
 // "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false). A scenario "discord-<variant>" adds
 // the channel ops-discord with a bot (30.17, 30a.18): "set", "none", "config", "readonly", "token" (Discord refuses the token), "noserver", "gone",
 // "busy" and "webhook" give the states of its Destination.
@@ -436,7 +436,7 @@ export function createFakeApi() {
       if (!c) return err(404, "not_found", "Not found.");
       if (m[2] === "test" && c === DISCORD && destination().source === "none") return err(409, "no_destination", "No destination.");
       if (m[2] === "test") return c.last === "failed" ? err(502, "channel_failed", "status 403: final", { channel: c.name, reason: "http_status", status: 403, remote_code: null }) : ok({ channel: c.name, type: c.type, sent: true, at: iso(now), elapsed_ms: 412 });
-      if (pgAway()) return err(503, "alerting_unavailable", "PostgreSQL does not answer.");
+      if (pgAway()) return err(503, "alerting_unavailable", "The alert state database does not answer.");
       const failedOnly = query.get("result") === "failed";
       const n = Number(query.get("limit"));
       const items = [];
@@ -471,9 +471,9 @@ export function createFakeApi() {
         { ref: "B", kind: "reduce", type: "numbers", result: "ok", code: null, items: [{ labels: { host: "ch-1" }, value: 3 }, { labels: { host: "ch-2" }, value: 9 }] },
         { ref: "C", kind: "threshold", type: "numbers", result: "ok", code: null, items: [{ labels: { host: "ch-1" }, value: 0, level: null }, { labels: { host: "ch-2" }, value: 1, level: "warning" }] }] });
     }
-    if (path === "/api/alert-values") return pgAway() ? err(503, "alerting_unavailable", "PostgreSQL does not answer.") : ok(folderValues(query, now));
+    if (path === "/api/alert-values") return pgAway() ? err(503, "alerting_unavailable", "The alert state database does not answer.") : ok(folderValues(query, now));
     if (path === "/api/incidents" && method === "GET") {
-      if (pgAway()) return err(503, "alerting_unavailable", "PostgreSQL does not answer.");
+      if (pgAway()) return err(503, "alerting_unavailable", "The alert state database does not answer.");
       let items = visible().flatMap((a) => incidentItems(a, now));
       if (query.get("uid")) items = items.filter((i) => i.uid === query.get("uid"));
       if (query.get("open") === "false") items = items.filter((i) => !i.open);
@@ -486,7 +486,7 @@ export function createFakeApi() {
       return d ? ok(d) : err(404, "not_found", "Not found.");
     }
     if (path === "/api/silences" && method === "GET") {
-      if (pgAway()) return err(503, "alerting_unavailable", "PostgreSQL does not answer.");
+      if (pgAway()) return err(503, "alerting_unavailable", "The alert state database does not answer.");
       const uid = query.get("uid");
       const a = ALERTS.find((x) => x.uid === uid);
       const items = state.silences.filter((s) => !uid || s.uid === uid || (a && s.folder === a.folder)).map((s) => ({ ...s, state: silenceState(s, now) })).sort((x, y) => y.end_ms - x.end_ms);
@@ -524,7 +524,7 @@ export function createFakeApi() {
       const sub = m[2];
       if (!sub && method === "GET") return ok({ ...item(a, now), document: document(a) });
       if (!sub && method === "PUT") {
-        if (a.readOnly || readOnlyAll()) return err(403, "read_only_store", "The store is read-only.");
+        if (a.readOnly || readOnlyAll()) return err(403, "read_only_store", "This instance is read-only. It cannot be changed.");
         const current = item(a, now);
         if (headers["if-match"] !== `"${current.etag}"`) return err(409, "conflict", "The alert changed.", { current_etag: current.etag, current_version: current.version, current_folder: a.folder });
         state.versions[a.uid] += 1;
@@ -536,10 +536,10 @@ export function createFakeApi() {
         state.deleted.add(a.uid);
         return ok({ uid: a.uid, version: state.versions[a.uid] + 1, deleted: true, saved_at: iso(now), saved_by: "user:bob" });
       }
-      if (sub === "values") return pgAway() ? err(503, "alerting_unavailable", "PostgreSQL does not answer.") : ok(values(a, query, now));
-      if (sub === "runs") return pgAway() ? err(503, "alerting_unavailable", "PostgreSQL does not answer.") : ok(runs(a, query, now));
+      if (sub === "values") return pgAway() ? err(503, "alerting_unavailable", "The alert state database does not answer.") : ok(values(a, query, now));
+      if (sub === "runs") return pgAway() ? err(503, "alerting_unavailable", "The alert state database does not answer.") : ok(runs(a, query, now));
       if (sub === "control" && method === "POST") {
-        if (a.readOnly || readOnlyAll()) return err(403, "read_only_store", "The store is read-only.");
+        if (a.readOnly || readOnlyAll()) return err(403, "read_only_store", "This instance is read-only. It cannot be changed.");
         if (viewer()) return err(403, "forbidden", "Forbidden.", { action: "alert.control" });
         state.enabled[a.uid] = body.enabled === true;
         state.versions[a.uid] += 1;

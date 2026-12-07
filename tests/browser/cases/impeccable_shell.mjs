@@ -13,7 +13,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Browser } from "../lib/cdp.mjs";
 import { SQL, doc, panel, section } from "../lib/docs.mjs";
-import { WORK, addRootDashboard, api as apiOf, seedDocument } from "../lib/env.mjs";
+import { WORK, addLabFolders, addRootDashboard, api as apiOf, seedDocument } from "../lib/env.mjs";
 import { sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const UID = "imp516";
@@ -135,7 +135,7 @@ const FORCED_PAIRS = [
 const LONG_TAG = "operations-team-north-datacenter-alerts-and-dashboards-x";
 const RTL_TITLE = "لوحة القيادة الرئيسية للعمليات اليومية في مركز البيانات الشمالي مع جميع المؤشرات";
 
-/** The volume of B519: two folders, a dashboard at the root, and the read-only store `lab` (two folders). */
+/** The volume of B519: four folders (`alpha`, `beta`, `lab-ops` and `lab-archive`) and a dashboard at the root. */
 function listVolume(volume) {
   for (const name of readdirSync(volume)) rmSync(join(volume, name), { recursive: true, force: true });
   const write = (folder, title, docs) => {
@@ -149,6 +149,7 @@ function listVolume(volume) {
   };
   write("alpha", "Alpha", [["rtl-one", RTL_TITLE, ["prod", LONG_TAG]], ["a2", "Second dashboard", ["ops"]]]);
   write("beta", "Beta", [["b1", "Third dashboard", ["prod"]]]);
+  addLabFolders(volume);
   addRootDashboard(volume, "root-one", "Root dashboard", ["ops"]);
 }
 
@@ -319,7 +320,7 @@ export const cases = [
     name: "the list page: the names and tooltips of the sort and the tag filter, a long tag, a right-to-left title, the heading levels, the empty place, the print of the tags (9.6, 9.7, 9.26)",
     timeout: 180000,
     async run(t) {
-      const s = await t.ownServer("list", { lab: true, prepare: listVolume, serverLines: ["list_filters_min_dashboards = 0"] });
+      const s = await t.ownServer("list", { prepare: listVolume, serverLines: ["list_filters_min_dashboards = 0"] });
       const p = await t.page({ width: 1440, height: 900 });
       await p.goto(s.url);
       await p.idle();
@@ -355,7 +356,7 @@ export const cases = [
       const heads = await p.eval(`[...document.querySelectorAll("#app-main h1, #app-main h2, #app-main h3, #app-main h4, #app-main h5")].map((h) => Number(h.tagName[1]))`);
       t.eq(heads[0], 1, "C13: the first heading is h1");
       for (let i = 1; i < heads.length; i++) t.assert(heads[i] <= heads[i - 1] + 1, `C13: no heading level is skipped: ${heads.join(" ")}`);
-      t.assert(heads.includes(4), `C13: a card of a folder of a read-only store is h4: ${heads.join(" ")}`);
+      t.assert(heads.includes(3), `C13: a card of a folder is h3, below the folder heading h2 (no wrapper folder): ${heads.join(" ")}`);
       // The heading is in capitals (text-transform), and the accessibility tree gives the text as it shows.
       t.eq((await nameOf(p, `${tid("folder-alpha")} .group__head`)).toLowerCase(), "alpha", "C13: the name of a folder heading is its title, not the name of its menu");
 

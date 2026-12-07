@@ -20,7 +20,7 @@ use http::StatusCode;
 use hune_core::error::{ErrorCode, ValidationError};
 use hune_core::ids::{Uid, is_valid_id};
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::{NewSilence, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope};
+use hune_store::state::{NewSilence, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope};
 use serde::Serialize;
 
 /// The text of an unknown silence.
@@ -170,9 +170,9 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     {
         return Err(invalid("bad_series", "The series is not a series key of 24.6."));
     }
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let new = NewSilence {
-        id: hune_store::postgres::alert_state::id_text(crate::alerting::new_row_id()),
+        id: hune_store::state::id_text(crate::alerting::new_row_id()),
         scope,
         starts_at: UtcMillis::from_millis(start),
         ends_at: UtcMillis::from_millis(end),
@@ -181,7 +181,7 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         created_at: now,
     };
     let created =
-        common::state_result(&ctx, pool.alert_silence_create(&new, MAX_ACTIVE_SILENCES, MAX_SILENCES_PER_HOUR).await)?;
+        common::state_result(&ctx, api.alert_silence_create(&new, MAX_ACTIVE_SILENCES, MAX_SILENCES_PER_HOUR).await)?;
     let row = match created {
         SilenceCreated::Written(row) => *row,
         SilenceCreated::TooMany => return Err(invalid("too_many", "The scope has too many silences.")),
@@ -224,7 +224,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         Some(_) => return Err(ApiError::bad_request("The query parameter state is pending, active or ended.")),
     };
     let services = common::services(&ctx)?;
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     // `uid` selects the silences of the folder of the alert only when the alert shows (27.14). For an alert that the
     // subject cannot see, they would tell that the alert exists and its folder (27.13): the uid then selects its own
     // silences only, which the filter hides.
@@ -247,7 +247,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         skip: i64::try_from(cursor.skip).unwrap_or(i64::MAX),
         limit: i64::try_from(MAX_ROWS_EXAMINED).unwrap_or(5_000),
     };
-    let rows = common::state_result(&ctx, pool.alert_silence_rows(&query).await)?;
+    let rows = common::state_result(&ctx, api.alert_silence_rows(&query).await)?;
     // A silence of an alert shows when the alert shows; a silence of a folder shows when the display answer for
     // `alert.read` on F(F) is `true` (27.14 table).
     let folder_ids: Vec<String> = {
@@ -315,8 +315,8 @@ pub async fn cancel(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     if !is_uuid_text(&id) {
         return Err(gate::unknown(&ctx, NO_SILENCE, Others::None).await);
     }
-    let pool = common::state_pool(&ctx)?;
-    let Some(row) = common::state_result(&ctx, pool.alert_silence(&id).await)? else {
+    let api = common::state_api(&ctx)?;
+    let Some(row) = common::state_result(&ctx, api.alert_silence(&id).await)? else {
         return Err(gate::unknown(&ctx, NO_SILENCE, Others::None).await);
     };
     let services = common::services(&ctx)?;
@@ -330,7 +330,7 @@ pub async fn cancel(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let done = if state_of(&row, now) == "ended" {
         row
     } else {
-        match common::state_result(&ctx, pool.alert_silence_cancel(&id, &ctx.subject, now).await)? {
+        match common::state_result(&ctx, api.alert_silence_cancel(&id, &ctx.subject, now).await)? {
             Some(cancelled) => {
                 ctx.state
                     .logger
@@ -344,7 +344,7 @@ pub async fn cancel(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                 cancelled
             }
             // It ended between the read and the cancel: read it again.
-            None => common::state_result(&ctx, pool.alert_silence(&id).await)?.ok_or_else(ApiError::internal)?,
+            None => common::state_result(&ctx, api.alert_silence(&id).await)?.ok_or_else(ApiError::internal)?,
         }
     };
     let answer = CancelAnswer {

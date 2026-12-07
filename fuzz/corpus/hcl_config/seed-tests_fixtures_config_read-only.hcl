@@ -1,10 +1,10 @@
-# Hune configuration with `storage.read_only = true` (29.11): volumes only, access mode authzen, the alert module on.
+# Hune configuration with `storage.read_only = true` (29.11): a volume, access mode authzen, the alert module on.
 # The state of the alerts is in the database of the block `alerting.postgres` (26.1a). The file is not a reference file.
+# A read-only store has no `server.history`, no `server.query_inspect` and no `history_keep`.
 
 server {
   listen                  = "0.0.0.0:8080"
   ops_listen              = "0.0.0.0:9090"
-  history                 = false
   export                  = true
   max_connections         = 1024
   idle_timeout            = "75s"
@@ -24,8 +24,7 @@ telemetry {
 storage {
   read_only = true
 
-  volume "lab" {
-    title           = "Lab"
+  volume {
     path            = "/var/lib/hune/dashboards"
     rescan_interval = "5s"
   }
@@ -47,7 +46,6 @@ access {
     url             = "https://pdp.example:4182"
     token_file      = "/run/secrets/pdp/token"
     ca_file         = "/run/secrets/pdp/ca.pem"
-    plain_http      = false
     timeout         = "500ms"
     cache_ttl       = "30s"
     max_connections = 4
@@ -69,11 +67,7 @@ clickhouse "prod" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
+  ca_file                    = "/run/secrets/clickhouse/ca.pem"
 }
 
 alerting {
@@ -100,16 +94,12 @@ alerting {
     database            = "hune_alerting"
     user_file           = "/run/secrets/alerting-pg/username"
     password_file       = "/run/secrets/alerting-pg/password"
-    sslmode             = "verify-full"
+    tls_mode            = "verify-full"
     max_connections     = 4
     connect_timeout     = "5s"
     statement_timeout   = "10s"
     schema_lock_timeout = "60s"
-
-    tls {
-      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
-      server_name = "hune-alerting-rw"
-    }
+    ca_file             = "/run/secrets/alerting-pg-ca/ca.crt"
 
     owner {
       host              = "hune-alerting-rw"
@@ -126,7 +116,6 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
-  plain_http   = false
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }

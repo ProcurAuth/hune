@@ -34,7 +34,7 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::output::{self, Target};
-use crate::config::{self, CapturedEnvironment, LoadedConfig, PrimaryRef};
+use crate::config::{self, CapturedEnvironment, LoadedConfig, StoreConfig};
 
 /// Exit code: an item needs acceptance, or an acceptance line is stale.
 const EXIT_ACCEPT: u8 = 1;
@@ -471,23 +471,30 @@ enum FolderAct {
 }
 
 /// What the command does for one dashboard.
+///
+/// A write of a stored dashboard holds `version`, the number of its current version. The transition of the write holds
+/// it too. A pair of etags can come again (A to B, B to A, A to B). Without the version, the second A to B gets the
+/// `save_id` of the first, the store answers `replayed` and keeps A. An entry that is not valid has the version 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Act {
     None,
     Create,
-    Save { if_match: Etag, folder: String },
-    Move { if_match: Etag, from: String },
-    MoveSave { if_match: Etag, from: String },
+    Save { if_match: Etag, folder: String, version: u64 },
+    Move { if_match: Etag, from: String, version: u64 },
+    MoveSave { if_match: Etag, from: String, version: u64 },
+}
+
+/// The number of the current version of a catalog entry, or 0 for an entry that is not valid.
+fn entry_version(entry: &CatalogEntry) -> u64 {
+    match entry {
+        CatalogEntry::Valid { current, .. } => current.version,
+        CatalogEntry::Invalid { .. } => 0,
+    }
 }
 
 /// Gives the `save_id` of one transition: a UUID version 8 from a SHA-256 (15.13).
 fn save_id(transition: &str) -> SaveId {
-    let hash = Etag::of(transition.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&hash.as_bytes()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x80;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    SaveId::from_bytes(bytes)
+    SaveId::of_transition(transition)
 }
 
 fn now() -> UtcMillis {
@@ -559,6 +566,7 @@ fn plan(
                 let same_folder = entry.folder().as_str() == d.folder;
                 let from = entry.folder().as_str().to_owned();
                 let if_match = *entry.etag();
+                let version = entry_version(entry);
                 match (same_bytes, same_folder) {
                     (true, true) => {
                         d.result = DashboardResult::Unchanged;
@@ -568,9 +576,9 @@ fn plan(
                         d.result = refuse;
                         Act::None
                     }
-                    (true, false) => Act::Move { if_match, from },
-                    (false, true) => Act::Save { if_match, folder: from },
-                    (false, false) => Act::MoveSave { if_match, from },
+                    (true, false) => Act::Move { if_match, from, version },
+                    (false, true) => Act::Save { if_match, folder: from, version },
+                    (false, false) => Act::MoveSave { if_match, from, version },
                 }
             }
             _ => {
@@ -614,22 +622,25 @@ async fn write_dashboard(
             let saved = store.create(&to_folder, doc, VersionKind::Import, &meta).await.map_err(|e| failed(&e))?;
             Ok(if saved.outcome == Outcome::Unchanged { DashboardResult::Unchanged } else { DashboardResult::Written })
         }
-        Act::Save { if_match, folder: expected } => {
+        Act::Save { if_match, folder: expected, version } => {
             let expected = folder_from_text(expected).map_err(|e| (DashboardResult::StoreError, e.to_string()))?;
-            let meta = write_meta(file, sha, &format!("import-grafana:{uid}:{}:{new_etag}", if_match.to_hex()));
+            let transition = format!("import-grafana:{uid}:v{version}:{}:{new_etag}", if_match.to_hex());
+            let meta = write_meta(file, sha, &transition);
             let saved =
                 store.save(doc, if_match, &expected, VersionKind::Import, &meta).await.map_err(|e| failed(&e))?;
             Ok(if saved.outcome == Outcome::Unchanged { DashboardResult::Unchanged } else { DashboardResult::Replaced })
         }
-        Act::Move { if_match, from } | Act::MoveSave { if_match, from } => {
+        Act::Move { if_match, from, version } | Act::MoveSave { if_match, from, version } => {
             let from = folder_from_text(from).map_err(|e| (DashboardResult::StoreError, e.to_string()))?;
-            let transition = format!("import-grafana:{uid}:{}:move:{folder}", if_match.to_hex());
+            let transition = format!("import-grafana:{uid}:v{version}:{}:move:{folder}", if_match.to_hex());
             let meta = write_meta(file, sha, &transition);
             store.move_to(&uid, &to_folder, if_match, &from, &meta).await.map_err(|e| failed(&e))?;
             if matches!(act, Act::Move { .. }) {
                 return Ok(DashboardResult::Moved);
             }
-            let meta = write_meta(file, sha, &format!("import-grafana:{uid}:{}:{new_etag}", if_match.to_hex()));
+            // The move made the version `version + 1`: the save follows it.
+            let transition = format!("import-grafana:{uid}:v{}:{}:{new_etag}", version + 1, if_match.to_hex());
+            let meta = write_meta(file, sha, &transition);
             let saved =
                 store.save(doc, if_match, &to_folder, VersionKind::Import, &meta).await.map_err(|e| failed(&e))?;
             Ok(if saved.outcome == Outcome::Unchanged {
@@ -660,14 +671,14 @@ async fn open_volume(
     err: &mut dyn Write,
 ) -> Result<AnyStore, u8> {
     let fail_code = if write { EXIT_WRITE } else { EXIT_INPUT };
-    // The command works on the primary store only (5.42).
-    let volume = match loaded.config.storage.primary() {
-        None => {
-            let _ = writeln!(err, "hune import-grafana: {}", super::store_cmds::NO_PRIMARY);
-            return Err(fail_code);
-        }
-        Some(PrimaryRef::Volume(v)) => v,
-        Some(PrimaryRef::Postgres(pg)) => {
+    // A write needs a writable store: `storage.read_only = true` refuses `--write` (5.42).
+    if write && let Err(e) = super::store_cmds::writable(&loaded.config.storage) {
+        let _ = writeln!(err, "hune import-grafana: {e}");
+        return Err(fail_code);
+    }
+    let volume = match &loaded.config.storage.store {
+        StoreConfig::Volume(v) => v,
+        StoreConfig::Postgres(pg) => {
             let path = config_path.unwrap_or_else(|| std::path::Path::new("<file>"));
             if write && let Err(e) = super::store_cmds::prepare_postgres(pg, out).await {
                 let _ = writeln!(err, "hune import-grafana: {e}");
@@ -700,7 +711,7 @@ async fn open_volume(
             Err(EXIT_WRITE)
         }
         Err(e) => {
-            let _ = writeln!(err, "hune import-grafana: storage.volume \"{}\": {e}", volume.id);
+            let _ = writeln!(err, "hune import-grafana: storage.volume: {e}");
             Err(fail_code)
         }
     }
@@ -965,6 +976,14 @@ pub fn run(cmd: ImportCommand, env: &CapturedEnvironment, out: &mut dyn Write, e
         },
         None => None,
     };
+    // `--write` needs a writable store (5.42): the refusal comes before any work on the input.
+    if cmd.write
+        && let Some(l) = &loaded
+        && let Err(e) = super::store_cmds::writable(&l.config.storage)
+    {
+        let _ = writeln!(err, "hune import-grafana: {e}");
+        return EXIT_WRITE;
+    }
     // 15.9: each source id of the map names a block of the configuration. The kind of the block is
     // the kind of the source. The importer compares it with the type of the Grafana data source
     // after the conversion. The lists of a `mongodb` block serve the checks of 7.33. A `kafka` block is a known

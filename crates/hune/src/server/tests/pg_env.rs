@@ -302,7 +302,7 @@ impl PgEnv {
     }
 
     /// Like `write_config` with the value of `storage.postgres.schema_lock_timeout`. The statement
-    /// timeout of the owner block is 60 s, so it is more than any lock timeout of the tests (C38).
+    /// timeout of the owner block is 60 s, so it is more than any lock timeout of the tests (C19).
     #[allow(clippy::too_many_arguments)]
     pub fn write_config_lock(
         &self,
@@ -324,20 +324,16 @@ impl PgEnv {
         let tls_block = if tls {
             let ca = dir.join("pg-ca.pem");
             std::fs::copy(&self.ca_file, &ca).unwrap();
-            format!(
-                "    tls {{\n      ca_file     = \"{}\"\n      server_name = \"{}\"\n    }}\n",
-                ca.display(),
-                self.server_name
-            )
+            format!("    ca_file           = \"{}\"\n    server_name       = \"{}\"\n", ca.display(), self.server_name)
         } else {
             String::new()
         };
         let storage = format!(
-            "storage {{\n  postgres {{\n    host              = \"{host}\"\n    \
+            "storage {{\n  read_only = false\n\n  postgres {{\n    host              = \"{host}\"\n    \
              port              = {port}\n    database          = \"{database}\"\n    user              = \"{user}\"\n    \
-             password_file     = \"{pw}\"\n    sslmode           = \"{mode}\"\n    max_connections   = 8\n    \
+             password_file     = \"{pw}\"\n    tls_mode          = \"{mode}\"\n    max_connections   = 8\n    \
              connect_timeout   = \"5s\"\n    statement_timeout = \"10s\"\n    poll_interval     = \"1s\"\n    \
-             schema_lock_timeout = \"{lock_timeout}\"\n    primary           = true\n    history_keep      = 100\n\
+             schema_lock_timeout = \"{lock_timeout}\"\n    history_keep      = 100\n\
              {tls_block}    owner {{\n      host              = \"{host}\"\n      port              = {port}\n      \
              user              = \"{owner_user}\"\n      password_file     = \"{owner_pw}\"\n      \
              statement_timeout = \"60s\"\n    }}\n  }}\n}}\n\n",

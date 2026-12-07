@@ -24,6 +24,7 @@ tokio-postgres.workspace = true
 deadpool-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 socket2.workspace = true
+rusqlite.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

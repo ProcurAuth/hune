@@ -27,7 +27,7 @@ fn real_block() -> PostgresSourceConfig {
     b.user = var("HUNE_TEST_PGS_RO_USER");
     b.password = var("HUNE_TEST_PGS_RO_PASSWORD");
     b.search_path = vec![var("HUNE_TEST_PGS_SCHEMA")];
-    b.connect_timeout = Duration::from_secs(5);
+    b.limits.connect_timeout = Duration::from_secs(5);
     b
 }
 
@@ -137,7 +137,7 @@ async fn start_authzen_rules(rules: impl Fn(&Q) -> Ans + Send + Sync + 'static) 
             |c| {
                 authzen(c, &url, Duration::ZERO);
                 let mut block = real_block();
-                block.max_concurrent_per_subject = Some(4);
+                block.limits.max_concurrent_per_subject = Some(4);
                 c.postgres_sources.push(block);
             },
         )

@@ -132,7 +132,8 @@ async fn a18_panel_query_gives_a_frame() {
 #[tokio::test]
 async fn a19_stale_etag_gives_409_and_a_newer_store_is_read_once() {
     let fake = Fake::start(queries(FRAME_BODY)).await;
-    let h = start_with_fake(&fake, fill, |c| c.storage.volumes[0].rescan_interval = Duration::from_secs(3600)).await;
+    let h = start_with_fake(&fake, fill, |c| super::harness::volume_mut(c).rescan_interval = Duration::from_secs(3600))
+        .await;
     let e0 = etag(&h, "nodes").await;
     // An etag that nobody has: 409 with the current etag, and nothing runs.
     let bogus = "0".repeat(64);
@@ -380,7 +381,8 @@ async fn clickhouse_errors_map_to_the_codes_of_6_8() {
     // One server for each time limit, so that the fake can tell the cases apart.
     for (seconds, status, code) in expect {
         let h =
-            start_with_fake(&fake, fill, |c| c.clickhouse[0].max_execution_time = Duration::from_secs(seconds)).await;
+            start_with_fake(&fake, fill, |c| c.clickhouse[0].limits.max_execution_time = Duration::from_secs(seconds))
+                .await;
         let e = etag(&h, "nodes").await;
         let r = post_panel(&h, 1, &panel_body(&e, json!({}))).await;
         assert_eq!((r.status, r.code().as_str()), (status, code), "{}", r.text());
@@ -511,8 +513,8 @@ async fn a35_a_stop_during_a_slow_query_ends_it_with_server_stopping() {
 async fn source_busy_has_retry_after() {
     let fake = Fake::start(healthy(|_| vec![Step::Hang])).await;
     let h = start_with_fake(&fake, fill, |c| {
-        c.clickhouse[0].max_concurrent = 1;
-        c.clickhouse[0].queue_wait = Duration::from_millis(100);
+        c.clickhouse[0].limits.max_concurrent = 1;
+        c.clickhouse[0].limits.queue_wait = Duration::from_millis(100);
     })
     .await;
     let e = etag(&h, "nodes").await;
@@ -555,8 +557,8 @@ async fn a_query_that_waits_for_a_place_writes_queue_ms_and_counts_in_the_histog
     }))
     .await;
     let h = start_with_fake(&fake, fill, |c| {
-        c.clickhouse[0].max_concurrent = 1;
-        c.clickhouse[0].queue_wait = Duration::from_secs(10);
+        c.clickhouse[0].limits.max_concurrent = 1;
+        c.clickhouse[0].limits.queue_wait = Duration::from_secs(10);
     })
     .await;
     let e = etag(&h, "nodes").await;

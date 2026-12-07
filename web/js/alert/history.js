@@ -300,7 +300,7 @@ export function createHistory(S, { uid, item }) {
   function unknown(error) {
     if (destroyed || (error && error.code === "aborted")) return;
     clear(root);
-    const text = error && error.code === "alerting_unavailable" ? "Unknown: the incidents and events are in PostgreSQL, which does not answer." : `The request failed: ${(error && error.code) || "network_error"}.`;
+    const text = error && error.code === "alerting_unavailable" ? "Unknown: the incidents and events are in the alert state database, which does not answer." : `The request failed: ${(error && error.code) || "network_error"}.`;
     root.append(emptyState({ icon: "plug-off", title: text, inline: true }));
   }
 

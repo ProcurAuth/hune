@@ -4,7 +4,7 @@ import * as api from "./api.js";
 import { loadEditorModule } from "./editor_loader.js";
 import { dashboardPath, listSearch, parseSearch } from "./url_state.js";
 import { absoluteTime, bindMenu, button, clear, closeMenu, el, icon, notify, openMenu, uniqueId } from "./ui.js";
-import { STALE_CARD_TEXT, cardMarks, compareText, fold, groupByStore, groupDashboards, rootGroupCount, rootWritable } from "./stores.js";
+import { STALE_CARD_TEXT, cardMarks, compareText, fold, groupDashboards, rootWritable } from "./stores.js";
 import { exportDashboard } from "./export_file.js";
 import { incidentSlot } from "./incident_slot.js";
 
@@ -423,9 +423,9 @@ export async function mount(ctx) {
   }
 
   // The folder title above a group: the folder icon and the name, with the menu of the folder when the user can write in it.
-  function folderHead(group, nested = false) {
+  function folderHead(group) {
     const titleId = uniqueId("folder");
-    const head = el(nested ? "h3" : "h2", { class: `group__head${nested ? " group__head--nested" : ""}`, "aria-labelledby": titleId }, icon("folder", 14), el("span", { id: titleId, class: "group__title", dir: "auto", text: group.folder.title }));
+    const head = el("h2", { class: "group__head", "aria-labelledby": titleId }, icon("folder", 14), el("span", { id: titleId, class: "group__title", dir: "auto", text: group.folder.title }));
     if (editing && group.folder.access && group.folder.access.write && folders.some((f) => f.id === group.folder.id)) {
       const menuButton = button(`Actions for the folder ${group.folder.title}`, { "aria-haspopup": "menu", "aria-expanded": "false", class: "btn btn--ghost btn--icon group__menu", dataset: { tooltipAlign: "end" } }, "more", { iconOnly: true, variant: "ghost" });
       menuButton.addEventListener("click", () => openMenu(menuButton, [
@@ -464,33 +464,23 @@ export async function mount(ctx) {
       }));
       return;
     }
-    // The groups at the root are the folders of the primary store and the read-only stores (stores.js). A title shows above each root group only when
-    // the user sees two or more (9.7). The folders of a read-only store show under its title; when that title is hidden (it is the only root group),
-    // they show only for two folders or more.
-    const split = groupByStore(visible, session, { descending });
-    const showRoots = rootGroupCount(split) >= 2;
+    // The groups at the root are the root group (the dashboards with no folder) and the folders. A title shows above each folder only when the
+    // user sees two groups or more (9.7): one folder alone has no title, and the root group never has one.
+    const showTitles = visible.length >= 2;
     const stack = el("div", { class: "list-stack" });
-    const addGroup = (group, showTitle, nested = false) => {
-      if (!group.items.length && active) return;
-      // A root group (dashboards with no folder) never has a title: it is the top of the page, or the top of the block of a read-only store.
+    for (const group of visible) {
+      if (!group.items.length && active) continue;
+      // A root group (dashboards with no folder) never has a title: it is the top of the page.
       const isRoot = group.folder.root === true;
-      const section = el("section", { class: `group${nested ? " group--nested" : ""}${isRoot ? " group--root" : ""}`, dataset: { testid: isRoot ? `root-${group.folder.store || "primary"}` : `folder-${group.folder.id}` } });
-      const titled = showTitle && !isRoot;
-      if (titled) section.append(folderHead(group, nested));
+      const section = el("section", { class: `group${isRoot ? " group--root" : ""}`, dataset: { testid: isRoot ? "root" : `folder-${group.folder.id}` } });
+      const titled = showTitles && !isRoot;
+      if (titled) section.append(folderHead(group));
       const cards = el("div", { class: "cards" });
       // A card title is one level under the heading above it (WCAG 1.3.1).
-      if (group.items.length) for (const item of group.items) cards.append(dashboardCard(item, shown, 2 + nested + titled));
+      if (group.items.length) for (const item of group.items) cards.append(dashboardCard(item, shown, 2 + titled));
       else cards.append(el("p", { class: "group__empty muted", text: "This folder is empty." }));
       section.append(cards);
       stack.append(section);
-    };
-    for (const group of split.primary) addGroup(group, showRoots);
-    for (const block of split.stores) {
-      const folderCount = block.groups.filter((g) => g.items.length || !active).length;
-      if (!folderCount) continue;
-      if (showRoots) stack.append(el("h2", { class: "group__head group__head--store", dataset: { testid: `store-${block.store.id}` } }, icon("folder", 14), el("span", { class: "group__title", dir: "auto", text: block.store.title })));
-      const showFolderTitles = showRoots || folderCount >= 2;
-      for (const group of block.groups) addGroup(group, showFolderTitles, showRoots);
     }
     body.append(stack);
   }

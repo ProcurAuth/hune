@@ -21,7 +21,7 @@ fn each_key_in_the_file_gives_its_value_and_the_source_file() {
     let fx = Fx::new();
     for (history, export) in [(true, true), (true, false), (false, true), (false, false)] {
         let text = with_lines(&fx.local(), &format!("  history = {history}\n"), &format!("  export = {export}\n"));
-        // With `server.history = false` the primary store has no `history_keep` (C31).
+        // With `server.history = false` the store has no `history_keep` (C16).
         let text = if history { text } else { text.replace("    history_keep    = 100\n", "") };
         let loaded = fx.load(&text).unwrap();
         assert_eq!((loaded.config.server.history, loaded.config.server.export), (history, export));
@@ -103,14 +103,15 @@ fn the_keys_are_mandatory_in_the_mode_open_and_in_the_mode_authzen() {
 
 #[test]
 fn the_keys_are_in_the_table_the_reference_and_the_effective_order() {
-    for key in ["server.history", "server.export"] {
+    // The key `server.history` exists with a writable store only; `server.export` always exists.
+    for (key, applies) in [
+        ("server.history", "`storage.read_only = false` | `storage.read_only = true`"),
+        ("server.export", "always | never"),
+    ] {
         let desc = SCHEMA.key(key).unwrap();
         assert!(matches!(desc.kind, Kind::Bool), "{key}");
         assert!(!desc.secret, "{key}");
-        assert!(
-            REFERENCE_DOC.contains(&format!("| `{key}` | a boolean | no | V | always | never | `true` |")),
-            "{key}"
-        );
+        assert!(REFERENCE_DOC.contains(&format!("| `{key}` | a boolean | no | V | {applies} | `true` |")), "{key}");
     }
     let fx = Fx::new();
     let order: Vec<String> = fx.load(&fx.local()).unwrap().effective.iter().map(|e| e.key.clone()).collect();

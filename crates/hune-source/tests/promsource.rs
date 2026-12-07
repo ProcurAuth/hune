@@ -76,15 +76,17 @@ fn config(url: &str) -> PromSourceConfig {
         header: None,
         scrape_interval: Duration::from_secs(5),
         flags_check: PromFlagsCheck::Required,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 100_000,
-        max_result_bytes: 33_554_432,
         max_series: 1000,
         max_query_size: 16_384,
-        max_concurrent: 8,
-        queue_wait: Duration::from_secs(10),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 8,
+            queue_wait: Duration::from_secs(10),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -384,7 +386,7 @@ async fn pq06_rows_series_bytes_and_warnings_on_the_real_servers() {
         assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_series"), Some(2)), "{kind}");
         // An answer above `max_result_bytes`.
         let mut c = cfg.clone();
-        c.max_result_bytes = 2000;
+        c.limits.max_result_bytes = 2000;
         let e = source(c).query(backfill(), limits(), ctx()).await.unwrap_err();
         assert_eq!(
             (e.code(), e.limit_name(), e.limit_value()),

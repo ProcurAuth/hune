@@ -29,7 +29,6 @@ struct FolderItem {
     title: String,
     access: FolderFlags,
     read_only: bool,
-    store: String,
 }
 
 #[derive(Serialize)]
@@ -56,7 +55,6 @@ struct Item {
     errors: Option<Vec<hune_core::error::ValidationError>>,
     access: AlertFlags,
     read_only: bool,
-    store: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     stale: Option<&'static str>,
     status: Option<Status>,
@@ -295,7 +293,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     for &(i, folder_flags) in &picked.rows {
         let entry = &page[i].entry;
         let uid = entry.uid();
-        let (store, read_only) = common::store_facts(services, uid);
+        let read_only = common::alert_is_read_only(services, uid);
         let access = if gate::open_mode(&ctx) {
             gate::open_alert_flags(&ctx, read_only)
         } else {
@@ -328,7 +326,6 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                     errors: None,
                     access,
                     read_only,
-                    store,
                     stale,
                     status,
                 }
@@ -362,7 +359,6 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                     errors: Some(errors.iter().take(20).cloned().collect()),
                     access,
                     read_only,
-                    store,
                     stale: None,
                     status,
                 }
@@ -376,13 +372,11 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
             .filter(|f| !f.id.is_root())
             .filter_map(|f| {
                 let access = folder_access.get(f.id.as_str()).copied().flatten()?;
-                let info = services.store.store_of_folder(&f.id);
                 Some(FolderItem {
                     id: f.id.as_str().to_owned(),
                     title: f.title.as_str().to_owned(),
                     access: access.flags,
-                    read_only: info.is_none_or(|s| !s.primary),
-                    store: info.map(|s| s.id.clone()).unwrap_or_default(),
+                    read_only: services.store.read_only(),
                 })
             })
             .collect::<Vec<_>>()

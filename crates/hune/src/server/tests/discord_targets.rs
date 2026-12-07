@@ -679,11 +679,11 @@ async fn al_x21_the_routes_of_the_targets_ask_alert_channel_write() {
 
 // ------------------------------------------------------------------ with PostgreSQL
 
-/// The block `storage.postgres` of a primary store, the module on, and the channels of these tests.
+/// The block `storage.postgres` of a store, the module on, and the channels of these tests.
 fn primary_with_bots(env: &PgEnv, db: &str) -> impl FnOnce(&mut Config) {
     let pg = store_config(env, db);
     move |c: &mut Config| {
-        c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+        c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
         let mut keys = alerting_keys(None);
         add_channels(&mut keys);
         c.alerting = AlertingConfig::Enabled(keys);
@@ -820,7 +820,7 @@ async fn al_c18_a_row_with_no_destination_fails_at_once_and_a_choice_gives_the_n
         &ch,
         |_| {},
         move |c| {
-            c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+            c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
             let mut k = pg_keys(None);
             k.group_window = Duration::from_secs(1);
             k.channels = vec![bot_channel("bot", &base, None, Duration::from_secs(2))];

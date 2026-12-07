@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// The keys of 29.4 that `alerting.enabled = true` needs, in the order of the table. `alerting.ca_file` follows C100.
+/// The keys of 29.4 that `alerting.enabled = true` needs, in the order of the table. `alerting.ca_file` follows C40.
 const NECESSARY_KEYS: [&str; 14] = [
     "min_interval",
     "max_evaluation_time",
@@ -30,20 +30,20 @@ pub(super) fn channel_block(name: &str, kind: &str, portal_user: bool) -> String
             "  base_url       = \"https://api.telegram.org\"\n  bot_token_file = \"/run/secrets/telegram/token\"\n  chat_id        = \"-1001234567890\"\n"
         }
         "portal" if portal_user => {
-            "  base_url     = \"https://portal.example.org\"\n  plain_http   = false\n  api_key_file = \"/run/secrets/portal-oncall/api-key\"\n  user         = \"oncall-lead\"\n"
+            "  base_url     = \"https://portal.example.org\"\n  api_key_file = \"/run/secrets/portal-oncall/api-key\"\n  user         = \"oncall-lead\"\n"
         }
         "portal" => {
-            "  base_url     = \"https://portal.example.org\"\n  plain_http   = false\n  api_key_file = \"/run/secrets/portal-oncall/api-key\"\n  group        = \"oncall\"\n"
+            "  base_url     = \"https://portal.example.org\"\n  api_key_file = \"/run/secrets/portal-oncall/api-key\"\n  group        = \"oncall\"\n"
         }
         "webhook" => {
-            "  url               = \"https://hooks.example.org/v1/alerts\"\n  plain_http        = false\n  header_name       = \"X-Api-Key\"\n  header_value_file = \"/run/secrets/billing-webhook/api-key\"\n"
+            "  url               = \"https://hooks.example.org/v1/alerts\"\n  header_name       = \"X-Api-Key\"\n  header_value_file = \"/run/secrets/billing-webhook/api-key\"\n"
         }
         "discord" => "  webhook_url_file = \"/run/secrets/discord/webhook\"\n",
         "discord_bot" => {
             "  base_url       = \"https://discord.com/api/v10\"\n  bot_token_file = \"/run/secrets/discord/bot-token\"\n  channel_id     = \"123456789012345678\"\n"
         }
         "email" => {
-            "  smtp_host     = \"smtp.example.org\"\n  smtp_port     = 465\n  tls           = \"implicit\"\n  user          = \"alerts@example.org\"\n  password_file = \"/run/secrets/smtp/password\"\n  from          = \"alerts@example.org\"\n  to            = [\"oncall@example.org\"]\n"
+            "  smtp_host     = \"smtp.example.org\"\n  smtp_port     = 465\n  tls_mode      = \"implicit\"\n  user          = \"alerts@example.org\"\n  password_file = \"/run/secrets/smtp/password\"\n  from          = \"alerts@example.org\"\n  to            = [\"oncall@example.org\"]\n"
         }
         other => panic!("{other}"),
     };
@@ -98,20 +98,19 @@ fn has(errors: &[String], needle: &str) -> bool {
     errors.iter().any(|e| e.contains(needle))
 }
 
-/// The lines of the `portal` block of the distributed file: its URL and its `plain_http`.
-const PORTAL_LINES: &str = "  base_url     = \"https://portal.example.org\"\n  plain_http   = false\n";
-/// The lines of the `webhook` block of the distributed file: its URL and its `plain_http`.
-const WEBHOOK_LINES: &str =
-    "  url               = \"https://hooks.example.org/v1/alerts\"\n  plain_http        = false\n";
+/// The line of the `portal` block of the distributed file that holds its URL.
+const PORTAL_LINES: &str = "  base_url     = \"https://portal.example.org\"\n";
+/// The line of the `webhook` block of the distributed file that holds its URL.
+const WEBHOOK_LINES: &str = "  url               = \"https://hooks.example.org/v1/alerts\"\n";
 
-/// The text with the `portal` block of the distributed file in plain HTTP (28.2 rule 11) on the URL `url`.
+/// The text with the `portal` block of the distributed file on the URL `url` (the scheme is the choice, B3).
 fn plain_portal(text: &str, url: &str) -> String {
-    replace_once(text, PORTAL_LINES, &format!("  base_url     = {}\n  plain_http   = true\n", quoted(url)))
+    replace_once(text, PORTAL_LINES, &format!("  base_url     = {}\n", quoted(url)))
 }
 
-/// The text with the `webhook` block of the distributed file in plain HTTP (28.2 rule 11) on the URL `url`.
+/// The text with the `webhook` block of the distributed file on the URL `url` (the scheme is the choice, B3).
 fn plain_webhook(text: &str, url: &str) -> String {
-    replace_once(text, WEBHOOK_LINES, &format!("  url               = {}\n  plain_http        = true\n", quoted(url)))
+    replace_once(text, WEBHOOK_LINES, &format!("  url               = {}\n", quoted(url)))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -181,7 +180,7 @@ fn al_k12_the_parse_limits_are_constants_and_not_keys() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K02: the block `alerting` (29.1) and C97.
+// AL-K02: the block `alerting` (29.1) and C37.
 // ---------------------------------------------------------------------------------------
 
 #[test]
@@ -200,7 +199,7 @@ fn al_k02_the_block_alerting_is_always_necessary() {
 }
 
 #[test]
-fn al_k02_c97_with_enabled_false_each_other_key_and_each_channel_block_stop_the_start() {
+fn al_k02_c37_with_enabled_false_each_other_key_and_each_channel_block_stop_the_start() {
     let fx = Fx::new();
     // Each key of 29.4 with `enabled = false`.
     for line in fx.distributed().lines().skip_while(|l| *l != "alerting {").skip(2).take_while(|l| *l != "}") {
@@ -259,59 +258,28 @@ fn al_k02_with_enabled_true_each_key_of_29_4_is_necessary() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K03: the contradictions C90 to C100, with the messages of 29.8. C101 to C103 are in the module `alerting_postgres`.
+// AL-K03: the contradictions C32 to C40, with the messages of 29.8. C41 and C42 are in the module `alerting_postgres`. C44 to C48 are
+// in the module `state`.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn al_k03_c90_the_alert_module_refuses_a_volume_as_the_primary_store() {
+fn al_k03_the_state_is_in_the_database_of_the_store_or_in_the_block_alerting_postgres() {
     let fx = Fx::new();
-    // A volume is the primary store: one message (29.8).
-    let text = format!(
-        "{}{}",
-        replace_once(&fx.local(), "\nalerting {\n  enabled = false\n}\n", ""),
-        without_channels(&fx.distributed())
-            .split_once("\nalerting {")
-            .map(|(_, b)| format!("\nalerting {{{b}"))
-            .unwrap()
-    );
-    let text = remove(&text, "alerting.ca_file");
-    let message = "alerting.enabled, storage.volume \"main\".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `storage.volume \"main\"`; a volume never writes an alert";
-    let errors = fx.errors(&text);
-    assert!(errors.contains(&message.to_string()), "{errors:#?}");
-    // The block `alerting.postgres` does not change C90: a volume never writes an alert.
-    let state = fx.read_only();
-    let (_, postgres) = state.split_once("\n  postgres {\n").unwrap();
-    let postgres = format!("  postgres {{\n{}", postgres.split_once("\n  }\n").unwrap().0);
-    let with_state = replace_once(
-        &text,
-        "  public_url                 = \"https://hune.example.org\"\n",
-        &format!("  public_url                 = \"https://hune.example.org\"\n\n{postgres}\n  }}\n"),
-    );
-    assert_eq!(fx.errors(&with_state), [message]);
     // `storage.read_only = true` with a read-only PostgreSQL store is valid: the state database is the database of
     // `storage.postgres` (26.1a rule 1).
-    let read_only =
-        replace_once(&stores_read_only_postgres(&fx.distributed()), "storage {\n", "storage {\n  read_only = true\n");
-    let read_only = set(&read_only, "server.history", "false");
+    let read_only = stores_read_only_postgres(&fx.distributed());
     let loaded = fx.load(&read_only).unwrap_or_else(|e| panic!("{e:#?}"));
     assert!(loaded.config.storage.read_only);
     let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
-    assert!(a.postgres.is_none());
+    assert!(matches!(a.state, crate::config::StateConfig::StorePostgres));
     assert_eq!(loaded.config.state_database().map(|d| d.database.as_str()), Some("hune"));
-    // `storage.read_only = true` with volumes only and the block `alerting.postgres` is valid (29.11).
+    // `storage.read_only = true` with a volume and the block `alerting.postgres` is valid (29.11).
     let loaded = fx.load(&fx.read_only()).unwrap_or_else(|e| panic!("{e:#?}"));
     assert_eq!(loaded.config.state_database().map(|d| d.database.as_str()), Some("hune_alerting"));
-    // C10 first: a file with no primary store gets the error of C10 and not C90.
-    let none = stores_read_only_postgres(&fx.distributed());
-    let errors = fx.errors(&none);
-    assert!(
-        has(&errors, "storage: the file has no primary store") && !has(&errors, "alerting.enabled,"),
-        "{errors:#?}"
-    );
 }
 
 #[test]
-fn al_k03_c91_to_c95_compare_two_keys_of_the_block() {
+fn al_k03_c32_to_c36_compare_two_keys_of_the_block() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let cases: [(&str, &str, &str, &str, &str); 5] = [
@@ -355,7 +323,7 @@ fn al_k03_c91_to_c95_compare_two_keys_of_the_block() {
         let text = set(&set(&dist, a, va), b, vb);
         assert_eq!(fx.one(&text), message);
     }
-    // The limits of each rule: equal values are valid, except for C92.
+    // The limits of each rule: equal values are valid, except for C33.
     assert!(
         fx.errors(&set(&set(&dist, "alerting.min_interval", "\"30s\""), "alerting.max_evaluation_time", "\"30s\""))
             .is_empty()
@@ -388,7 +356,7 @@ fn k28_the_public_url_with_a_path_needs_no_other_key() {
 }
 
 #[test]
-fn al_k03_c98_a_key_of_another_type_is_a_mode_error() {
+fn al_k03_c38_a_key_of_another_type_is_a_mode_error() {
     let fx = Fx::new();
     let dist = fx.distributed();
     // `chat_id` in the `portal` block.
@@ -432,7 +400,7 @@ fn al_k03_c98_a_key_of_another_type_is_a_mode_error() {
 }
 
 #[test]
-fn al_k03_c99_a_portal_channel_has_exactly_one_of_group_and_user() {
+fn al_k03_c39_a_portal_channel_has_exactly_one_of_group_and_user() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let both = replace_once(
@@ -472,7 +440,7 @@ fn al_k03_c99_a_portal_channel_has_exactly_one_of_group_and_user() {
 }
 
 #[test]
-fn al_k03_c100_the_ca_file_exists_exactly_when_a_channel_with_tls_exists() {
+fn al_k03_c40_the_ca_file_exists_exactly_when_a_channel_with_tls_exists() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let text = remove(&dist, "alerting.ca_file");
@@ -485,7 +453,7 @@ fn al_k03_c100_the_ca_file_exists_exactly_when_a_channel_with_tls_exists() {
     );
     let one = with_one_channel(&fx, &text, &channel_block("ops", "telegram", false));
     assert!(fx.one(&one).contains("because the file has 1 block `channel` with TLS (line "), "{}", fx.one(&one));
-    // The count is the number of channels with TLS (28.2 rule 2): a channel with `plain_http = true` is not one.
+    // The count is the number of channels with TLS (28.2 rule 2): a channel with an `http` URL is not one.
     let plain = plain_portal(&text, "http://portal.internal:4181");
     assert!(fx.one(&plain).contains("because the file has 2 blocks `channel` with TLS (line "), "{}", fx.one(&plain));
     let no_channel = without_channels(&dist);
@@ -494,57 +462,45 @@ fn al_k03_c100_the_ca_file_exists_exactly_when_a_channel_with_tls_exists() {
         errors,
         [format!(
             "alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it (line {})",
-            line_of(&no_channel, "  ca_file                    =")
+            line_of(&no_channel, "alerting-ca")
         )]
     );
-    // No channel and no CA file: valid, with W33.
+    // No channel and no CA file: valid, with W19.
     let loaded = fx.load(&remove(&no_channel, "alerting.ca_file")).unwrap();
     let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
     assert!(a.channels.is_empty() && a.ca_file.is_none() && a.ca_pem.is_none());
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K16: the key `plain_http` of the types `portal` and `webhook` (28.2 rules 11 and 12, 29.5, C100, C104, W36).
+// AL-K16: the scheme of the URL of the types `portal` and `webhook` (28.2 rules 11 and 12, 29.5, C40, W20, B3).
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn al_k16_plain_http_is_necessary_for_portal_and_webhook_and_a_mode_error_elsewhere() {
+fn al_k16_plain_http_is_not_a_key_of_any_type() {
     let fx = Fx::new();
     let five = five_types(&fx);
-    // Necessary for the two types: no default (29.1 rule 1).
-    for (name, lines) in [("portal-oncall", PORTAL_LINES), ("billing-webhook", WEBHOOK_LINES)] {
-        let url_line = lines.lines().next().unwrap();
-        let text = replace_once(&five, lines, &format!("{url_line}\n"));
-        assert_eq!(
-            fx.one(&text),
-            format!(
-                "channel \"{name}\".plain_http: missing attribute; expected a boolean (line {})",
-                line_of(&text, &format!("channel \"{name}\""))
-            )
-        );
-    }
-    // C98: the types `telegram`, `discord` and `email` have no key `plain_http` (28.2 rule 12).
-    for (name, kind, after) in [
-        ("ops-telegram", "telegram", "  chat_id        = \"-1001234567890\"\n"),
-        ("chat-discord", "discord", "  label   = \"Label of chat-discord\"\n"),
-        ("mail-oncall", "email", "  smtp_port     = 465\n"),
+    // B3: the scheme of the URL is the choice. The old key `plain_http` stops the start, with its name, for each type.
+    for (name, anchor) in [
+        ("portal-oncall", PORTAL_LINES),
+        ("billing-webhook", WEBHOOK_LINES),
+        ("ops-telegram", "  chat_id        = \"-1001234567890\"\n"),
+        ("chat-discord", "  label   = \"Label of chat-discord\"\n"),
+        ("mail-oncall", "  smtp_port     = 465\n"),
     ] {
-        let text = replace_once(&five, after, &format!("{after}  plain_http = false\n"));
-        assert_eq!(
-            fx.one(&text),
-            format!(
-                "channel \"{name}\".plain_http: not permitted when `channel \"{name}\".type` is \"{kind}\"; the key is only for `channel \"{name}\".type` = \"portal\" or \"webhook\" (line {})",
-                line_of(&text, "plain_http = false")
-            )
-        );
+        for value in ["true", "false"] {
+            let text = replace_once(&five, anchor, &format!("{anchor}  plain_http = {value}\n"));
+            let e = fx.one(&text);
+            assert_eq!(
+                e,
+                format!(
+                    "channel \"{name}\".plain_http: unknown attribute (line {})",
+                    line_of(&text, &format!("plain_http = {value}"))
+                ),
+                "{name} {value}"
+            );
+        }
     }
-    // A value that is not a Boolean stops the start: no coercion.
-    for bad in ["\"false\"", "0", "\"true\""] {
-        let text = replace_once(&five, PORTAL_LINES, &PORTAL_LINES.replace("false", bad));
-        let e = fx.one(&text);
-        assert!(e.starts_with("channel \"portal-oncall\".plain_http: expected a boolean, found "), "{bad}: {e}");
-    }
-    // The typed configuration holds the value (L7 reads it).
+    // The typed configuration holds the choice that the scheme made (L7 reads it).
     let text = plain_webhook(&plain_portal(&five, "http://portal.internal:4181"), "http://hooks.internal/v1");
     let loaded = fx.load(&text).unwrap_or_else(|e| panic!("{e:#?}"));
     let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
@@ -552,53 +508,54 @@ fn al_k16_plain_http_is_necessary_for_portal_and_webhook_and_a_mode_error_elsewh
     assert_eq!((base_url.as_str(), *plain_http), ("http://portal.internal:4181", true));
     let ChannelKind::Webhook { url, plain_http, .. } = &a.channels[2].kind else { panic!("webhook") };
     assert_eq!((url.expose(), *plain_http), ("http://hooks.internal/v1", true));
+    let loaded = fx.load(&five).unwrap();
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    let ChannelKind::Portal { plain_http, .. } = &a.channels[1].kind else { panic!("portal") };
+    assert!(!*plain_http);
 }
 
 #[test]
-fn al_k16_c104_the_scheme_of_the_url_agrees_with_plain_http() {
+fn a3_the_old_email_key_tls_stops_the_start_and_the_error_names_the_key() {
+    let fx = Fx::new();
+    let five = five_types(&fx);
+    let old = replace_once(&five, "  tls_mode      = \"implicit\"\n", "  tls           = \"implicit\"\n");
+    let errors = fx.errors(&old);
+    assert!(
+        errors.contains(&format!(
+            "channel \"mail-oncall\".tls: unknown attribute (line {})",
+            line_of(&old, "  tls           =")
+        )),
+        "{errors:#?}"
+    );
+    // The new key is necessary: the old key sets no value for it.
+    assert!(has(&errors, "channel \"mail-oncall\".tls_mode: missing attribute"), "{errors:#?}");
+    // The new key takes the closed set of the old key.
+    for mode in ["implicit", "starttls"] {
+        let text = replace_once(&five, "  tls_mode      = \"implicit\"\n", &format!("  tls_mode      = \"{mode}\"\n"));
+        assert!(fx.load(&text).is_ok(), "{mode}");
+    }
+    let bad = replace_once(&five, "  tls_mode      = \"implicit\"\n", "  tls_mode      = \"none\"\n");
+    assert!(fx.one(&bad).starts_with("channel \"mail-oncall\".tls_mode: expected"), "{}", fx.one(&bad));
+}
+
+#[test]
+fn al_k16_the_scheme_of_the_url_is_the_choice() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    // `false` needs `https`, for each of the two types.
-    let text = replace_once(&dist, PORTAL_LINES, &PORTAL_LINES.replace("https://", "http://"));
-    assert_eq!(
-        fx.one(&text),
-        "channel \"portal-oncall\".plain_http, channel \"portal-oncall\".base_url: `channel \"portal-oncall\".plain_http` (false) needs the scheme https, but `channel \"portal-oncall\".base_url` has the scheme \"http\""
-    );
-    let text = replace_once(&dist, WEBHOOK_LINES, &WEBHOOK_LINES.replace("https://", "http://"));
-    assert_eq!(
-        fx.one(&text),
-        "channel \"billing-webhook\".plain_http, channel \"billing-webhook\".url: `channel \"billing-webhook\".plain_http` (false) needs the scheme https, but `channel \"billing-webhook\".url` has the scheme \"http\""
-    );
-    // `true` needs `http`, for each of the two types.
-    let text = replace_once(&dist, PORTAL_LINES, &PORTAL_LINES.replace("false", "true"));
-    assert_eq!(
-        fx.one(&text),
-        "channel \"portal-oncall\".plain_http, channel \"portal-oncall\".base_url: `channel \"portal-oncall\".plain_http` (true) needs the scheme http, but `channel \"portal-oncall\".base_url` has the scheme \"https\""
-    );
-    let text = replace_once(&dist, WEBHOOK_LINES, &WEBHOOK_LINES.replace("false", "true"));
-    assert_eq!(
-        fx.one(&text),
-        "channel \"billing-webhook\".plain_http, channel \"billing-webhook\".url: `channel \"billing-webhook\".plain_http` (true) needs the scheme http, but `channel \"billing-webhook\".url` has the scheme \"https\""
-    );
-    // Both channels wrong: one error for each, in the order of the file.
-    let both = replace_once(
-        &replace_once(&dist, PORTAL_LINES, &PORTAL_LINES.replace("false", "true")),
-        WEBHOOK_LINES,
-        &WEBHOOK_LINES.replace("https://", "http://"),
-    );
-    let errors = fx.errors(&both);
-    assert_eq!(errors.len(), 2, "{errors:#?}");
-    assert!(
-        errors[0].starts_with("channel \"portal-oncall\".plain_http, ")
-            && errors[1].starts_with("channel \"billing-webhook\".plain_http, ")
-    );
+    // `http` and `https` both load for each of the two types, with no second key to agree with.
+    for url in ["http://portal.internal:4181", "https://portal.internal:4181"] {
+        assert!(fx.load(&plain_portal(&dist, url)).is_ok(), "{url}");
+    }
+    for url in ["http://hooks.internal/v1", "https://hooks.internal/v1"] {
+        assert!(fx.load(&plain_webhook(&dist, url)).is_ok(), "{url}");
+    }
 }
 
 #[test]
 fn al_k16_the_url_check_of_29_7_accepts_http_for_portal_and_webhook_only() {
     let fx = Fx::new();
     let five = five_types(&fx);
-    // `base_url` of `portal` and `url` of `webhook`: `http` passes 29.7 (C104 then checks it against `plain_http`).
+    // `base_url` of `portal` and `url` of `webhook`: `http` passes 29.7 (B3: the scheme is the choice).
     let text = plain_webhook(&plain_portal(&five, "http://10.0.0.7:4181"), "http://[fd00::7]:8080/hook");
     assert!(fx.errors(&text).is_empty(), "{:#?}", fx.errors(&text));
     // Their rule text names the two schemes; the other parts of the rule stay.
@@ -627,19 +584,19 @@ fn al_k16_the_url_check_of_29_7_accepts_http_for_portal_and_webhook_only() {
 }
 
 #[test]
-fn al_k16_c100_a_file_whose_channels_all_use_plain_http_has_no_ca_file() {
+fn al_k16_c40_a_file_whose_channels_all_use_plain_http_has_no_ca_file() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let only_plain = without_telegram(&plain_webhook(
         &plain_portal(&dist, "http://portal.example.svc.cluster.local:4181"),
         "http://hooks.internal:8080/v1",
     ));
-    // The third message of C100.
+    // The third message of C40.
     assert_eq!(
         fx.load(&only_plain).unwrap_err(),
         [format!(
-            "alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it (line {})",
-            line_of(&only_plain, "  ca_file                    =")
+            "alerting.ca_file: not permitted: each block `channel` has an `http` URL, so no link needs it (line {})",
+            line_of(&only_plain, "alerting-ca")
         )]
     );
     // Without the key the file is valid: no CA file, and the typed value is `None`.
@@ -666,7 +623,7 @@ fn al_k16_c100_a_file_whose_channels_all_use_plain_http_has_no_ca_file() {
 }
 
 #[test]
-fn al_k16_w36_warns_for_a_plain_channel_to_a_host_that_is_not_a_loopback_address() {
+fn al_k16_w20_warns_for_a_plain_channel_to_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let text =
@@ -682,52 +639,42 @@ fn al_k16_w36_warns_for_a_plain_channel_to_a_host_that_is_not_a_loopback_address
         w36,
         [
             (
-                "channel \"portal-oncall\".plain_http",
-                "channel \"portal-oncall\".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
+                "channel \"portal-oncall\".base_url",
+                "channel \"portal-oncall\".base_url has the scheme http for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
             ),
             (
-                "channel \"billing-webhook\".plain_http",
-                "channel \"billing-webhook\".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
+                "channel \"billing-webhook\".url",
+                "channel \"billing-webhook\".url has the scheme http for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
             ),
         ]
     );
-    // W36 comes after W2 of the distributed file, and in the order of 29.9.
+    // W20 comes after W2 of the distributed file, and in the order of 29.9.
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
-    assert_eq!(
-        keys,
-        ["server.listen", "channel \"portal-oncall\".plain_http", "channel \"billing-webhook\".plain_http"]
-    );
-    // A loopback host gives no W36.
+    assert_eq!(keys, ["server.listen", "channel \"portal-oncall\".base_url", "channel \"billing-webhook\".url"]);
+    // A loopback host gives no W20.
     for host in ["http://localhost:4181", "http://127.0.0.1:4181", "http://[::1]:4181"] {
         let loaded = fx.load(&plain_portal(&dist, host)).unwrap_or_else(|e| panic!("{host}: {e:#?}"));
         assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("channel ")), "{host}: {:#?}", loaded.warnings);
     }
-    // `plain_http = false` gives no W36.
+    // An `https` URL gives no W20.
     let loaded = fx.load(&dist).unwrap();
     assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("channel ")));
 }
 
 #[test]
-fn al_k16_print_config_gives_the_line_of_plain_http() {
+fn al_k16_print_config_gives_no_line_of_plain_http() {
     let fx = Fx::new();
     let out = fx.back(&render_print_config(&fx.load(&fx.distributed()).unwrap()));
-    let lines: Vec<&str> = out.lines().collect();
-    let at = |line: &str| lines.iter().position(|l| *l == line).unwrap_or_else(|| panic!("{line}\n{out}"));
-    // After `base_url` of the portal and after `url` of the webhook (29.5, 29.10).
-    assert_eq!(
-        at("channel \"portal-oncall\".plain_http = false  # file"),
-        at("channel \"portal-oncall\".base_url = \"https://portal.example.org\"  # file") + 1
-    );
-    assert_eq!(
-        at("channel \"billing-webhook\".plain_http = false  # file"),
-        at("channel \"billing-webhook\".url = \"https://hooks.example.org/v1/alerts\"  # file") + 1
-    );
+    assert!(!out.contains("plain_http"), "{out}");
+    // The URL is the line that shows the choice.
+    assert!(out.lines().any(|l| l == "channel \"portal-oncall\".base_url = \"https://portal.example.org\"  # file"));
     let plain = fx.load(&plain_portal(&fx.distributed(), "http://portal.internal:4181")).unwrap();
-    assert!(render_print_config(&plain).contains("channel \"portal-oncall\".plain_http = true  # file\n"));
+    let out = render_print_config(&plain);
+    assert!(out.contains("channel \"portal-oncall\".base_url = \"http://portal.internal:4181\"  # file\n"), "{out}");
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K04: the warnings W30 to W33. The second message of W30, W34 and W35 are in the module `alerting_postgres`.
+// AL-K04: the warnings W16 to W19. The second message of W16, W5 and W6 are in the module `alerting_postgres`.
 // ---------------------------------------------------------------------------------------
 
 /// The local file with the block `alerting` of the distributed file and the PostgreSQL store of the distributed file:
@@ -773,7 +720,7 @@ fn al_k04_the_warnings_come_in_the_order_of_29_9_and_never_stop_the_start() {
         messages[4],
         "alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message."
     );
-    // A loopback host gives no W32, and the budget of the reference values gives no W31.
+    // A loopback host gives no W18, and the budget of the reference values gives no W17.
     for host in ["http://127.0.0.1:8080", "http://localhost", "http://[::1]:8080"] {
         let text = set(&open_with_alerting(&fx), "alerting.public_url", &quoted(host));
         let loaded = fx.load(&text).unwrap();
@@ -1157,14 +1104,12 @@ fn al_k07_print_config_gives_the_lines_of_29_10() {
             "channel \"portal-oncall\".label = \"Portal on-call\"  # file",
             "channel \"portal-oncall\".timeout = \"10s\"  # file",
             "channel \"portal-oncall\".base_url = \"https://portal.example.org\"  # file",
-            "channel \"portal-oncall\".plain_http = false  # file",
             "channel \"portal-oncall\".api_key = <hidden>  # file:/run/secrets/portal-oncall/api-key",
             "channel \"portal-oncall\".group = \"oncall\"  # file",
             "channel \"billing-webhook\".type = \"webhook\"  # file",
             "channel \"billing-webhook\".label = \"Billing webhook\"  # file",
             "channel \"billing-webhook\".timeout = \"10s\"  # file",
             "channel \"billing-webhook\".url = \"https://hooks.example.org/v1/alerts\"  # file",
-            "channel \"billing-webhook\".plain_http = false  # file",
             "channel \"billing-webhook\".header_name = \"X-Api-Key\"  # file",
             "channel \"billing-webhook\".header_value = <hidden>  # file:/run/secrets/billing-webhook/api-key",
         ]
@@ -1340,7 +1285,7 @@ fn al_k13_each_configuration_file_of_the_repository_holds_the_block_alerting_and
                 "public_keys_file" => JWKS.to_string(),
                 "api_key_file" => "api_key\n".to_string(),
                 "webhook_url_file" => "https://discord.com/api/webhooks/1/t\n".to_string(),
-                // Two roles of one file differ (C37).
+                // Two roles of one file differ.
                 n if n.starts_with("user") => format!("hune_user_{i}\n"),
                 _ => "secret\n".to_string(),
             };
@@ -1466,7 +1411,6 @@ fn wh_url_checks_of_29_7_apply_to_a_value_of_env_and_file_and_hide_it() {
         "https://user:tok-9f8e7d6c5b4a@hooks.example.org/v1",
         "https://hooks.example.org/v1?key=tok-9f8e7d6c5b4a",
         "https://hooks.example.org/v1#tok-9f8e7d6c5b4a",
-        // The plain scheme `http` with `plain_http = false` is C104: the URL itself is valid.
     ];
     for url in bad {
         let e = fx.load_env(&env_text, &[("HOOK_URL", url)]).unwrap_err();
@@ -1495,43 +1439,37 @@ fn wh_url_checks_of_29_7_apply_to_a_value_of_env_and_file_and_hide_it() {
 }
 
 #[test]
-fn wh_url_of_env_gives_c104_and_w36_and_c100_as_a_value_of_the_file_does() {
+fn wh_url_of_env_gives_w20_and_c40_as_a_value_of_the_file_does() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    // C104: `plain_http = false` with an `http` URL, and `plain_http = true` with an `https` URL.
     let env_text = webhook_url_line(&fx, "  url_env           = \"HOOK_URL\"\n");
-    let e = fx.load_env(&env_text, &[("HOOK_URL", "http://hooks.example.org/tok-9f8e7d6c5b4a")]).unwrap_err();
-    assert_eq!(e.len(), 1, "{e:#?}");
-    assert!(e[0].contains("`channel \"billing-webhook\".plain_http` (false) needs the scheme https"), "{e:#?}");
-    assert!(e[0].contains("has the scheme \"http\"") && !e[0].contains("tok-9f8e7d6c5b4a"), "{e:#?}");
-    let plain_env = replace_once(&env_text, "  plain_http        = false\n", "  plain_http        = true\n");
-    let e = fx.load_env(&plain_env, &[("HOOK_URL", "https://hooks.example.org/v1")]).unwrap_err();
-    assert!(e[0].contains("`channel \"billing-webhook\".plain_http` (true) needs the scheme http"), "{e:#?}");
-    // W36: a plain channel to a host that is not a loopback address, and no W36 for a loopback host.
+    // B3: the scheme of the value is the choice. Both schemes load, and nothing about the scheme is an error.
+    assert!(fx.load_env(&env_text, &[("HOOK_URL", "https://hooks.example.org/v1")]).is_ok());
+    // W20: a plain channel to a host that is not a loopback address, and no W20 for a loopback host.
     let loaded = fx
-        .load_env(&plain_env, &[("HOOK_URL", "http://10.0.0.7:8080/tok-9f8e7d6c5b4a")])
+        .load_env(&env_text, &[("HOOK_URL", "http://10.0.0.7:8080/tok-9f8e7d6c5b4a")])
         .unwrap_or_else(|e| panic!("{e:#?}"));
     let w36: Vec<&str> =
         loaded.warnings.iter().filter(|w| w.key.starts_with("channel ")).map(|w| w.key.as_str()).collect();
-    assert_eq!(w36, ["channel \"billing-webhook\".plain_http"]);
+    assert_eq!(w36, ["channel \"billing-webhook\".url"]);
     assert!(loaded.warnings.iter().all(|w| !w.message.contains("tok-9f8e7d6c5b4a")));
-    let loaded = fx.load_env(&plain_env, &[("HOOK_URL", "http://127.0.0.1:8080/v1")]).unwrap();
+    let loaded = fx.load_env(&env_text, &[("HOOK_URL", "http://127.0.0.1:8080/v1")]).unwrap();
     assert!(loaded.warnings.iter().all(|w| !w.key.starts_with("channel ")));
-    // C100: when each channel is plain, `alerting.ca_file` is refused, with a URL from the environment too.
-    let only_plain = without_telegram(&plain_portal(&plain_env, "http://portal.example.svc.cluster.local:4181"));
+    // C40: when each channel is plain, `alerting.ca_file` is refused, with a URL from the environment too.
+    let only_plain = without_telegram(&plain_portal(&env_text, "http://portal.example.svc.cluster.local:4181"));
     let e = fx.load_env(&only_plain, &[("HOOK_URL", "http://hooks.internal:8080/v1")]).unwrap_err();
     assert_eq!(
         e,
         [format!(
-            "alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it (line {})",
-            line_of(&only_plain, "  ca_file                    =")
+            "alerting.ca_file: not permitted: each block `channel` has an `http` URL, so no link needs it (line {})",
+            line_of(&only_plain, "alerting-ca")
         )]
     );
     assert!(
         fx.load_env(&remove(&only_plain, "alerting.ca_file"), &[("HOOK_URL", "http://hooks.internal:8080/v1")]).is_ok()
     );
-    // The distributed file has plain_http = false: no C104 for a value of the file.
-    assert!(fx.load(&dist).is_ok());
+    // The distributed file has an `https` URL: no warning for a channel.
+    assert!(fx.load(&dist).unwrap().warnings.iter().all(|w| !w.key.starts_with("channel ")));
 }
 
 #[test]
@@ -1568,7 +1506,7 @@ fn wh_url_of_env_and_file_is_not_read_by_the_modes_that_read_no_channel() {
 }
 
 // ---------------------------------------------------------------------------------------
-// AL-K18: the bot form of the type `discord` (28.7, 29.5, C105).
+// AL-K18: the bot form of the type `discord` (28.7, 29.5, C43).
 // ---------------------------------------------------------------------------------------
 
 /// The lines of the bot form of the block `chat-discord`, with a fixed channel. The token comes from `HUNE_TEST_BOT`.
@@ -1618,7 +1556,7 @@ fn al_k18_a_discord_channel_with_a_bot_has_the_three_keys_and_hides_the_token() 
 }
 
 #[test]
-fn al_k18_c105_a_discord_channel_has_the_webhook_or_the_bot_keys_and_never_both() {
+fn al_k18_c43_a_discord_channel_has_the_webhook_or_the_bot_keys_and_never_both() {
     let fx = Fx::new();
     let five = five_types(&fx);
     let webhook = five.lines().find(|l| l.contains("webhook_url_file")).unwrap().to_owned() + "\n";

@@ -3,7 +3,7 @@
 //!
 //! - [`discord`]: the discovery of the Discord channels that a bot can use (28.7).
 //! - [`http`]: one request of the types `portal`, `webhook`, `telegram` and `discord`, with TLS or, for `portal` and
-//!   `webhook` with `plain_http = true`, with no TLS layer (28.2 rules 4 and 11).
+//!   `webhook` with an `http` URL, with no TLS layer (28.2 rules 4 and 11).
 //! - [`smtp`]: the SMTP client of the type `email` (28.8).
 //!
 //! A [`Client`] sends one frozen text and gives an [`Attempt`]: the success or the class of the failure, the HTTP
@@ -165,7 +165,7 @@ pub struct Channels {
 
 impl Channels {
     /// Makes the client of each block `channel`. The channels with TLS share one client configuration with the roots
-    /// of `alerting.ca_file` (28.2 rule 2). A channel with `plain_http = true` builds no TLS configuration.
+    /// of `alerting.ca_file` (28.2 rule 2). A channel with an `http` URL builds no TLS configuration.
     pub fn new(keys: &AlertingEnabled) -> Result<Channels, String> {
         let needs_tls = keys.channels.iter().any(|c| uses_tls(&c.kind));
         let connector = match (needs_tls, keys.ca_pem.as_deref()) {

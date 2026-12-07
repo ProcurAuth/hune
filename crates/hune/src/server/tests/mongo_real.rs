@@ -52,14 +52,16 @@ fn real_block(id: &str, port: u16) -> MongoSourceConfig {
             .map(|s| (*s).to_owned())
             .collect(),
         read_preference: ReadPreference::Primary,
-        connect_timeout: Duration::from_secs(3),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(5),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(3),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

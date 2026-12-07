@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests of the keys `server.repeat_max_per_panel`, `server.repeat_max_per_section` and
 //! `server.repeat_max_per_dashboard` (13.8, 4.35): optional keys with a default, a hard range and
-//! the contradictions C28 and C29.
+//! the contradictions C14 and C15.
 
 use super::*;
 
@@ -147,7 +147,7 @@ fn an_unknown_key_in_the_block_stops_the_start() {
 }
 
 #[test]
-fn c28_the_limit_of_a_panel_is_not_more_than_the_limit_of_the_dashboard() {
+fn c14_the_limit_of_a_panel_is_not_more_than_the_limit_of_the_dashboard() {
     let fx = Fx::new();
     let e = fx.errors(&with(&fx, &[("repeat_max_per_panel", 30), ("repeat_max_per_dashboard", 20)]));
     assert_eq!(e.len(), 1, "{e:?}");
@@ -172,7 +172,7 @@ fn c28_the_limit_of_a_panel_is_not_more_than_the_limit_of_the_dashboard() {
 }
 
 #[test]
-fn c29_the_limit_of_a_section_is_not_more_than_the_limit_of_the_dashboard() {
+fn c15_the_limit_of_a_section_is_not_more_than_the_limit_of_the_dashboard() {
     let fx = Fx::new();
     let e = fx.errors(&with(
         &fx,

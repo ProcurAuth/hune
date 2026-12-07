@@ -248,7 +248,7 @@ test("the versions button, the restore question and the save needs (30a.15, 30a.
   assert.equal(M.versionsText({ alert, compare: 3 }), "Compare: v3 and the draft");
   assert.equal(M.versionsText({ alert, unknown: true }), "Versions unknown");
   assert.equal(M.versionsText({ alert: { ...alert, access: { history: false } } }), "No history on this server");
-  assert.equal(M.versionsText({ alert: { ...alert, read_only: true } }), "File api/x.alert.json");
+  assert.equal(M.versionsText({ alert: { ...alert, read_only: true } }), "Versions");
   assert.equal(M.restoreQuestion(3, 7, false), "Restore version 3 as version 7?");
   assert.equal(M.restoreQuestion(3, 7, true), "Restore version 3 as version 7? The changes of the draft are lost.");
   assert.equal(M.versionFile("x", 3), "x-v3.alert.json");

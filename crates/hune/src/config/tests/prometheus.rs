@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Case K25p of 16.8: the block `prometheus "<id>"` (13.12p), the checks of 13.13, the contradictions C14, C15 and
-//! C60 to C66, the warnings W12 to W14, the output of `print-config` and the reference document.
+//! Case K25p of 16.8: the block `prometheus "<id>"` (13.12p), the checks of 13.13, the contradictions C5, C10, C11 and
+//! C27 to C29, the warnings W4, W12 and W13, the output of `print-config` and the reference document.
 //!
 //! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and the example
 //! block of 13.12p. The secret files that the block names exist in the test directory.
@@ -26,11 +26,7 @@ pub(super) fn block(authzen: bool) -> String {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
-    server_name = "prometheus"
-  }
+  ca_file                    = "/run/secrets/prometheus-ca/ca.crt"
 }
 "#
     .to_string();
@@ -50,17 +46,9 @@ fn authzen_file(fx: &Fx) -> String {
     append(&fx.distributed(), &fx.substitute(&block(true)))
 }
 
-/// Remove the block `tls` of the block `prometheus`: the last block `tls` of the file.
+/// Remove the key `ca_file` of the block `prometheus`.
 fn remove_tls_of_prometheus(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().rposition(|l| *l == "  tls {").unwrap();
-    let last = first + lines[first..].iter().position(|l| *l == "  }").unwrap();
-    let mut out: Vec<&str> = lines[..first].to_vec();
-    if out.last() == Some(&"") {
-        out.pop();
-    }
-    out.extend(&lines[last + 1..]);
-    out.join("\n") + "\n"
+    remove(text, "prometheus.ca_file")
 }
 
 /// Give the attribute `old` of the block `prometheus` another name and another value, for example `user_file` to
@@ -70,6 +58,11 @@ fn use_form(text: &str, old: &str, new: &str, rhs: &str) -> String {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     lines[at] = format!("  {new} = {rhs}");
     lines.join("\n") + "\n"
+}
+
+/// The text with the key `server_name` in the block `prometheus`: an IP address as host needs it (A2, C49).
+fn named(text: &str) -> String {
+    replace_once(text, "  scrape_interval ", "  server_name = \"prometheus\"\n  scrape_interval ")
 }
 
 /// Add an attribute line before the line `before` of the block `prometheus`.
@@ -90,7 +83,7 @@ fn bearer_file(fx: &Fx) -> String {
     remove(&text, "prometheus.password_file")
 }
 
-/// The file LOCAL with the example block without TLS: an `http` URL, no block `tls` and no credential.
+/// The file LOCAL with the example block without TLS: an `http` URL, no `ca_file` and no credential.
 fn http_file(fx: &Fx, url: &str) -> String {
     set(&remove_tls_of_prometheus(&no_auth_file(fx)), "prometheus.url", &quoted(url))
 }
@@ -155,16 +148,19 @@ fn k25p_the_typed_value_holds_each_key_and_the_bytes_of_the_ca_file() {
     assert_eq!(p.auth, PromAuth::Basic { user: "hune_ro".into(), password: "prmpass".into() });
     assert_eq!(p.header, None);
     assert_eq!((p.scrape_interval, p.flags_check), (Duration::from_secs(15), PromFlagsCheck::Required));
-    assert_eq!((p.connect_timeout, p.max_execution_time), (Duration::from_secs(5), Duration::from_secs(60)));
     assert_eq!(
-        (p.max_result_rows, p.max_result_bytes, p.max_series, p.max_query_size),
+        (p.limits.connect_timeout, p.limits.max_execution_time),
+        (Duration::from_secs(5), Duration::from_secs(60))
+    );
+    assert_eq!(
+        (p.limits.max_result_rows, p.limits.max_result_bytes, p.max_series, p.max_query_size),
         (100_000, 33_554_432, 2000, 16_384)
     );
-    assert_eq!((p.max_concurrent, p.queue_wait), (16, Duration::from_secs(5)));
-    assert_eq!(p.max_concurrent_per_subject, Some(6));
+    assert_eq!((p.limits.max_concurrent, p.limits.queue_wait), (16, Duration::from_secs(5)));
+    assert_eq!(p.limits.max_concurrent_per_subject, Some(6));
     // The mode `open` has no key per subject.
     let loaded = fx.load(&open_file(&fx)).unwrap();
-    assert_eq!(loaded.config.prom_sources[0].max_concurrent_per_subject, None);
+    assert_eq!(loaded.config.prom_sources[0].limits.max_concurrent_per_subject, None);
     // The three values of `auth`, with their keys.
     let p = &fx.load(&no_auth_file(&fx)).unwrap().config.prom_sources[0];
     assert_eq!(p.auth, PromAuth::None);
@@ -197,8 +193,8 @@ fn k25p_print_config_gives_each_key_with_its_source_and_hides_the_password() {
     let expected = [
         "prometheus \"metrics\".label = \"Metrics\"  # file",
         "prometheus \"metrics\".url = \"https://prometheus:9090\"  # file",
-        "prometheus \"metrics\".tls.ca_file = \"/run/secrets/prometheus-ca/ca.crt\"  # file",
-        "prometheus \"metrics\".tls.server_name = \"prometheus\"  # file",
+        "prometheus \"metrics\".ca_file = \"/run/secrets/prometheus-ca/ca.crt\"  # file",
+        "prometheus \"metrics\".server_name = \"prometheus\"  # default",
         "prometheus \"metrics\".auth = \"basic\"  # file",
         "prometheus \"metrics\".user = \"hune_ro\"  # file:/run/secrets/prometheus/username",
         "prometheus \"metrics\".password = <hidden>  # file:/run/secrets/prometheus/password",
@@ -312,7 +308,7 @@ fn k25p_a_partial_read_mode_loads_a_block_whose_files_do_not_exist() {
     let p = &loaded.config.prom_sources[0];
     assert_eq!(p.auth, hune_source::PromAuth::Basic { user: String::new(), password: String::new() });
     let e = load_mode(&fx, &no_files, ReadMode::Nothing).unwrap_err();
-    assert!(e[0].starts_with("prometheus \"metrics\".tls.ca_file: cannot read the file"), "{e:?}");
+    assert!(e[0].starts_with("prometheus \"metrics\".ca_file: cannot read the file"), "{e:?}");
     // A label that is not a source id: the mode `StoreCommands` does not check it and gives no entry.
     let bad = replace_once(&no_files, "prometheus \"metrics\" {", "prometheus \"Bad_Label\" {");
     let loaded = load_mode(&fx, &bad, ReadMode::StoreCommands).unwrap();
@@ -337,11 +333,11 @@ fn k25p_each_necessary_key_is_necessary_and_the_error_names_it() {
         "prometheus.token",
         "prometheus.header_name",
         "prometheus.header_value",
+        "prometheus.server_name",
+        "prometheus.ca_file",
     ];
     let mut count = 0;
-    for key in
-        SCHEMA.keys.iter().filter(|k| k.path.starts_with("prometheus.") && !k.path.starts_with("prometheus.tls."))
-    {
+    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("prometheus.")) {
         if not_necessary.contains(&key.path) {
             continue;
         }
@@ -353,11 +349,10 @@ fn k25p_each_necessary_key_is_necessary_and_the_error_names_it() {
         count += 1;
     }
     assert_eq!(count, 13);
-    // The two keys of the block `tls` are necessary when the block exists.
-    let e = fx.one(&remove(&base, "prometheus.tls.ca_file"));
-    assert!(e.starts_with("prometheus \"metrics\".tls.ca_file: missing attribute; expected an absolute path"), "{e}");
-    let e = fx.one(&remove(&base, "prometheus.tls.server_name"));
-    assert!(e.starts_with("prometheus \"metrics\".tls.server_name: missing attribute; expected a DNS name"), "{e}");
+    // The key `ca_file` is necessary with an `https` URL, and `server_name` is optional (A2).
+    let e = fx.one(&remove(&base, "prometheus.ca_file"));
+    assert!(e.contains("has the scheme https and needs `prometheus \"metrics\".ca_file`"), "{e}");
+    assert!(fx.errors(&base).is_empty());
 }
 
 #[test]
@@ -474,7 +469,7 @@ fn k25p_a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value
 fn k25p_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
-    // A key that depends on another goes with its companion: the contradictions C64 and C65 hold.
+    // A key that depends on another goes with its companion: the contradictions C7 and C8 hold.
     let budget = ("server.max_result_memory_bytes", "2147483648");
     let one_slot = ("prometheus.max_concurrent_per_subject", "1");
     type Companions<'a> = &'a [(&'a str, &'a str)];
@@ -503,11 +498,12 @@ fn k25p_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
         ("prometheus.auth", "\"none\"", &[]),
         ("prometheus.flags_check", "\"none\"", &[]),
         ("prometheus.flags_check", "\"required\"", &[]),
-        ("prometheus.tls.server_name", "\"a\"", &[]),
-        ("prometheus.tls.server_name", "\"prometheus.example.org\"", &[]),
+        ("prometheus.server_name", "\"a\"", &[]),
+        ("prometheus.server_name", "\"prometheus.example.org\"", &[]),
     ];
+    let with_name = named(&base);
     for (key, value, companions) in cases {
-        let mut text = set(&base, key, value);
+        let mut text = set(if key == "prometheus.server_name" { &with_name } else { &base }, key, value);
         if key == "prometheus.auth" {
             text = remove(&remove(&text, "prometheus.user_file"), "prometheus.password_file");
         }
@@ -523,18 +519,9 @@ fn k25p_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
 }
 
 #[test]
-fn k25p_a_whole_number_of_seconds_is_necessary_for_max_execution_time_only() {
+fn k25p_the_other_durations_keep_their_milliseconds() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    let e = fx.one(&set(&base, "prometheus.max_execution_time", "\"1500ms\""));
-    assert!(
-        e.starts_with(
-            "prometheus \"metrics\".max_execution_time: expected a whole number of seconds, found \"1500ms\""
-        ),
-        "{e}"
-    );
-    assert!(fx.errors(&set(&base, "prometheus.max_execution_time", "\"2000ms\"")).is_empty());
-    // The other durations keep their milliseconds.
     for key in ["prometheus.scrape_interval", "prometheus.connect_timeout", "prometheus.queue_wait"] {
         assert!(fx.errors(&set(&base, key, "\"1500ms\"")).is_empty(), "{key}");
     }
@@ -580,17 +567,13 @@ fn k25p_an_unknown_key_and_a_duplicate_key_stop_the_start() {
     let text = add_line(&base, "  scrape_interval ", "  auth = \"none\"");
     let errors = fx.errors(&text);
     assert!(errors.iter().any(|e| e.contains("duplicate attribute")), "{errors:?}");
-    let at = base.rfind("  tls {").unwrap();
+    let at = base.rfind("  ca_file ").unwrap();
     let text = format!("{}  options {{\n  }}\n\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
     assert!(e.starts_with("prometheus \"metrics\".options: unknown block"), "{e}");
-    let text = replace_once(
-        &base,
-        "    server_name = \"prometheus\"",
-        "    insecure = true\n    server_name = \"prometheus\"",
-    );
+    let text = format!("{}  insecure = true\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
-    assert!(e.starts_with("prometheus \"metrics\".tls.insecure: unknown attribute"), "{e}");
+    assert!(e.starts_with("prometheus \"metrics\".insecure: unknown attribute"), "{e}");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -601,7 +584,7 @@ fn k25p_an_unknown_key_and_a_duplicate_key_stop_the_start() {
 fn k25p_the_url_accepts_a_path_prefix_of_one_to_eight_segments() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    let with = |url: &str| set(&base, "prometheus.url", &quoted(url));
+    let with = |url: &str| set(&named(&base), "prometheus.url", &quoted(url));
     for ok in [
         "https://prometheus:9090",
         "https://prometheus",
@@ -874,46 +857,25 @@ fn k25p_the_user_holds_no_colon() {
 fn k25p_the_block_tls_checks_the_ca_file_and_the_server_name() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    let e = fx.one(&set(&base, "prometheus.tls.ca_file", "\"/nonexistent/ca.crt\""));
-    assert!(e.starts_with("prometheus \"metrics\".tls.ca_file: "), "{e}");
+    let e = fx.one(&set(&base, "prometheus.ca_file", "\"/nonexistent/ca.crt\""));
+    assert!(e.starts_with("prometheus \"metrics\".ca_file: "), "{e}");
     crate::config::test_support::write_file(fx.dir.path().join("bad.pem"), "not a certificate\n").unwrap();
-    let e = fx.one(&set(&base, "prometheus.tls.ca_file", &quoted(&fx.path("bad.pem"))));
-    assert!(e.starts_with("prometheus \"metrics\".tls.ca_file: "), "{e}");
-    let e = fx.one(&set(&base, "prometheus.tls.ca_file", "\"relative.pem\""));
+    let e = fx.one(&set(&base, "prometheus.ca_file", &quoted(&fx.path("bad.pem"))));
+    assert!(e.starts_with("prometheus \"metrics\".ca_file: "), "{e}");
+    let e = fx.one(&set(&base, "prometheus.ca_file", "\"relative.pem\""));
     assert!(e.contains("expected an absolute path"), "{e}");
     for bad in ["a b", "a_b", "-a", "a..b", "é"] {
-        let e = fx.one(&set(&base, "prometheus.tls.server_name", &quoted(bad)));
-        assert!(e.starts_with("prometheus \"metrics\".tls.server_name: expected a DNS name"), "{bad}: {e}");
+        let e = fx.one(&set(&named(&base), "prometheus.server_name", &quoted(bad)));
+        assert!(e.starts_with("prometheus \"metrics\".server_name: expected a DNS name"), "{bad}: {e}");
     }
 }
 
 // ---------------------------------------------------------------------------------------
-// The contradictions C14, C15 and C60 to C66.
+// The contradictions C10, C11, C5 and C27 to C29.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25p_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
-    let fx = Fx::new();
-    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the seven kinds.
-    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.prom_sources.len()), (10, 9));
-    // Only prometheus blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 1, 0, 0])).unwrap().config.prom_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 64, 0, 0])).unwrap().config.prom_sources.len(), 64);
-    // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
-    assert_eq!(
-        fx.one(&many([0, 0, 0, 0, 65, 0, 0])),
-        "prometheus: expected 0 to 64 blocks `prometheus \"<label>\"`, found 65"
-    );
-    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
-}
-
-#[test]
-fn k25p_c15_a_label_is_unique_across_the_seven_kinds() {
+fn k25p_c11_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -972,30 +934,36 @@ fn k25p_c15_a_label_is_unique_across_the_seven_kinds() {
 }
 
 #[test]
-fn k25p_c60_an_https_url_needs_the_block_tls_and_an_http_url_forbids_it() {
+fn k25p_c5_an_https_url_needs_ca_file_and_an_http_url_forbids_it() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // An https URL without the block.
+    // An https URL without ca_file.
     let text = remove_tls_of_prometheus(&base);
     assert_eq!(
         fx.one(&text),
-        "prometheus \"metrics\".url, prometheus \"metrics\".tls: `prometheus \"metrics\".url` (\"https://prometheus:9090\") needs the block tls"
+        "prometheus \"metrics\".url, prometheus \"metrics\".ca_file: `prometheus \"metrics\".url` (\"https://prometheus:9090\") has the scheme https and needs `prometheus \"metrics\".ca_file`"
     );
-    // An http URL with the block.
+    // An http URL with ca_file.
     let text = set(&no_auth_file(&fx), "prometheus.url", "\"http://prometheus:9090\"");
     assert_eq!(
         fx.one(&text),
-        "prometheus \"metrics\".url, prometheus \"metrics\".tls: `prometheus \"metrics\".url` (\"http://prometheus:9090\") has the scheme http and forbids the block tls"
+        "prometheus \"metrics\".url, prometheus \"metrics\".ca_file: `prometheus \"metrics\".url` (\"http://prometheus:9090\") has the scheme http and forbids `prometheus \"metrics\".ca_file` (\"/run/secrets/prometheus-ca/ca.crt\")"
+    );
+    // An http URL with server_name.
+    let text = named(&http_file(&fx, "http://prometheus:9090"));
+    assert_eq!(
+        fx.one(&text),
+        "prometheus \"metrics\".url, prometheus \"metrics\".server_name: `prometheus \"metrics\".url` (\"http://prometheus:9090\") has the scheme http and forbids `prometheus \"metrics\".server_name` (\"prometheus\")"
     );
     // The URL with a path prefix keeps its text in the message.
     let text = set(&remove_tls_of_prometheus(&base), "prometheus.url", "\"https://mimir:8080/prometheus\"");
-    assert!(fx.one(&text).contains("(\"https://mimir:8080/prometheus\") needs the block tls"));
-    // An http URL without the block is valid.
+    assert!(fx.one(&text).contains("(\"https://mimir:8080/prometheus\") has the scheme https and needs"));
+    // An http URL without ca_file is valid.
     assert!(fx.errors(&http_file(&fx, "http://prometheus:9090")).is_empty());
 }
 
 #[test]
-fn k25p_c61_each_value_of_auth_has_the_keys_that_it_needs_and_none_that_it_forbids() {
+fn k25p_c27_each_value_of_auth_has_the_keys_that_it_needs_and_none_that_it_forbids() {
     let fx = Fx::new();
     let mode_error = |auth: &str, key: &str, only: &str, text: &str, needle: &str| {
         format!(
@@ -1067,7 +1035,7 @@ fn k25p_c61_each_value_of_auth_has_the_keys_that_it_needs_and_none_that_it_forbi
 }
 
 #[test]
-fn k25p_c62_basic_and_bearer_need_an_https_url() {
+fn k25p_c28_basic_and_bearer_need_an_https_url() {
     let fx = Fx::new();
     let message = |auth: &str, url: &str| {
         let _ = url;
@@ -1075,7 +1043,7 @@ fn k25p_c62_basic_and_bearer_need_an_https_url() {
             "prometheus \"metrics\".auth, prometheus \"metrics\".url: `prometheus \"metrics\".auth` (\"{auth}\") sends a secret in each request, and `prometheus \"metrics\".url` has the scheme \"http\"; give an https URL or auth = \"none\""
         )
     };
-    // `basic` with an http URL (and no block tls, so that C60 stays silent).
+    // `basic` with an http URL (and no ca_file, so that C5 stays silent).
     let text = set(&remove_tls_of_prometheus(&open_file(&fx)), "prometheus.url", "\"http://prometheus:9090\"");
     assert_eq!(fx.one(&text), message("basic", "http://prometheus:9090"));
     let text = set(&remove_tls_of_prometheus(&bearer_file(&fx)), "prometheus.url", "\"http://prometheus:9090\"");
@@ -1083,17 +1051,21 @@ fn k25p_c62_basic_and_bearer_need_an_https_url() {
     // A loopback address does not change the rule.
     let text = set(&remove_tls_of_prometheus(&open_file(&fx)), "prometheus.url", "\"http://127.0.0.1:9090\"");
     assert_eq!(fx.one(&text), message("basic", "http://127.0.0.1:9090"));
-    // With an http URL and the block tls, C60 and C62 come together.
+    // With an http URL and ca_file, C5 and C28 come together.
     let text = set(&open_file(&fx), "prometheus.url", "\"http://prometheus:9090\"");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 2, "{errors:?}");
-    assert!(errors[0].contains("forbids the block tls") && errors[1].contains("sends a secret"), "{errors:?}");
+    assert!(
+        errors[0].contains("has the scheme http and forbids `prometheus \"metrics\".ca_file`")
+            && errors[1].contains("sends a secret"),
+        "{errors:?}"
+    );
     // `none` with an http URL is valid.
     assert!(fx.errors(&http_file(&fx, "http://prometheus:9090")).is_empty());
 }
 
 #[test]
-fn k25p_c62_the_custom_header_needs_an_https_url() {
+fn k25p_c28_the_custom_header_needs_an_https_url() {
     let fx = Fx::new();
     let message = "prometheus \"metrics\".header_value, prometheus \"metrics\".url: `prometheus \"metrics\".header_value` is a secret of each request, and `prometheus \"metrics\".url` has the scheme \"http\"; give an https URL or remove the header";
     let with_header = |text: &str| {
@@ -1114,7 +1086,7 @@ fn k25p_c62_the_custom_header_needs_an_https_url() {
     );
     let e = fx.load_env(&text, &[("PRS_TENANT", "tenant-7")]).unwrap_err();
     assert_eq!(e, [message.to_string()]);
-    // With `basic` too, the two rules of C62 come together.
+    // With `basic` too, the two rules of C28 come together.
     let text = set(&remove_tls_of_prometheus(&header_file(&fx)), "prometheus.url", "\"http://prometheus:9090\"");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 2, "{errors:?}");
@@ -1124,7 +1096,7 @@ fn k25p_c62_the_custom_header_needs_an_https_url() {
 }
 
 #[test]
-fn k25p_c63_the_header_name_and_the_header_value_exist_together_or_not_at_all() {
+fn k25p_c29_the_header_name_and_the_header_value_exist_together_or_not_at_all() {
     let fx = Fx::new();
     let base = header_file(&fx);
     assert!(fx.errors(&base).is_empty());
@@ -1150,64 +1122,6 @@ fn k25p_c63_the_header_name_and_the_header_value_exist_together_or_not_at_all() 
 }
 
 #[test]
-fn k25p_c64_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    // The ClickHouse block has the same limit: C11 also finds it.
-    let text = set(&base, "server.max_result_memory_bytes", "33554432");
-    let errors = fx.errors(&text);
-    assert!(
-        errors.contains(
-            &"server.max_result_memory_bytes, prometheus \"metrics\".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `prometheus \"metrics\".max_result_bytes` (33554432)".to_string()
-        ),
-        "{errors:#?}"
-    );
-    // The exact limit (2 x) is valid.
-    let text = set(&text, "prometheus.max_result_bytes", "16777216");
-    let text = set(&text, "clickhouse.max_result_bytes", "16777216");
-    assert!(fx.errors(&text).is_empty());
-    let text = set(&text, "prometheus.max_result_bytes", "16777217");
-    let errors = fx.errors(&text);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("(33554432) is less than 2 x `prometheus \"metrics\".max_result_bytes` (16777217)"));
-}
-
-#[test]
-fn k25p_c65_the_value_for_each_subject_is_at_most_max_concurrent() {
-    let fx = Fx::new();
-    let base = authzen_file(&fx);
-    let text = set(&base, "prometheus.max_concurrent_per_subject", "20");
-    assert_eq!(
-        fx.one(&text),
-        "prometheus \"metrics\".max_concurrent_per_subject, prometheus \"metrics\".max_concurrent: `prometheus \"metrics\".max_concurrent_per_subject` (20) is more than `prometheus \"metrics\".max_concurrent` (16)"
-    );
-    assert!(fx.errors(&set(&base, "prometheus.max_concurrent_per_subject", "16")).is_empty());
-    let text = set(&set(&base, "prometheus.max_concurrent_per_subject", "256"), "prometheus.max_concurrent", "256");
-    assert!(fx.errors(&text).is_empty());
-}
-
-#[test]
-fn k25p_c66_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
-    let fx = Fx::new();
-    let text = append(&fx.local(), &fx.substitute(&block(true)));
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "prometheus \"metrics\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
-            line_of(&text, "max_concurrent_per_subject")
-        )
-    );
-    let text = remove(&authzen_file(&fx), "prometheus.max_concurrent_per_subject");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "prometheus \"metrics\".max_concurrent_per_subject: missing attribute; expected an integer from 1 to 256 (line {})",
-            line_of(&text, "prometheus \"metrics\" {")
-        )
-    );
-}
-
-#[test]
 fn k25p_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
     let fx = Fx::new();
     let base = open_file(&fx);
@@ -1217,7 +1131,7 @@ fn k25p_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("prometheus \"prod\".max_series:"));
-    // A bad URL (stage 2) hides C60 and C62 (stage 3).
+    // A bad URL (stage 2) hides C5 and C28 (stage 3).
     let text = set(&remove_tls_of_prometheus(&base), "prometheus.url", "\"https://a.example/a//b\"");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -1225,11 +1139,11 @@ fn k25p_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The warnings W12 to W14.
+// The warnings W4, W12 and W13.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25p_w12_an_http_url_to_a_host_that_is_not_a_loopback_address() {
+fn k25p_w4_an_http_url_to_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
     let base = http_file(&fx, "http://prometheus:9090");
     let loaded = fx.load(&base).unwrap();
@@ -1248,7 +1162,7 @@ fn k25p_w12_an_http_url_to_a_host_that_is_not_a_loopback_address() {
 }
 
 #[test]
-fn k25p_w13_flags_check_none() {
+fn k25p_w12_flags_check_none() {
     let fx = Fx::new();
     let loaded = fx.load(&set(&open_file(&fx), "prometheus.flags_check", "\"none\"")).unwrap();
     let w = prom_warnings(&loaded);
@@ -1273,9 +1187,9 @@ fn k25p_w13_flags_check_none() {
 }
 
 #[test]
-fn k25p_w14_auth_none_for_a_host_that_is_not_a_loopback_address() {
+fn k25p_w13_auth_none_for_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
-    // An https URL with `auth = "none"`: only W14.
+    // An https URL with `auth = "none"`: only W13.
     let loaded = fx.load(&no_auth_file(&fx)).unwrap();
     let w = prom_warnings(&loaded);
     assert_eq!(w.len(), 1, "{w:?}");
@@ -1285,7 +1199,7 @@ fn k25p_w14_auth_none_for_a_host_that_is_not_a_loopback_address() {
         "prometheus \"metrics\".auth is none for a host that is not a loopback address: the server sees no credential."
     );
     for host in ["127.0.0.1:9090", "localhost:9090", "[::1]:9090"] {
-        let text = set(&no_auth_file(&fx), "prometheus.url", &quoted(&format!("https://{host}")));
+        let text = set(&named(&no_auth_file(&fx)), "prometheus.url", &quoted(&format!("https://{host}")));
         assert!(prom_warnings(&fx.load(&text).unwrap()).is_empty(), "{host}");
     }
     // No warning with a credential.
@@ -1293,7 +1207,7 @@ fn k25p_w14_auth_none_for_a_host_that_is_not_a_loopback_address() {
 }
 
 #[test]
-fn k25p_w12_to_w14_come_in_the_order_of_the_table_after_w9() {
+fn k25p_w4_to_w13_come_in_the_order_of_the_table_after_w9() {
     let fx = Fx::new();
     let text = set(&http_file(&fx, "http://prometheus:9090"), "prometheus.flags_check", "\"none\"");
     let loaded = fx.load(&text).unwrap();
@@ -1307,7 +1221,7 @@ fn k25p_w12_to_w14_come_in_the_order_of_the_table_after_w9() {
             "prometheus \"metrics\".auth"
         ]
     );
-    // With the block `geomap`, W9 comes before W12.
+    // With the block `geomap`, W10 comes before the warnings of `prometheus`.
     let geomap = "geomap {\n  tile_url    = \"https://tiles.example.org/osm/{z}/{x}/{y}.png\"\n  attribution = \"Map tiles: example.org\"\n  max_zoom    = 19\n}";
     let loaded = fx.load(&append(&text, geomap)).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
@@ -1323,10 +1237,9 @@ fn k25p_the_reference_document_has_the_rows_of_13_12p() {
     let doc = REFERENCE_DOC;
     for row in [
         "| `prometheus \"<id>\"` | 0 to 64 | always | never |",
-        "| `prometheus \"<id>\".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |",
         "| `prometheus \"<id>\".url` | a text of 1 to 2048 bytes with no control character | no | V | always | never | `\"https://prometheus:9090\"` |",
-        "| `prometheus \"<id>\".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | an `https` URL | an `http` URL |",
-        "| `prometheus \"<id>\".tls.server_name` | a DNS name of 1 to 253 bytes | no | V | an `https` URL | an `http` URL | `\"prometheus\"` |",
+        "| `prometheus \"<id>\".ca_file` | an absolute path of 1 to 4096 bytes | no | V | the URL has the scheme `https` (C5) | the URL has the scheme `http` (C5) |",
+        "| `prometheus \"<id>\".server_name` | a DNS name of 1 to 253 bytes | no | V | never (the key is optional) | the URL has the scheme `http` (C5) | `\"prometheus\"` |",
         "| `prometheus \"<id>\".auth` | \"none\", \"basic\" or \"bearer\" | no | V | always | never | `\"basic\"` |",
         "| `prometheus \"<id>\".user` | a text of 1 to 255 bytes with no control character | no | V, E, F | `auth = \"basic\"` | `auth` is not `\"basic\"` | `user_file = \"/run/secrets/prometheus/username\"` |",
         "| `prometheus \"<id>\".password` | a text of 1 to 1024 bytes | yes | E, F | `auth = \"basic\"` | `auth` is not `\"basic\"` | `password_file = \"/run/secrets/prometheus/password\"` |",

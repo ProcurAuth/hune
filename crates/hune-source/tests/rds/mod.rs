@@ -164,16 +164,18 @@ pub fn config_for(user: &str, password: &str) -> RedisSourceConfig {
         password: password.to_owned(),
         account_check: RedisAccountCheck::Acl,
         key_lists: lists(),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 100_000,
-        max_result_bytes: 33_554_432,
         max_value_bytes: 8_388_608,
         max_scan_steps: 10_000,
         scan_count: 1_000,
-        max_concurrent: 8,
-        queue_wait: Duration::from_secs(10),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 8,
+            queue_wait: Duration::from_secs(10),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The tests of the alert kind of the store (22.14, 32.8). The common tests of 5.34 for an alert (AL-T07, AL-T08,
-//! AL-T10) need a backend that writes alerts: they run on PostgreSQL. The volume tests of AL-T09 run on a volume with
-//! the alert files on. Each function is one test and gets a new empty store from the backend. A failed check panics
+//! AL-T10) run on both backends, PostgreSQL and the volume with the alert files on (0.10.0). The tests of AL-T09 are
+//! for the volume. Each function is one test and gets a new empty store from the backend. A failed check panics
 //! with the id of the case.
 
 use std::sync::Arc;
@@ -239,12 +239,11 @@ pub async fn al_t07_concurrent_saves(b: &impl Backend) {
 pub async fn al_t07_max_alerts(b: &impl Backend) {
     let fx = b.new_store(100).await;
     mkfolder(&fx.store, "f").await;
-    let Hooks::Postgres(h) = &fx.hooks else { panic!("AL-T07 needs the PostgreSQL hooks") };
     let docs = (0..MAX_ALERTS).map(|i| {
         let u = format!("fill-{i}");
         (uid(&u), alert(&u, "Fill").bytes().to_vec())
     });
-    h.fill_alerts(&fid("f"), docs).await;
+    fx.hooks.fill_alerts(&fid("f"), docs).await;
     let last = alert("one-more", "One more");
     assert_eq!(fx.store.create(&fid("f"), &last, VersionKind::Create, &meta(1)).await, Err(StoreError::Full));
     // A dashboard still has room: the count of P13 is for one kind.
@@ -295,9 +294,8 @@ pub async fn al_t07_poll_and_catalog(b: &impl Backend) {
 /// (22.5 item 6).
 pub async fn al_t07_invalid_stored_alert(b: &impl Backend) {
     let (fx, a) = one_alert(b, 100).await;
-    let Hooks::Postgres(h) = &fx.hooks else { panic!("AL-T07 needs the PostgreSQL hooks") };
     let bad = alert_text("a1", "First", true).replacen("\"every\": \"1m\"", "\"every\": \"0s\"", 1);
-    h.outside_write_alert(&fid("f"), &uid("a1"), bad.as_bytes()).await;
+    fx.hooks.outside_write_alert(&fid("f"), &uid("a1"), bad.as_bytes()).await;
     let snap = fx.store.load().await.expect("load");
     assert_eq!(snap.alerts.len(), 1);
     assert!(matches!(&*snap.alerts[0], CatalogEntry::Invalid { errors, .. } if !errors.is_empty()), "AL-T07");
@@ -366,8 +364,9 @@ pub async fn al_t10_history(b: &impl Backend) {
     assert_eq!(n, vec![2], "AL-T10: history_keep = 1");
 }
 
-/// AL-T09: the volume reads `<folder>/<uid>.alert.json` with the alert files on, and never writes it (22.10, 22.11).
-/// The store needs the volume hooks and the option `alerts`.
+/// AL-T09: the volume reads `<folder>/<uid>.alert.json` with the alert files on. A file that a tool wrote has no
+/// version. A write of the trait gives it a version, and a change outside Hune gives no `external` version (22.10,
+/// 22.15). The store needs the volume hooks and the option `alerts`.
 pub async fn al_t09_the_volume_reads_alert_files(b: &impl Backend) {
     let fx = b.new_store(100).await;
     let Hooks::Volume(h) = &fx.hooks else { panic!("AL-T09 needs the volume hooks") };
@@ -381,40 +380,34 @@ pub async fn al_t09_the_volume_reads_alert_files(b: &impl Backend) {
     let cur = s.get(&akey("a1")).await.expect("AL-T09 get");
     assert_eq!((cur.bytes.as_slice(), cur.etag, cur.version), (a.bytes(), *a.etag(), 0), "AL-T09");
     assert_eq!(cur.saved_by, Subject::external(), "AL-T09: a file with no version");
-    // The history of a volume alert is empty, and it has no version (22.11 item 5).
+    // A file that a tool wrote has no version: the history is empty. An alert that is absent is not found.
     assert_eq!(s.history(&akey("a1"), None, 10).await, Ok(Vec::new()), "AL-T09 history");
     assert_eq!(s.history(&akey("a2"), None, 10).await, Err(StoreError::NotFound), "AL-T09 history");
     assert_eq!(s.version(&akey("a1"), 1).await, Err(StoreError::VersionNotFound), "AL-T09 version");
-    // Each write of the trait on an alert gives ReadOnly, also on a primary volume (22.11 item 4).
-    let k = akey("a1");
+    // A save with the etag of the file writes version 1, with the author of the call (22.15).
     let a2 = alert("a1", "Second");
-    let ro = |r: Result<Saved, StoreError>, what: &str| assert_eq!(r, Err(StoreError::ReadOnly), "AL-T09 {what}");
-    ro(s.create(&fid("f"), &alert("a2", "Two"), VersionKind::Create, &meta(1)).await, "create");
-    ro(s.save(&a2, a.etag(), &fid("f"), VersionKind::Save, &meta(2)).await, "save");
-    ro(s.save(&a2, a.etag(), &fid("f"), VersionKind::Disable, &meta(3)).await, "disable");
-    ro(s.move_to(&k, &fid("f"), a.etag(), &fid("f"), &meta(4)).await, "move");
-    ro(s.delete(&k, a.etag(), &fid("f"), &meta(5)).await, "delete");
-    ro(s.restore(&k, 1, None, None, &meta(6)).await, "restore");
-    let raw = std::fs::read(h.root().join("f/a1.alert.json")).expect("the file stays");
-    assert_eq!(raw, a.bytes(), "AL-T09: the file does not change");
+    let w = s.save(&a2, a.etag(), &fid("f"), VersionKind::Save, &meta(2)).await.expect("AL-T09 save");
+    assert_eq!((w.version, w.outcome), (1, Outcome::Written), "AL-T09: the first version");
+    assert_eq!(kinds(s, "a1").await, vec![VersionKind::Save], "AL-T09: no version external for an alert");
+    assert_eq!(std::fs::read(h.root().join("f/a1.alert.json")).expect("the file"), a2.bytes(), "AL-T09");
+    // A change outside Hune gives no version. The current alert shows the head version and the author `external`.
+    let a3 = alert("a1", "Third");
+    h.write_alert(&fid("f"), &uid("a1"), a3.bytes()).expect("write");
+    let cur = s.get(&akey("a1")).await.expect("AL-T09 get");
+    assert_eq!((cur.etag, cur.version, cur.saved_by), (*a3.etag(), 1, Subject::external()), "AL-T09 outside");
+    assert_eq!(kinds(s, "a1").await, vec![VersionKind::Save], "AL-T09: the outside change has no version");
+    // The next save has the number after the head, and it compares the etag of the current file.
+    let stale = s.save(&alert("a1", "Fourth"), a2.etag(), &fid("f"), VersionKind::Save, &meta(3)).await;
+    assert!(matches!(stale, Err(StoreError::Conflict(_))), "AL-T09: the etag of the old file: {stale:?}");
+    let a4 = alert("a1", "Fourth");
+    let w = s.save(&a4, a3.etag(), &fid("f"), VersionKind::Save, &meta(4)).await.expect("AL-T09 save");
+    assert_eq!(w.version, 2, "AL-T09: the head plus 1");
     // A folder that holds an alert file is not empty (22.16 item 4).
     assert_eq!(s.delete_folder(&fid("f")).await, Err(StoreError::FolderNotEmpty), "AL-T09");
-    // The scan does not read `.history-alert` (22.10).
-    let m = VersionMeta {
-        uid: uid("a1"),
-        version: 1,
-        kind: VersionKind::Create,
-        folder: fid("f"),
-        etag: Some(*a.etag()),
-        saved_at: meta(1).saved_at,
-        saved_by: Subject::anonymous(),
-        message: crate::types::Message::default(),
-        save_id: None,
-        size: None,
-    };
-    h.inject_alert_version(&m, Some(a.bytes())).expect("inject");
-    assert_eq!(s.get(&akey("a1")).await.expect("get").version, 0, "AL-T09: the scan ignores .history-alert");
-    assert_eq!(s.history(&akey("a1"), None, 10).await, Ok(Vec::new()), "AL-T09");
+    // The version files of an alert are in `.history-alert`, and the dashboard history is not touched.
+    assert!(h.root().join(".history-alert/a1/2.alert.json").is_file(), "AL-T09 version file");
+    assert!(h.root().join(".history-alert/a1/2.meta.json").is_file(), "AL-T09 meta file");
+    assert!(!h.root().join(".history/a1").exists(), "AL-T09: two history directories");
 }
 
 /// AL-T09: an alert file at the root, an alert uid in two folders, and a file of more than `MAX_ALERT_BYTES` are

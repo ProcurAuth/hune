@@ -44,15 +44,11 @@ pub fn test_config(volume: &Path) -> Config {
         telemetry: TelemetryConfig::Disabled,
         storage: StorageConfig {
             read_only: false,
-            volumes: vec![VolumeConfig {
-                id: "main".to_owned(),
-                title: None,
-                primary: true,
+            store: crate::config::StoreConfig::Volume(VolumeConfig {
                 path: volume.to_owned(),
                 rescan_interval: Duration::from_millis(100),
                 history_keep: Some(100),
-            }],
-            postgres: None,
+            }),
         },
         access: AccessConfig::Open,
         clickhouse: vec![ClickHouseConfig {
@@ -68,15 +64,17 @@ pub fn test_config(volume: &Path) -> Config {
             auth: crate::config::ClickHouseAuthConfig::Password(Secret::new("secret-password".to_owned())),
             database: "analytics".to_owned(),
             tls: None,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100_000,
-            max_result_bytes: 33_554_432,
             max_query_size: 1_048_576,
-            max_concurrent: 16,
-            queue_wait: Duration::from_secs(5),
-            max_concurrent_per_subject: None,
             adhoc_columns: None,
+            limits: hune_source::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100_000,
+                max_result_bytes: 33_554_432,
+                max_concurrent: 16,
+                queue_wait: Duration::from_secs(5),
+                max_concurrent_per_subject: None,
+            },
         }],
         postgres_sources: Vec::new(),
         mongo_sources: Vec::new(),
@@ -89,17 +87,20 @@ pub fn test_config(volume: &Path) -> Config {
     }
 }
 
-/// Adds a read-only volume store `lab` with the title `Lab` at `path`. The directory must hold a dashboard before the
-/// start.
-pub fn add_read_only_volume(c: &mut Config, path: &Path) {
-    c.storage.volumes.push(VolumeConfig {
-        id: "lab".to_owned(),
-        title: Some("Lab".to_owned()),
-        primary: false,
-        path: path.to_owned(),
-        rescan_interval: Duration::from_millis(100),
-        history_keep: None,
-    });
+/// The volume of the configuration, for a test that changes it.
+pub fn volume_mut(c: &mut Config) -> &mut VolumeConfig {
+    match &mut c.storage.store {
+        crate::config::StoreConfig::Volume(v) => v,
+        crate::config::StoreConfig::Postgres(_) => panic!("the test configuration has a volume store"),
+    }
+}
+
+/// Makes the store of the configuration read-only (`storage.read_only = true`): no history, no `history_keep`.
+pub fn make_read_only(c: &mut Config) {
+    c.storage.read_only = true;
+    c.server.history = false;
+    c.server.query_inspect = false;
+    volume_mut(c).history_keep = None;
 }
 
 /// The timing of a test: a short drain.
@@ -333,7 +334,7 @@ pub async fn start_with_fake(
         block.url.host = addr.ip().to_string();
         block.url.port = addr.port();
         block.url.text = format!("http://{addr}");
-        block.connect_timeout = Duration::from_secs(2);
+        block.limits.connect_timeout = Duration::from_secs(2);
         edit(c);
     })
     .await

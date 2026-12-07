@@ -17,11 +17,6 @@ pub(crate) fn meta_name(n: u64) -> String {
     format!("{n}.meta.json")
 }
 
-/// The file name of the bytes of version `n` of a dashboard.
-pub(crate) fn json_name(n: u64) -> String {
-    version_file(DocKind::Dashboard, n)
-}
-
 /// The file name of the bytes of version `n` of a document of the kind: `<n>.json` or `<n>.alert.json`.
 pub(crate) fn version_file(kind: DocKind, n: u64) -> String {
     format!("{n}{}", kind.file_suffix())
@@ -34,14 +29,9 @@ pub(crate) enum VersionFile {
     Meta,
 }
 
-/// Reads `<n>.json` or `<n>.meta.json`: `n` is a decimal integer from 1 without a zero
-/// before the first other digit and at most 9223372036854775807 (5.9, item 2; 5.11).
-pub(crate) fn parse_version_name(name: &str) -> Option<(u64, VersionFile)> {
-    parse_version_name_of(DocKind::Dashboard, name)
-}
-
 /// Reads a name of a version directory of the kind: `<n>.meta.json`, and `<n>.json` for a dashboard or
-/// `<n>.alert.json` for an alert (5.9, 22.10).
+/// `<n>.alert.json` for an alert. `n` is a decimal integer from 1 without a zero before the first other digit and at
+/// most 9223372036854775807 (5.9, item 2; 5.11; 22.10).
 pub(crate) fn parse_version_name_of(doc: DocKind, name: &str) -> Option<(u64, VersionFile)> {
     let (digits, kind) = match name.strip_suffix(".meta.json") {
         Some(d) => (d, VersionFile::Meta),
@@ -244,12 +234,13 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(parse_version_name("7.json"), Some((7, VersionFile::Json)));
-        assert_eq!(parse_version_name("12.meta.json"), Some((12, VersionFile::Meta)));
-        assert_eq!(parse_version_name("0.json"), None);
-        assert_eq!(parse_version_name("07.json"), None);
-        assert_eq!(parse_version_name("a.json"), None);
-        assert_eq!(parse_version_name("9223372036854775808.json"), None);
-        assert_eq!(parse_version_name("9223372036854775807.json").map(|x| x.0), Some(i64::MAX as u64));
+        let parse = |name| parse_version_name_of(DocKind::Dashboard, name);
+        assert_eq!(parse("7.json"), Some((7, VersionFile::Json)));
+        assert_eq!(parse("12.meta.json"), Some((12, VersionFile::Meta)));
+        assert_eq!(parse("0.json"), None);
+        assert_eq!(parse("07.json"), None);
+        assert_eq!(parse("a.json"), None);
+        assert_eq!(parse("9223372036854775808.json"), None);
+        assert_eq!(parse("9223372036854775807.json").map(|x| x.0), Some(i64::MAX as u64));
     }
 }

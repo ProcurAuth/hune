@@ -22,9 +22,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -41,6 +42,7 @@ clickhouse "prod" {
   user               = "hune"
   password_file      = "/run/secrets/clickhouse/password"
   database           = "analytics"
+  ca_file            = "/run/secrets/clickhouse/ca.pem"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000
@@ -48,11 +50,6 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }
 
 alerting {

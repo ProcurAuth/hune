@@ -299,7 +299,7 @@ async fn process(
     }
     // With `storage.read_only = true` no store accepts a write. A write route and the preview of a draft answer at
     // once, with no question to the PDP: the action document holds neither `dashboard.write` nor `source.query`.
-    if state.config.storage.primary().is_none()
+    if state.config.storage.read_only
         && matches!(
             spec.id,
             RouteId::FolderCreate

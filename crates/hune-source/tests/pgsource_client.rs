@@ -310,7 +310,7 @@ async fn ps12_a_wrong_server_name_stops_the_connection() {
     let p = source.probe().await;
     assert_eq!(p.state, SourceState::Misconfigured, "{p:?}");
     let detail = p.detail.expect("a detail");
-    assert!(detail.contains("tls.server_name"), "{detail}");
+    assert!(detail.contains("server_name"), "{detail}");
     assert!(!detail.contains(&env("HUNE_TEST_PGS_RO_PASSWORD")));
     let e = expect_err(run(&source, "SELECT 1", wide()).await);
     assert_eq!((e.code(), e.http_status()), ("source_misconfigured", 502));
@@ -324,7 +324,7 @@ async fn ps12_a_certificate_from_another_ca_stops_the_connection() {
     let p = source.probe().await;
     assert_eq!(p.state, SourceState::Misconfigured, "{p:?}");
     let detail = p.detail.expect("a detail");
-    assert!(detail.contains("tls.ca_file"), "{detail}");
+    assert!(detail.contains("ca_file"), "{detail}");
     // No system store is read: the wrong CA is the only root, so the check fails.
     let e = expect_err(run(&source, "SELECT 1", wide()).await);
     assert_eq!(e.code(), "source_misconfigured");
@@ -526,8 +526,8 @@ async fn ps14_a_session_that_ends_after_begin_gives_503_and_no_second_run() {
 async fn ps14_admission_queue_wait_and_subject_limit() {
     // One place: the second query waits for `queue_wait` and gets `source_busy`.
     let mut config = ro_config();
-    config.max_concurrent = 1;
-    config.queue_wait = Duration::from_millis(400);
+    config.limits.max_concurrent = 1;
+    config.limits.queue_wait = Duration::from_millis(400);
     let source = make_source(config);
     warm_up(&source).await;
     let slow = {
@@ -553,9 +553,9 @@ async fn ps14_admission_queue_wait_and_subject_limit() {
 
     // One place for each subject: the same subject waits, another subject runs.
     let mut config = ro_config();
-    config.max_concurrent = 3;
-    config.queue_wait = Duration::from_millis(300);
-    config.max_concurrent_per_subject = Some(1);
+    config.limits.max_concurrent = 3;
+    config.limits.queue_wait = Duration::from_millis(300);
+    config.limits.max_concurrent_per_subject = Some(1);
     let source = make_source(config);
     warm_up(&source).await;
     let alice = {

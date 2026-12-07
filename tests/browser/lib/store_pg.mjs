@@ -89,7 +89,7 @@ export function pgConnectionLines(pg, database, { indent = "    ", store = true 
     `database            = ${JSON.stringify(database)}`,
     `user_file           = ${JSON.stringify(pg.files.appUser)}`,
     `password_file       = ${JSON.stringify(pg.files.appPassword)}`,
-    'sslmode             = "disable"',
+    'tls_mode            = "disable"',
     "max_connections     = 4",
     'connect_timeout     = "5s"',
     'statement_timeout   = "10s"',

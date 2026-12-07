@@ -1,6 +1,7 @@
 storage {
-  volume "main" {
-    primary = true
+  read_only = false
+  volume {
+    rescan_interval = "5s"
   }
 }
 storage.volume {

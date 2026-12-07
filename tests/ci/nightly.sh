@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `nightly` (16.17, 16.4, 16.16). The workflow nightly.yaml runs it. A maintainer can run it by hand:
 # tests/ci/all.sh does not run it.
-# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs again.
+# 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs again,
+# and the PostgreSQL tests of `serve` and of the alert module (`pgwire`).
 # Use: tests/ci/nightly.sh [--local]
 #   (default) runs cargo in the builder image. It runs no fuzz target (step 2).
 #   --local   runs the same commands on the host.
@@ -19,6 +20,7 @@
 # 7. The `promsource` job on Prometheus 3.x and VictoriaMetrics: tests/ci/promsource.sh (it needs Docker).
 # 8. The `mysqlsource` job on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3: tests/ci/mysqlsource.sh (it needs Docker).
 # 9. The `redissource` job on Redis, Valkey and KeyDB: tests/ci/redissource.sh (it needs Docker).
+# 10. The PostgreSQL tests of `serve` and of the alert module on PostgreSQL 15 and 18: tests/ci/pgwire.sh (it needs Docker).
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init "$@"
@@ -87,5 +89,10 @@ if [ -x tests/ci/redissource.sh ]; then
     tests/ci/redissource.sh
 else
     echo "nightly: tests/ci/redissource.sh is absent"
+fi
+if [ -x tests/ci/pgwire.sh ]; then
+    tests/ci/pgwire.sh
+else
+    echo "nightly: tests/ci/pgwire.sh is absent"
 fi
 echo "nightly: ok"

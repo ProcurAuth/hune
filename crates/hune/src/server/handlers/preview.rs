@@ -158,12 +158,14 @@ pub async fn preview(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     }
     // A draft of a dashboard or of a folder of a read-only store is refused (5.42, 11.35).
     if let (Some(f), Some(u)) = (&saved_folder, &uid)
-        && hune_core::ids::Uid::parse(u).is_ok_and(|u| services.store.uid_is_read_only(&u))
+        && hune_core::ids::Uid::parse(u).is_ok()
+        && services.store.read_only()
     {
         return Err(gate::read_only_refusal(&ctx, f, Some(u)).await);
     }
     if let Some(f) = &folder
-        && hune_core::ids::FolderId::parse(f).is_ok_and(|f| services.store.folder_is_read_only(&f))
+        && hune_core::ids::FolderId::parse(f).is_ok()
+        && services.store.read_only()
     {
         return Err(gate::read_only_refusal(&ctx, f, None).await);
     }

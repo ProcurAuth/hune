@@ -50,16 +50,18 @@ pub(super) fn redis_block(id: &str, label: &str) -> RedisSourceConfig {
             ["app:*", "cache:*", "hb:a"].iter().map(|p| pattern(p, PatternUse::Keys)).collect(),
             vec![pattern("app:secret:*", PatternUse::Redact)],
         ),
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 1 << 20,
         max_value_bytes: 4_096,
         max_scan_steps: 100,
         scan_count: 10,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

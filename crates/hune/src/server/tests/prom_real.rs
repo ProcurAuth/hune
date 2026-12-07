@@ -32,8 +32,8 @@ fn block(id: &str) -> hune_source::PromSourceConfig {
     let mut c = prom_block(id, "Metrics");
     c.host = host.to_owned();
     c.port = port.parse().expect("a port");
-    c.connect_timeout = Duration::from_secs(5);
-    c.max_execution_time = Duration::from_secs(30);
+    c.limits.connect_timeout = Duration::from_secs(5);
+    c.limits.max_execution_time = Duration::from_secs(30);
     c
 }
 

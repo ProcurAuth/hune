@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The block `storage.postgres.owner` and the key `storage.postgres.schema_lock_timeout` (13.10), the
-//! contradictions C37 and C38 (13.14), the lines of `print-config` for them (13.20) and their read mode (13.18).
+//! contradiction C19 (13.14), the lines of `print-config` for the block and the key (13.20) and their read mode (13.18).
 //!
-//! Each test starts from the example file DISTRIBUTED. The owner files that it names exist in the test directory.
+//! Each test starts from the example file DISTRIBUTED with the block `owner` (B6: the block is optional, so the file
+//! has none). The owner files that it names exist in the test directory.
 //! Each test fails on 0.3.4: that version has no block `owner` and no key `schema_lock_timeout`, so it stops the
 //! start with `unknown block` and `unknown attribute` on this file.
 
@@ -25,9 +26,18 @@ const OWNER_BLOCK: &str = "
     }
 ";
 
-/// The file DISTRIBUTED with the text of the test files, and one change in the block `owner`.
+/// The file DISTRIBUTED with the block `owner` after the last key of the block `storage.postgres`.
+pub(super) fn dist(fx: &Fx) -> String {
+    replace_once(
+        &fx.distributed(),
+        "    history_keep        = 100\n",
+        &format!("    history_keep        = 100\n{}", fx.substitute(OWNER_BLOCK)),
+    )
+}
+
+/// The file with the block `owner` and one change in this block or in the block `storage.postgres`.
 fn owner_with(fx: &Fx, from: &str, to: &str) -> String {
-    replace_once(&fx.distributed(), &fx.substitute(from), &fx.substitute(to))
+    replace_once(&dist(fx), &fx.substitute(from), &fx.substitute(to))
 }
 
 fn has(errors: &[String], needle: &str) -> bool {
@@ -41,7 +51,7 @@ fn entry<'a>(loaded: &'a LoadedConfig, key: &str) -> &'a EffectiveEntry {
 #[test]
 fn the_example_file_loads_and_the_typed_structure_holds_the_owner_block() {
     let fx = Fx::new();
-    let pg = fx.load(&fx.distributed()).unwrap().config.storage.postgres.unwrap();
+    let pg = fx.load(&dist(&fx)).unwrap().config.storage.postgres().cloned().unwrap();
     assert_eq!(pg.connection.schema_lock_timeout, Duration::from_secs(60));
     assert_eq!(pg.connection.owner.host, "hune-pg-rw");
     assert_eq!(pg.connection.owner.port, 5432);
@@ -54,21 +64,73 @@ fn the_example_file_loads_and_the_typed_structure_holds_the_owner_block() {
 }
 
 #[test]
-fn a_store_without_the_block_owner_stops_the_start_and_the_error_names_the_block() {
+fn b6_a_store_without_the_block_owner_uses_the_application_role_as_owner() {
     let fx = Fx::new();
-    let text = replace_once(&fx.distributed(), &fx.substitute(OWNER_BLOCK), "");
-    let errors = fx.errors(&text);
-    assert_eq!(errors.len(), 1, "{errors:#?}");
-    assert!(errors[0].starts_with("storage.postgres.owner: missing block"), "{errors:#?}");
+    let loaded = fx.load(&fx.distributed()).unwrap();
+    let pg = loaded.config.storage.postgres().cloned().unwrap();
+    // The host and the port are those of the store, the role is the role of `serve`, and the statement is 2 x the lock.
+    assert_eq!((pg.connection.owner.host.as_str(), pg.connection.owner.port), ("hune-pg-rw", 5432));
+    assert_eq!(pg.connection.owner.user, "app");
+    assert_eq!(pg.connection.owner.password.expose(), "pgpass");
+    assert_eq!(pg.connection.owner.statement_timeout, Duration::from_secs(120));
+    assert_eq!(pg.connection.owner.user, pg.connection.user, "one role: the store shares the owner session");
+    // print-config shows each derived value with the source `default`, and hides the password.
+    let out = fx.back(&render_print_config(&loaded));
+    for line in [
+        "storage.postgres.owner.host = \"hune-pg-rw\"  # default",
+        "storage.postgres.owner.port = 5432  # default",
+        "storage.postgres.owner.user = \"app\"  # default",
+        "storage.postgres.owner.password = <hidden>  # default",
+        "storage.postgres.owner.statement_timeout = \"2m\"  # default",
+    ] {
+        assert!(out.lines().any(|l| l == line), "{line}\n{out}");
+    }
+    assert!(!out.contains("pgpass"));
+    // The block `owner` with another role: the role is not shared.
+    let pg = fx.load(&dist(&fx)).unwrap().config.storage.postgres().cloned().unwrap();
+    assert_ne!(pg.connection.owner.user, pg.connection.user);
+}
+
+#[test]
+fn b6_the_host_and_the_port_of_the_owner_default_to_those_of_the_store() {
+    let fx = Fx::new();
+    let text = owner_with(&fx, "      host              = \"hune-pg-rw\"\n      port              = 5432\n", "");
+    let loaded = fx.load(&text).unwrap();
+    let pg = loaded.config.storage.postgres().cloned().unwrap();
+    assert_eq!((pg.connection.owner.host.as_str(), pg.connection.owner.port), ("hune-pg-rw", 5432));
+    assert_eq!(pg.connection.owner.user, "hune_owner");
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.lines().any(|l| l == "storage.postgres.owner.host = \"hune-pg-rw\"  # default"), "{out}");
+    assert!(out.lines().any(|l| l == "storage.postgres.owner.port = 5432  # default"), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("storage.postgres.owner.user = \"hune_owner\"  # file:")), "{out}");
+    // The host of the store follows: a change of `storage.postgres.host` changes the owner host.
+    let text = set(&text, "storage.postgres.host", "\"hune-pg-other\"");
+    let pg = fx.load(&text).unwrap().config.storage.postgres().cloned().unwrap();
+    assert_eq!(pg.connection.owner.host, "hune-pg-other");
+    // One key of the two can be in the file: the other keeps the default.
+    let text = owner_with(
+        &fx,
+        "      host              = \"hune-pg-rw\"\n",
+        "      host              = \"hune-pg-primary\"\n",
+    );
+    let pg = fx.load(&text).unwrap().config.storage.postgres().cloned().unwrap();
+    assert_eq!((pg.connection.owner.host.as_str(), pg.connection.owner.port), ("hune-pg-primary", 5432));
+    let text = owner_with(&fx, "      port              = 5432\n", "      port              = 6432\n");
+    let pg = fx.load(&text).unwrap().config.storage.postgres().cloned().unwrap();
+    assert_eq!((pg.connection.owner.host.as_str(), pg.connection.owner.port), ("hune-pg-rw", 6432));
 }
 
 #[test]
 fn an_empty_block_owner_names_each_missing_key() {
     let fx = Fx::new();
-    let text = replace_once(&fx.distributed(), &fx.substitute(OWNER_BLOCK), "\n    owner {\n    }\n");
+    let text = replace_once(&dist(&fx), &fx.substitute(OWNER_BLOCK), "\n    owner {\n    }\n");
     let errors = fx.errors(&text);
-    for key in ["host", "port", "user", "password", "statement_timeout"] {
+    // The keys `host` and `port` are optional (B6). The role and the statement timeout are necessary in the block.
+    for key in ["user", "password", "statement_timeout"] {
         assert!(has(&errors, &format!("storage.postgres.owner.{key}: missing")), "{key}: {errors:#?}");
+    }
+    for key in ["host", "port"] {
+        assert!(!has(&errors, &format!("storage.postgres.owner.{key}")), "{key}: {errors:#?}");
     }
     assert!(has(&errors, "storage.postgres.owner.password: missing secret; give `password_env` or `password_file`"));
 }
@@ -76,7 +138,7 @@ fn an_empty_block_owner_names_each_missing_key() {
 #[test]
 fn a_store_without_schema_lock_timeout_stops_the_start() {
     let fx = Fx::new();
-    let text = replace_once(&fx.distributed(), LOCK_LINE, "");
+    let text = replace_once(&dist(&fx), LOCK_LINE, "");
     let error = fx.one(&text);
     assert!(
         error
@@ -130,7 +192,7 @@ fn each_new_key_outside_its_range_is_refused_with_the_key_the_range_and_the_valu
 #[test]
 fn the_ends_of_the_ranges_of_the_new_keys_load() {
     let fx = Fx::new();
-    // 1s .. 600s for the lock, and the owner statement timeout is more than the lock (C38).
+    // 1s .. 600s for the lock, and the owner statement timeout is more than the lock (C19).
     for (lock, statement) in [("1s", "2s"), ("600s", "3600s")] {
         let text = owner_with(&fx, LOCK_LINE, &format!("    schema_lock_timeout = \"{lock}\"\n"));
         let text = replace_once(
@@ -138,13 +200,14 @@ fn the_ends_of_the_ranges_of_the_new_keys_load() {
             &fx.substitute(OWNER_TIMEOUT_LINE),
             &format!("      statement_timeout = \"{statement}\"\n"),
         );
-        let pg = fx.load(&text).unwrap_or_else(|e| panic!("{lock}: {e:#?}")).config.storage.postgres.unwrap();
+        let pg =
+            fx.load(&text).unwrap_or_else(|e| panic!("{lock}: {e:#?}")).config.storage.postgres().cloned().unwrap();
         assert_eq!(pg.connection.schema_lock_timeout, Duration::from_secs(lock.trim_end_matches('s').parse().unwrap()));
     }
     for port in ["1", "65535"] {
         let text = owner_with(&fx, OWNER_PORT_LINE, &format!("      port              = {port}\n"));
         assert_eq!(
-            fx.load(&text).unwrap().config.storage.postgres.unwrap().connection.owner.port,
+            fx.load(&text).unwrap().config.storage.postgres().cloned().unwrap().connection.owner.port,
             port.parse::<u16>().unwrap()
         );
     }
@@ -167,7 +230,7 @@ fn the_owner_password_in_clear_text_is_refused_and_never_shown() {
 fn an_unknown_key_in_the_block_owner_is_refused() {
     let fx = Fx::new();
     // The database and the TLS settings are those of `storage.postgres`: the block `owner` has no key for them.
-    for extra in ["      database          = \"hune\"\n", "      sslmode           = \"disable\"\n"] {
+    for extra in ["      database          = \"hune\"\n", "      tls_mode           = \"disable\"\n"] {
         let text = owner_with(&fx, OWNER_PORT_LINE, &format!("{OWNER_PORT_LINE}{extra}"));
         let error = fx.one(&text);
         let name = extra.split_whitespace().next().unwrap();
@@ -191,11 +254,8 @@ fn a_duplicate_key_in_the_block_owner_is_refused() {
 #[test]
 fn a_second_block_owner_is_refused() {
     let fx = Fx::new();
-    let text = replace_once(
-        &fx.distributed(),
-        &fx.substitute(OWNER_BLOCK),
-        &fx.substitute(&format!("{OWNER_BLOCK}{OWNER_BLOCK}")),
-    );
+    let text =
+        replace_once(&dist(&fx), &fx.substitute(OWNER_BLOCK), &fx.substitute(&format!("{OWNER_BLOCK}{OWNER_BLOCK}")));
     let error = fx.one(&text);
     assert!(error.starts_with("storage.postgres.owner: duplicate block; the first one is at line"), "{error}");
 }
@@ -207,14 +267,14 @@ fn the_owner_user_takes_the_value_the_variable_or_the_file() {
     let text = owner_with(&fx, OWNER_USER_LINE, "      user              = \"hune_owner\"\n");
     let loaded = fx.load(&text).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.user").source, "file");
-    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.user, "hune_owner");
+    assert_eq!(loaded.config.storage.postgres().cloned().unwrap().connection.owner.user, "hune_owner");
     // The variable that the file names, and no other variable.
     let text = owner_with(&fx, OWNER_USER_LINE, "      user_env          = \"OWNER_ROLE\"\n");
     let loaded = fx.load_env(&text, &[("OWNER_ROLE", "role_from_env")]).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.user").source, "env:OWNER_ROLE");
-    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.user, "role_from_env");
+    assert_eq!(loaded.config.storage.postgres().cloned().unwrap().connection.owner.user, "role_from_env");
     // The file: the value is the content without the last line end.
-    let loaded = fx.load(&fx.distributed()).unwrap();
+    let loaded = fx.load(&dist(&fx)).unwrap();
     assert_eq!(
         entry(&loaded, "storage.postgres.owner.user").source,
         fx.substitute("file:/run/secrets/pg-owner/username")
@@ -249,18 +309,21 @@ fn the_owner_password_takes_the_variable() {
     let loaded = fx.load_env(&text, &[("OWNER_PW", "from-the-variable")]).unwrap();
     assert_eq!(entry(&loaded, "storage.postgres.owner.password").source, "env:OWNER_PW");
     assert_eq!(entry(&loaded, "storage.postgres.owner.password").value, "<hidden>");
-    assert_eq!(loaded.config.storage.postgres.unwrap().connection.owner.password.expose(), "from-the-variable");
+    assert_eq!(
+        loaded.config.storage.postgres().cloned().unwrap().connection.owner.password.expose(),
+        "from-the-variable"
+    );
 }
 
 #[test]
 fn the_owner_user_can_be_the_user_of_the_store() {
     let fx = Fx::new();
-    // One role for both (5.25, item 2): C37 is unused. The same role in two forms loads in each mode.
+    // One role for both (5.25, item 2): the owner role can be the role of `serve`. The same role in two forms loads in each mode.
     let text = owner_with(&fx, OWNER_USER_LINE, "      user              = \"app\"\n");
     assert!(fx.load(&text).is_ok());
     // The same role through the files.
     let same_file = fx.substitute("/run/secrets/pg/username");
-    let text = fx.distributed().replace(&fx.substitute("/run/secrets/pg-owner/username"), &same_file);
+    let text = dist(&fx).replace(&fx.substitute("/run/secrets/pg-owner/username"), &same_file);
     assert!(fx.load(&text).is_ok());
     for mode in [ReadMode::Nothing, ReadMode::StoreCommands, ReadMode::ImportWrite] {
         assert!(fx.load_mode_of(&text, mode).is_ok(), "{mode:?}");
@@ -272,7 +335,7 @@ fn the_owner_user_can_be_the_user_of_the_store() {
 }
 
 #[test]
-fn c38_the_owner_statement_timeout_is_more_than_the_schema_lock_timeout() {
+fn c19_the_owner_statement_timeout_is_more_than_the_schema_lock_timeout() {
     let fx = Fx::new();
     for (lock, statement, shown_lock, shown_statement) in
         [("60s", "60s", "\"1m\"", "\"1m\""), ("60s", "30s", "\"1m\"", "\"30s\"")]
@@ -293,12 +356,10 @@ fn c38_the_owner_statement_timeout_is_more_than_the_schema_lock_timeout() {
         );
     }
     // One second more is enough.
-    let text =
-        replace_once(&fx.distributed(), &fx.substitute(OWNER_TIMEOUT_LINE), "      statement_timeout = \"61s\"\n");
+    let text = replace_once(&dist(&fx), &fx.substitute(OWNER_TIMEOUT_LINE), "      statement_timeout = \"61s\"\n");
     assert!(fx.load(&text).is_ok());
-    // C38 runs in each read mode: the two values are in the file.
-    let bad =
-        replace_once(&fx.distributed(), &fx.substitute(OWNER_TIMEOUT_LINE), "      statement_timeout = \"60s\"\n");
+    // C19 runs in each read mode: the two values are in the file.
+    let bad = replace_once(&dist(&fx), &fx.substitute(OWNER_TIMEOUT_LINE), "      statement_timeout = \"60s\"\n");
     for mode in [ReadMode::StoreCommands, ReadMode::ImportWrite, ReadMode::Nothing] {
         assert!(
             has(&fx.load_mode_of(&bad, mode).err().unwrap(), "storage.postgres.owner.statement_timeout,"),
@@ -310,7 +371,7 @@ fn c38_the_owner_statement_timeout_is_more_than_the_schema_lock_timeout() {
 #[test]
 fn print_config_shows_each_owner_key_with_its_source_and_hides_the_password() {
     let fx = Fx::new();
-    let loaded = fx.load(&fx.distributed()).unwrap();
+    let loaded = fx.load(&dist(&fx)).unwrap();
     let out = fx.back(&render_print_config(&loaded));
     for line in [
         "storage.postgres.schema_lock_timeout = \"1m\"  # file",
@@ -337,7 +398,7 @@ fn print_config_shows_each_owner_key_with_its_source_and_hides_the_password() {
 #[test]
 fn the_start_log_holds_the_owner_keys_with_the_secret_hidden() {
     let fx = Fx::new();
-    let loaded = fx.load(&fx.distributed()).unwrap();
+    let loaded = fx.load(&dist(&fx)).unwrap();
     let config: serde_json::Value = serde_json::from_str(&start_log_config_json(&loaded)).unwrap();
     assert_eq!(config["storage.postgres.owner.host"], "hune-pg-rw");
     assert_eq!(config["storage.postgres.owner.port"], 5432);
@@ -368,15 +429,15 @@ fn the_store_commands_read_the_owner_block_and_nothing_outside_the_block_storage
     for mode in [ReadMode::StoreCommands, ReadMode::ImportWrite] {
         let fx = Fx::new();
         // The files of the owner block are in the block `storage`: the mode reads them.
-        let loaded = fx.load_mode_of(&fx.distributed(), mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
-        let pg = loaded.config.storage.postgres.unwrap();
+        let loaded = fx.load_mode_of(&dist(&fx), mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
+        let pg = loaded.config.storage.postgres().cloned().unwrap();
         assert_eq!(pg.connection.owner.user, "hune_owner", "{mode:?}");
         assert_eq!(pg.connection.owner.password.expose(), "ownerpass", "{mode:?}");
         // A file of the owner block that does not exist stops the mode, with the key.
-        let missing = fx.distributed().replace(&fx.path("pg-owner-pw"), &fx.path("missing/pg-owner-pw"));
+        let missing = dist(&fx).replace(&fx.path("pg-owner-pw"), &fx.path("missing/pg-owner-pw"));
         let errors = fx.load_mode_of(&missing, mode).err().unwrap();
         assert!(has(&errors, "storage.postgres.owner.password: cannot read the file"), "{mode:?}: {errors:#?}");
-        let missing = fx.distributed().replace(&fx.path("pg-owner-user"), &fx.path("missing/pg-owner-user"));
+        let missing = dist(&fx).replace(&fx.path("pg-owner-user"), &fx.path("missing/pg-owner-user"));
         let errors = fx.load_mode_of(&missing, mode).err().unwrap();
         assert!(has(&errors, "storage.postgres.owner.user: cannot read the file"), "{mode:?}: {errors:#?}");
     }
@@ -386,8 +447,7 @@ fn the_store_commands_read_the_owner_block_and_nothing_outside_the_block_storage
 fn a_mode_that_reads_no_value_loads_the_file_without_the_owner_files() {
     let fx = Fx::new();
     // The files of the owner block do not exist. The mode `Nothing` (the mode of `health`) reads no value.
-    let text = fx
-        .distributed()
+    let text = dist(&fx)
         .replace(&fx.path("pg-owner-user"), &fx.path("missing/pg-owner-user"))
         .replace(&fx.path("pg-owner-pw"), &fx.path("missing/pg-owner-pw"));
     let loaded = fx.load_mode_of(&text, ReadMode::Nothing).unwrap_or_else(|e| panic!("{e:#?}"));
@@ -413,33 +473,30 @@ fn a_mode_that_reads_no_value_loads_the_file_without_the_owner_files() {
 fn the_reference_document_and_the_key_table_hold_the_new_rows() {
     let rows = [
         "| `storage.postgres.schema_lock_timeout` | a duration from 1s to 10m | no | V | always | never | absent (local), `\"60s\"` (distributed) |",
-        "| `storage.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | absent (local), `\"hune-pg-rw\"` (distributed) |",
-        "| `storage.postgres.owner.port` | an integer from 1 to 65535 | no | V | always | never | absent (local), `5432` (distributed) |",
-        "| `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | absent (local), `user_file = \"/run/secrets/pg-owner/username\"` (distributed) |",
-        "| `storage.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | always | never | absent (local), `password_file = \"/run/secrets/pg-owner/password\"` (distributed) |",
-        "| `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | absent (local), `\"120s\"` (distributed) |",
+        "| `storage.postgres.owner.host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | never (the key is optional) | never | `\"hune-pg-primary\"` |",
+        "| `storage.postgres.owner.port` | an integer from 1 to 65535 | no | V | never (the key is optional) | never | `5432` |",
+        "| `storage.postgres.owner.user` | a text of 1 to 63 bytes with no control character | no | V, E, F | always | never | `user_file = \"/run/secrets/pg-owner/username\"` |",
+        "| `storage.postgres.owner.password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = \"/run/secrets/pg-owner/password\"` |",
+        "| `storage.postgres.owner.statement_timeout` | a duration from 1s to 1h | no | V | always | never | `\"120s\"` |",
     ];
     for row in rows {
-        assert!(REFERENCE_DOC.contains(row.split(" | absent").next().unwrap()), "{row}");
+        assert!(REFERENCE_DOC.contains(row), "{row}");
     }
-    assert!(REFERENCE_DOC.contains("| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |"));
+    assert!(REFERENCE_DOC.contains("| `storage.postgres.owner` | 0 or 1 | never (the block is optional) | never |"));
 }
 
-/// The file DISTRIBUTED without TLS: no block `tls` in the block `postgres`, and `sslmode = "disable"`.
+/// The file DISTRIBUTED with the block `owner`, without TLS: no `ca_file` and `tls_mode = "disable"`.
 fn without_tls(fx: &Fx) -> String {
-    let dist = fx.distributed();
-    let (before, rest) = dist.split_once("\n    tls {").unwrap();
-    let (_, after) = rest.split_once("    }\n").unwrap();
-    let base = format!("{before}{after}");
-    replace_once(&base, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"")
+    let text = remove(&dist(fx), "storage.postgres.ca_file");
+    set(&text, "storage.postgres.tls_mode", "\"disable\"")
 }
 
 #[test]
-fn sslmode_disable_with_an_owner_host_that_is_not_a_loopback_address_gives_a_warning() {
+fn tls_mode_disable_with_an_owner_host_that_is_not_a_loopback_address_gives_a_warning() {
     let fx = Fx::new();
     let base = without_tls(&fx);
     let message =
-        "storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address.";
+        "storage.postgres.tls_mode is disable for storage.postgres.owner.host, which is not a loopback address.";
     let owner_warnings = |text: &str| -> Vec<String> {
         fx.load(text)
             .unwrap()
@@ -460,5 +517,10 @@ fn sslmode_disable_with_an_owner_host_that_is_not_a_loopback_address_gives_a_war
         assert!(owner_warnings(&text).is_empty(), "{host}");
     }
     // With TLS there is no warning.
-    assert!(fx.load(&fx.distributed()).unwrap().warnings.iter().all(|w| w.key != "storage.postgres.owner.host"));
+    assert!(fx.load(&dist(&fx)).unwrap().warnings.iter().all(|w| w.key != "storage.postgres.owner.host"));
+    // Without the key `host` in the block, the owner host is the host of the store: W5 covers it, and no other line.
+    let text = replace_once(&base, &fx.substitute("      host              = \"hune-pg-rw\"\n"), "");
+    assert!(owner_warnings(&text).is_empty());
+    let loaded = fx.load(&text).unwrap();
+    assert!(loaded.warnings.iter().any(|w| w.key == "storage.postgres.tls_mode"));
 }

@@ -317,8 +317,8 @@ async fn twenty_four_copies_at_the_same_time_take_permits_queue_and_get_source_b
     }))
     .await;
     let h = start_with_fake(&fake, fill, |c| {
-        c.clickhouse[0].max_concurrent_per_subject = Some(3);
-        c.clickhouse[0].queue_wait = Duration::from_millis(600);
+        c.clickhouse[0].limits.max_concurrent_per_subject = Some(3);
+        c.clickhouse[0].limits.queue_wait = Duration::from_millis(600);
     })
     .await;
     // The document has the repeat; the page sends one request for each of the 24 values.

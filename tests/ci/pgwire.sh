@@ -4,7 +4,9 @@
 # Use: tests/ci/pgwire.sh [--versions "15 18"]
 #   For each version, the script starts one container on 127.0.0.1 with TLS, creates the two roles
 #   of 5.25 (owner and application), and runs the ignored tests of the crate `hune`: the tests of
-#   `serve` in the module `server::tests::pg_serve` and the tests of the binary in `tests/pg_cli.rs`.
+#   `serve` in the module `server::tests::pg_serve`, the tests of the alert module with PostgreSQL
+#   (`alerting_pg`, `alerting_sched_pg`, `alert_api_pg`, `alerting_dispatch`, `discord_targets`)
+#   and the tests of the binary in `tests/pg_cli.rs`.
 #   The tests make their databases with the owner role as database owner. They make no grant: the
 #   start of `serve`, `import` or `copy-store` makes the schema and the grants (5.28). The script
 #   removes the container at the end.
@@ -111,7 +113,8 @@ for v in $VERSIONS; do
     # The unit tests of the module and the integration tests of the binary, with the ignored ones.
     {
         cargo test -p hune --locked --bin hune -- --include-ignored pg_serve:: --test-threads=4 &&
-            cargo test -p hune --locked --bin hune -- --include-ignored alerting_pg:: --test-threads=4 &&
+            cargo test -p hune --locked --bin hune -- --include-ignored alerting_pg:: alerting_sched_pg:: \
+                alert_api_pg:: alerting_dispatch:: discord_targets:: --test-threads=4 &&
             cargo test -p hune --locked --test pg_cli -- --include-ignored --test-threads=4
     } >"$LOG.run" 2>&1 || status=1
     tee -a "$LOG" <"$LOG.run"

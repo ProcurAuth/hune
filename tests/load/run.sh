@@ -107,7 +107,7 @@ printf '%s\n' 'hune-test-password' >"$work/ch.password"
 chmod 600 "$work/ch.password"
 
 # The configuration is the reference of the profile `local`, with the values of this run.
-# `max_concurrent` covers the 6 queries in flight of each viewer. The `tls` block is removed.
+# `max_concurrent` covers the 6 queries in flight of each viewer. The key `ca_file` of the source is removed.
 max_concurrent=$((viewers * 6 + 16))
 if [ "$max_concurrent" -gt 1024 ]; then max_concurrent=1024; fi
 "$bin" print-reference --format hcl --profile local >"$work/reference.hcl"
@@ -125,7 +125,7 @@ set(/^(\s*path\s*=\s*)"[^"]*"/m, `$1"${volume}"`);
 set(/^(\s*url\s*=\s*)"[^"]*"/m, `$1"${chUrl}"`);
 set(/^(\s*password_file\s*=\s*)"[^"]*"/m, `$1"${pwFile}"`);
 set(/^(\s*max_concurrent\s*=\s*)\d+/m, `$1${maxConc}`);
-set(/^\s*tls\s*\{[^}]*\}\s*\n/m, "");
+set(/^\s*ca_file\s*=\s*"[^"]*"\s*\n/m, "");
 fs.writeFileSync(out, t);
 ' "$work/reference.hcl" "$work/hune.hcl" "127.0.0.1:$hune_port" "127.0.0.1:$ops_port" \
     "$work/volume" "http://127.0.0.1:$ch_port" "$work/ch.password" "$max_concurrent"

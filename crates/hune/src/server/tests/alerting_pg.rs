@@ -70,12 +70,15 @@ pub(super) fn keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         public_url: "https://hune.example.org".to_owned(),
         ca_file: None,
         ca_pem: None,
-        postgres,
+        state: match postgres {
+            Some(connection) => crate::config::StateConfig::AlertingPostgres(connection),
+            None => crate::config::StateConfig::StorePostgres,
+        },
         channels: vec![ChannelConfig {
             name: "ops".to_owned(),
             label: "Ops".to_owned(),
             timeout: Duration::from_secs(5),
-            // A plain channel on a closed port of the loopback: C100 needs no CA file, and no send leaves the host.
+            // A plain channel on a closed port of the loopback: C40 needs no CA file, and no send leaves the host.
             kind: ChannelKind::Webhook {
                 url: Secret::new("http://127.0.0.1:9/hune".to_owned()),
                 plain_http: true,
@@ -113,25 +116,24 @@ pub(super) fn cell(v: f64) -> Arc<AtomicU64> {
     Arc::new(AtomicU64::new(v.to_bits()))
 }
 
-/// The block `storage.postgres` of a primary store on a database of the test server.
+/// The block `storage.postgres` of a store on a database of the test server.
 pub(super) fn store_config(env: &PgEnv, database: &str) -> PostgresConfig {
     PostgresConfig {
-        title: None,
-        primary: true,
+        seed_path: None,
         poll_interval: Duration::from_millis(200),
         history_keep: Some(100),
         connection: connection(env, database, env.port),
     }
 }
 
-/// A pod on a PostgreSQL primary store: the state database is the database of the store (26.1a rule 1).
+/// A pod on a PostgreSQL store: the state database is the database of the store (26.1a rule 1).
 async fn primary_pod(env: &PgEnv, database: &str, fake: &Fake) -> Harness {
     let pg = store_config(env, database);
     start_with_fake(fake, |_| {}, |c| primary_config(c, pg)).await
 }
 
 pub(super) fn primary_config(c: &mut Config, pg: PostgresConfig) {
-    c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+    c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
     c.alerting = AlertingConfig::Enabled(keys(None));
 }
 
@@ -148,9 +150,7 @@ fn write_alert_file(root: &Path, uid: &str, enabled: bool) {
 async fn read_only_pod(env: &PgEnv, database: &str, port: u16, fake: &Fake, fill: impl FnOnce(&Path)) -> Harness {
     let state = connection(env, database, port);
     start_with_fake(fake, fill, |c| {
-        c.storage.read_only = true;
-        c.storage.volumes[0].primary = false;
-        c.storage.volumes[0].title = Some("Files".to_owned());
+        super::harness::make_read_only(c);
         c.alerting = AlertingConfig::Enabled(keys(Some(state)));
     })
     .await
@@ -169,7 +169,7 @@ fn canonical(json: &str) -> hune_core::alert::CanonicalAlert {
     hune_core::alert::read_stored_alert(json.as_bytes(), None).expect("a valid alert").alert
 }
 
-/// Creates the folder `ops` and an alert in the primary store of a pod. It gives the etag.
+/// Creates the folder `ops` and an alert in the store of a pod. It gives the etag.
 pub(super) async fn create_alert(h: &Harness, json: &str) -> hune_store::Etag {
     let state = h.state();
     let store = &state.services().unwrap().store;
@@ -178,7 +178,7 @@ pub(super) async fn create_alert(h: &Harness, json: &str) -> hune_store::Etag {
     store.create(&folder, &canonical(json), VersionKind::Create, &meta()).await.expect("create").etag.expect("an etag")
 }
 
-/// Saves a version of an alert of the primary store. It gives the new etag.
+/// Saves a version of an alert of the store. It gives the new etag.
 pub(super) async fn save_alert(
     h: &Harness,
     json: &str,
@@ -839,7 +839,7 @@ async fn al_p13_the_run_deadline_gives_evaluation_timeout_and_the_query_deadline
         |c| {
             primary_config(c, pg);
             // The deadline of 8.9 of the source: 1 s plus 5 s.
-            c.clickhouse[0].max_execution_time = Duration::from_secs(1);
+            c.clickhouse[0].limits.max_execution_time = Duration::from_secs(1);
             if let AlertingConfig::Enabled(a) = &mut c.alerting {
                 a.max_evaluation_time = Duration::from_secs(1);
             }
@@ -876,7 +876,7 @@ async fn al_p13_the_deadline_of_the_source_comes_first_and_gives_timeout_with_th
         |_| {},
         |c| {
             primary_config(c, pg);
-            c.clickhouse[0].max_execution_time = Duration::from_secs(1);
+            c.clickhouse[0].limits.max_execution_time = Duration::from_secs(1);
             if let AlertingConfig::Enabled(a) = &mut c.alerting {
                 a.max_evaluation_time = Duration::from_secs(30);
             }
@@ -984,10 +984,10 @@ async fn the_leader_calls_the_dispatcher_each_tick_through_the_queue_and_its_err
     let dispatch = Arc::new(CountingDispatch { ticks: AtomicU64::new(0), fenced: AtomicU64::new(0), fail_at: 5 });
     let shared = Arc::new(crate::alerting::Shared {
         state: state.clone(),
-        stores: services.store.clone(),
+        store: services.store.clone(),
         catalog: services.catalog.clone(),
         keys: keys(Some(conn.clone())),
-        db: crate::alerting::StateDb {
+        db: hune_store::StateCfg::Pg {
             options: crate::server::startup::state_pg_options(&conn).unwrap(),
             owner: Some(crate::server::startup::owner_options(&conn)),
             block: hune_store::postgres::alert_state::StateBlock::Alerting,
@@ -997,7 +997,7 @@ async fn the_leader_calls_the_dispatcher_each_tick_through_the_queue_and_its_err
         timing: test_timing().alerting,
         dispatch: dispatch.clone(),
     });
-    let task = tokio::spawn(crate::alerting::leader::run(shared));
+    let task = tokio::spawn(crate::alerting::leader::run(shared, None));
     // `DISPATCH_TICK` of the tests is 100 ms: five ticks, each with a fenced transaction, then the error of the fifth.
     eventually("the end of the leadership by the dispatcher", Duration::from_secs(15), || async {
         named(&h, "alerting.leader.lost").iter().any(|e| e["reason"] == "write_failed")

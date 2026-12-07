@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::faults::{FaultPoint, Faults};
-use super::meta::{encode_meta, json_name, meta_name, version_file};
+use super::meta::{encode_meta, meta_name, version_file};
 use super::{FOLDER_FILE, HISTORY_ALERT_DIR, HISTORY_DIR};
 use crate::types::{DocKind, FolderId, Uid, VersionMeta};
 use hune_core::document::folder_file_bytes;
@@ -56,7 +56,7 @@ impl VolumeHooks {
         let dir = self.root.join(HISTORY_DIR).join(meta.uid.as_str());
         std::fs::create_dir_all(&dir)?;
         if let Some(b) = bytes {
-            std::fs::write(dir.join(json_name(meta.version)), b)?;
+            std::fs::write(dir.join(version_file(DocKind::Dashboard, meta.version)), b)?;
         }
         std::fs::write(dir.join(meta_name(meta.version)), encode_meta(meta))
     }
@@ -104,6 +104,15 @@ impl VolumeHooks {
         let dir = self.root.join(folder.as_str());
         for (uid, bytes) in docs {
             std::fs::write(dir.join(format!("{uid}.json")), bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the alert files of a list of documents into a folder.
+    pub fn fill_alerts(&self, folder: &FolderId, docs: impl Iterator<Item = (Uid, Vec<u8>)>) -> std::io::Result<()> {
+        let dir = self.root.join(folder.as_str());
+        for (uid, bytes) in docs {
+            std::fs::write(dir.join(format!("{uid}.alert.json")), bytes)?;
         }
         Ok(())
     }

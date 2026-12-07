@@ -287,7 +287,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         return Err(ApiError::stored_document_invalid(errors));
     };
     let uid = &current.uid;
-    let (store, read_only) = common::store_facts(services, uid);
+    let read_only = common::alert_is_read_only(services, uid);
     let flags = gate::alert_flags(&ctx, current.folder.as_str(), uid.as_str(), read_only).await?;
     let input = super::status::StatusInput {
         uid: uid.as_str(),
@@ -301,7 +301,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         .map_or_else(|| "null".to_owned(), |s| serde_json::to_string(&s).unwrap_or_else(|_| "null".to_owned()));
     let stale = if services.store.is_stale(&DocKey::alert(uid.clone())) { ",\"stale\":\"file_invalid\"" } else { "" };
     let head = format!(
-        "{{\"uid\":{},\"folder\":{},\"etag\":{},\"version\":{},\"updated_at\":{},\"updated_by\":{},\"access\":{},\"read_only\":{},\"store\":{}{},\"document\":",
+        "{{\"uid\":{},\"folder\":{},\"etag\":{},\"version\":{},\"updated_at\":{},\"updated_by\":{},\"access\":{},\"read_only\":{}{},\"document\":",
         quoted(uid.as_str()),
         quoted(current.folder.as_str()),
         quoted(&current.etag.to_hex()),
@@ -310,7 +310,6 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         quoted(current.saved_by.as_str()),
         serde_json::to_string(&flags).map_err(|_| ApiError::internal())?,
         read_only,
-        quoted(&store),
         stale,
     );
     let mut body = Vec::with_capacity(head.len() + doc.bytes().len() + status.len() + 16);
@@ -599,7 +598,7 @@ pub async fn move_to(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         let others = Others::Alert { folder: entry.folder().as_str(), uid: uid.as_str() };
         return Err(gate::unknown(&ctx, NO_FOLDER, others).await);
     }
-    // 27.18 rule 1: a move needs the primary store for the alert and for the target folder.
+    // 27.18 rule 1: a move needs a writable store (`storage.read_only = false`).
     if common::alert_is_read_only(services, &uid) {
         return Err(gate::read_only_refusal(&ctx, target(&entry)).await);
     }

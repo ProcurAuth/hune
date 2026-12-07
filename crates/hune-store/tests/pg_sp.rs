@@ -619,7 +619,7 @@ async fn sp_15_tls() {
     o.sslmode = PgSslMode::VerifyFull { ca_pem: wrong_ca_pem(), server_name: server_name() };
     let e = prepare_schema(&o, &cfg.owner_options(), &mut |_| {}).await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused, "{e}");
-    assert_eq!(e.key, "storage.postgres.tls.ca_file");
+    assert_eq!(e.key, "storage.postgres.ca_file");
 }
 
 /// SP-16: the order of the uids is the byte order.

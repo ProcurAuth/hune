@@ -45,17 +45,19 @@ pub(super) fn kafka_block(id: &str, label: &str) -> KafkaSourceConfig {
         topics: vec!["orders".to_owned(), "refunds".to_owned()],
         groups: Some(vec!["billing".to_owned()]),
         isolation: KafkaIsolation::ReadCommitted,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_scan_offsets: 1_000_000,
         max_fetch_bytes: 268_435_456,
         max_batch_bytes: 8_388_608,
         max_partitions: 256,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

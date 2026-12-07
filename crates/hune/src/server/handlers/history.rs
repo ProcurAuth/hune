@@ -89,7 +89,7 @@ async fn read_gate(
         None if ctx.state.access.is_none() => String::new(),
         None => return Err(gate::unknown(ctx, "No such dashboard.").await),
     };
-    gate::history_access(ctx, &folder, uid.as_str(), services.store.uid_is_read_only(uid)).await
+    gate::history_access(ctx, &folder, uid.as_str(), services.store.read_only()).await
 }
 
 fn trim_end(bytes: &[u8]) -> &[u8] {
@@ -204,7 +204,7 @@ pub async fn restore(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         return Err(gate::unknown(&ctx, "No such dashboard.").await);
     };
     let folder_text = entry.folder().as_str().to_owned();
-    if services.store.uid_is_read_only(&uid) {
+    if services.store.read_only() {
         return Err(gate::read_only_refusal(&ctx, &folder_text, Some(uid.as_str())).await);
     }
     // The use with the history right first: the others name the sources of the version, which Hune has not read
@@ -300,10 +300,10 @@ pub async fn move_to(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         return Err(gate::unknown_with(&ctx, "No such folder.", others).await);
     }
     // A move out of a read-only store, or into a folder of a read-only store, is refused (5.42).
-    if services.store.uid_is_read_only(&uid) {
+    if services.store.read_only() {
         return Err(gate::read_only_refusal(&ctx, entry.folder().as_str(), Some(uid.as_str())).await);
     }
-    if services.store.folder_is_read_only(&target) {
+    if services.store.read_only() {
         return Err(gate::read_only_refusal(&ctx, target.as_str(), None).await);
     }
     gate::move_dashboard(&ctx, entry.folder().as_str(), uid.as_str(), target.as_str()).await?;

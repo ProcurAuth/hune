@@ -46,14 +46,16 @@ pub(super) fn mongo_block(id: &str, label: &str) -> MongoSourceConfig {
         databases: vec!["analytics-marker".to_owned()],
         collections: vec!["orders".to_owned(), "node_load".to_owned()],
         read_preference: ReadPreference::Primary,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

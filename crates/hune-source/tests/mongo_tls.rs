@@ -83,14 +83,16 @@ fn options(host: &str, port: u16, ca: &[u8], name: &str) -> ConnectOptions {
         databases: vec!["d".to_owned()],
         collections: vec!["c".to_owned()],
         read_preference: ReadPreference::Primary,
-        connect_timeout: Duration::from_secs(3),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 100,
-        max_result_bytes: 1 << 20,
         max_query_size: 1 << 20,
-        max_concurrent: 2,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(3),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 100,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 2,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     };
     ConnectOptions::from_config(&config)
 }

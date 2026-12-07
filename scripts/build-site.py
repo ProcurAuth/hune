@@ -83,7 +83,7 @@ PAGES = [
     ("spec-01.html", "Specification, part 1: Overview", "Part 1", "docs/01-overview.md",
      "Part 1 of the specification", "Purpose, scope, decisions and architecture.", False),
     ("spec-02.html", "Specification, part 2: Document format and storage", "Part 2", "docs/02-format-and-storage.md",
-     "Part 2 of the specification", "The JSON format of a dashboard and the two stores.", False),
+     "Part 2 of the specification", "The JSON format of a dashboard and the two kinds of store.", False),
     ("spec-03.html", "Specification, part 3: API, query engine and data sources", "Part 3", "docs/03-api-query-sources.md",
      "Part 3 of the specification", "The HTTP API, the query engine and the seven kinds of data source.", False),
     ("spec-04.html", "Specification, part 4: Front end and editor", "Part 4", "docs/04-frontend-editor.md",
@@ -644,7 +644,7 @@ def overview() -> str:
     {panel("architecture.svg", "Architecture of Hune: the browser, the edge, the single binary with the HTTP server, the access guard, the query engine and the store, the data sources, and the PDP", "<strong>The single binary.</strong> The HTTP server, the access guard, the query engine, the store and the three source clients are in one program.")}
     {panel("query-flow.svg", "The query flow: the dashboard document, the expander, the query engine with its limits, and the data source", "<strong>One query.</strong> The server expands the variables and the macros of the saved SQL, checks the text, applies the limits and asks the source.")}
     {panel("access-model.svg", "The resource tree of the access model: service, folder, dashboard and source, with the three actions and the two ceilings", "<strong>The access model.</strong> A grant on a folder covers its dashboards. <a href='access.html'>Read the rules</a>.")}
-    {panel("storage.svg", "The two stores: a volume with one JSON file for each dashboard, and PostgreSQL with one row for each dashboard", "<strong>Two stores.</strong> Both keep the same canonical bytes. A command copies a store to the other kind.")}
+    {panel("storage.svg", "The two kinds of store: a volume with one JSON file for each dashboard, and PostgreSQL with one row for each dashboard", "<strong>Two kinds of store.</strong> An instance uses one store. A volume serves one instance, and PostgreSQL serves several replicas. A command copies a store to the other kind.")}
   </div>
 </section>
 <section class="section" aria-labelledby="see-h">

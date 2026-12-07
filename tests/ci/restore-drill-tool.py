@@ -69,18 +69,18 @@ def command_config(args):
     _, tail = rest.split("\naccess {", 1)
     if args.backend == "volume":
         storage = (
-            'storage {\n  volume "main" {\n    path            = "%s"\n'
-            "    primary         = true\n    rescan_interval = \"1s\"\n    history_keep    = 100\n  }\n}\n\n"
+            'storage {\n  read_only = false\n\n  volume {\n    path            = "%s"\n'
+            "    rescan_interval = \"1s\"\n    history_keep    = 100\n  }\n}\n\n"
             % args.path
         )
     else:
         storage = (
-            'storage {\n  postgres {\n    host              = "%s"\n'
+            'storage {\n  read_only = false\n\n  postgres {\n    host              = "%s"\n'
             "    port              = %d\n    database          = \"%s\"\n    user              = \"%s\"\n"
-            '    password_file     = "%s"\n    sslmode           = "disable"\n    max_connections   = 8\n'
+            '    password_file     = "%s"\n    tls_mode          = "disable"\n    max_connections   = 8\n'
             '    connect_timeout   = "5s"\n    statement_timeout = "30s"\n    poll_interval     = "1s"\n'
             '    schema_lock_timeout = "10s"\n'
-            "    primary           = true\n    history_keep      = 100\n"
+            "    history_keep      = 100\n"
             '    owner {\n      host              = "%s"\n      port              = %d\n'
             '      user              = "%s"\n      password_file     = "%s"\n'
             '      statement_timeout = "120s"\n    }\n  }\n}\n\n'

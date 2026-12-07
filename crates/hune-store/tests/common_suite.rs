@@ -77,7 +77,38 @@ async fn sf_06() {
     formats::sf_06(&VolumeBackend::new(), &VolumeBackend::new(), &path).await;
 }
 
-/// AL-T09: the volume reads the alert files and never writes them (22.10, 22.11).
+macro_rules! al_tests {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+            async fn $name() {
+                alerts::$name(&VolumeBackend::new()).await;
+            }
+        )*
+    };
+}
+
+// AL-T07 and AL-T10: the common tests of 5.34 for an alert (32.8). The volume writes alerts since 0.10.0.
+al_tests!(
+    al_t07_the_worked_example,
+    al_t07_create_and_save,
+    al_t07_create_refusals,
+    al_t07_move_delete_restore,
+    al_t07_save_ids,
+    al_t07_concurrent_saves,
+    al_t07_max_alerts,
+    al_t07_poll_and_catalog,
+    al_t07_invalid_stored_alert,
+    al_t10_history,
+);
+
+/// AL-T08: the folder rule of 22.16, with 200 rounds of a folder delete and an alert create at the same time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn al_t08_the_folder_rule() {
+    alerts::al_t08_the_folder_rule(&VolumeBackend::new(), 200).await;
+}
+
+/// AL-T09: the volume reads the alert files, and a change outside Hune gives no `external` version (22.10, 22.15).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn al_t09_the_volume_reads_alert_files() {
     alerts::al_t09_the_volume_reads_alert_files(&VolumeBackend::new()).await;

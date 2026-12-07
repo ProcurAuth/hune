@@ -13,7 +13,7 @@ use crate::server::error::ApiError;
 use hune_core::alert::Alert;
 use hune_core::alert::state::reason::CLASS_S_REASON;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::{KeyValue, OpenIncidentRows, SilenceRow, StatusRows};
+use hune_store::state::{KeyValue, OpenIncidentRows, SilenceRow, StatusRows};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -329,7 +329,7 @@ async fn stopped_by_silence(
     input: &StatusInput<'_>,
     status: &mut Status,
 ) -> Result<(), ApiError> {
-    let pool = common::state_pool(ctx)?;
+    let api = common::state_api(ctx)?;
     for inc in &mut status.incidents {
         let Some(due) = inc.escalation.next_due_at.as_deref().and_then(UtcMillis::parse_rfc3339) else { continue };
         let covering: Vec<&SilenceRow> = rows
@@ -346,7 +346,7 @@ async fn stopped_by_silence(
             if keys.is_empty() {
                 false
             } else {
-                let outside = common::state_result(ctx, pool.alert_members_outside(&inc.id, &keys).await)?;
+                let outside = common::state_result(ctx, api.alert_members_outside(&inc.id, &keys).await)?;
                 outside == 0
             }
         } else {
@@ -360,14 +360,17 @@ async fn stopped_by_silence(
 /// The status of each alert of `inputs`, by uid, or `None` when this instance cannot read the state tables (30.4).
 pub async fn statuses(ctx: &Ctx, inputs: &[StatusInput<'_>]) -> Option<HashMap<String, Status>> {
     let keys = common::keys(ctx).ok()?;
-    let pool = ctx.state.state_pool()?;
+    let api = ctx.state.alert_api()?;
     let now = common::now();
     let uids: Vec<String> = inputs.iter().map(|i| i.uid.to_owned()).collect();
     let mut folders: Vec<String> = inputs.iter().map(|i| i.folder.to_owned()).collect();
     folders.sort();
     folders.dedup();
     let max = i64::try_from(MAX_STATUS_SERIES).unwrap_or(5);
-    let rows = common::state_result(ctx, pool.alert_status_rows(&uids, &folders, now, max).await).ok()?;
+    let mut rows = common::state_result(ctx, api.alert_status_rows(&uids, &folders, now, max).await).ok()?;
+    // The versions `enable` and `disable` of an alert of a volume are in the history of the store (3.4).
+    let services = common::services(ctx).ok()?;
+    common::state_result(ctx, services.store.complete_status_toggles(&mut rows, &uids).await).ok()?;
     let mut out = HashMap::with_capacity(inputs.len());
     for input in inputs {
         let mut status = build(&rows, input, keys, now);
@@ -399,11 +402,11 @@ pub async fn alerting_member(ctx: &Ctx) -> AlertingMember {
         reason: Some("state_unavailable"),
         since: ctx.state.state_failed_since().map(rfc3339),
     };
-    let Some(pool) = ctx.state.state_pool() else {
+    let Some(api) = ctx.state.alert_api() else {
         ctx.state.note_state_read(false, common::now());
         return unavailable(ctx);
     };
-    match common::state_result(ctx, pool.alert_leader().await) {
+    match common::state_result(ctx, api.alert_leader().await) {
         Err(_) => unavailable(ctx),
         Ok(f) if f.locked => AlertingMember { running: true, reason: None, since: None },
         Ok(f) => AlertingMember { running: false, reason: Some("no_leader"), since: f.newest_run.map(rfc3339) },

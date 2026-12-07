@@ -28,14 +28,16 @@ pub(super) fn pg_block(id: &str, label: &str) -> PostgresSourceConfig {
         search_path: vec!["metrics".to_owned()],
         sslmode: PostgresSslMode::Disable,
         tls: None,
-        connect_timeout: Duration::from_secs(1),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(1),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

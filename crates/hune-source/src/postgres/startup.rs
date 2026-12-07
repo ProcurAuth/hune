@@ -103,7 +103,7 @@ fn is_plain_host(host: &str) -> bool {
 ///
 /// `search_path` breaks its rule.
 pub(crate) fn startup_params(cfg: &PostgresSourceConfig) -> Result<Vec<(&'static str, String)>, StartupError> {
-    let statement_timeout = u64::try_from(cfg.max_execution_time.as_millis()).unwrap_or(u64::MAX);
+    let statement_timeout = u64::try_from(cfg.limits.max_execution_time.as_millis()).unwrap_or(u64::MAX);
     Ok(vec![
         ("default_transaction_read_only", "on".to_owned()),
         ("standard_conforming_strings", "on".to_owned()),
@@ -187,7 +187,7 @@ pub(crate) fn connection_config(cfg: &PostgresSourceConfig) -> Result<Config, St
     c.dbname(cfg.database.as_str());
     c.application_name(APPLICATION_NAME);
     c.options(options_text(cfg)?);
-    c.connect_timeout(cfg.connect_timeout);
+    c.connect_timeout(cfg.limits.connect_timeout);
     c.keepalives(true);
     c.keepalives_idle(KEEPALIVE_IDLE);
     c.target_session_attrs(TargetSessionAttrs::Any);
@@ -222,14 +222,16 @@ mod tests {
             search_path: vec!["metrics".to_owned(), "public".to_owned()],
             sslmode: PostgresSslMode::VerifyFull,
             tls: Some(SourceTls { ca_pem: Vec::new(), server_name: "pg.internal".to_owned() }),
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100_000,
-            max_result_bytes: 33_554_432,
             max_query_size: 1_048_576,
-            max_concurrent: 16,
-            queue_wait: Duration::from_secs(5),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100_000,
+                max_result_bytes: 33_554_432,
+                max_concurrent: 16,
+                queue_wait: Duration::from_secs(5),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 
@@ -251,7 +253,7 @@ mod tests {
     #[test]
     fn statement_timeout_follows_the_key() {
         let mut c = cfg();
-        c.max_execution_time = Duration::from_secs(3);
+        c.limits.max_execution_time = Duration::from_secs(3);
         assert!(options_text(&c).unwrap().contains("-c statement_timeout=3000 "));
     }
 

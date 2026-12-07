@@ -280,7 +280,7 @@ export const cases = [
 
   {
     id: "B727",
-    name: "an active silence: the event with Active and Cancel, the question, the DELETE and its notice; the volume alert keeps Silence; too_many gives its text",
+    name: "an active silence: the event with Active and Cancel, the question, the DELETE and its notice; the alert of the folder reports keeps Silence; too_many gives its text",
     server: "alerts",
     timeout: 180000,
     async run(t) {
@@ -314,16 +314,16 @@ export const cases = [
       } finally {
         await cleanup();
       }
-      // The volume alert keeps Silence in its workspace.
+      // An alert of the seed folder `reports` has Silence in its workspace. The read-only instance keeps Silence too (B775).
       const v = await openAlert(t, "nightly-export");
       await v.waitSel(v.tid("alert-title-row"));
-      t.eq(await v.exists(v.tid("alert-silence")), true, "the volume alert keeps Silence");
+      t.eq(await v.exists(v.tid("alert-silence")), true, "the alert of the folder reports has Silence");
     },
   },
 
   {
     id: "B728",
-    name: "the title row: one line at 1366 px with the name (h1) first, the words, Silence, Read-only, the reason, the line and the escalation line, sticky; a Disable with changes keeps them and the next Save sends the new etag; Delete",
+    name: "the title row: one line at 1366 px with the name (h1) first, the words, Silence, the reason, the line and the escalation line, sticky, and no badge; a Disable with changes keeps them and the next Save sends the new etag; Delete",
     server: "alerts",
     timeout: 200000,
     async run(t) {
@@ -357,8 +357,8 @@ export const cases = [
       await p.waitSel(`${p.tid("alert-title-row")} .ws__rec`);
       t.assert(re(`^Back to normal\\. Clears in ${AGE}\\.`).test(await textOf(p, `${p.tid("alert-title-row")} .ws__rec`)), "the line");
       await p.goto(t.url("alerts#alert=nightly-export"));
-      await p.waitSel(`${p.tid("alert-title-row")} .ro-badge`);
-      t.eq(await textOf(p, `${p.tid("alert-title-row")} .ro-badge`), "Read-only", "Read-only");
+      await p.waitSel(`${p.tid("alert-title-row")} .state`);
+      t.eq(await p.exists(`${p.tid("alert-title-row")} .ro-badge`), false, "no badge in the title row (the owner has no Read-only badge)");
       // A Disable with changes keeps the changes; the next Save sends the new etag and keeps enabled.
       await prepareMetrics(t.ch);
       await setValues(t.ch, [["ttl", "x", 1]]);

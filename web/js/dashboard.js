@@ -500,7 +500,7 @@ export async function mount(ctx) {
     }
     const editing = editHooks && editHooks.menuItems ? editHooks.menuItems() : [];
     if (editing.length) items.push(...editing, { separator: true });
-    // History and Export show only when the flags of the answer say so (6.14, 9.9): `access.history` is false in a read-only store, with the key
+    // History and Export show only when the flags of the answer say so (6.14, 9.9): `access.history` is false on a read-only instance, with the key
     // `server.history` at false, and without `dashboard.history`; `access.export` follows `server.export` and `dashboard.export`.
     if (loaded.access && loaded.access.history === true) items.push({ label: "History", icon: "history", testid: "history-button", onSelect: () => dispatch("open-history") });
     if (loaded.access && loaded.access.export === true) items.push({ label: "Export", icon: "download", testid: "export-button", onSelect: () => exportDashboard(uid) });
@@ -524,7 +524,7 @@ export async function mount(ctx) {
       editSwitch = buildEditSwitch();
       paintEditSwitch();
     }
-    // A dashboard of a read-only store has no switch "Edit" (its access.write is false), and it shows no mark: the missing switch is the sign.
+    // A dashboard of a read-only instance has no switch "Edit" (its access.write is false), and it shows no mark: the missing switch is the sign.
     header.setActions(timeControl.el, editSwitch);
     // The button has a place only when its menu has an item (9.9): a control with nothing to do does not show. The items depend on the width
     // (the time shift and the zoom out move into the menu), so the button follows the width.

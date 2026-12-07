@@ -34,7 +34,7 @@ export function copyVolume(dest) {
 }
 
 /** Start `hune serve` on free local ports with the volume. Returns { origin, url, stop(), killNow(), log() }. */
-export async function startServer({ name, dir, volume, editing = true }) {
+export async function startServer({ name, dir, volume, readOnly = false }) {
   if (!existsSync(BINARY)) throw new Error(`${BINARY} does not exist: build it with cargo build -p hune --locked`);
   if (!existsSync(CH_PASSWORD_FILE)) throw new Error(`${CH_PASSWORD_FILE} does not exist`);
   mkdirSync(dir, { recursive: true });
@@ -46,7 +46,7 @@ export async function startServer({ name, dir, volume, editing = true }) {
     volume,
     chUrl: CH_URL,
     passwordFile: CH_PASSWORD_FILE,
-    editing,
+    readOnly,
   });
   const configPath = join(dir, `${name}.hcl`);
   writeFileSync(configPath, config);
@@ -98,7 +98,7 @@ export async function startServer({ name, dir, volume, editing = true }) {
   throw new Error(`server ${name}: /readyz did not answer 200\n${server.log().slice(-1500)}`);
 }
 
-/** A small JSON client of one server (editing mode, mode open: no token). */
+/** A small JSON client of one server (a writable instance, mode open: no token). */
 export function client(server) {
   const call = async (method, path, { body, headers = {} } = {}) => {
     const h = { ...headers };

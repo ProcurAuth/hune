@@ -60,7 +60,7 @@ postgres "metrics" {
   user_file                  = "/run/secrets/postgres-metrics/username"
   password_file              = "/run/secrets/postgres-metrics/password"
   search_path                = "metrics"
-  sslmode                    = "verify-full"
+  tls_mode                   = "verify-full"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -68,11 +68,7 @@ postgres "metrics" {
   max_query_size             = 1048576
   max_concurrent             = 16
   queue_wait                 = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/postgres-metrics-ca/ca.crt"
-    server_name = "hune-pg-ro"
-  }
+  ca_file                    = "/run/secrets/postgres-metrics-ca/ca.crt"
 }
 "#;
 
@@ -115,10 +111,7 @@ redis "cache" {
   scan_count                 = 100
   max_concurrent             = 4
   queue_wait                 = "5s"
-
-  tls {
-    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
-  }
+  ca_file                    = "/run/secrets/redis-cache-ca/ca.crt"
 }
 "#;
 
@@ -145,10 +138,7 @@ kafka "events" {
   max_partitions             = 256
   max_concurrent             = 16
   queue_wait                 = "5s"
-
-  tls {
-    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
-  }
+  ca_file                    = "/run/secrets/kafka-events-ca/ca.crt"
 }
 "#;
 
@@ -170,11 +160,7 @@ prometheus "metrics" {
   max_query_size             = 16384
   max_concurrent             = 16
   queue_wait                 = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
-    server_name = "prometheus"
-  }
+  ca_file                    = "/run/secrets/prometheus-ca/ca.crt"
 }
 "#;
 
@@ -196,10 +182,7 @@ mysql "shop" {
   max_query_size             = 1048576
   max_concurrent             = 16
   queue_wait                 = "5s"
-
-  tls {
-    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
-  }
+  ca_file                    = "/run/secrets/mysql-shop-ca/ca.crt"
 }
 "#;
 
@@ -341,7 +324,7 @@ fn k10_check_config_on_a_file_with_five_errors_prints_five_errors_and_exits_1() 
         l.starts_with("log.level: expected \"error\", \"warn\", \"info\" or \"debug\", found \"loud\" (line ")
     }));
     assert!(lines.iter().any(|l| {
-        l.starts_with("storage.volume \"main\".history_keep: expected an integer from 1 to 10000, found 0 (line ")
+        l.starts_with("storage.volume.history_keep: expected an integer from 1 to 10000, found 0 (line ")
     }));
     assert!(lines.iter().any(|l| {
         l.starts_with("clickhouse \"prod\".queue_wait: expected a duration from 0s to 1m, found \"2m\" (line ")
@@ -413,25 +396,150 @@ fn print_config_shows_the_key_query_inspect_with_its_default_and_its_source() {
         "{}",
         text(&out.stderr)
     );
-    // No primary store: the file stops the start (C10). The contradiction C21 is removed.
-    let dist = s
+    // A read-only store refuses the key: `storage.read_only = true` and `server.query_inspect` stop the start.
+    let read_only = s
         .config_text("distributed.hcl")
         .replace(
             "  ops_listen              = \"0.0.0.0:9090\"\n",
             "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = true\n",
         )
-        .replace("    primary             = true\n", "    title               = \"Archive\"\n")
+        .replace("  read_only = false\n", "  read_only = true\n")
+        .replace("  history                 = true\n", "")
         .replace("    history_keep        = 100\n", "");
-    let config = s.write("c10.hcl", &dist);
+    let config = s.write("read-only.hcl", &read_only);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        text(&out.stderr)
-            .contains("storage: the file has no primary store; give `primary = true` to `storage.postgres`"),
+        text(&out.stderr).contains(
+            "server.query_inspect: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line "
+        ),
         "{}",
         text(&out.stderr)
     );
-    assert!(!text(&out.stderr).contains("server.query_inspect, access.mode, storage"), "{}", text(&out.stderr));
+}
+
+/// The read-only example (a volume, the block `alerting.postgres`) as a writable volume with no block `alerting.postgres`:
+/// the state of the alerts is the SQLite file of the volume.
+fn writable_volume_text(s: &Setup) -> String {
+    let text = s.config_text("read-only.hcl");
+    let start = text.find("\n  postgres {\n").unwrap();
+    let end = start + text[start..].find("\n  }\n").unwrap() + "\n  }\n".len();
+    let text = format!("{}{}", &text[..start], &text[end..]);
+    text.replace("  read_only = true\n", "  read_only = false\n")
+        .replace(
+            "  ops_listen              = \"0.0.0.0:9090\"\n",
+            "  ops_listen              = \"0.0.0.0:9090\"\n  history                 = true\n",
+        )
+        .replace("    rescan_interval = \"5s\"\n", "    rescan_interval = \"5s\"\n    history_keep    = 100\n")
+}
+
+#[test]
+fn print_config_shows_the_keys_of_the_single_store_with_their_sources() {
+    let s = Setup::new();
+    // A writable volume with the alert module on and no state key: the SQLite file of the volume, source `default`.
+    let config = s.write("rw.hcl", &writable_volume_text(&s));
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = s.back(&text(&out.stdout));
+    for line in [
+        "storage.read_only = false  # file",
+        "storage.volume.path = \"/var/lib/hune/dashboards\"  # file",
+        "storage.volume.history_keep = 100  # file",
+        "alerting.state_path = \"/var/lib/hune/dashboards/.hune/state.sqlite3\"  # default",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    // A read-only volume with `alerting.state_path` in the file: the source is `file`, and the keys of a writable store
+    // are absent.
+    let state = s.path("state.sqlite3");
+    let text_ro = writable_volume_text(&s)
+        .replace("  read_only = false\n", "  read_only = true\n")
+        .replace("  history                 = true\n", "")
+        .replace("    history_keep    = 100\n", "")
+        .replace(
+            "  public_url                 = \"https://hune.example.org\"\n",
+            &format!("  public_url                 = \"https://hune.example.org\"\n  state_path                 = \"{state}\"\n"),
+        );
+    let config = s.write("ro.hcl", &text_ro);
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = s.back(&text(&out.stdout));
+    for line in ["storage.read_only = true  # file", &format!("alerting.state_path = \"{}\"  # file", s.back(&state))] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(!stdout.contains("server.history") && !stdout.contains("history_keep"), "{stdout}");
+    // The PostgreSQL store with a seed path.
+    let dist = s.config_text("distributed.hcl").replace(
+        "    history_keep        = 100\n",
+        "    history_keep        = 100\n    seed_path           = \"/srv/hune/seed\"\n",
+    );
+    let config = s.write("seed.hcl", &dist);
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = s.back(&text(&out.stdout));
+    for line in ["storage.read_only = false  # file", "storage.postgres.seed_path = \"/srv/hune/seed\"  # file"] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(!stdout.contains("alerting.state_path"), "{stdout}");
+}
+
+#[test]
+fn each_key_of_the_old_model_stops_check_config_and_print_config_with_its_name() {
+    let s = Setup::new();
+    let local = s.config_text("local.hcl");
+    let dist = s.config_text("distributed.hcl");
+    let cases: Vec<(&str, String, &str)> = vec![
+        (
+            "primary of the volume",
+            local.replace(
+                "    rescan_interval = \"5s\"\n",
+                "    rescan_interval = \"5s\"\n    primary         = true\n",
+            ),
+            "storage.volume.primary: unknown attribute (line ",
+        ),
+        (
+            "title of the volume",
+            local.replace(
+                "    rescan_interval = \"5s\"\n",
+                "    rescan_interval = \"5s\"\n    title           = \"Main\"\n",
+            ),
+            "storage.volume.title: unknown attribute (line ",
+        ),
+        (
+            "primary of the PostgreSQL store",
+            dist.replace(
+                "    port                = 5432\n",
+                "    port                = 5432\n    primary             = true\n",
+            ),
+            "storage.postgres.primary: unknown attribute (line ",
+        ),
+        (
+            "title of the PostgreSQL store",
+            dist.replace(
+                "    port                = 5432\n",
+                "    port                = 5432\n    title               = \"Archive\"\n",
+            ),
+            "storage.postgres.title: unknown attribute (line ",
+        ),
+        ("label of the volume", local.replace("  volume {\n", "  volume \"main\" {\n"), "storage.volume \"main\": "),
+        (
+            "a second volume",
+            local.replace(
+                "    history_keep    = 100\n  }\n",
+                "    history_keep    = 100\n  }\n\n  volume {\n    path = \"/var/lib/hune/b\"\n  }\n",
+            ),
+            "storage.volume: duplicate block; the first one is at line ",
+        ),
+    ];
+    for (name, text_in, expected) in cases {
+        let config = s.write("old.hcl", &text_in);
+        for command in ["check-config", "print-config"] {
+            let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
+            assert_eq!(out.status.code(), Some(1), "{name}: {command}");
+            assert_eq!(text(&out.stdout), "", "{name}: {command}");
+            assert!(text(&out.stderr).contains(expected), "{name}: {command}: {}", text(&out.stderr));
+        }
+    }
 }
 
 #[test]
@@ -446,7 +554,7 @@ fn k16_print_config_of_a_postgres_block_shows_the_sources_and_hides_the_password
         "postgres \"metrics\".host = \"hune-pg-ro\"  # file",
         "postgres \"metrics\".user = \"hune_ro\"  # file:/run/secrets/postgres-metrics/username",
         "postgres \"metrics\".password = <hidden>  # file:/run/secrets/postgres-metrics/password",
-        "postgres \"metrics\".tls.server_name = \"hune-pg-ro\"  # file",
+        "postgres \"metrics\".server_name = \"hune-pg-ro\"  # default",
         "postgres \"metrics\".max_concurrent = 16  # file",
     ] {
         assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
@@ -456,7 +564,7 @@ fn k16_print_config_of_a_postgres_block_shows_the_sources_and_hides_the_password
     assert!(
         stdout.find("clickhouse \"prod\".queue_wait").unwrap() < stdout.find("postgres \"metrics\".label").unwrap()
     );
-    // check-config accepts the file and a shared label stops it (C15).
+    // check-config accepts the file and a shared label stops it (C11).
     let check = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(check.status.code(), Some(0), "{}", text_of(&check.stderr));
     let shared = s.write("shared.hcl", &text.replace("postgres \"metrics\" {", "postgres \"prod\" {"));
@@ -551,10 +659,10 @@ fn k18_print_config_of_a_mongodb_block_shows_the_sources_and_hides_the_password(
 
 /// K18: a URI in the file with a password stops `check-config`, and the error never holds the password. A key file of
 /// `tlsCertificateKeyFile` that does not exist stops the start with the path and the option. The option `tlsInsecure`
-/// gives the warning W16 on the standard error.
+/// gives the warning W14 on the standard error.
 #[cfg(feature = "mongo-driver")]
 #[test]
-fn k18_the_uri_checks_stop_check_config_and_tls_insecure_gives_w16() {
+fn k18_the_uri_checks_stop_check_config_and_tls_insecure_gives_a_warning() {
     let s = Setup::new();
     let base = format!("{}{}", s.config_text("local.hcl"), s.back_paths(MONGODB_BLOCK));
     let with_uri = |uri: &str| {
@@ -609,7 +717,7 @@ fn k25_a_kafka_block_passes_check_config_and_print_config_and_hides_the_password
         "kafka \"events\".label = \"Events\"  # file",
         "kafka \"events\".brokers = [\"kafka-0:9093\", \"kafka-1:9093\", \"kafka-2:9093\"]  # file",
         "kafka \"events\".tls_mode = \"verify-full\"  # file",
-        "kafka \"events\".tls.ca_file = \"/run/secrets/kafka-events-ca/ca.crt\"  # file",
+        "kafka \"events\".ca_file = \"/run/secrets/kafka-events-ca/ca.crt\"  # file",
         "kafka \"events\".sasl_mechanism = \"scram-sha-512\"  # file",
         "kafka \"events\".user = \"hune_ro\"  # file:/run/secrets/kafka-events/username",
         "kafka \"events\".password = <hidden>  # file:/run/secrets/kafka-events/password",
@@ -676,13 +784,13 @@ fn k25_a_bad_kafka_block_stops_check_config_and_a_warning_shows_on_the_standard_
             assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
         }
     }
-    // W10 and W11 are warnings: the exit code is 0 and the line is on the standard error.
+    // W8 and W11 are warnings: the exit code is 0 and the line is on the standard error.
     let warn = source
         .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"")
         .replace("sasl_mechanism             = \"scram-sha-512\"", "sasl_mechanism             = \"none\"")
         .replace(&format!("  user_file                  = \"{}\"\n", s.path("kfe-user")), "")
         .replace(&format!("  password_file              = \"{}\"\n", s.path("kfe-pw")), "")
-        .replace(&format!("\n  tls {{\n    ca_file = \"{}\"\n  }}\n", s.path("kfe-ca.crt")), "");
+        .replace(&format!("  ca_file                    = \"{}\"\n", s.path("kfe-ca.crt")), "");
     let config = s.write("warn.hcl", &warn);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -706,8 +814,8 @@ fn k25p_a_prometheus_block_passes_check_config_and_print_config_and_hides_the_pa
     for line in [
         "prometheus \"metrics\".label = \"Metrics\"  # file",
         "prometheus \"metrics\".url = \"https://prometheus:9090\"  # file",
-        "prometheus \"metrics\".tls.ca_file = \"/run/secrets/prometheus-ca/ca.crt\"  # file",
-        "prometheus \"metrics\".tls.server_name = \"prometheus\"  # file",
+        "prometheus \"metrics\".ca_file = \"/run/secrets/prometheus-ca/ca.crt\"  # file",
+        "prometheus \"metrics\".server_name = \"prometheus\"  # default",
         "prometheus \"metrics\".auth = \"basic\"  # file",
         "prometheus \"metrics\".user = \"hune_ro\"  # file:/run/secrets/prometheus/username",
         "prometheus \"metrics\".password = <hidden>  # file:/run/secrets/prometheus/password",
@@ -741,7 +849,7 @@ fn k25p_a_prometheus_block_passes_check_config_and_print_config_and_hides_the_pa
 }
 
 /// A mistake in a `prometheus` block stops `check-config` and `print-config` with the line of the key, and the warnings
-/// W12 to W14 show on the standard error.
+/// W4, W12 and W13 show on the standard error.
 #[test]
 fn k25p_a_bad_prometheus_block_stops_check_config_and_a_warning_shows_on_the_standard_error() {
     let s = Setup::new();
@@ -776,7 +884,7 @@ fn k25p_a_bad_prometheus_block_stops_check_config_and_a_warning_shows_on_the_sta
             assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
         }
     }
-    // W12 to W14 are warnings: the exit code is 0 and the lines are on the standard error.
+    // W4, W12 and W13 are warnings: the exit code is 0 and the lines are on the standard error.
     let warn = source
         .replace(
             "url                        = \"https://prometheus:9090\"",
@@ -786,13 +894,7 @@ fn k25p_a_bad_prometheus_block_stops_check_config_and_a_warning_shows_on_the_sta
         .replace("flags_check                = \"required\"", "flags_check                = \"none\"")
         .replace(&format!("  user_file                  = \"{}\"\n", s.path("prm-user")), "")
         .replace(&format!("  password_file              = \"{}\"\n", s.path("prm-pw")), "")
-        .replace(
-            &format!(
-                "\n  tls {{\n    ca_file     = \"{}\"\n    server_name = \"prometheus\"\n  }}\n",
-                s.path("prm-ca.crt")
-            ),
-            "",
-        );
+        .replace(&format!("  ca_file                    = \"{}\"\n", s.path("prm-ca.crt")), "");
     let config = s.write("warn.hcl", &warn);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -823,7 +925,7 @@ fn k26_a_redis_block_passes_check_config_and_print_config_and_hides_the_password
         "redis \"cache\".host = \"keydb\"  # file",
         "redis \"cache\".port = 6379  # file",
         "redis \"cache\".tls_mode = \"verify-full\"  # file",
-        "redis \"cache\".tls.ca_file = \"/run/secrets/redis-cache-ca/ca.crt\"  # file",
+        "redis \"cache\".ca_file = \"/run/secrets/redis-cache-ca/ca.crt\"  # file",
         "redis \"cache\".user = \"hune_ro\"  # file:/run/secrets/redis-cache/username",
         "redis \"cache\".password = <hidden>  # file:/run/secrets/redis-cache/password",
         "redis \"cache\".account_check = \"acl\"  # file",
@@ -897,11 +999,11 @@ fn k26_a_bad_redis_block_stops_check_config_and_a_warning_shows_on_the_standard_
             }
         }
     }
-    // W18 and W19 are warnings: the exit code is 0 and the line is on the standard error.
+    // W15 and W8 are warnings: the exit code is 0 and the line is on the standard error.
     let warn = source
         .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"")
         .replace("account_check              = \"acl\"", "account_check              = \"none\"")
-        .replace(&format!("\n  tls {{\n    ca_file = \"{}\"\n  }}\n", s.path("rdc-ca.crt")), "");
+        .replace(&format!("  ca_file                    = \"{}\"\n", s.path("rdc-ca.crt")), "");
     let config = s.write("warn.hcl", &warn);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
@@ -934,7 +1036,7 @@ fn my_a_mysql_block_passes_check_config_and_print_config_and_hides_the_password(
             "mysql \"shop\".password = <hidden>  # file:/run/secrets/mysql-shop/password",
             "mysql \"shop\".auth_plugin = \"caching_sha2_password\"  # file",
             "mysql \"shop\".tls_mode = \"verify-full\"  # file",
-            "mysql \"shop\".tls.ca_file = \"/run/secrets/mysql-shop-ca/ca.crt\"  # file",
+            "mysql \"shop\".ca_file = \"/run/secrets/mysql-shop-ca/ca.crt\"  # file",
             "mysql \"shop\".connect_timeout = \"5s\"  # file",
             "mysql \"shop\".max_execution_time = \"1m\"  # file",
             "mysql \"shop\".max_result_rows = 100000  # file",
@@ -1000,15 +1102,15 @@ fn my_a_bad_mysql_block_stops_check_config_and_a_warning_shows_on_the_standard_e
             assert!(text(&out.stderr).contains(&format!("(line {at})")), "{}", text(&out.stderr));
         }
     }
-    // C74 stops the start: the plugin `caching_sha2_password` needs TLS.
+    // C30 stops the start: the plugin `caching_sha2_password` needs TLS.
     let no_tls = source
         .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"")
-        .replace(&format!("\n  tls {{\n    ca_file = \"{}\"\n  }}\n", s.path("mys-ca.crt")), "");
+        .replace(&format!("  ca_file                    = \"{}\"\n", s.path("mys-ca.crt")), "");
     let config = s.write("c74.hcl", &no_tls);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));
     assert!(text(&out.stderr).contains("mysql \"shop\".auth_plugin, mysql \"shop\".tls_mode: `mysql \"shop\".auth_plugin` (\"caching_sha2_password\") sends the password in clear text on its full login"), "{}", text(&out.stderr));
-    // W15 is a warning: the exit code is 0 and the line is on the standard error.
+    // W8 is a warning: the exit code is 0 and the line is on the standard error.
     let warn = no_tls.replace(
         "auth_plugin                = \"caching_sha2_password\"",
         "auth_plugin                = \"mysql_native_password\"",
@@ -1058,7 +1160,7 @@ channel "mail-oncall" {
   timeout       = "10s"
   smtp_host     = "smtp.example.org"
   smtp_port     = 465
-  tls           = "implicit"
+  tls_mode      = "implicit"
   user_env      = "HUNE_TEST_SMTP_USER"
   password_env  = "HUNE_TEST_SMTP_PASSWORD"
   from          = "alerts@example.org"
@@ -1159,14 +1261,15 @@ fn al_k07_print_config_of_the_distributed_file_gives_the_lines_of_29_10() {
         "alerting.value_retention = \"720h\"  # file",
         "channel \"ops-telegram\".bot_token = <hidden>  # file:/run/secrets/telegram/token",
         "channel \"ops-telegram\".chat_id = \"-1001234567890\"  # file",
-        "channel \"portal-oncall\".plain_http = false  # file",
-        "channel \"billing-webhook\".plain_http = false  # file",
+        "channel \"portal-oncall\".base_url = \"https://portal.example.org\"  # file",
+        "channel \"billing-webhook\".url = \"https://hooks.example.org/v1/alerts\"  # file",
     ] {
         assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
     }
     assert!(stdout.ends_with(
         "channel \"billing-webhook\".header_value = <hidden>  # file:/run/secrets/billing-webhook/api-key\n"
     ));
+    assert!(!stdout.contains("plain_http"), "{stdout}");
     for secret in ["tg-token-cli", "api_portal-key-cli", "webhook key cli"] {
         assert!(!text(&out.stdout).contains(secret) && !text(&out.stderr).contains(secret), "{secret}");
     }
@@ -1243,15 +1346,50 @@ fn version_prints_the_version_and_reads_no_file() {
     let out = hune(&["version"], &[]);
     assert_eq!(out.status.code(), Some(0));
     let line = text(&out.stdout);
-    assert!(line.starts_with("hune 0.9.10 "), "{line}");
+    assert!(line.starts_with("hune 0.10.0 "), "{line}");
     assert_eq!(line.lines().count(), 1);
+}
+
+/// The block `owner` of the file DISTRIBUTED, with the paths of the test files. The reference files hold no block `owner`
+/// (B6: it is optional).
+const OWNER_BLOCK: &str = "\n    owner {\n      host              = \"hune-pg-rw\"\n      port              = 5432\n      user_file         = \"/run/secrets/pg-owner/username\"\n      password_file     = \"/run/secrets/pg-owner/password\"\n      statement_timeout = \"120s\"\n    }\n";
+
+/// The text of the file DISTRIBUTED with the block `owner` after the block `storage.postgres`.
+fn with_owner(s: &Setup) -> String {
+    let text = s.config_text("distributed.hcl");
+    let anchor = "    history_keep        = 100\n";
+    assert_eq!(text.matches(anchor).count(), 1);
+    text.replace(anchor, &format!("{anchor}{}", s.back_paths(OWNER_BLOCK)))
+}
+
+#[test]
+fn print_config_shows_the_owner_values_of_a_store_without_the_block_owner_and_never_connects() {
+    let s = Setup::new();
+    let config = s.config("distributed.hcl");
+    // The host `hune-pg-rw` does not exist here: the command reads the file and writes the lines, and no more.
+    let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
+    let stdout = s.back(&text_of(&out.stdout));
+    for line in [
+        "storage.postgres.schema_lock_timeout = \"1m\"  # file".to_string(),
+        "storage.postgres.server_name = \"hune-pg-rw\"  # default".to_string(),
+        "storage.postgres.owner.host = \"hune-pg-rw\"  # default".to_string(),
+        "storage.postgres.owner.port = 5432  # default".to_string(),
+        "storage.postgres.owner.user = \"app\"  # default".to_string(),
+        "storage.postgres.owner.password = <hidden>  # default".to_string(),
+        "storage.postgres.owner.statement_timeout = \"2m\"  # default".to_string(),
+        format!("storage.postgres.schema_version = {}  # derived", hune_store::SCHEMA_VERSION),
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
+    }
+    assert!(!text_of(&out.stdout).contains("pgpass"));
+    assert!(!text_of(&out.stderr).contains("pgpass"));
 }
 
 #[test]
 fn print_config_shows_the_owner_block_with_its_sources_and_the_schema_number_and_never_connects() {
     let s = Setup::new();
-    let config = s.config("distributed.hcl");
-    // The host `hune-pg-rw` does not exist here: the command reads the file and writes the lines, and no more.
+    let config = s.write("owner.hcl", &with_owner(&s));
     let out = hune(&["print-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
     let stdout = s.back(&text_of(&out.stdout));
@@ -1271,36 +1409,38 @@ fn print_config_shows_the_owner_block_with_its_sources_and_the_schema_number_and
 }
 
 #[test]
-fn a_store_without_the_block_owner_stops_check_config_and_print_config_with_the_key() {
+fn an_empty_block_owner_stops_check_config_and_print_config_with_the_keys() {
     let s = Setup::new();
-    let without = s.config_text("distributed.hcl").replace(
-        &s.back_paths("\n    owner {\n      host              = \"hune-pg-rw\"\n      port              = 5432\n      user_file         = \"/run/secrets/pg-owner/username\"\n      password_file     = \"/run/secrets/pg-owner/password\"\n      statement_timeout = \"120s\"\n    }\n"),
-        "",
-    );
-    assert!(!without.contains("owner {"));
-    let config = s.write("no-owner.hcl", &without);
+    let text = s.config_text("distributed.hcl");
+    let anchor = "    history_keep        = 100\n";
+    let empty = text.replace(anchor, &format!("{anchor}\n    owner {{\n    }}\n"));
+    let config = s.write("empty-owner.hcl", &empty);
     for command in ["check-config", "print-config"] {
         let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
         assert_eq!(out.status.code(), Some(1), "{command}");
         assert_eq!(text_of(&out.stdout), "", "{command}");
-        assert!(
-            text_of(&out.stderr).starts_with("storage.postgres.owner: missing block"),
-            "{command}: {}",
-            text_of(&out.stderr)
-        );
+        let err = text_of(&out.stderr);
+        for key in ["user", "password", "statement_timeout"] {
+            assert!(err.contains(&format!("storage.postgres.owner.{key}: missing")), "{command}: {err}");
+        }
+        assert!(!err.contains("storage.postgres.owner.host"), "{command}: {err}");
     }
+    // Without the block the file is valid: the application role is the owner (B6).
+    let config = s.config("distributed.hcl");
+    let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
 }
 
 #[test]
-fn the_owner_user_can_be_the_store_user_and_a_short_statement_timeout_stops_check_config_with_c38() {
+fn the_owner_user_can_be_the_store_user_and_a_short_statement_timeout_stops_check_config() {
     let s = Setup::new();
-    // One role for both (5.25, item 2): C37 is unused, so the file loads.
-    let same_role = s.config_text("distributed.hcl").replace(&s.path("pg-owner-user"), &s.path("pg-user"));
+    // One role for both (5.25, item 2): the owner role can be the role of `serve`, so the file loads.
+    let same_role = with_owner(&s).replace(&s.path("pg-owner-user"), &s.path("pg-user"));
     let config = s.write("same-role.hcl", &same_role);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(0), "{}", text_of(&out.stderr));
-    let short = s.config_text("distributed.hcl").replace("statement_timeout = \"120s\"", "statement_timeout = \"30s\"");
-    let config = s.write("c38.hcl", &short);
+    let short = with_owner(&s).replace("statement_timeout = \"120s\"", "statement_timeout = \"30s\"");
+    let config = s.write("short-timeout.hcl", &short);
     let out = hune(&["check-config", "-c", config.to_str().unwrap()], &[]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
@@ -1339,7 +1479,7 @@ fn al_k14_the_read_only_example_passes_check_config_and_print_config_shows_the_b
     for secret in ["apgpass-cli", "apgownerpass-cli"] {
         assert!(!text(&out.stdout).contains(secret) && !text(&out.stderr).contains(secret), "{secret}");
     }
-    // C101: without the block, the two commands stop with the key.
+    // C46: a read-only volume with no block and no `alerting.state_path`: the two commands stop with the keys.
     let without = s.config_text("read-only.hcl");
     let start = without.find("\n  postgres {\n").unwrap();
     let end = start + without[start..].find("\n  }\n").unwrap() + "\n  }".len();
@@ -1348,12 +1488,10 @@ fn al_k14_the_read_only_example_passes_check_config_and_print_config_shows_the_b
         let out = hune(&[command, "-c", config.to_str().unwrap()], &[]);
         assert_eq!(out.status.code(), Some(1), "{command}");
         assert_eq!(text(&out.stdout), "", "{command}");
-        assert!(
-            text(&out.stderr).starts_with(
-                "alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` (line "
-            ),
-            "{command}: {}",
-            text(&out.stderr)
+        assert_eq!(
+            text(&out.stderr).trim_end(),
+            "alerting.state_path, alerting.postgres: expected `alerting.state_path` or the block `alerting.postgres`: the volume is read-only, so Hune cannot keep the state of the alerts in it",
+            "{command}"
         );
     }
 }

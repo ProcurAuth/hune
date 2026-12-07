@@ -75,7 +75,7 @@ fn a_partial_mode_loads_a_file_whose_other_blocks_have_no_files() {
         assert_eq!(loaded.mode, mode);
         assert!(!loaded.mode.is_complete());
         // The block `storage` is read.
-        let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
+        let Some(pg) = loaded.config.storage.postgres() else { panic!("postgres expected") };
         assert_eq!(pg.connection.user, "app");
         assert_eq!(pg.connection.password.expose(), "pgpass");
         assert!(!pg.connection.tls.as_ref().unwrap().ca_pem.is_empty());
@@ -147,7 +147,7 @@ fn a_failure_inside_storage_still_fails_in_each_partial_mode() {
         // The check of 13.13 of the CA file of `storage`.
         let text = good.replace(&fx.path("pg-ca.crt"), &fx.path("missing/pg-ca.crt"));
         let errors = fx.mode_errors(&text, mode);
-        assert!(has_error(&errors, "storage.postgres.tls.ca_file"), "{mode:?}: {errors:#?}");
+        assert!(has_error(&errors, "storage.postgres.ca_file"), "{mode:?}: {errors:#?}");
         // The key table still checks the block `storage`.
         let text = good.replace("max_connections     = 8", "max_connections     = 0");
         assert!(has_error(&fx.mode_errors(&text, mode), "storage.postgres.max_connections"));
@@ -256,29 +256,33 @@ fn the_contradiction_checks_run_for_the_values_that_are_read() {
     for mode in PARTIAL {
         let fx = Fx::new();
         let good = fx.without_outside_files();
-        // C9: only keys of the file.
+        // C6: only keys of the file.
         let text =
             good.replace("ops_listen              = \"0.0.0.0:9090\"", "ops_listen              = \"0.0.0.0:8080\"");
         let errors = fx.mode_errors(&text, mode);
         assert!(has_error(&errors, "server.listen, server.ops_listen"), "{mode:?}: {errors:#?}");
-        // C12 and C11.
+        // C8 and C7.
         let text = good.replace("max_concurrent_per_subject = 6", "max_concurrent_per_subject = 60");
         assert!(has_error(&fx.mode_errors(&text, mode), "max_concurrent_per_subject"), "{mode:?}");
-        // C7: the URL of the `clickhouse` block is in the file, so the check runs. `https` needs `tls`.
+        // C5: the URL of the `clickhouse` block is in the file, so the check runs. `http` forbids `ca_file`.
         let text = good.replace(
             "url                        = \"https://clickhouse:8443\"",
             "url                        = \"http://clickhouse:8123\"",
         );
         let errors = fx.mode_errors(&text, mode);
-        assert!(has_error(&errors, "forbids the block tls"), "{mode:?}: {errors:#?}");
-        // C5: the URL of the PDP is in the file, so the check runs. `plain_http = true` forbids `ca_file`.
+        assert!(
+            has_error(&errors, "has the scheme http and forbids `clickhouse \"prod\".ca_file`"),
+            "{mode:?}: {errors:#?}"
+        );
+        // C5: the URL of the PDP is in the file, so the check runs. `http` forbids `ca_file`.
         let ca = format!("    ca_file         = \"{}\"\n", fx.path("missing/pdp-ca.pem"));
         assert!(good.contains(&ca));
-        let text = good.replace(&ca, "").replace("plain_http      = false", "plain_http      = true");
-        assert!(has_error(&fx.mode_errors(&text, mode), "access.pdp.plain_http, access.pdp.url"), "{mode:?}");
+        let text = good
+            .replace("url             = \"https://pdp.example:4182\"", "url             = \"http://pdp.example:4182\"");
+        assert!(has_error(&fx.mode_errors(&text, mode), "access.pdp.url, access.pdp.ca_file"), "{mode:?}");
         // C5 does not run when the URL is a value that the mode does not read.
         let text =
-            text.replace("url             = \"https://pdp.example:4182\"", "url_env         = \"HUNE_TEST_NOT_SET\"");
+            text.replace("url             = \"http://pdp.example:4182\"", "url_env         = \"HUNE_TEST_NOT_SET\"");
         let loaded = fx.load_mode(&text, mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
         assert_eq!(entry(&loaded, "access.pdp.url").value, "<not read>");
         let full = fx
@@ -298,7 +302,7 @@ fn the_mode_nothing_reads_no_value_and_checks_the_values_of_the_file() {
     }
     // The CA files are values of the file (a key of the form V). The mode reads and checks them.
     let errors = fx.mode_errors(&text, ReadMode::Nothing);
-    assert!(has_error(&errors, "clickhouse \"prod\".tls.ca_file"), "{errors:#?}");
+    assert!(has_error(&errors, "clickhouse \"prod\".ca_file"), "{errors:#?}");
     assert!(has_error(&errors, "access.pdp.ca_file"), "{errors:#?}");
     assert!(!has_error(&errors, "password") && !has_error(&errors, "storage.postgres.user"), "{errors:#?}");
     // With good CA files, the mode loads the file and reads no value.
@@ -309,7 +313,7 @@ fn the_mode_nothing_reads_no_value_and_checks_the_values_of_the_file() {
     assert_eq!(entry(&loaded, "storage.postgres.user").value, "<not read>");
     assert_eq!(entry(&loaded, "storage.postgres.password").value, "<not read>");
     assert_eq!(entry(&loaded, "storage.postgres.password").source, format!("file:{}", fx.path("missing/pg-pw")));
-    let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
+    let Some(pg) = loaded.config.storage.postgres() else { panic!("postgres expected") };
     assert_eq!(pg.connection.user, "");
     assert_eq!(pg.connection.password.expose(), "");
     // A bad value of the file is an error in this mode.
@@ -325,7 +329,7 @@ fn the_mode_files_of_check_files_reads_no_value_and_no_ca_file() {
     for (original, name, _) in FILES {
         text = text.replace(original, &fx.path(&format!("missing/{name}")));
     }
-    assert!(has_error(&fx.mode_errors(&text, ReadMode::Nothing), "clickhouse \"prod\".tls.ca_file"));
+    assert!(has_error(&fx.mode_errors(&text, ReadMode::Nothing), "clickhouse \"prod\".ca_file"));
     let loaded = fx.load_mode(&text, ReadMode::Files).unwrap_or_else(|e| panic!("{e:#?}"));
     assert_eq!(loaded.mode, ReadMode::Files);
     assert!(!loaded.mode.is_complete());
@@ -333,8 +337,8 @@ fn the_mode_files_of_check_files_reads_no_value_and_no_ca_file() {
     assert_eq!(entry(&loaded, "channel \"portal-oncall\".api_key").value, "<not read>");
     // The paths of the CA files are values of the file: they show, and no bytes are read.
     assert_eq!(entry(&loaded, "alerting.ca_file").value, format!("\"{}\"", fx.path("missing/alerting-ca.pem")));
-    let Some(pg) = &loaded.config.storage.postgres else { panic!("postgres expected") };
-    let tls = pg.connection.tls.as_ref().expect("the block tls");
+    let Some(pg) = loaded.config.storage.postgres() else { panic!("postgres expected") };
+    let tls = pg.connection.tls.as_ref().expect("the TLS settings");
     assert!(tls.ca_pem.is_empty());
     let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
     assert!(a.ca_file.is_some() && a.ca_pem.is_none());
@@ -359,7 +363,7 @@ fn the_mode_local_reads_its_volume_and_no_clickhouse_file() {
         .replace(&fx.path("ch-ca.pem"), &fx.path("missing/ch-ca.pem"));
     for mode in PARTIAL {
         let loaded = fx.load_mode(&text, mode).unwrap_or_else(|e| panic!("{mode:?}: {e:#?}"));
-        let v = &loaded.config.storage.volumes[0];
+        let v = &loaded.config.storage.volume().unwrap();
         assert_eq!(v.path.to_str(), Some("/var/lib/hune/dashboards"));
     }
     assert!(fx.errors(&text).iter().any(|e| e.contains("clickhouse \"prod\".password")));

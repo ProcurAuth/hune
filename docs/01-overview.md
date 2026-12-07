@@ -31,7 +31,7 @@ Rules of this document:
 
 ### 1.1 What Hune is
 
-Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis sources. It imports Grafana dashboards. With the PostgreSQL store, Hune also runs alerts: it queries its sources at an interval and sends fixed messages to named channels (Part 9).
+Hune is a dashboard product in Rust. It shows dashboards of SQL panels, document panels, record panels and metric panels over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis sources. It imports Grafana dashboards. Hune also runs alerts, with a volume store or a PostgreSQL store. It queries its sources at an interval and sends fixed messages to named channels (Part 9).
 
 Hune is one static binary, `hune`. The binary serves a web page and an HTTP API. The web page shows dashboards and lets authors edit them. The binary also holds the command line tools: configuration checks, the Grafana importer, the copy of a store, export, import and restore.
 
@@ -53,12 +53,14 @@ Hune MUST support the two use cases below. One binary does both. The configurati
 
 | Use case | Storage | Instances | Typical place |
 |---|---|---|---|
-| LOCAL | `storage { volume "main" { primary = true } }`: one JSON file for each dashboard in a mounted folder | One writer process | A laptop, one server, a git checkout, a Docker Compose host |
-| DISTRIBUTED | `storage { postgres { primary = true } }`: one row for each dashboard in PostgreSQL in high availability | Two or more instances | A Kubernetes cluster (for example K3s) with CloudNativePG |
+| LOCAL | `storage { volume { ... } }`: one JSON file for each dashboard and each alert in a mounted folder | One instance | A laptop, one server, a git checkout, a Docker Compose host |
+| DISTRIBUTED | `storage { postgres { ... } }`: one row for each dashboard and each alert in PostgreSQL in high availability | One or more instances | A Kubernetes cluster (for example K3s) with CloudNativePG |
 
 Both backends store the same canonical bytes (4.38). The same `Store` trait and the same conformance suite apply to both (section 5). `hune copy-store` copies a store to the other kind in both directions (5.37).
 
-The alert module (Part 9) runs with the PostgreSQL store as the primary store, or with `storage.read_only = true` and the block `alerting.postgres` (C90, 26.1a). The use case LOCAL runs no alert. A volume can hold alert files, and Hune reads them only (22.11).
+One instance has one store: the block `storage.volume` or the block `storage.postgres`. The mandatory key `storage.read_only` makes the store writable or read-only. A volume belongs to one instance. Several instances need PostgreSQL.
+
+The alert module (Part 9) works with both stores. An alert is a file `<uid>.alert.json` on a volume, and a row in PostgreSQL. The state of the alerts is a SQLite file for a volume store, and a PostgreSQL database for a PostgreSQL store (26.1a, 26.1b). With a volume store, the block `alerting.postgres` can name a PostgreSQL database for the state instead.
 
 ### 1.3 Measured use of a Grafana instance
 
@@ -187,14 +189,14 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D13 | The server reads every released `format_version`. A pure reader chain upgrades an older document in memory when the server reads it. A save writes the current format. A format change follows expand and contract over two releases. A stored document that is invalid, or of a format above the current one, is never served: 422 `stored_document_invalid`. | 4.42, 5.6, 5.8 |
 | D14 | Volume layout: `<root>/<folder>/<uid>.json`, `_folder.json`, `.history/<uid>/<n>.json` and `<n>.meta.json`. An alert adds `<root>/<folder>/<uid>.alert.json` and `.history-alert/<uid>/<n>.alert.json`. | 5.9, 5.11, 22.10 |
 | D15 | Volume write order: history first, temporary file with `O_EXCL`, write, fsync, etag check under the lock of the uid, rename, directory fsync. | 5.13, 5.14 |
-| D16 | Volume: polling every `rescan_interval` of its block. No inotify. | 5.17 |
-| D17 | Volume: one writer process with `flock` on `<root>/.hune/lock`. Several writers on one shared volume are not supported. | 5.16 |
-| D18 | Volume: no symbolic link is followed or created. The root is absolute and canonical. A volume that is not the primary store is read-only. | 5.12, 5.19, 5.21 |
+| D16 | Volume: polling every `storage.volume.rescan_interval`. No inotify. | 5.17 |
+| D17 | Volume: one Hune instance for one volume, also when it is read-only. A writable volume holds `flock` on `<root>/.hune/lock`. A read-only volume holds `flock` on the root directory. A second instance stops at start. Several instances need PostgreSQL. | 5.16 |
+| D18 | Volume: no symbolic link is followed or created. The root is absolute and canonical. | 5.12, 5.19, 5.21 |
 | D19 | PostgreSQL: the document is `text`, not JSONB. Four tables, the twelve tables of the alert module from schema step 4 (26.3), and one table from schema step 5 (26.3a). Client `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`. | 5.23, 5.24 |
 | D20 | The PostgreSQL store makes and upgrades its own schema at start, in the same binary, with the owner role under an advisory lock. No command, no Job and no init container does it. The pool uses a role with DML rights only. A binary of schema number M works when K <= M <= N, where N and K are in the schema row. | 5.24, 5.25, 5.28, 5.29 |
 | D21 | Optimistic lock by etag and expected folder in one transaction that also inserts the version row (409 `conflict`). Idempotent saves by `save_id`; a reused `save_id` gives `idempotency_key_reused`. | 5.5, 5.27 |
 | D22 | No LISTEN/NOTIFY. Each instance polls the catalog every `storage.postgres.poll_interval`. Each panel query carries the etag of its dashboard. | 5.30, 3.13, 7 |
-| D23 | Reads come from the in-memory catalog while the primary is away. Writes need the primary. PostgreSQL 15 to 18. | 5.31, 5.32 |
+| D23 | Reads come from the in-memory catalog while the PostgreSQL primary node is away. Writes need that node. PostgreSQL 15 to 18. | 5.31, 5.32 |
 | D24 | Reference HA: CloudNativePG. Failover test: a three-node Patroni cluster in Docker. | 5.32, 16 |
 | D25 | One `Store` trait, one conformance suite, `copy-store` in both directions. | 5.3, 5.33, 5.37 |
 | D26 | The block `access { mode = "open" \| "authzen" }` MUST be in the file. Run-time choice only, no Cargo feature. | 11 |
@@ -244,10 +246,10 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D70 | Confidentiality: real exports, captured Grafana answers and screenshots never enter the repository. | 15, 16 |
 | D71 | Open questions: the users of the public dashboard, the content of the 142 queries, the ClickHouse version that the target uses. | 19 |
 | D72 | Field default `no_value` (Grafana `noValue`, 12 real panels), in `fields.defaults` only. | 4.18 |
-| D73 | Eight history version kinds: `create`, `save`, `restore`, `move`, `delete`, `import`, `external`, `migrate`. `saved_by` is a subject, `-`, `external` or `import-grafana`; these three texts are reserved. An alert has seven kinds: `create`, `save`, `restore`, `move`, `delete`, `enable` and `disable`. | 5.2, 5.11, 22.15 |
+| D73 | Eight history version kinds: `create`, `save`, `restore`, `move`, `delete`, `import`, `external`, `migrate`. `saved_by` is a subject, `-`, `external`, `import-grafana` or `seed`; these four texts are reserved. An alert has seven kinds: `create`, `save`, `restore`, `move`, `delete`, `enable` and `disable`. | 5.2, 5.11, 22.15 |
 | D74 | A validation error has the members `pointer`, `code`, `message`, `line` and `column`. | 4.37 |
 | D75 | The client always gives the uid in the document that it creates. The server never makes a uid; a uid that exists gives `already_exists`. | 4.3, 5.4 |
-| D76 | The block `storage.postgres.owner` is mandatory. The start stops when the owner role has a power of 5.25 (item 1) or is a member of the application role, or when the application role has such a power. A superuser has every power and passes the check of a power. The owner role can be the application role: then no check of membership applies. The platform makes the database and both roles. Hune never makes a role or a database. | 5.25, 5.28, 5.29 |
+| D76 | The block `storage.postgres.owner` is optional. Without it, the application role is the owner role. The start stops when the owner role has a power of 5.25 (item 1) or is a member of the application role, or when the application role has such a power. A superuser has every power and passes the check of a power. The owner role can be the application role: then no check of membership applies. The platform makes the database and both roles. Hune never makes a role or a database. | 5.25, 5.28, 5.29 |
 | D77 | The document member `refresh` is `null` or one value of the constant `REFRESH_CHOICES`: `10s`, `30s`, `1m`, `5m`, `15m`, `30m`, `1h`, `2h`, `1d` (the `refresh_choices` of section 6). The importer maps another Grafana value to the next larger choice, class `changed`. | 4.6, 4.35, 6, 15 |
 | D78 | A regular expression of a document uses one common subset that `hune-core` checks and the browser uses. | 4.24 |
 | D79 | PostgreSQL is a data source from the milestone MPG: the block `postgres "<id>"`, the dialect of 7.19 to 7.26 and the client of section 8a. It reads only: the role, the session, the transaction and the grammar all refuse a write. The security choices are open questions, with the defaults of section 8a (19.32). | 7.19 to 7.26, 8a, 13.12a, 19.32 |
@@ -262,7 +264,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D88 | A value of a variable is a typed operand of a Kafka filter and nothing else. A topic, a group, a partition, a name, a pointer and a time of the range never take a value. | 7.45, 7.46 |
 | D89 | The query `lag` reads the committed offsets with OffsetFetch and never joins the group. Lag is a value at the time of the query: Hune keeps no past series. | 7.43, 8c.16 |
 | D90 | Alerts are Part 9, a minor version. An alert is a closed JSON document of alert format 1 and a second document kind of the one `Store` trait. Its folder is its group. | 22.1, 22.14 |
-| D91 | Only the PostgreSQL primary store writes alerts. A volume file `<uid>.alert.json` is read-only. With `storage.read_only = true`, the block `alerting.postgres` names the state database, and a volume primary store is refused. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.3 |
+| D91 | A volume and a PostgreSQL store both write alerts, unless `storage.read_only` is `true`. A volume file `<uid>.alert.json` is written as a dashboard file. The state of the alerts of a volume is a SQLite file, or a PostgreSQL database named by `alerting.postgres`. Schema step 4 adds twelve tables, expand only, and K stays 3. | 22.10, 22.11, 26.1a, 26.1b, 26.3 |
 | D92 | An alert has 1 to 8 queries. Each query is the panel query object of 4.15 with the alert profile of the same validator, on each source kind of section 8. | 23.3, 23.4 |
 | D93 | An alert query has no variable, no `hide` and no `lookup`, and `max_data_points` is mandatory. The leader computes the range from the frozen start of the run, an exception to 7.3. | 23.4, 23.5, 24.2 |
 | D94 | An alert has 0 to 16 expressions of four kinds: Reduce, Math, Resample and Threshold. An expression reads only earlier refs, and a ref that feeds nothing is a save error. | 23.13, 23.22 |
@@ -309,13 +311,13 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D145 | The MySQL grammar refuses the user and system variables, `:=`, `?`, the words of a write and of a locking read, an introducer other than `utf8mb4` and `binary`, and a closed list of functions. | 7.65 |
 | D146 | A MySQL column of a binary string, a geometry or a vector type gives `422 query_error` before the query runs. A zero date gives `null`. `BIGINT` and `DECIMAL` give `number_text`. | 7.67 |
 | D147 | A MySQL query stops by `KILL QUERY` on a short connection of the same account, then a close of the connection. A killed connection never goes back to the pool. | 8e.8, 8e.10 |
-| D148 | The MySQL login uses one plugin, the key `auth_plugin`: `caching_sha2_password` with TLS only (C74), or `mysql_native_password`. No RSA path, no clear text plugin, no `client_ed25519` and no `parsec`. | 8e.4, 13.12e, C74 |
+| D148 | The MySQL login uses one plugin, the key `auth_plugin`: `caching_sha2_password` with TLS only (C30), or `mysql_native_password`. No RSA path, no clear text plugin, no `client_ed25519` and no `parsec`. | 8e.4, 13.12e, C30 |
 | D149 | Hune supports MySQL 8.4 LTS and newer, and MariaDB 11.4 and newer. The probe refuses another product of the same protocol. | 8e.15 |
 | D150 | Redis is a data source from the milestone MRD: the block `redis "<id>"`, the query language of 7.80 to 7.89 and the client of section 8f. One kind serves Redis, KeyDB and Valkey. The security choices are open questions, with the defaults of 19.41r. | 7.80, 8f, 13.12r, 19.41r |
 | D151 | A Redis source only reads. It never writes a key, runs a script, selects a database or changes the configuration. The client sends only the commands of 8f.5, and the encoder holds no other command name. | 8f.3, 8f.5, 16.18 |
 | D152 | The Redis client is code of Hune on RESP2, with no crate. The connection never asks for RESP3. TLS uses `rustls` as each other link. | 8f.1, 8f.4 |
 | D153 | A query reads only the keys of the patterns of `keys`, a list with no default. Hune never reads the value of a key of a pattern of `redact`, a list with no default. A pattern is one key or one prefix. | 7.83, 13.12r |
-| D154 | The Redis account is an ACL user with read commands only. With `account_check = "acl"`, the probe reads the rules of its own user with ACL GETUSER. The key has no default, and `none` gives the warning W18. | 8f.13, 8f.14 |
+| D154 | The Redis account is an ACL user with read commands only. With `account_check = "acl"`, the probe reads the rules of its own user with ACL GETUSER. The key has no default, and `none` gives the warning W15. | 8f.13, 8f.14 |
 | D155 | A value of a variable becomes a key, or a part of a key, and nothing else. The key matches a pattern of `keys`, and the client sends it as one bulk string. | 7.87 |
 | D156 | Each Redis command has a bounded cost: a walk has a step cap, GETRANGE has a byte cap, a range has a count cap. KEYS, HGETALL, SMEMBERS and SORT do not exist in the code. | 7.85, 7.86, 8f.7 |
 | D157 | A query `slowlog` gives the id, the time, the duration and the command name of an entry, and never an argument or the client. | 7.84 |
@@ -346,6 +348,9 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D183 | The optional members `width_field` and `fit_width` join format 3 with no new version. The width of an edge is the rule of the service map of ClickHouse Dash, 1.25 to 3.5 px. `fit_width` scales the picture to the width of the panel, from 0.75 to 1, so a node stays a target of 24 px. | 4.33k, 9.19m, 4.42 |
 | D184 | The legend of a treemap gives the steps of the thresholds of its colour field, with the texts of the Grafana legend. A tile gives the display text of its colour value after its size. The header of an open group is a filled strip, and the strip and the edge of the first level are stronger. | 9.19l |
 | D185 | A Discord channel with a bot can get its destination in the page. A person with `alert.channel.write` lists the guilds of the bot and the text channels where it can send, and picks one. Hune keeps the choice in the state database and uses it at each send. A `channel_id` in the file wins and closes the choice. With neither, a send fails with `no_destination`. | 26.3a, 28.7, 30.17 |
+| D186 | One instance has one store: the block `storage.volume` or the block `storage.postgres`. The key `storage.read_only` is mandatory and has no default. Dashboards and alerts are editable on both stores, or read-only on both. | 5.1, 5.42, 13.10 |
+| D187 | The state of the alerts of a volume store is a SQLite file: `<root>/.hune/state.sqlite3`, or the file of `alerting.state_path`. The SQLite library is vendored in `vendor/libsqlite3-sys`, static, and only `hune-store/src/sqlite/` uses it. Alert definitions on a volume stay files. | 5.9, 5.16, 26.1b |
+| D188 | The key `storage.postgres.seed_path` gives the first content of a PostgreSQL store. At start, `serve` creates the folders, dashboards and alerts that the store never held, with the subject `seed`. It never changes, moves or deletes a document. | 5.45 |
 
 ## 3. Architecture
 
@@ -361,7 +366,7 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 |---|---|---|
 | `serve` | Run the server: page, API and ops listener | 3.5, 6, 14 |
 | `check-config` | Check the configuration file, print every error, exit | 13 |
-| `check-files` | Check the files of each volume of the file with the checks of the start, print every fault, exit | 13 |
+| `check-files` | Check the files of the volume, or of the seed directory, of the file with the checks of the start, print every fault, exit | 13 |
 | `print-config` | Check the file, print the value and the source of each key, exit | 13 |
 | `print-reference` | Print a complete configuration file from the key table | 13 |
 | `health` | Call `/livez` on the ops listener (container health check) | 14 |
@@ -371,7 +376,7 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 | `import` | Read a volume layout into an empty store | 5.39 |
 | `restore` | Restore a deleted dashboard or a deleted alert | 5.40, 22.20 |
 | `version` | Print the version and the commit | 17 |
-The subcommands `copy-store`, `export`, `import` and `restore` also carry the alert documents (22.20). The alert module adds no subcommand (29.12). `check-files` also checks the alert files of the volumes (13.19a).
+The subcommands `copy-store`, `export`, `import` and `restore` also carry the alert documents (22.20). The alert module adds no subcommand (29.12). `check-files` also checks the alert files of the volume (13.19a).
 
 ### 3.2 Workspace
 
@@ -381,7 +386,7 @@ The repository is one Cargo workspace with six crates. The ProcurAuth crates are
 |---|---|---|---|
 | `hune-core` | library | Document format 3: types, closed parse, validation, canonical JSON, etag, limits, id rules. ClickHouse lexer, macros, variables, escaping, interval rule, frame types. The alert document, the Math parser and the Rust copies of 9.15 and 9.22 (Part 9). No I/O. | `serde`, `serde_json`, `sha2`, `ryu`, `regex` |
 | `hclconf` | library | Strict HCL engine with a key table, written in Hune from section 13, with a `PROVENANCE` file. It is an own engine and not a copy of another HCL engine. The crate is pinned to `edition = "2021"`, and `PROVENANCE` records it: in edition 2024, `std::env::remove_var` is an `unsafe` function, and R5 forbids `unsafe`. | none |
-| `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom`, `socket2` |
+| `hune-store` | library | The `Store` trait, the volume backend, the PostgreSQL backend, the SQLite state backend, the catalog, `copy_store`, the conformance suite (feature `conformance`) | `hune-core`, `tokio`, `tokio-postgres`, `deadpool-postgres`, `tokio-postgres-rustls`, `rustls`, `rustix`, `getrandom`, `socket2`, `rusqlite` (with the vendored SQLite) |
 | `hune-source` | library | The `DataSource` trait, the ClickHouse HTTP client, the PostgreSQL client, the MongoDB client, the Kafka client, the Prometheus client, the MySQL client, the Redis client, the frame builder, limits, admission, cancellation | `hune-core`, `tokio`, `hyper`, `hyper-util`, `rustls`, `tokio-rustls`, `tokio-postgres`, `tokio-postgres-rustls` |
 | `hune-grafana` | library | Grafana v1 and v2 JSON to format 3 and the loss report, as pure functions | `hune-core`, `serde`, `serde_json` |
 | `hune` | binary | Configuration types on `hclconf`, the HTTP server and its router, the access glue (PEP and `PdpTransport`), the embedded `web/` files, telemetry, the command line, the leader, the scheduler and the dispatcher of the alert module (section 26) | the five crates above, `tokio`, `hyper`, `hyper-util`, `rustls`, `procurauth-pep`, `procurauth-core` |
@@ -417,11 +422,11 @@ These rules apply to all code of the workspace. The `policy` job of section 17 c
 | R1 No I/O in the core | `hune-core` MUST NOT use `std::fs`, `std::net`, `std::env`, `std::process`, `tokio`, a clock or a random source. Time values and random bytes are arguments of its functions. |
 | R2 One reader of the environment | Only `crates/hclconf/src/env.rs` reads the environment. `main` calls `CapturedEnvironment::capture_and_clear()` first, before any other thread starts. After this call, no library can read a variable such as `RUST_LOG`, `TOKIO_WORKER_THREADS` or `OTEL_*`. The check finds the pattern `std::env::(var|var_os|vars|vars_os|set_var|remove_var)\b` in each `.rs` file and exempts `crates/hclconf/src/env.rs` only. Tests (`tests/` directories) and `build.rs` files are not product code and are exempt. No file `crates/hune/src/config/env.rs` exists. |
 | R3 No process spawn | No code uses `std::process::Command` or an `exec` function. |
-| R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. The one exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
+| R4 One writer of files | Only `hune-store/src/volume/` creates, writes, renames or removes files and directories. Only `hune-store/src/sqlite/` writes the state file and its `-wal`, `-shm` and `.lock` files. The one other exception is the report file of `import-grafana --report`, written by one function in `hune/src/cli/`. |
 | R5 No unsafe code | Each crate of the workspace sets `unsafe_code = "forbid"`. |
 | R6 One TLS stack | All TLS links (ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, Redis, PDP, OTLP, the alert channels of section 28) use `rustls` with the `ring` provider. No OpenSSL, no `native-tls`, no `aws-lc`. No TLS link loads the system root store: each link takes its CA certificates from a file of the configuration. |
 | R7 No crate that reads variables | No `reqwest` (it reads proxy variables) and no OpenTelemetry SDK (it reads `OTEL_*`). |
-| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka`, `Prometheus`, `MySql` and `Redis` (8a.2, 8b.2, 8c.2, 8d.2, 8e.2, 8f.2). No `dyn` trait object for these five. |
+| R8 Enum dispatch | The store is the enum `AnyStore { Volume, Postgres }`, and the alert state is the enum `StateCfg { Pg, Sqlite }`. The data source is an enum with the variants `ClickHouse`, `Postgres`, `Mongo`, `Kafka`, `Prometheus`, `MySql` and `Redis` (8a.2, 8b.2, 8c.2, 8d.2, 8e.2, 8f.2). No `dyn` trait object for these five. |
 
 ### 3.5 Start of `serve`
 
@@ -433,7 +438,7 @@ Section 14 owns the exact start sequence and the exit codes. In summary, the pro
 4. Write the effective configuration to the log, with the secrets hidden (section 13).
 5. Build the `tokio` runtime with the values of 3.6. Build the TLS configurations, the source clients and the PEP. This step sends nothing on the network.
 6. Bind `server.ops_listen`. A bind error stops the process with exit code 1. The ops listener serves at once, and `/readyz` answers 503.
-7. Open the store. The volume backend does its start checks (5.21). The PostgreSQL backend makes or upgrades its schema with the owner role (5.28). Then it connects with the application role and checks the schema window (5.29).
+7. Open the store. The volume backend does its start checks (5.21) and takes its lock (5.16). The PostgreSQL backend makes or upgrades its schema with the owner role (5.28). Then it connects with the application role and checks the schema window (5.29). With `storage.postgres.seed_path`, it then creates the documents that the store never held (5.45).
 8. Load the catalog one time (5.8). Then start the poller of the catalog and the other tasks of 3.6. With `alerting.enabled = true`, the tasks include the leader loop of the alert module (26.18).
 9. Bind `server.listen` and accept connections on it. A bind error stops the process with exit code 1. From this point, `/readyz` answers 200. Before this step, a connection to `server.listen` is refused.
 
@@ -446,7 +451,7 @@ The server runs on the multi-thread `tokio` runtime. The runtime builder sets `w
 | Accept loop of `server.listen` | 1 | Accepts connections up to `server.max_connections`; one task for each connection |
 | Accept loop of `server.ops_listen` | 1 | Serves `/livez`, `/readyz` and `/metrics` |
 | Connection task | one for each connection | Reads HTTP/1.1 requests with `hyper` and runs the router |
-| Catalog poller | 1 | Calls `Store::poll` every `rescan_interval` of a volume or `storage.postgres.poll_interval` (5.8, 5.42) |
+| Catalog poller | 1 | Calls `Store::poll` every `storage.volume.rescan_interval` or `storage.postgres.poll_interval` (5.8, 5.42) |
 | Telemetry exporter | 0 or 1 | Sends OTLP data when `telemetry.enabled = true` (section 14) |
 | Signal task | 1 | Starts the graceful shutdown on SIGTERM or SIGINT (section 14) |
 | Source tasks | as section 8 | The tasks of the ClickHouse clients |
@@ -496,7 +501,7 @@ The table gives every cache of the server. No cache holds query results.
 
 1. The browser asks for `/d/{uid}/{slug}`. The server sends the shell page with `Cache-Control: no-cache`.
 2. The browser loads the static files from `/static/{build-hash}/`. These files have `immutable` caching.
-3. The browser calls `GET /api/session`. The answer gives the access mode, whether edits are possible, the stores and the subject.
+3. The browser calls `GET /api/session`. The answer gives the access mode, whether edits are possible, the backend of the store and the subject.
 4. The browser calls `GET /api/dashboards/{uid}`.
 5. In mode `authzen`, the server asks `dashboard.read` on `service/folder:<f>/dashboard:<uid>` (section 11).
 6. The server reads the entry from the catalog. It sends the canonical document, the etag, the folder and the version (section 6).
@@ -560,7 +565,7 @@ Grafana import (section 15):
 1. The operator exports the Grafana dashboards and folders to files.
 2. `hune import-grafana` reads the files and maps each dashboard to format 3. The default is a dry run: it prints the report and writes nothing.
 3. With `--write`, the importer calls `Store::create` with the version kind `import`. It refuses a uid that exists, except with `--replace`, which calls `Store::save`.
-4. A `serve` process on a PostgreSQL store sees the new dashboards after one poll. On a volume, `--write` needs the lock (5.16). Thus a `serve` that writes MUST be stopped first. A read-only `serve` (5.19) takes no lock and can run.
+4. A `serve` process on a PostgreSQL store sees the new dashboards after one poll. On a volume, `--write` needs the lock (5.16). Thus a writable `serve` on the same directory MUST be stopped first. The command refuses a file with `storage.read_only = true`.
 
 Import of one document in the editor (section 10): the browser reads a file of format 3. It sends the file with `POST /api/dashboards`. The server validates it and calls `Store::create`.
 
@@ -586,7 +591,7 @@ Import of one document in the editor (section 10): the browser reads a file of f
    (bind mount; git optional)
 ```
 
-One process holds the lock of the volume. The ops port is on the compose network only. The proxy nginx holds the login for the whole prefix. It removes the prefix, and Hune serves the path from its root (6.1, 12.6a).
+One process holds the lock of the volume. The alert state is a SQLite file in the volume, in `.hune`. The ops port is on the compose network only. The proxy nginx holds the login for the whole prefix. It removes the prefix, and Hune serves the path from its root (6.1, 12.6a).
 
 ### 3.16 Topology DISTRIBUTED
 

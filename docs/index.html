@@ -46,13 +46,13 @@
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div>
-      <p class="eyebrow"><span class="badge">Version 0.9.10</span> Dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis</p>
+      <p class="eyebrow"><span class="badge">Version 0.10.0</span> Dashboards over ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis</p>
       <h1 id="hero-title">Hune</h1>
       <p class="promise">Dashboards as JSON, one static binary and one HCL file.</p>
       <p class="sub">The server builds every query from the saved document, so a viewer never sends SQL. It is for teams that keep their data in SQL and want a small, strict dashboard server.</p>
       <div class="btn-row">
         <a class="btn primary" href="getting-started.html">Get started</a>
-        <a class="btn" href="https://github.com/ProcurAuth/hune/releases/latest">Download v0.9.10</a>
+        <a class="btn" href="https://github.com/ProcurAuth/hune/releases/latest">Download v0.10.0</a>
       </div>
       <p class="more"><a href="architecture.html">See how it works</a></p>
     </div>
@@ -73,7 +73,7 @@
     <figure class="panel"><img src="assets/architecture.svg" width="1100" height="680" alt="Architecture of Hune: the browser, the edge, the single binary with the HTTP server, the access guard, the query engine and the store, the data sources, and the PDP" decoding="async" loading="lazy"><figcaption><strong>The single binary.</strong> The HTTP server, the access guard, the query engine, the store and the three source clients are in one program.</figcaption></figure>
     <figure class="panel"><img src="assets/query-flow.svg" width="1100" height="550" alt="The query flow: the dashboard document, the expander, the query engine with its limits, and the data source" decoding="async" loading="lazy"><figcaption><strong>One query.</strong> The server expands the variables and the macros of the saved SQL, checks the text, applies the limits and asks the source.</figcaption></figure>
     <figure class="panel"><img src="assets/access-model.svg" width="1100" height="600" alt="The resource tree of the access model: service, folder, dashboard and source, with the three actions and the two ceilings" decoding="async" loading="lazy"><figcaption><strong>The access model.</strong> A grant on a folder covers its dashboards. <a href='access.html'>Read the rules</a>.</figcaption></figure>
-    <figure class="panel"><img src="assets/storage.svg" width="1100" height="500" alt="The two stores: a volume with one JSON file for each dashboard, and PostgreSQL with one row for each dashboard" decoding="async" loading="lazy"><figcaption><strong>Two stores.</strong> Both keep the same canonical bytes. A command copies a store to the other kind.</figcaption></figure>
+    <figure class="panel"><img src="assets/storage.svg" width="1100" height="500" alt="The two kinds of store: a volume with one JSON file for each dashboard, and PostgreSQL with one row for each dashboard" decoding="async" loading="lazy"><figcaption><strong>Two kinds of store.</strong> An instance uses one store. A volume serves one instance, and PostgreSQL serves several replicas. A command copies a store to the other kind.</figcaption></figure>
   </div>
 </section>
 <section class="section" aria-labelledby="see-h">
@@ -94,9 +94,9 @@
     <div class="section-head"><h2 id="run-h">Run it in five minutes</h2>
     <p>This test starts a local ClickHouse in Docker, on 127.0.0.1. The <a href="getting-started.html">guide</a> has each step, with the demo data.</p></div>
     <div class="code-wrap"><span class="label">sh</span><pre data-copy tabindex="0" aria-label="Code example: quick start"><code>docker run -d --rm --name hune-demo-ch -p 127.0.0.1:8123:8123 clickhouse/clickhouse-server:26.8.34.13
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.9.10/hune_0.9.10_linux_amd64.tar.gz
-tar -xzf hune_0.9.10_linux_amd64.tar.gz
-cd hune_0.9.10_linux_amd64
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.10.0/hune_0.10.0_linux_amd64.tar.gz
+tar -xzf hune_0.10.0_linux_amd64.tar.gz
+cd hune_0.10.0_linux_amd64
 ./hune serve -c hune.hcl</code></pre></div>
     <div class="btn-row"><a class="btn primary" href="getting-started.html">Open the guide</a><a class="btn" href="configuration.html">Read the configuration</a></div>
   </div>
@@ -163,7 +163,7 @@ cd hune_0.9.10_linux_amd64
       </div>
     </div>
     <div class="foot-legal">
-      <p>Hune, version 0.9.10. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
+      <p>Hune, version 0.10.0. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
       <p>Licence: <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-APACHE">Apache-2.0</a>.</p>
       <p><a href="https://github.com/ProcurAuth/hune/blob/main/SECURITY.md">Security policy</a></p>
     </div>

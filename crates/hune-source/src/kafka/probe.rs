@@ -503,7 +503,7 @@ pub(crate) async fn probe_once(
     config: &KafkaSourceConfig,
     previous: SourceState,
 ) -> (Probe, Option<Vec<Advice>>) {
-    probe_within(client, config, previous, probe_deadline(config.connect_timeout)).await
+    probe_within(client, config, previous, probe_deadline(config.limits.connect_timeout)).await
 }
 
 /// [`probe_once`] with the deadline as an argument.
@@ -561,17 +561,19 @@ mod tests {
             topics: vec!["orders".to_owned(), "refunds".to_owned()],
             groups: groups.map(|g| g.iter().map(|s| (*s).to_owned()).collect()),
             isolation: KafkaIsolation::ReadCommitted,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100,
-            max_result_bytes: 1 << 20,
             max_scan_offsets: 1000,
             max_fetch_bytes: 1 << 20,
             max_batch_bytes: 1 << 20,
             max_partitions: 8,
-            max_concurrent: 4,
-            queue_wait: Duration::from_secs(1),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100,
+                max_result_bytes: 1 << 20,
+                max_concurrent: 4,
+                queue_wait: Duration::from_secs(1),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 

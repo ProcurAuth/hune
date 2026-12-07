@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The alerts of the fixture of the alert cases (32.16). The values come from the ClickHouse table `analytics.alert_metric` of the runner: a run reads the
 // newest value of each host of one metric, so a case changes the state of an alert with one insert. Each alert runs every 5 s, the
-// `alerting.min_interval` of the server `alerts`. The volume alerts are the files of `tests/fixtures/alerts/browser/reports/`. The data is synthetic.
+// `alerting.min_interval` of the server `alerts`. The two alerts of the folder `reports` are the files of `tests/fixtures/alerts/browser/reports/`. The data is synthetic.
 
 /** The table of the values, made by the admin user of ClickHouse. The user `hune` reads `analytics.*` (tests/fixtures/clickhouse/init.sql). */
 export const METRIC_TABLE = "analytics.alert_metric";
@@ -40,7 +40,7 @@ const step = (after, ...channels) => ({ after, channels });
 /** A title and a series key that hold markup (B784). */
 export const HOSTILE = "<img src=x onerror=alert(1)> <b>x</b>";
 
-/** The folders of the primary store, in id order. `reports` is the folder of the read-only volume. */
+/** The folders that the fixture makes through the API, in id order. `reports` comes from the seed volume (two alert files). */
 export const FOLDERS = [
   ["api", "API"],
   ["db", "Databases"],
@@ -66,7 +66,7 @@ export const START_VALUES = [
   ["home", "web1", 100],
 ];
 
-/** The alerts of the primary store: `[folder, document]`. The comment gives the state that the fixture gives each one. */
+/** The alerts that the fixture makes through the API: `[folder, document]`. The comment gives the state that the fixture gives each one. */
 export const ALERTS = [
   // Firing critical, 3 of 8 series in breach, three steps (Step 1 of 3 sent; next in ...).
   ["api", alertDoc({ uid: "api-latency", title: "API latency p95", unit: "ms", sql: metricSql("latency"), steps: [above("warning", 300), above("critical", 500)],
@@ -105,5 +105,5 @@ export const ALERTS = [
   ["web", alertDoc({ uid: "web-home", title: "Home page latency", unit: "ms", sql: metricSql("home"), steps: [above("critical", 2000)], notify: [step("0m", "portal-oncall")] })],
 ];
 
-/** The volume alerts (folder `reports` of the read-only volume): the files of tests/fixtures/alerts/browser/reports/. */
+/** The alerts of the folder `reports` (the seed volume of `alerts`, the read-only volume of `alertsro`): the files of tests/fixtures/alerts/browser/reports/. */
 export const VOLUME_ALERTS = ["nightly-export", "report-pager"];

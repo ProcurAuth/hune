@@ -40,6 +40,9 @@ deny = [
   { name = "webpki-roots", wrappers = ["mongodb"] },
   # No SRV resolver (8b.4) and no AWS authentication.
   { name = "hickory-resolver" }, { name = "hickory-proto" }, { name = "aws-config" }, { name = "aws-sigv4" },
+  # The SQLite binding (vendor/libsqlite3-sys, 26.1b) builds the bundled source with `cc` and nothing else: no system
+  # library lookup, no generated bindings, no SQLCipher. Its default feature is off, so these crates stay out of the graph.
+  { name = "bindgen" }, { name = "pkg-config" }, { name = "vcpkg" }, { name = "sqlcipher-src" },
 ]
 
 [sources]

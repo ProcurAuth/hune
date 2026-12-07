@@ -156,7 +156,7 @@ impl Scheduler {
                 let rows = tx.run_rows().await?;
                 let uids = tx.uids_with_state().await?;
                 let open = tx.open_incidents().await?;
-                Ok::<_, hune_store::postgres::alert_state::StateError>((rows, uids, open))
+                Ok::<_, hune_store::state::StateError>((rows, uids, open))
             }
             .await
             .map_err(|e| Lost::of(super::LostReason::SessionLost, &e))?;
@@ -487,7 +487,7 @@ impl Scheduler {
     }
 
     /// Applies the changes from the content `before` to the content `now` (`None`: the alert left the catalog). An
-    /// alert of the primary store applies its versions after `before.version`, in version order (26.11 rule 2). An
+    /// alert of the store applies its versions after `before.version`, in version order (26.11 rule 2). An
     /// alert with no version, or whose versions are gone, compares the two contents (25.14 rules 10 and 12). It gives
     /// `false` when a removal did not apply: it stops there, and the next tick starts again from `before`. A removal
     /// that applied before it changes nothing the second time, because the alert has no state then.
@@ -536,7 +536,7 @@ impl Scheduler {
     }
 
     /// The versions of an alert after `after` and up to `upto`, the version of the catalog, in version order: at most
-    /// `history_keep` of them, from the primary store (26.11 rule 2). A version that the store wrote after the poll of
+    /// `history_keep` of them, from the store (26.11 rule 2). A version that the store wrote after the poll of
     /// the catalog waits for the next poll, so the leader applies each version one time, with the content that it
     /// runs. `upto` = `None` (the alert left the catalog) keeps each later version. An alert with no version, and a
     /// failed read, give none.
@@ -545,8 +545,8 @@ impl Scheduler {
             return Vec::new();
         }
         let Ok(key) = hune_store::Uid::parse(uid).map(DocKey::alert) else { return Vec::new() };
-        let keep = self.shared.state.config.storage.postgres.as_ref().and_then(|p| p.history_keep).unwrap_or(1);
-        let Ok(mut list) = self.shared.stores.history(&key, None, keep).await else { return Vec::new() };
+        let keep = self.shared.state.config.storage.history_keep().unwrap_or(1);
+        let Ok(mut list) = self.shared.store.history(&key, None, keep).await else { return Vec::new() };
         list.retain(|v| v.version > after && upto.is_none_or(|u| v.version <= u));
         list.sort_by_key(|v| v.version);
         list.into_iter().map(|v| (v.version, v.kind)).collect()
@@ -555,7 +555,7 @@ impl Scheduler {
     /// The member `enabled` of a stored version. `None` when the version cannot be read.
     async fn enabled_of(&self, uid: &str, version: u64) -> Option<bool> {
         let key = DocKey::alert(hune_store::Uid::parse(uid).ok()?);
-        let v = self.shared.stores.version(&key, version).await.ok()?;
+        let v = self.shared.store.version(&key, version).await.ok()?;
         let bytes = v.bytes?;
         Some(read_stored_alert(&bytes, None).ok()?.alert.alert().enabled)
     }

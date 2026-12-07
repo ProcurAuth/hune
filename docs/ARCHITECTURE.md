@@ -4,7 +4,7 @@ This document tells how Hune works inside. Part 1 of the [specification](SPECIFI
 
 ## One binary
 
-Hune is one static binary, `hune`. It is built with musl for Linux. The binary holds the HTTP server, the page, the query engine, the two stores, the source clients and the command line tools. It needs no other file at run time.
+Hune is one static binary, `hune`. It is built with musl for Linux. The binary holds the HTTP server, the page, the query engine, the two kinds of store, the source clients and the command line tools. It needs no other file at run time.
 
 The server has two listeners. The main listener serves the page, the static files, the API and the ProcurAuth routes. The ops listener serves `/livez`, `/readyz` and `/metrics` only. The ops listener needs no token and must not be reachable through the edge (3.8).
 
@@ -18,7 +18,7 @@ The server has two listeners. The main listener serves the page, the static file
 | Access guard | In the mode `authzen`, it checks the identity token and asks the PDP before each operation. In the mode `open`, it asks nothing. |
 | Catalog | Keeps the documents of the store in memory: canonical bytes, parsed document, etag, version and folder. The catalog holds no query result. |
 | Query engine | Expands the macros and the variables of the saved SQL, checks the text, applies the limits and asks the source. |
-| Store | A volume (a folder) or PostgreSQL. It keeps the documents and their history. |
+| Store | A volume (a folder) or PostgreSQL. One instance has one store. It keeps the dashboards, the alerts and their history. |
 | Source clients | One client for each kind of source: ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis. Each one has a pool, limits and a cancel. |
 
 ## The document and the stores
@@ -33,13 +33,15 @@ The document holds no storage data. The store keeps the folder, the version, the
 
 | Store | Key | Layout | Instances |
 | --- | --- | --- | --- |
-| Volume | A block `storage.volume "<id>"` | One file `<folder>/<uid>.json` for each dashboard. A folder `.history` keeps each version. A file `<folder>/<uid>.alert.json` holds an alert, read only. | One writer process for the primary volume. It holds a lock on the folder. A read-only volume takes no lock. |
-| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`, and the twelve tables of the alerts (26.3). Each start makes or upgrades them (5.28). | Two or more instances. |
-| State database of the alerts | The block `alerting.postgres`, with `storage.read_only = true` and no block `storage.postgres` | The same schema. Hune writes only the state of the alerts in it. It is not a store (26.1a). | Two or more instances. |
+| Volume | The block `storage.volume` | One file `<folder>/<uid>.json` for each dashboard. One file `<folder>/<uid>.alert.json` for each alert. The folders `.history` and `.history-alert` keep each version. The state of the alerts is a SQLite file in `.hune`, or at `alerting.state_path`. | One instance. It holds a lock on the folder, also when the volume is read-only. |
+| PostgreSQL | The block `storage.postgres` | The tables `hune_folders`, `hune_dashboards`, `hune_versions` and `hune_schema`, and the tables of the alerts and of their state (26.3). Each start makes or upgrades them (5.28). The key `storage.postgres.seed_path` can give the first content (5.45). | One or more instances. |
+| State database of the alerts | The block `alerting.postgres`, with a volume store | The same schema. Hune writes only the state of the alerts in it. It is not a store (26.1a). | One or more instances. |
+
+The key `storage.read_only` is mandatory. With `true`, the store accepts no write. The state of the alerts still accepts its writes.
 
 Both stores keep the same canonical bytes and follow the same contract and the same test suite (section 5). Each save writes a history version first, then the document. A save carries the etag of its base, so a stale save gets a conflict and no data is lost. The editor shows a conflict screen. The commands `copy-store`, `export`, `import` and `restore` move documents between stores (5.37 to 5.40).
 
-The catalog reads the store at start and polls it. A change that comes from outside, for example a `git pull` on a volume, shows up at the next poll (5.17, 5.30).
+The catalog reads the store at start and polls it. A change that comes from outside, for example a `git pull` on a volume, shows up at the next poll (5.17, 5.30). The seed of 5.45 is the only action that fills a PostgreSQL store from files. It runs at start and creates only what the store never held.
 
 ## The query flow
 
@@ -96,7 +98,9 @@ Each queue, pool and cache has a bound. When a bound is reached, Hune answers at
 
 ## Alerts
 
-An alert is a closed JSON document of its own format, in a folder. It runs 1 to 8 queries and up to 16 expressions at an interval, and its condition gives a level for each series (Part 9). One instance at a time runs the alerts: it holds a session lock of PostgreSQL, in the state database (26.1a). Each run writes its result and the changes of the incidents in one transaction. A dispatcher sends the messages of an outbox table to the named channels of the file. The PDP checks a save of an alert, and a run asks it nothing.
+An alert is a closed JSON document of its own format, in a folder. It runs 1 to 8 queries and up to 16 expressions at an interval, and its condition gives a level for each series (Part 9). One instance at a time runs the alerts. With PostgreSQL, it holds a session lock in the state database (26.1a). With a volume, the one instance is the leader, and the state is a SQLite file (26.1b).
+
+Each run writes its result and the changes of the incidents in one transaction. A dispatcher sends the messages of an outbox table to the named channels of the file. The PDP checks a save of an alert, and a run asks it nothing.
 
 ## Code layout
 
@@ -104,7 +108,7 @@ An alert is a closed JSON document of its own format, in a folder. It runs 1 to 
 | --- | --- |
 | `hune` | The binary: server, access, command line, telemetry, and the leader, the scheduler and the dispatcher of the alerts. |
 | `hune-core` | The format, the alert document, the Math parser, the validation, the SQL lexers, the JSON query languages of MongoDB, Kafka and Redis, the PromQL lexer, the expander and the checks. |
-| `hune-store` | The `Store` trait, the volume and the PostgreSQL backend. |
+| `hune-store` | The `Store` trait, the volume and the PostgreSQL backend, and the SQLite state backend. |
 | `hune-source` | The source clients. |
 | `hune-grafana` | The importer of Grafana dashboards. |
 | `hclconf` | The strict HCL reader and the table of keys. |

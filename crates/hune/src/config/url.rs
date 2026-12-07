@@ -182,8 +182,8 @@ pub enum ChannelPath {
 pub enum ChannelScheme {
     /// `https` only: the types `telegram` and `discord`.
     Https,
-    /// `https` or `http`: `base_url` of the type `portal` and `url` of the type `webhook`. C104 checks the scheme
-    /// against `plain_http`.
+    /// `https` or `http`: `base_url` of the type `portal` and `url` of the type `webhook`. The scheme `http` is the
+    /// explicit choice of a link with no TLS, and W20 warns about a host that is not a loopback address.
     HttpsOrHttp,
 }
 
@@ -388,7 +388,7 @@ mod tests {
         {
             assert!(parse_channel_url(bad, ChannelPath::Necessary, Https).is_none(), "{bad}");
         }
-        // 28.2 rule 3: `base_url` of `portal` and `url` of `webhook` also accept `http` (C104 checks `plain_http`).
+        // 28.2 rule 3: `base_url` of `portal` and `url` of `webhook` also accept `http` (B3: the scheme is the choice).
         let plain = parse_channel_url("http://portal.example.svc.cluster.local:4181", ChannelPath::None, HttpsOrHttp);
         assert_eq!(plain.map(|u| (u.https, u.port)), Some((false, 4181)));
         assert!(parse_channel_url("https://portal.example.org", ChannelPath::None, HttpsOrHttp).is_some());

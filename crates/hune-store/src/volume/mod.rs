@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The volume backend (5.9 to 5.22): dashboards as files in a directory tree, and the alert files of 22.10.
 //!
-//! Only this module creates, writes, renames or removes files and directories (R4). The backend gives `ReadOnly` for
-//! each write of the `Store` trait on an alert (22.11 item 4): only the importer of the tools writes alert files.
+//! Only this module creates, writes, renames or removes files and directories (R4). Since 0.10.0 the backend writes
+//! an alert as it writes a dashboard: `<folder>/<uid>.alert.json`, with its versions in `.history-alert/<uid>/`, the
+//! etag, `save_id`, the retention `history_keep` and the same atomic steps (5.13 to 5.15). It gives `ReadOnly` for
+//! each write when `VolumeOptions::read_only` is true, for both kinds.
+//!
+//! One Hune process holds a volume (5.16). A writer holds `flock` on `.hune/lock`. The process that serves a read-only
+//! volume holds `flock` on the root directory (`VolumeStore::open_exclusive`), which needs no write right: a second
+//! reader of the same root that asks for the lock is refused. `VolumeStore::open` takes no lock for a reader.
 
+#[cfg(test)]
+mod alert_tests;
 mod dir;
 mod faults;
 mod meta;
@@ -33,15 +41,15 @@ pub use self::faults::FaultPoint;
 use self::faults::Faults as FaultsHandle;
 #[cfg(any(test, feature = "conformance"))]
 pub use self::faults::{FaultAction, Faults};
-use self::meta::{VersionFile, parse_version_name};
+use self::meta::{VersionFile, parse_version_name_of};
 pub(crate) use self::transfer::check_record;
 pub use self::transfer::{DirTarget, VolumeExporter, VolumeImporter};
 use crate::store::{
     Delta, EntryProbe, Exporter, FolderMark, FolderState, Importer, Marks, Problem, Snapshot, StoreEvent,
 };
 use crate::types::{
-    Current, DocKind, Etag, FolderId, FolderTitle, Saved, StoreDocument, StoreError, Uid, ValidVersion, Version,
-    VersionKind, VersionMeta, WriteMeta,
+    CanonicalAlert, CanonicalDocument, Current, DocKind, Etag, FolderId, FolderTitle, Saved, StoreDocument, StoreError,
+    Uid, ValidVersion, Version, VersionKind, VersionMeta, WriteMeta,
 };
 
 /// The number of permits for the file work that blocks a thread (3.7).
@@ -62,7 +70,8 @@ pub(crate) const FOLDER_FILE: &str = "_folder.json";
 pub struct VolumeOptions {
     /// `storage.volume.path`: absolute and canonical.
     pub root: PathBuf,
-    /// `storage.volume.read_only`.
+    /// `storage.read_only`: no write of the trait (`StoreError::ReadOnly`, both kinds), and no file or directory made.
+    /// A reader holds no `.hune/lock` (5.16). `VolumeStore::open_exclusive` locks the root directory for it.
     pub read_only: bool,
     /// `storage.volume.rescan_interval`.
     pub rescan_interval: Duration,
@@ -70,7 +79,8 @@ pub struct VolumeOptions {
     pub history_keep: u32,
     /// The scan reads the alert files `<uid>.alert.json`, and `.history-alert` MUST be a directory (22.10). `serve`
     /// sets it to `alerting.enabled`. The tools of 22.20 set it to `true`: they carry the alerts whatever the value of
-    /// `alerting.enabled` (22.20 item 8). With `false`, the scan ignores an alert file with `store.entry_ignored`.
+    /// `alerting.enabled` (22.20 item 8). With `false`, the scan ignores an alert file with `store.entry_ignored`, and
+    /// a write of an alert gives `Unavailable`: the caller does not write an alert with the module off.
     pub alerts: bool,
 }
 
@@ -91,7 +101,7 @@ pub enum OpenErrorKind {
     ReservedNotDirectory,
     /// A writer cannot write the root.
     RootNotWritable,
-    /// Another process holds the lock (5.16).
+    /// Another process holds the lock (5.16): `.hune/lock` for a writer, the root directory for a reader.
     LockHeld,
     /// Another I/O error.
     Io,
@@ -158,9 +168,11 @@ pub(crate) struct Inner {
     io: Arc<Semaphore>,
     events: Mutex<VecDeque<StoreEvent>>,
     ignored: Mutex<HashMap<String, IgnoredState>>,
-    recent: Mutex<HashMap<Uid, Etag>>,
+    recent: Mutex<HashMap<(DocKind, Uid), Etag>>,
     /// The number of versions that this store validated for a restore (see `VolumeStore::restore_checks`).
     restore_checks: std::sync::atomic::AtomicU64,
+    /// True when this store holds `flock` on the root directory (`VolumeStore::lock_root`).
+    root_locked: std::sync::atomic::AtomicBool,
     pub faults: FaultsHandle,
 }
 
@@ -219,24 +231,25 @@ impl Inner {
     }
 
     /// Remembers the etag of an own write, so that a scan does not call it an outside change.
-    pub(crate) fn note_own_write(&self, uid: &Uid, etag: Option<Etag>) {
+    pub(crate) fn note_own_write(&self, kind: DocKind, uid: &Uid, etag: Option<Etag>) {
         if let Ok(mut m) = self.recent.lock() {
             if m.len() > MAX_EVENTS {
                 m.clear();
             }
+            let key = (kind, uid.clone());
             match etag {
                 Some(e) => {
-                    m.insert(uid.clone(), e);
+                    m.insert(key, e);
                 }
                 None => {
-                    m.remove(uid);
+                    m.remove(&key);
                 }
             }
         }
     }
 
-    pub(crate) fn is_own_write(&self, uid: &Uid, etag: &Etag) -> bool {
-        self.recent.lock().map(|m| m.get(uid) == Some(etag)).unwrap_or(false)
+    pub(crate) fn is_own_write(&self, kind: DocKind, uid: &Uid, etag: &Etag) -> bool {
+        self.recent.lock().map(|m| m.get(&(kind, uid.clone())) == Some(etag)).unwrap_or(false)
     }
 
     fn uid_lock(&self, uid: &Uid) -> Arc<tokio::sync::Mutex<()>> {
@@ -255,7 +268,18 @@ impl Inner {
         }
     }
 
-    pub(crate) fn check_writable(&self) -> Result<(), StoreError> {
+    /// The checks that come before each write of a document of the kind: `ReadOnly` for a read-only volume, and
+    /// `Unavailable` for an alert when the alert files are off (22.10 item 3).
+    pub(crate) fn check_writable(&self, kind: DocKind) -> Result<(), StoreError> {
+        self.check_store_writable()?;
+        if kind == DocKind::Alert && !self.opts.alerts {
+            return Err(StoreError::Unavailable("the alert files are off: alerting.enabled is false".to_owned()));
+        }
+        Ok(())
+    }
+
+    /// `ReadOnly` for a read-only volume. The folder writes use it.
+    pub(crate) fn check_store_writable(&self) -> Result<(), StoreError> {
         if self.opts.read_only { Err(StoreError::ReadOnly) } else { Ok(()) }
     }
 }
@@ -273,6 +297,52 @@ impl VolumeStore {
     /// Opens the volume: the start checks of 5.21 and, for a writer, the lock of 5.16.
     pub async fn open(opts: VolumeOptions) -> Result<VolumeStore, OpenError> {
         Self::open_inner(opts, FaultsHandle::new()).await
+    }
+
+    /// Opens the volume for the process that serves it, and takes the lock of the instance (5.16, 0.10.0). A writer
+    /// holds `.hune/lock`, as `open` does. A reader (`read_only`) holds `flock` on the root directory too, which needs
+    /// no write right and works on a read-only mount. A second reader of the same root, and a second process of the
+    /// same volume, give `LockHeld`. The tools that read a volume beside `serve` (`check-files`, `export`, the source
+    /// of a copy) use `open`: a reader takes no lock there (5.37, 5.39).
+    pub async fn open_exclusive(opts: VolumeOptions) -> Result<VolumeStore, OpenError> {
+        let store = Self::open(opts).await?;
+        store.lock_root()?;
+        Ok(store)
+    }
+
+    /// Takes the lock of a reader on the root directory (see `open_exclusive`). It does nothing for a writer, which
+    /// holds `.hune/lock`, and it does nothing when this store already holds the lock. The store holds the lock until
+    /// the last clone of the store drops. A file system with no `flock` gives the event `store.lock_unsupported`, as for
+    /// a writer.
+    pub fn lock_root(&self) -> Result<(), OpenError> {
+        use std::sync::atomic::Ordering;
+        let i = &self.inner;
+        if !i.opts.read_only || i.root_locked.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let result = i
+            .faults
+            .check(self::faults::FaultPoint::Flock)
+            .and_then(|()| flock(i.root.raw_fd(), FlockOperation::NonBlockingLockExclusive));
+        match result {
+            Ok(()) => {
+                i.root_locked.store(true, Ordering::Release);
+                Ok(())
+            }
+            Err(Errno::WOULDBLOCK) => Err(open_error(
+                OpenErrorKind::LockHeld,
+                &i.root_path,
+                "another process holds the volume lock: a Hune that uses this volume is running",
+            )),
+            Err(e @ (Errno::NOLCK | Errno::OPNOTSUPP | Errno::INVAL)) => {
+                i.push_event(StoreEvent::LockUnsupported {
+                    path: i.root_path.display().to_string(),
+                    errno: e.raw_os_error(),
+                });
+                Ok(())
+            }
+            Err(e) => Err(open_error(OpenErrorKind::Io, &i.root_path, format!("flock failed: {e}"))),
+        }
     }
 
     /// Opens the volume with a fault handle (tests only).
@@ -419,8 +489,7 @@ impl VolumeStore {
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(D::KIND)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(D::KIND)?;
         let uid = doc.uid().clone();
         let g = self.lock_exclusive(&uid).await;
         let req = write::NewDoc::of(doc);
@@ -436,8 +505,7 @@ impl VolumeStore {
         kind: VersionKind,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(D::KIND)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(D::KIND)?;
         let uid = doc.uid().clone();
         let g = self.lock_shared(&uid).await;
         let req = write::NewDoc::of(doc);
@@ -454,12 +522,11 @@ impl VolumeStore {
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(kind)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(kind)?;
         let g = self.lock_shared(uid).await;
         let (uid, target, if_match, expected, meta) =
             (uid.clone(), folder.clone(), *if_match, expected_folder.clone(), meta.clone());
-        self.run(g, move |i| i.move_sync(&uid, &target, &if_match, &expected, &meta)).await
+        self.run(g, move |i| i.move_sync(kind, &uid, &target, &if_match, &expected, &meta)).await
     }
 
     pub(crate) async fn delete(
@@ -470,11 +537,10 @@ impl VolumeStore {
         expected_folder: &FolderId,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(kind)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(kind)?;
         let g = self.lock_shared(uid).await;
         let (uid, if_match, expected, meta) = (uid.clone(), *if_match, expected_folder.clone(), meta.clone());
-        self.run(g, move |i| i.delete_sync(&uid, &if_match, &expected, &meta)).await
+        self.run(g, move |i| i.delete_sync(kind, &uid, &if_match, &expected, &meta)).await
     }
 
     pub(crate) async fn restore(
@@ -486,15 +552,30 @@ impl VolumeStore {
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(kind)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(kind)?;
+        match kind {
+            DocKind::Dashboard => {
+                self.restore_as::<CanonicalDocument>(uid, version, if_match, expected_folder, meta).await
+            }
+            DocKind::Alert => self.restore_as::<CanonicalAlert>(uid, version, if_match, expected_folder, meta).await,
+        }
+    }
+
+    async fn restore_as<D: StoreDocument>(
+        &self,
+        uid: &Uid,
+        version: u64,
+        if_match: Option<&Etag>,
+        expected_folder: Option<&FolderId>,
+        meta: &WriteMeta,
+    ) -> Result<Saved, StoreError> {
         // The read and the validation take no lock of the store: only `restore_valid` takes it (5.14).
-        let read = self.version(kind, uid, version).await?;
+        let read = self.version(D::KIND, uid, version).await?;
         let owned = uid.clone();
         let checked = self
             .run((), move |i| {
                 i.note_restore_check();
-                ValidVersion::check(&owned, &read)
+                ValidVersion::<D>::check_as(&owned, &read)
             })
             .await?;
         self.restore_valid(&checked, if_match, expected_folder, meta).await
@@ -507,10 +588,9 @@ impl VolumeStore {
         expected_folder: Option<&FolderId>,
         meta: &WriteMeta,
     ) -> Result<Saved, StoreError> {
-        refuse_alert(D::KIND)?;
-        self.inner.check_writable()?;
+        self.inner.check_writable(D::KIND)?;
         let req = write::NewDoc::of(version.document());
-        // A restore of a deleted dashboard is a create: it takes the exclusive store lock. The work under the lock
+        // A restore of a deleted document is a create: it takes the exclusive store lock. The work under the lock
         // reads the metadata of the version and the current file. It does not validate the version (6.18).
         let g = self.lock_exclusive(&req.uid).await;
         let (n, stored, if_match, expected, meta) =
@@ -535,21 +615,21 @@ impl VolumeStore {
     }
 
     pub(crate) async fn create_folder(&self, id: &FolderId, title: &FolderTitle) -> Result<(), StoreError> {
-        self.inner.check_writable()?;
+        self.inner.check_store_writable()?;
         let g = self.lock_store_exclusive().await;
         let (id, title) = (id.clone(), title.clone());
         self.run(g, move |i| i.create_folder_sync(&id, &title)).await
     }
 
     pub(crate) async fn rename_folder(&self, id: &FolderId, title: &FolderTitle) -> Result<(), StoreError> {
-        self.inner.check_writable()?;
+        self.inner.check_store_writable()?;
         let g = self.lock_store_exclusive().await;
         let (id, title) = (id.clone(), title.clone());
         self.run(g, move |i| i.rename_folder_sync(&id, &title)).await
     }
 
     pub(crate) async fn delete_folder(&self, id: &FolderId) -> Result<(), StoreError> {
-        self.inner.check_writable()?;
+        self.inner.check_store_writable()?;
         let g = self.lock_store_exclusive().await;
         let id = id.clone();
         self.run(g, move |i| i.delete_folder_sync(&id)).await
@@ -578,11 +658,6 @@ impl VolumeStore {
         let g = self.lock_store_shared().await;
         self.run(g, |i| i.check_sync()).await
     }
-}
-
-/// Each write of the `Store` trait on an alert of a volume gives `ReadOnly`, also on a primary volume (22.11 item 4).
-fn refuse_alert(kind: DocKind) -> Result<(), StoreError> {
-    if kind == DocKind::Alert { Err(StoreError::ReadOnly) } else { Ok(()) }
 }
 
 // The start of the volume.
@@ -701,7 +776,8 @@ fn open_sync(opts: VolumeOptions, faults: FaultsHandle) -> Result<Inner, OpenErr
             }
         }
         check_reserved(&root, &path, HISTORY_DIR)?;
-        cleanup(&root, &hune).map_err(|e| open_error(K::Io, &path, format!("the start clean-up failed: {e}")))?;
+        cleanup(&root, &hune, opts.alerts)
+            .map_err(|e| open_error(K::Io, &path, format!("the start clean-up failed: {e}")))?;
     }
     let inner = Inner {
         root,
@@ -715,6 +791,7 @@ fn open_sync(opts: VolumeOptions, faults: FaultsHandle) -> Result<Inner, OpenErr
         ignored: Mutex::default(),
         recent: Mutex::default(),
         restore_checks: std::sync::atomic::AtomicU64::new(0),
+        root_locked: std::sync::atomic::AtomicBool::new(false),
         faults,
     };
     for e in early_events {
@@ -766,9 +843,9 @@ fn take_lock(
     Ok(Some(fd))
 }
 
-/// The clean-up after the lock (5.21): temporary files, and each `<n>.json` without its
-/// metadata file.
-fn cleanup(root: &Dir, hune: &Dir) -> Result<(), Errno> {
+/// The clean-up after the lock (5.21): temporary files, and each version file without its metadata file, in `.history`
+/// and, with the alert files on, in `.history-alert`.
+fn cleanup(root: &Dir, hune: &Dir, alerts: bool) -> Result<(), Errno> {
     for item in hune.list()? {
         if item.ftype == FType::File && item.name.starts_with("probe-") {
             hune.unlink_quiet(&item.name);
@@ -787,7 +864,17 @@ fn cleanup(root: &Dir, hune: &Dir) -> Result<(), Errno> {
             }
         }
     }
-    let Ok(history) = root.open_dir(HISTORY_DIR) else { return Ok(()) };
+    clean_history(root, DocKind::Dashboard)?;
+    if alerts {
+        clean_history(root, DocKind::Alert)?;
+    }
+    Ok(())
+}
+
+/// The clean-up of the version directory of a kind: the temporary files, and the version files that have no
+/// metadata file (a write that stopped before its last step).
+fn clean_history(root: &Dir, kind: DocKind) -> Result<(), Errno> {
+    let Ok(history) = root.open_dir(kind.history_dir()) else { return Ok(()) };
     for item in history.list()? {
         if item.ftype == FType::File && is_temp_name(&item.name) {
             history.unlink_quiet(&item.name);
@@ -799,7 +886,7 @@ fn cleanup(root: &Dir, hune: &Dir) -> Result<(), Errno> {
         let names = d.list()?;
         let metas: std::collections::HashSet<u64> = names
             .iter()
-            .filter_map(|f| match parse_version_name(&f.name) {
+            .filter_map(|f| match parse_version_name_of(kind, &f.name) {
                 Some((n, VersionFile::Meta)) => Some(n),
                 _ => None,
             })
@@ -810,7 +897,7 @@ fn cleanup(root: &Dir, hune: &Dir) -> Result<(), Errno> {
             }
             if is_temp_name(&f.name) {
                 d.unlink_quiet(&f.name);
-            } else if let Some((n, VersionFile::Json)) = parse_version_name(&f.name)
+            } else if let Some((n, VersionFile::Json)) = parse_version_name_of(kind, &f.name)
                 && !metas.contains(&n)
             {
                 d.unlink_quiet(&f.name);

@@ -116,12 +116,12 @@ fn export_still_stops_on_a_fault_of_the_block_storage() {
     let bad = fx.variant("bad-range.hcl", |t| t.replace("rescan_interval = \"5s\"", "rescan_interval = \"1ms\""));
     let out = hune(&["export", "-c", &s(&bad), "--to", &s(&to)]);
     assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(out.stderr.contains("storage.volume \"main\".rescan_interval"), "{}", out.stderr);
+    assert!(out.stderr.contains("storage.volume.rescan_interval"), "{}", out.stderr);
     // A path that is not canonical: a check of 13.13 for the block `storage`.
     let bad = fx.variant("bad-path.hcl", |t| t.replace(&s(&fx.volume), &format!("{}/../volume", s(&fx.root))));
     let out = hune(&["export", "-c", &s(&bad), "--to", &s(&to)]);
     assert_eq!(out.code, 1, "{}", out.stderr);
-    assert!(out.stderr.contains("storage.volume \"main\".path"), "{}", out.stderr);
+    assert!(out.stderr.contains("storage.volume.path"), "{}", out.stderr);
     // The errors of the other blocks do not show in these runs.
     assert!(!out.stderr.contains("clickhouse"), "{}", out.stderr);
 }
@@ -243,7 +243,7 @@ fn import_grafana_write_uses_the_labels_of_the_clickhouse_blocks() {
     let bad = im.fx.variant("bad-storage.hcl", |t| t.replace("history_keep    = 100", "history_keep    = 0"));
     let out = im.run(&bad, &["--write"], "prod");
     assert_eq!(out.code, 2, "{}", out.stderr);
-    assert!(out.stderr.contains("storage.volume \"main\".history_keep"), "{}", out.stderr);
+    assert!(out.stderr.contains("storage.volume.history_keep"), "{}", out.stderr);
 }
 
 /// The file `tests/fixtures/config/read-only.hcl` (29.11) with its volume, its secret files and a state database on
@@ -259,6 +259,10 @@ fn read_only_config(root: &Path, port: u16, state_files: bool) -> PathBuf {
         .replace("0.0.0.0:9090", &ops.to_string())
         .replace("host                = \"hune-alerting-rw\"", "host                = \"127.0.0.1\"")
         .replace("host              = \"hune-alerting-rw\"", "host              = \"127.0.0.1\"")
+        .replace(
+            "    tls_mode            = \"verify-full\"\n",
+            "    tls_mode            = \"verify-full\"\n    server_name         = \"hune-alerting-rw\"\n",
+        )
         .replace("port                = 5432", &format!("port                = {port}"))
         .replace("port              = 5432", &format!("port              = {port}"));
     assert_eq!(text.matches(&format!("= {port}\n")).count(), 2, "the two ports of the block");
@@ -323,7 +327,7 @@ fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
     }
     // `health`, `check-files`, the store commands and `import-grafana` read no `_env` and no `_file` value of the block
     // and not its CA file: the file with no such file passes their checks. Each command then stops for its own reason:
-    // no process listens on the ops port, the read-only volume is empty, and the file has no primary store.
+    // no process listens on the ops port, the read-only volume is empty, and a command that writes refuses `storage.read_only = true`.
     let export = root.join("export");
     copy_dir(&repo("tests/fixtures/grafana/export"), &export);
     let folders = root.join("folders.map.json");
@@ -347,16 +351,22 @@ fn al_k15_no_subcommand_other_than_serve_connects_to_the_state_database() {
             s(&folders),
             "-c".into(),
             s(&missing),
+            "--write".into(),
         ],
     ];
     for args in &commands {
         let out = hune(args);
         assert!(!out.stderr.contains("alerting.postgres"), "{args:?}: {}", out.stderr);
         assert!(!out.stderr.contains("cannot read the file"), "{args:?}: {}", out.stderr);
+        // `export` only reads, so it works on a read-only volume.
+        if args[0] == "export" {
+            assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+            continue;
+        }
         let reason = match args[0].as_str() {
             "health" => "cannot connect to",
-            "check-files" => "storage.volume \"lab\" is a read-only store and has no dashboard and no alert",
-            _ => "the file has no primary store",
+            "check-files" => "storage.volume is a read-only store and has no dashboard and no alert",
+            _ => "storage.read_only: expected false for a command that writes to the store, found true",
         };
         assert!(out.code != 0 && out.stderr.contains(reason), "{args:?}: {}", out.stderr);
     }

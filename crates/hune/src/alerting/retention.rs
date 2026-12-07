@@ -5,7 +5,7 @@
 
 use super::{DISPATCH_BATCH, Lost, LostReason, RETENTION_BATCH_INCIDENTS, RETENTION_BATCH_ROWS, SessionQueue, Shared};
 use crate::config::LogLevel;
-use hune_store::postgres::alert_state::{RetentionRule, StateError};
+use hune_store::state::{RetentionRule, StateError};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -121,7 +121,7 @@ impl Caps {
             alerts: hune_store::MAX_ALERTS as u128,
             max_series: u128::from(shared.keys.max_series),
             min_interval_ms: ms(shared.keys.min_interval),
-            poll_ms: ms(shared.stores.poll_interval()),
+            poll_ms: ms(shared.store.poll_interval()),
             period_ms: ms(shared.timing.retention_period),
             dispatch_tick_ms: ms(shared.timing.dispatch_tick),
             folders: hune_store::MAX_FOLDERS as u128,
@@ -202,7 +202,23 @@ pub async fn run_once(shared: &Shared, queue: &SessionQueue, caps: &Caps) -> Res
             }
         }
     }
+    maintain(shared, queue).await?;
     lag(shared, queue).await
+}
+
+/// The work of the backend after a retention run (26.9, 26.1b): nothing for PostgreSQL. For the SQLite file it is the
+/// incremental vacuum and the checkpoint of the log, so the file and its `-wal` file do not grow without bound. A
+/// failure that leaves the session usable counts as a failed state write: the next run does the work again.
+async fn maintain(shared: &Shared, queue: &SessionQueue) -> Result<(), Lost> {
+    let mut session = queue.lock().await;
+    match session.after_retention().await {
+        Ok(()) => Ok(()),
+        Err(e) if e.ends_session() => Err(Lost::of(LostReason::SessionLost, &e)),
+        Err(_) => {
+            shared.state.metrics.alert.state_write_failures.inc();
+            Ok(())
+        }
+    }
 }
 
 /// The age of the oldest row of each table minus its key, or 0 (26.20). The reads use the indexes of 26.8.

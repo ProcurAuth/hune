@@ -104,6 +104,21 @@ PY
     else
         cat crates/hclconf/PROVENANCE
     fi
+    # The SQLite source in vendor/libsqlite3-sys is in the public domain: it has no licence file. The notice is the
+    # blessing at the head of sqlite3.c. The check fails if a new copy of the source changes it.
+    grep -q 'May you do good and not evil' vendor/libsqlite3-sys/sqlite3/sqlite3.c ||
+        { echo "third-party.sh: vendor/libsqlite3-sys/sqlite3/sqlite3.c does not hold the public domain notice of SQLite" >&2; exit 1; }
+    echo
+    echo "=============================================================================="
+    echo "SQLite (vendor/libsqlite3-sys/sqlite3/sqlite3.c, linked static for the alert state file of a volume)"
+    echo "Licence: public domain. The notice at the head of the source file is:"
+    echo "=============================================================================="
+    echo "The author disclaims copyright to this source code.  In place of"
+    echo "a legal notice, here is a blessing:"
+    echo
+    echo "   *   May you do good and not evil."
+    echo "   *   May you find forgiveness for yourself and forgive others."
+    echo "   *   May you share freely, never taking more than you give."
 } >"$tmp/result.txt"
 if [ "$#" -ge 1 ]; then
     cp "$tmp/result.txt" "$1"

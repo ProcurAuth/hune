@@ -3,7 +3,7 @@
 // Browser suite of 16.10, against the real server and a real ClickHouse.
 // Use: node tests/browser/run.mjs [--only B01,B05] [--keep-going]
 //
-// The runner starts a ClickHouse container, two servers (editing, no editing), a third server behind the strip proxy
+// The runner starts a ClickHouse container, two servers (a writable instance and a read-only instance, each with one store), a third server behind the strip proxy
 // under two prefixes when a case asks for it (lib/prefix.mjs), the alert servers when a case asks for them (lib/alerts.mjs),
 // one Chrome, and runs the cases. The servers with a PostgreSQL store share one PostgreSQL container (lib/store_pg.mjs).
 // It stops all of them on every path.
@@ -246,7 +246,7 @@ async function main() {
   const filters = ["list_filters_min_dashboards = 0"];
   const specs = {
     main: { serverLines: filters },
-    noedit: { editing: false, serverLines: filters },
+    readonly: { readOnly: true, serverLines: filters },
   };
   // One PostgreSQL container for the servers with a PostgreSQL store or an alert state database: one database for each server.
   const alertServers = ["alerts", "alertsro"].filter((n) => wanted.has(n));
@@ -263,7 +263,7 @@ async function main() {
     env.channels = await startFakeChannels();
     cleanups.push(async () => env.channels.stop());
   }
-  // The alert servers of B700 to B797 (32.16): `alerts` with a PostgreSQL primary store and the fixture, `alertsro` with `storage.read_only = true`.
+  // The alert servers of B700 to B797 (32.16): `alerts` with a PostgreSQL store and the fixture, `alertsro` with a read-only volume and `alerting.postgres`.
   for (const name of alertServers) {
     console.error(`starting server ${name} ...`);
     const s = await startAlertServer(env.ch, env.pg, env.channels, { name, readOnly: name === "alertsro" });

@@ -137,19 +137,6 @@ impl Fx {
     }
 }
 
-/// A read-only volume block of the local file, after its primary volume.
-fn add_volume(text: &str, id: &str, title: &str, path: &Path) -> String {
-    let anchor = "    history_keep    = 100\n  }\n";
-    assert_eq!(text.matches(anchor).count(), 1);
-    text.replace(
-        anchor,
-        &format!(
-            "{anchor}\n  volume \"{id}\" {{\n    title           = \"{title}\"\n    path            = \"{}\"\n    rescan_interval = \"5s\"\n  }}\n",
-            s(path)
-        ),
-    )
-}
-
 // ---------------------------------------------------------------------------------------
 // K27: the command, its faults, its exit codes and its read mode.
 // ---------------------------------------------------------------------------------------
@@ -170,7 +157,7 @@ fn k27_a_good_volume_gives_no_fault_and_the_exit_code_0() {
         [
             "warning: access.mode: access.mode is open: Hune checks no identity and asks no PDP. A proxy that authenticates the users must guard each route of server.listen.".to_owned(),
             format!(
-                "warning: storage.volume \"main\": the entry {}/otel/api-errors.alert.json is ignored: file that is not a dashboard file",
+                "warning: storage.volume: the entry {}/otel/api-errors.alert.json is ignored: file that is not a dashboard file",
                 s(&volume)
             ),
         ]
@@ -184,26 +171,15 @@ fn k27_a_good_volume_gives_no_fault_and_the_exit_code_0() {
 fn k27_each_fault_is_one_line_in_the_order_of_13_19a() {
     let fx = Fx::new();
     let main = fx.volume("main");
-    let lab = fx.volume("lab");
-    let empty = fx.root.join("empty");
-    fs::create_dir(&empty).unwrap();
-    let gone = fx.root.join("gone");
-    // The primary volume: a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders.
+    // The volume: a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders.
     fs::write(main.join("otel/broken.json"), "{").unwrap();
     fs::create_dir(main.join("nofolder")).unwrap();
     fs::copy(main.join("otel/minimal.json"), main.join("nofolder/other.json")).unwrap();
     fs::create_dir(main.join("team")).unwrap();
+    fs::write(main.join("team/_folder.json"), "{\"format_version\": 1, \"title\": \"Team\"}\n").unwrap();
     fs::copy(main.join("otel/minimal.json"), main.join("otel/twice.json")).unwrap();
     fs::copy(main.join("otel/minimal.json"), main.join("team/twice.json")).unwrap();
-    // The volume `lab` has the folder id `otel` and the uid `minimal` of the primary volume, and the folder `team` of
-    // the primary volume has the title of `lab` (5.43 items 4 to 6).
-    fs::write(main.join("team/_folder.json"), "{\"format_version\": 1, \"title\": \"Lab\"}\n").unwrap();
-    // The volumes in the order of the file: `main`, `lab`, `empty` (no dashboard, 5.43 item 3) and `gone` (no root,
-    // 5.21 item 2). Each block goes after the primary volume, so the last one added comes first.
-    let text = add_volume(&fx.local(&main), "gone", "Gone", &gone);
-    let text = add_volume(&text, "empty", "Empty", &empty);
-    let text = add_volume(&text, "lab", "Lab", &lab);
-    let config = fx.write("hune.hcl", &text);
+    let config = fx.write("hune.hcl", &fx.local(&main));
     let out = check_files(&config);
     assert_eq!(out.code, 1, "{}", out.stderr);
     assert_eq!(out.stdout, "");
@@ -211,18 +187,47 @@ fn k27_each_fault_is_one_line_in_the_order_of_13_19a() {
     assert_eq!(
         out.faults(),
         [
-            format!("storage.volume \"main\": the folder file {m}/nofolder/_folder.json is not valid:  missing_member: the folder file _folder.json is absent"),
-            format!("storage.volume \"main\": the file {m}/nofolder/other.json is not valid:  not_permitted: the folder nofolder has no valid folder file: the folder file _folder.json is absent"),
-            format!("storage.volume \"main\": the file {m}/otel/broken.json is not valid:  syntax: expected a member name (a string); found the end of the document (line 1, column 2)"),
-            format!("storage.volume \"main\": the file {m}/otel/twice.json is not valid:  not_unique: the uid twice is in more than one place"),
-            format!("storage.volume \"main\": the file {m}/team/twice.json is not valid:  not_unique: the uid twice is in more than one place"),
-            "storage.volume \"empty\" is a read-only store and has no dashboard and no alert".to_owned(),
-            format!("storage.volume \"gone\": {}: the root does not exist", s(&gone)),
-            "the folder id \"otel\" is in the store \"main\" and in the store \"lab\"".to_owned(),
-            "the dashboard uid \"minimal\" is in the store \"main\" (folder \"otel\") and in the store \"lab\" (folder \"otel\")".to_owned(),
-            "the folder \"Lab\" of the primary store has the title of the read-only store \"lab\" (storage.volume \"lab\".title); give another name".to_owned(),
+            format!(
+                "storage.volume: the folder file {m}/nofolder/_folder.json is not valid:  missing_member: the folder file _folder.json is absent"
+            ),
+            format!(
+                "storage.volume: the file {m}/nofolder/other.json is not valid:  not_permitted: the folder nofolder has no valid folder file: the folder file _folder.json is absent"
+            ),
+            format!(
+                "storage.volume: the file {m}/otel/broken.json is not valid:  syntax: expected a member name (a string); found the end of the document (line 1, column 2)"
+            ),
+            format!(
+                "storage.volume: the file {m}/otel/twice.json is not valid:  not_unique: the uid twice is in more than one place"
+            ),
+            format!(
+                "storage.volume: the file {m}/team/twice.json is not valid:  not_unique: the uid twice is in more than one place"
+            ),
         ]
     );
+}
+
+#[test]
+fn k27_a_volume_that_does_not_exist_or_holds_nothing_is_a_fault() {
+    let fx = Fx::new();
+    // No root (5.21 item 2).
+    let gone = fx.root.join("gone");
+    let out = check_files(&fx.write("gone.hcl", &fx.local(&gone)));
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(out.faults(), [format!("storage.volume: {}: the root does not exist", s(&gone))]);
+    // A read-only volume with no dashboard and no alert (5.43 item 3). A writable volume can be empty.
+    let empty = fx.root.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let out = check_files(&fx.write("empty-rw.hcl", &fx.local(&empty)));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.faults(), Vec::<&str>::new());
+    let read_only = fx
+        .local(&empty)
+        .replace("  read_only = false\n", "  read_only = true\n")
+        .replace("  history                 = true\n", "")
+        .replace("    history_keep    = 100\n", "");
+    let out = check_files(&fx.write("empty-ro.hcl", &read_only));
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(out.faults(), ["storage.volume is a read-only store and has no dashboard and no alert"]);
 }
 
 #[test]
@@ -247,16 +252,47 @@ fn k27_a_configuration_error_opens_no_volume() {
 }
 
 #[test]
-fn k27_a_file_with_no_volume_block_stops_the_command() {
+fn k27_a_postgres_file_with_no_seed_path_stops_the_command() {
     let fx = Fx::new();
-    // The distributed file: a PostgreSQL store, and secret files and CA files that do not exist.
+    // The distributed file: a PostgreSQL store with no `seed_path`, and secret files and CA files that do not exist.
     let text = fs::read_to_string(repo("tests/fixtures/config/distributed.hcl")).unwrap();
     let config = fx.write("hune.hcl", &text);
     let out = check_files(&config);
     assert_eq!(out.code, 1, "{}", out.stderr);
     assert_eq!(out.stdout, "");
-    assert_eq!(out.faults(), ["storage: the file has no block `storage.volume`, so check-files has no file to check"]);
+    assert_eq!(
+        out.faults(),
+        [
+            "storage: the file has no block `storage.volume` and no key `storage.postgres.seed_path`, so check-files has no file to check"
+        ]
+    );
     assert!(!out.stderr.contains("cannot read the file"), "{}", out.stderr);
+}
+
+#[test]
+fn k27_a_postgres_file_with_a_seed_path_checks_the_seed_directory() {
+    let fx = Fx::new();
+    let seed = fx.volume("seed");
+    let distributed = fs::read_to_string(repo("tests/fixtures/config/distributed.hcl")).unwrap();
+    let anchor = "    history_keep        = 100\n";
+    assert_eq!(distributed.matches(anchor).count(), 1);
+    let text = distributed.replace(anchor, &format!("{anchor}    seed_path           = \"{}\"\n", s(&seed)));
+    let config = fx.write("hune.hcl", &text);
+    let out = check_files(&config);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.faults(), Vec::<&str>::new());
+    // A fault of the seed directory is named with the key `storage.postgres.seed_path`.
+    fs::write(seed.join("otel/broken.json"), "{").unwrap();
+    let out = check_files(&config);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(
+        out.faults(),
+        [format!(
+            "storage.postgres.seed_path: the file {}/otel/broken.json is not valid:  syntax: expected a member name (a string); found the end of the document (line 1, column 2)",
+            s(&seed)
+        )]
+    );
 }
 
 #[test]
@@ -319,6 +355,10 @@ fn al_k17_a_good_alert_file_and_a_class_c_fault_pass_and_nothing_connects() {
         .read_only(&volume)
         .replace("host                = \"hune-alerting-rw\"", "host                = \"127.0.0.1\"")
         .replace("host              = \"hune-alerting-rw\"", "host              = \"127.0.0.1\"")
+        .replace(
+            "    tls_mode            = \"verify-full\"\n",
+            "    tls_mode            = \"verify-full\"\n    server_name         = \"hune-alerting-rw\"\n",
+        )
         .replace("port                = 5432", &format!("port                = {port}"))
         .replace("port              = 5432", &format!("port              = {port}"));
     assert_eq!(text.matches(&format!("= {port}\n")).count(), 2, "the two ports of the block");
@@ -358,7 +398,7 @@ fn al_k17_each_class_s_error_of_an_alert_file_is_one_line() {
     let config = fx.write("hune.hcl", &fx.read_only(&volume));
     let out = check_files(&config);
     assert_eq!(out.code, 1, "{}", out.stderr);
-    let file = format!("storage.volume \"lab\": the file {}/otel/api-errors.alert.json is not valid: ", s(&volume));
+    let file = format!("storage.volume: the file {}/otel/api-errors.alert.json is not valid: ", s(&volume));
     let faults = out.faults();
     assert_eq!(faults.len(), 2, "{faults:#?}");
     assert!(faults.iter().all(|l| l.starts_with(&file)), "{faults:#?}");
@@ -392,16 +432,16 @@ fn al_k17_the_layout_rules_of_the_alert_files() {
         out.faults(),
         [
             format!(
-                "storage.volume \"lab\": the file {v}/at-root.alert.json is not valid:  not_permitted: an alert needs a folder: an alert file at the root of a volume is not valid"
+                "storage.volume: the file {v}/at-root.alert.json is not valid:  not_permitted: an alert needs a folder: an alert file at the root of a volume is not valid"
             ),
             format!(
-                "storage.volume \"lab\": the file {v}/otel/twice.alert.json is not valid:  not_unique: the uid twice is in more than one place"
+                "storage.volume: the file {v}/otel/twice.alert.json is not valid:  not_unique: the uid twice is in more than one place"
             ),
             format!(
-                "storage.volume \"lab\": the file {v}/team/big.alert.json is not valid:  too_large: the file has more than 1048576 bytes"
+                "storage.volume: the file {v}/team/big.alert.json is not valid:  too_large: the file has more than 1048576 bytes"
             ),
             format!(
-                "storage.volume \"lab\": the file {v}/team/twice.alert.json is not valid:  not_unique: the uid twice is in more than one place"
+                "storage.volume: the file {v}/team/twice.alert.json is not valid:  not_unique: the uid twice is in more than one place"
             ),
         ]
     );
@@ -424,18 +464,18 @@ fn al_k17_with_the_module_off_each_alert_file_is_an_ignored_entry() {
     assert_eq!(out.faults(), Vec::<&str>::new());
     let v = s(&volume);
     let volume_warnings: Vec<&str> =
-        out.warnings().into_iter().filter(|l| l.starts_with("warning: storage.volume ")).collect();
+        out.warnings().into_iter().filter(|l| l.starts_with("warning: storage.volume:")).collect();
     assert_eq!(
         volume_warnings,
         [
             format!(
-                "warning: storage.volume \"lab\": the entry {v}/api-errors.alert.json is ignored: file with a name that is not a folder id"
+                "warning: storage.volume: the entry {v}/api-errors.alert.json is ignored: file with a name that is not a folder id"
             ),
             format!(
-                "warning: storage.volume \"lab\": the entry {v}/otel/api-errors.alert.json is ignored: file that is not a dashboard file"
+                "warning: storage.volume: the entry {v}/otel/api-errors.alert.json is ignored: file that is not a dashboard file"
             ),
             format!(
-                "warning: storage.volume \"lab\": the entry {v}/otel/broken.alert.json is ignored: file that is not a dashboard file"
+                "warning: storage.volume: the entry {v}/otel/broken.alert.json is ignored: file that is not a dashboard file"
             ),
         ]
     );

@@ -4,6 +4,48 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.10.0 - 2026-12-07
+
+This release changes the storage model and the format of the configuration file. An instance has one store: a volume or PostgreSQL. Both stores keep dashboards and alerts, and both can be editable. A configuration file of 0.9.x does not start. Read "Rewrite a 0.9 file" in `docs/CONFIGURATION.md`.
+
+### Added
+
+- Alerts are editable on a volume. An alert is a file `<uid>.alert.json`. The versions are in `.history-alert`, as the versions of a dashboard are in `.history`.
+- The state of the alerts on a volume is a SQLite file. The default path is `<volume>/.hune/state.sqlite3`. The key `alerting.state_path` gives another path. A read-only volume needs this key, or `alerting.postgres`.
+- SQLite 3.54.1 is in the binary. The source of the binding is in `vendor/`. It has fixed compile options and no loadable extension.
+- The key `storage.postgres.seed_path` names a directory of files. At start, Hune creates in PostgreSQL the folders, dashboards and alerts that do not exist. A document that exists is never changed. The subject is `seed`, and the event is `store.seed.done`.
+- A second `serve` on the same volume or on the same state file stops at start. A read-only volume has a lock on its root directory.
+- The optional block `owner` of `storage.postgres` and `alerting.postgres`: without it, the application role is the owner. The keys `host` and `port` of the block take the values of the store.
+- The key `server_name` is optional for each source and store. Its value is the host.
+- The metric `hune_alert_state_backend` and the event `alerting.leader.stuck`.
+
+### Changed
+
+- The block `storage` has one block, `storage.volume` or `storage.postgres`. The block `volume` has no label. The key `primary`, the key `title` and the second volume are removed.
+- The key `storage.read_only` is mandatory. With `true`, the keys `server.history`, `history_keep`, `server.query_inspect` and `seed_path` are not permitted.
+- A read-only store refuses the write of a dashboard and of an alert with `403 read_only_store`. The silences and the state of the alerts still work.
+- `alert.write` is published when `storage.read_only` is `false`, for a volume and for PostgreSQL.
+- The blocks `tls` are flat keys of their parent block: `ca_file` and `server_name`. The key `sslmode` and the key `tls` of the email channel are now `tls_mode`.
+- The three keys `plain_http` are removed. The scheme `http` of the URL is the choice.
+- The session and the answers of the API have no member `store` and no member `stores`. The session has `read_only` and `backend`.
+- `copy-store` takes one configuration file for each store. A command that writes to a store refuses `read_only = true`.
+- The rules C and W are renumbered, from C1 to C49 and from W1 to W21. The rules of several stores are removed. The new rule C49 needs `server_name` for a host with an IP address.
+- The text of the action `dashboard.history` has no mention of a primary store.
+- The list shows the folders of the store at the root. There is no wrapper folder and no store title. The page shows no mark for a read-only instance: an action that the instance cannot do is not drawn.
+- The page of an alert shows the file path of a read-only alert next to the Versions menu. The texts about the alert state name the alert state database, not PostgreSQL.
+- The text of a refused write is "This instance is read-only. It cannot be changed."
+
+### Fixed
+
+- `import-grafana` wrote nothing when a dashboard went from A to B, back to A and to B again. The transition now holds the version number.
+
+### Security
+
+- `serde_json` is at 1.0.157, which fixes RUSTSEC-2026-0649.
+- The SQLite file has the mode 0600 and a lock file. Hune opens it as a plain path, never as a URI.
+- A stuck scheduler on SQLite stops the process. A supervisor restarts it.
+- The threats T196 to T199 cover four risks. Two risks are a second process on the state file and the content of the state file. Two risks are the trust in a seed and the stop of a stuck scheduler.
+
 ## 0.9.10 - 2026-12-06
 
 This release lets a channel of the type `discord` send with a bot. The configuration file holds the token. The alert page lets a person choose the Discord channel.

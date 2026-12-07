@@ -497,7 +497,7 @@ fn check_addresses(key: &ResolvedKey) -> Option<String> {
 /// is not here: the read mode decides if stage 2 reads it.
 ///
 /// `base_url` of the type `portal` and `url` of the type `webhook` accept `http` too (28.2 rule 3). Stage 2 keeps them
-/// in `Stage2::urls` for C104 and W36.
+/// in `Stage2::urls` for C40 and W20 (B3: the scheme is the choice of the clear text).
 fn check_alerting_key(key: &ResolvedKey, checked: &Checked, stage: &mut Stage2) -> Option<String> {
     let text = text_of(key);
     let channel_type = key.label.as_deref().and_then(|label| match &checked.get_in(label, "channel.type")?.value {
@@ -583,6 +583,24 @@ fn check_alerting_key(key: &ResolvedKey, checked: &Checked, stage: &mut Stage2) 
     }
 }
 
+/// The filesystem check of `alerting.state_path` (C48): the parent directory exists, and the path is not a directory.
+/// The check never creates a file. It returns the reason, or `None` when the path can hold the file.
+fn state_path_problem(path: &str) -> Option<String> {
+    let path = std::path::Path::new(path);
+    let parent = path.parent()?;
+    match std::fs::metadata(parent) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Some(format!("{} is not a directory", quote(&parent.display().to_string()))),
+        Err(e) => {
+            return Some(format!("cannot read the directory {}: {}", quote(&parent.display().to_string()), e.kind()));
+        }
+    }
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => Some("the path is a directory".to_owned()),
+        _ => None,
+    }
+}
+
 fn canonical_path(path: &str) -> bool {
     path == "/"
         || (path.starts_with('/')
@@ -624,10 +642,18 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
         let mut fail = |message: String| problem = Some(message);
         let text = text_of(key);
         match key.path {
-            "storage.volume.path" => {
+            "storage.volume.path" | "storage.postgres.seed_path" | "alerting.state_path" => {
                 if !canonical_path(text) {
                     fail(format!(
                         "expected an absolute canonical path with no \".\", \"..\" or empty segment and no last \"/\", found {}",
+                        quote(text)
+                    ));
+                } else if key.path == "alerting.state_path"
+                    && mode.checks_paths()
+                    && let Some(reason) = state_path_problem(text)
+                {
+                    fail(format!(
+                        "expected a file path whose parent directory exists, found {} ({reason})",
                         quote(text)
                     ));
                 }
@@ -808,7 +834,7 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             }
             // 29.12: a command other than `serve`, `check-config` and `print-config` does not read the CA file of the
             // channels, and does not read the CA file of the state database.
-            "alerting.ca_file" | "alerting.postgres.tls.ca_file" if mode != ReadMode::All => {}
+            "alerting.ca_file" | "alerting.postgres.ca_file" if mode != ReadMode::All => {}
             // The other keys of `alerting.postgres` have the checks of the same keys of `storage.postgres` (29.7): the
             // engine checks the host and the server name, and the arm of the CA files reads the CA file.
             path if (path.starts_with("alerting.")
@@ -822,15 +848,15 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             }
             "telemetry.ca_file"
             | "alerting.ca_file"
-            | "alerting.postgres.tls.ca_file"
+            | "alerting.postgres.ca_file"
             | "access.pdp.ca_file"
-            | "storage.postgres.tls.ca_file"
-            | "clickhouse.tls.ca_file"
-            | "postgres.tls.ca_file"
-            | "kafka.tls.ca_file"
-            | "prometheus.tls.ca_file"
-            | "mysql.tls.ca_file"
-            | "redis.tls.ca_file" => match read_ca_file(text) {
+            | "storage.postgres.ca_file"
+            | "clickhouse.ca_file"
+            | "postgres.ca_file"
+            | "kafka.ca_file"
+            | "prometheus.ca_file"
+            | "mysql.ca_file"
+            | "redis.ca_file" => match read_ca_file(text) {
                 Ok(bytes) => {
                     stage.ca.insert(key.display.clone(), bytes);
                 }
@@ -861,10 +887,9 @@ pub fn run(checked: &Checked, mode: ReadMode) -> Result<Stage2, Vec<ConfigError>
             errors.push(ConfigError::at(block.display.clone(), "this build has no MongoDB driver", block.line));
         }
     }
-    // The label of a volume is the id of a store: every mode checks it (13.10). The label of a channel is a value of the
-    // file, and every mode checks it too (29.12).
+    // The label of a channel is a value of the file, and every mode checks it (29.12).
     let label_blocks = checked.blocks().iter().filter(|b| {
-        matches!(b.path, "storage.volume" | "channel")
+        b.path == "channel"
             || (matches!(b.path, "clickhouse" | "postgres" | "mongodb" | "kafka" | "prometheus" | "mysql" | "redis")
                 && mode.checks_labels())
     });
@@ -1074,7 +1099,7 @@ pub(super) fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs>
         clock_skew_s: duration_key(checked, "access.identity.clock_skew")?.as_secs(),
         pdp_url: text_key(checked, "access.pdp.url")?,
         pdp_token: procurauth_pep::config::Secret::new(text_key(checked, "access.pdp.token")?),
-        plain_http: matches!(checked.get("access.pdp.plain_http")?.value, Value::Bool(true)),
+        plain_http: text_key(checked, "access.pdp.url")?.starts_with("http://"),
         timeout: duration_key(checked, "access.pdp.timeout")?,
         cache_ttl: duration_key(checked, "access.pdp.cache_ttl")?,
         max_connections: usize::try_from(int_key(checked, "access.pdp.max_connections")?).ok()?,
@@ -1086,14 +1111,13 @@ pub(super) fn pep_inputs(checked: &Checked, stage: &Stage2) -> Option<PepInputs>
     })
 }
 
-/// The alert part of the action document (27.2, 27.5): the `channel` blocks, and `alert.write` with a PostgreSQL
-/// primary store only. `None` with `alerting.enabled = false`.
+/// The alert part of the action document (27.2, 27.5): the `channel` blocks, and `alert.write` with a writable store
+/// (a volume or PostgreSQL). `None` with `alerting.enabled = false`.
 fn alerting_inputs(checked: &Checked) -> Option<crate::access::AlertingInputs> {
     if !matches!(checked.get("alerting.enabled").map(|k| &k.value), Some(Value::Bool(true))) {
         return None;
     }
     let read_only = matches!(checked.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
-    let postgres_primary = matches!(checked.get("storage.postgres.primary").map(|k| &k.value), Some(Value::Bool(true)));
     let channels = checked
         .labels("channel")
         .into_iter()
@@ -1105,13 +1129,13 @@ fn alerting_inputs(checked: &Checked) -> Option<crate::access::AlertingInputs> {
             },
         })
         .collect();
-    Some(crate::access::AlertingInputs { alert_writable: !read_only && postgres_primary, channels })
+    Some(crate::access::AlertingInputs { alert_writable: !read_only, channels })
 }
 
 /// In the mode `authzen`, builds the `PepConfig` and the action document and checks them (13.13).
 /// Neither call uses the network. Each error has the key of 13.11 that gives the field (13.14).
 fn pep_errors(checked: &Checked, stage: &Stage2) -> Vec<ConfigError> {
-    // C15 (stage 3) reports a label that two blocks share. The action document would find it first.
+    // C11 (stage 3) reports a label that two blocks share. The action document would find it first.
     let mut ids: Vec<&str> = checked.labels("clickhouse");
     ids.extend(checked.labels("postgres"));
     ids.extend(checked.labels("mongodb"));

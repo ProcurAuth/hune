@@ -4,7 +4,7 @@
 // again, the menu shows the last answer at once, and the new answer replaces it when it comes. The page never waits for it to draw.
 
 import * as api from "./api.js";
-import { groupByStore, groupDashboards, isRootGroup, rootGroupCount } from "./stores.js";
+import { groupDashboards, isRootGroup } from "./stores.js";
 import { dashboardPath } from "./url_state.js";
 import { bindMenu, el, icon } from "./ui.js";
 
@@ -14,7 +14,7 @@ const MENU_TESTID = "header-switcher-menu";
 let tree = null;
 const folderOpen = new Map();
 
-// The session of the page, for the table of the stores. A call of locationNodes sets it.
+// The session of the page, for the row Alerts. A call of locationNodes sets it.
 let sessionRef = null;
 
 async function readTree() {
@@ -23,10 +23,9 @@ async function readTree() {
   return tree;
 }
 
-// The items of the menu for an answer. The root rows are the dashboards with no folder, the folders of the primary store and the read-only stores
-// (stores.js). One root group and it is the primary: the dashboards alone, as the list page shows no folder title for one folder (9.7). A read-only store is a row with a folder icon
-// that opens its folders (its dashboards, for one folder). An entry that is not valid has no page to open: it is not in the menu. The row of the
-// current dashboard is open until the person closes it.
+// The items of the menu for an answer. The root rows are the dashboards with no folder, then the folders. One group only (the root group or one folder):
+// the dashboards alone, as the list page shows no folder title for one group (9.7). An entry that is not valid has no page to open: it is not in the
+// menu. The row of the current dashboard is open until the person closes it.
 export function switcherItems(data, uid, navigate) {
   const rows = dashboardRows(data, uid, navigate);
   // The root row "Alerts" after the rows of the dashboards, while the session has `alerting.enabled` = `true` (9.6, 30a.3, 33.21).
@@ -37,7 +36,6 @@ export function switcherItems(data, uid, navigate) {
 
 function dashboardRows(data, uid, navigate) {
   const groups = groupDashboards(data.folders, data.items.filter((item) => item.state !== "invalid")).filter((group) => group.items.length);
-  const split = groupByStore(groups, data.session || null);
   const entry = (item) => {
     const href = dashboardPath(item.uid, item.title);
     return { key: item.uid, label: item.title, title: item.title, href, current: item.uid === uid, testid: `switcher-item-${item.uid}`, onSelect: () => navigate(href) };
@@ -47,21 +45,11 @@ function dashboardRows(data, uid, navigate) {
     const key = `folder:${group.folder.id}`;
     return { group: true, key, label: group.folder.title, icon: "folder", open: isOpen(key, group.items), onToggle: (open) => folderOpen.set(key, open), children: group.items.map(entry) };
   };
-  // The dashboards with no folder (a root group) are listed first, each one on its own with no folder row. A folder is a row that opens. With one
+  // The dashboards with no folder (the root group) are listed first, each one on its own with no folder row. A folder is a row that opens. With one
   // group only, the dashboards are listed alone; a root group and one folder stay apart: the folder keeps its row.
-  const rowsOf = (groups) => groups.flatMap((group) => (isRootGroup(group) ? group.items.map(entry) : [folderRow(group)]));
-  const storeChildren = (block) => (block.groups.length === 1 ? block.groups[0].items.map(entry) : rowsOf(block.groups));
-  const roots = rootGroupCount(split);
-  if (roots === 0) return [];
-  if (roots === 1) return split.primary.length === 1 ? split.primary[0].items.map(entry) : storeChildren(split.stores[0]);
-  return [
-    ...rowsOf(split.primary),
-    ...split.stores.map((block) => {
-      const key = `store:${block.store.id}`;
-      const all = block.groups.flatMap((group) => group.items);
-      return { group: true, key, label: block.store.title, icon: "folder", open: isOpen(key, all), onToggle: (open) => folderOpen.set(key, open), children: storeChildren(block) };
-    }),
-  ];
+  if (groups.length === 0) return [];
+  if (groups.length === 1) return groups[0].items.map(entry);
+  return groups.flatMap((group) => (isRootGroup(group) ? group.items.map(entry) : [folderRow(group)]));
 }
 
 // The nodes of the header for a dashboard page: the selector and, when the page shows a view of a panel or the panel editor, a way back (a link with

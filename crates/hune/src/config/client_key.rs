@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Check the private key of a ClickHouse client certificate (13.13) and its match with the certificate (C48).
+//! Check the private key of a ClickHouse client certificate (13.13) and its match with the certificate (C25).
 //!
 //! The key is a secret. No message of this module holds a byte of the key: a message names a PEM label, a type, a
 //! count or a line number only.
@@ -77,7 +77,7 @@ pub fn check_client_key(text: &str) -> Result<Arc<dyn SigningKey>, String> {
         .map_err(|_| format!("{TYPE_RULE}, found another key (value hidden)"))
 }
 
-/// Why a key does not match its certificate (C48).
+/// Why a key does not match its certificate (C25).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyMismatch {
     /// The public key of the key differs from the public key of the first certificate.
@@ -86,7 +86,7 @@ pub enum KeyMismatch {
     NoCompare(&'static str),
 }
 
-/// C48: the key is the private key of the first certificate of the PEM bytes of `client_cert_file`. The comparison
+/// C25: the key is the private key of the first certificate of the PEM bytes of `client_cert_file`. The comparison
 /// uses the public key of each one (SubjectPublicKeyInfo).
 pub fn key_matches_certificate(cert_pem: &[u8], key: Arc<dyn SigningKey>) -> Result<(), KeyMismatch> {
     let first = CertificateDer::pem_slice_iter(cert_pem)

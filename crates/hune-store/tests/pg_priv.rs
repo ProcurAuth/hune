@@ -1310,7 +1310,7 @@ async fn p17_a_server_without_channel_binding_refuses_the_owner_session_and_lets
             "SCRAM-SHA-256-PLUS",
             "scram-sha-256",
             "not a pooler",
-            "storage.postgres.tls.ca_file",
+            "storage.postgres.ca_file",
             "Ed25519",
         ] {
             assert!(e.message.contains(needle), "{group}: the message must hold {needle:?}: {e}");

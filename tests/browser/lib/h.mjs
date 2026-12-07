@@ -147,3 +147,26 @@ export async function breakFile(t, uid, { file = "transit/stale-one.json", serve
     await wait(undefined);
   };
 }
+
+/**
+ * The marks of a read-only instance that the page must NOT have (the decision of 0.10.0: the page has no badge, no lock and no word "Read-only"; an action
+ * that the instance cannot do is not drawn). Gives the list of the faults found in the page: empty when the page is right. The check covers the element
+ * `.ro-badge`, the old locks of a dashboard and of a card, the lock of an alert card, and each text node that says "Read-only" (the aria-label
+ * "Alert JSON, read-only" of the JSON area is not a text node).
+ */
+export async function readOnlyMarks(page) {
+  return page.eval(`(() => {
+    const found = [];
+    const css = '.ro-badge, [data-testid="read-only-lock"], [data-testid^="card-lock-"], .card__mark--lock, .amark[aria-label^="Read-only"], [data-tooltip^="Read-only"]';
+    for (const e of document.querySelectorAll(css)) found.push("element " + (e.dataset.testid || e.className));
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const text = n.textContent.trim();
+      if (/^Read-only\\b/i.test(text) || /read-only (instance|file)/i.test(text)) found.push("text " + text.slice(0, 60));
+    }
+    return found;
+  })()`);
+}
+
+/** The text that the page shows for a refusal of a write on a read-only instance (the UI text of 0.10.0). */
+export const READ_ONLY_ERROR = "This instance is read-only. It cannot be changed.";

@@ -62,10 +62,8 @@ struct ListItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     errors: Option<Vec<ValidationError>>,
     access: Access,
-    /// True when the store of the dashboard is read-only (5.42). Then `access.write` and `access.history` are false.
+    /// True when the store is read-only (`storage.read_only`). Then `access.write` and `access.history` are false.
     read_only: bool,
-    /// The id of the store of the dashboard.
-    store: String,
     /// `file_invalid` when the dashboard shows its last valid state because its file is not valid now (5.44).
     #[serde(skip_serializing_if = "Option::is_none")]
     stale: Option<&'static str>,
@@ -74,21 +72,13 @@ struct ListItem {
 /// The code of the warning of a dashboard that shows its last valid state (5.44).
 const STALE_CODE: &str = "file_invalid";
 
-/// The store of a dashboard for the page (5.42): its id, and true when it is read-only.
-fn store_facts(services: &crate::server::state::Services, uid: &Uid) -> (String, bool) {
-    match services.store.store_of_uid(uid) {
-        Some(info) => (info.id.clone(), !info.primary),
-        None => (services.store.primary_id().unwrap_or_default().to_owned(), false),
-    }
-}
-
 /// The refusal of a write on a dashboard of a read-only store, or `None` (5.42, 11.35).
 async fn read_only_dashboard(
     ctx: &Ctx,
     services: &crate::server::state::Services,
     entry: &CatalogEntry,
 ) -> Option<ApiError> {
-    if !services.store.uid_is_read_only(entry.uid()) {
+    if !services.store.read_only() {
         return None;
     }
     Some(gate::read_only_refusal(ctx, entry.folder().as_str(), Some(entry.uid().as_str())).await)
@@ -100,7 +90,7 @@ pub(super) async fn read_only_folder(
     services: &crate::server::state::Services,
     folder: &FolderId,
 ) -> Option<ApiError> {
-    if !services.store.folder_is_read_only(folder) {
+    if !services.store.read_only() {
         return None;
     }
     Some(gate::read_only_refusal(ctx, folder.as_str(), None).await)
@@ -177,7 +167,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     // The display filter of 11.25 (mode `authzen`). In mode `open`, each row shows.
     let keys: Vec<(String, String)> =
         rows.iter().map(|r| (r.entry.folder().as_str().to_owned(), r.entry.uid().as_str().to_owned())).collect();
-    let in_read_only_store = |folder: &str| services.store.folder_text_is_read_only(folder);
+    let in_read_only_store = |_folder: &str| services.store.read_only();
     let (rows, next, writes) = match gate::filter_dashboards(&ctx, &keys, limit, &in_read_only_store).await? {
         None => {
             let more = rows.len() > limit;
@@ -220,7 +210,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     };
     let mut items = Vec::with_capacity(rows.len());
     for (row, flags) in rows.iter().zip(writes.iter().copied()) {
-        let (store, read_only) = store_facts(services, row.entry.uid());
+        let read_only = services.store.read_only();
         let flags = if read_only { flags.of_read_only_store() } else { flags };
         let stale = services.store.is_stale(row.entry.uid()).then_some(STALE_CODE);
         items.push(match &*row.entry {
@@ -237,7 +227,6 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                 errors: None,
                 access: flags.into(),
                 read_only,
-                store,
                 stale,
             },
             CatalogEntry::Invalid { uid, folder, etag, errors } => {
@@ -256,7 +245,6 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                     errors: Some(errors.iter().take(20).cloned().collect()),
                     access: flags.into(),
                     read_only,
-                    store,
                     stale: None,
                 }
             }
@@ -340,7 +328,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         // and the `ETag` match, and a client that sends the bytes back finds the etag that it holds (6.14, 4.42).
         return download_stored(&ctx, services, &uid, &current.folder).await;
     }
-    let (store, read_only) = store_facts(services, &uid);
+    let read_only = services.store.read_only();
     let flags = gate::flags(&ctx, current.folder.as_str(), uid.as_str(), read_only).await?;
     // A subject with no `dashboard.write` and no `dashboard.view_query` gets the view of the document: no SQL text
     // (6.14, 5.36). A page that shows a dashboard runs the saved queries by name on the server and never reads their
@@ -351,7 +339,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let stale = if services.store.is_stale(&uid) { format!(",\"stale\":\"{STALE_CODE}\"") } else { String::new() };
     let q = |s: &str| Value::String(s.to_owned()).to_string();
     let head = format!(
-        "{{\"uid\":{},\"folder\":{},\"etag\":{},\"version\":{},\"updated_at\":{},\"updated_by\":{},\"access\":{{\"write\":{},\"history\":{},\"export\":{}}},\"read_only\":{},\"store\":{}{},\"document\":",
+        "{{\"uid\":{},\"folder\":{},\"etag\":{},\"version\":{},\"updated_at\":{},\"updated_by\":{},\"access\":{{\"write\":{},\"history\":{},\"export\":{}}},\"read_only\":{}{},\"document\":",
         q(current.uid.as_str()),
         folder_json(&current.folder),
         q(&current.etag.to_hex()),
@@ -362,7 +350,6 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         flags.history,
         flags.export,
         read_only,
-        q(&store),
         stale
     );
     // The names that each saved query names (6.14, 7.19): a pure function of the document, with no query.

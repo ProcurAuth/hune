@@ -39,14 +39,16 @@ pub(super) fn mysql_block(id: &str, label: &str, port: u16) -> MySqlSourceConfig
         auth_plugin: MySqlAuthPlugin::MysqlNativePassword,
         tls_mode: MySqlTlsMode::Disable,
         tls_ca_pem: None,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -617,7 +619,7 @@ async fn start_authzen(
     let url = pdp.url();
     let fake = FakeMySql::start(script).await;
     let mut block = mysql_block(id, "Shop", fake.port());
-    block.max_concurrent_per_subject = Some(4);
+    block.limits.max_concurrent_per_subject = Some(4);
     let sql = ["SELECT created_at AS time, v, host, n, d", "FROM orders WHERE customer = '$account'"];
     let mut doc: Value = serde_json::from_str(&doc_on("mydash", id, "table", &sql)).unwrap();
     doc["variables"] = json!([{

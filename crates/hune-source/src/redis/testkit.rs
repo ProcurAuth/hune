@@ -52,16 +52,18 @@ pub(crate) fn config() -> RedisSourceConfig {
         password: random_text(),
         account_check: RedisAccountCheck::Acl,
         key_lists: lists(),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1_000,
-        max_result_bytes: 1 << 20,
         max_value_bytes: 1_024,
         max_scan_steps: 100,
         scan_count: 10,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(5),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1_000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

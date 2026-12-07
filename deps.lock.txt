@@ -50,10 +50,13 @@ elliptic-curve 0.13.8
 equivalent 1.0.3
 errno 0.3.14
 fallible-iterator 0.2.0
+fallible-iterator 0.3.0
+fallible-streaming-iterator 0.1.9
 fastrand 2.5.0
 ff 0.13.1
 find-msvc-tools 0.1.15
 flagset 0.4.7
+foldhash 0.2.0
 funty 2.0.0
 futures-channel 0.3.34
 futures-core 0.3.34
@@ -68,6 +71,7 @@ getrandom 0.3.4
 getrandom 0.4.3
 group 0.13.0
 hashbrown 0.17.1
+hashlink 0.12.2
 hex 0.4.3
 hmac 0.12.1
 hmac 0.13.0
@@ -83,6 +87,7 @@ ident_case 1.0.1
 indexmap 2.14.2
 itoa 1.0.19
 libc 0.2.191
+libsqlite3-sys 0.40.0 (vendor)
 linux-raw-sys 0.12.1
 lock_api 0.4.14
 log 0.4.35
@@ -132,6 +137,7 @@ regex-automata 0.4.18
 regex-syntax 0.8.11
 rfc6979 0.4.0
 ring 0.17.14
+rusqlite 0.43.0
 rustc_version 0.4.1
 rustc_version_runtime 0.3.0
 rustix 1.1.6
@@ -147,7 +153,7 @@ serde 1.0.229
 serde_bytes 0.11.19
 serde_core 1.0.229
 serde_derive 1.0.229
-serde_json 1.0.154
+serde_json 1.0.157
 serde_with 3.24.0
 serde_with_macros 3.24.0
 sha1 0.11.0

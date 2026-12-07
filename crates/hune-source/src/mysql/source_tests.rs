@@ -30,14 +30,16 @@ fn config(port: u16) -> MySqlSourceConfig {
         auth_plugin: MySqlAuthPlugin::MysqlNativePassword,
         tls_mode: MySqlTlsMode::Disable,
         tls_ca_pem: None,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1000,
-        max_result_bytes: 1 << 20,
         max_query_size: 1 << 20,
-        max_concurrent: 2,
-        queue_wait: Duration::from_secs(2),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 2,
+            queue_wait: Duration::from_secs(2),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -442,7 +444,7 @@ async fn my05_the_kills_of_queries_that_leave_together_share_one_kill_connection
     let script = Script::mysql(PASSWORD).rule("FROM metrics", FakeAnswer::Hang(vec![FakeColumn::bigint("n")]));
     let fake = FakeMySql::start(script).await;
     let mut c = config(fake.port());
-    c.max_concurrent = 4;
+    c.limits.max_concurrent = 4;
     let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
     assert_eq!(s.probe().await.state, SourceState::Up);
     let before = logins_count(&fake);
@@ -517,8 +519,8 @@ async fn my05_the_kill_goes_to_the_address_of_the_query_connection() {
 async fn my12_a_reset_that_hangs_gives_503_within_connect_timeout_and_clears_the_pool() {
     let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
     let mut c = config(fake.port());
-    c.connect_timeout = Duration::from_millis(500);
-    c.max_concurrent = 4;
+    c.limits.connect_timeout = Duration::from_millis(500);
+    c.limits.max_concurrent = 4;
     let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
     let mut set = tokio::task::JoinSet::new();
     for _ in 0..4 {
@@ -612,7 +614,7 @@ async fn my05_behind_a_balancer_the_kill_reaches_the_server_of_the_query() {
     let open = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let port = balancer(vec![a.port(), b.port()], std::sync::Arc::clone(&open)).await;
     let mut c = config(port);
-    c.max_concurrent = 1;
+    c.limits.max_concurrent = 1;
     let s = MySqlSource::new(c, ResultMemoryBudget::new(1 << 30)).expect("source");
     // The probe takes the connection 1 (server A); the query takes the connection 2 (server B) and hangs.
     assert_eq!(s.probe().await.state, SourceState::Up);

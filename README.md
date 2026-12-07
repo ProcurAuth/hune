@@ -73,9 +73,9 @@ A document is JSON with a closed schema. The server writes it in one canonical f
 | Panels | Table, time series, stat, bar chart, pie chart, XY chart, bar gauge, gauge, text, state timeline, status history, heatmap, histogram, logs and map. |
 | Variables | Query, custom, text box, interval, constant and ad hoc filters. A variable can repeat a panel or a row. Transformations and annotations are part of the format. |
 | Editor | Forms for each panel type, a query editor with a syntax tree, a history of versions, a conflict screen and restore. |
-| Stores | A folder of JSON files (a volume) or a PostgreSQL database. A PostgreSQL store makes and upgrades its own schema at start. Commands copy, export, import and restore documents. |
+| Stores | One instance serves one store: a folder of JSON files (a volume) or a PostgreSQL database. The key `read_only` makes it writable or read-only. A volume has one instance. A PostgreSQL store makes and upgrades its own schema at start, and it can be filled from a seed directory. Commands copy, export, import and restore documents. |
 | Grafana | The command `import-grafana` reads an export of Grafana dashboards. It writes a report, an acceptance file and an nginx map. |
-| Alerts | With PostgreSQL for the state, an alert runs 1 to 8 queries and its expressions at an interval. A read-only deployment runs alert files of its volume. Its incidents send fixed messages to the named channels of the file: portal, webhook, Telegram, Discord or e-mail. |
+| Alerts | An alert is a file of a volume or a row of PostgreSQL. It runs 1 to 8 queries and its expressions at an interval. The state is a SQLite file for a volume, or a PostgreSQL database. A read-only deployment runs read-only alerts. Its incidents send fixed messages to the named channels of the file: portal, webhook, Telegram, Discord or e-mail. |
 | Access | The mode `authzen` checks an identity token and asks a PDP. The mode `open` needs a proxy that signs users in. |
 | Configuration | One HCL file. A closed schema. A mistake stops the start. `print-config` shows each value and its source. |
 | Operation | JSON logs, Prometheus metrics, audit lines and an OTLP exporter of traces. A second port serves the probes. |
@@ -160,13 +160,13 @@ docker exec -i hune-demo-ch clickhouse-client --multiquery < hune/examples/demo/
 Download Hune and check the archive. The file `SHA256SUMS` lists the checksum.
 
 ```sh
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.9.10/hune_0.9.10_linux_amd64.tar.gz
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.9.10/SHA256SUMS
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.10.0/hune_0.10.0_linux_amd64.tar.gz
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.10.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf hune_0.9.10_linux_amd64.tar.gz
+tar -xzf hune_0.10.0_linux_amd64.tar.gz
 mkdir -p /tmp/hune-demo && cp -R hune/examples/demo/dashboards /tmp/hune-demo/dashboards
-HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.9.10_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
-HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.9.10_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
+HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.10.0_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
+HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.10.0_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
 ```
 
 Open `http://127.0.0.1:8080/`. Press Ctrl+C to stop Hune, then run `docker stop hune-demo-ch`. The password is a public demo value. [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) explains each step. To build the binary from the source, read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

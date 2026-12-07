@@ -214,7 +214,7 @@ const KEY_OWNER: &str = "storage.postgres.owner.user";
 const KEY_OWNER_HOST: &str = "storage.postgres.owner.host";
 const KEY_OWNER_TIMEOUT: &str = "storage.postgres.owner.statement_timeout";
 const KEY_APP: &str = "storage.postgres.user";
-const KEY_TLS: &str = "storage.postgres.tls.ca_file";
+const KEY_TLS: &str = "storage.postgres.ca_file";
 
 /// One step of a plan: the schema number that it makes and its SQL.
 #[doc(hidden)]

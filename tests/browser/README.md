@@ -69,16 +69,17 @@ Build the binary of the copy again after each change in `web/` or in the Rust co
 
 1. It starts a ClickHouse container with the name `hune-test-browser-ch-<pid>`. The port is bound to 127.0.0.1. The seed data come from `tests/fixtures/clickhouse/init.sql`.
 2. It makes one volume for each server under `target/browser/`. The folder `transit` holds the dashboard `nodes`. A volume holds no file that is not valid, because the start stops for such a file.
-3. It writes a configuration from `hune print-reference --format hcl --profile local`. It sets the ports, the volume, the ClickHouse URL and the password file. It removes the `tls` block. It adds the source `zdown`, which is always down.
-4. It starts two servers: one with a primary volume and one with no primary store. When the run selects B26, B573 or B786, it also starts the server `prefix` behind the strip proxy (see below). When the run selects an alert case, it also starts the alert servers (see "The alert cases"). Each server sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
-5. It starts one Chrome and drives it with the DevTools protocol. Each case has its own browser context.
-6. It runs the cases. A case fails on a console error, an uncaught exception or a CSP violation, unless the case provokes it on purpose.
-7. It stops the servers with SIGTERM, removes the container and kills Chrome. This also happens when a case fails or when you press Ctrl+C.
+3. It writes a configuration from `hune print-reference --format hcl --profile local`. It sets the ports, the volume, the ClickHouse URL and the password file. It removes the key `ca_file` of the source, because the URL has the scheme `http`. It adds the source `zdown`, which is always down.
+4. It starts two servers. Each server has one store, a volume. One is writable (`storage.read_only = false`). The server `readonly` is read-only (`storage.read_only = true`, no `server.history`, no `history_keep`). Each server sets `server.list_filters_min_dashboards = 0`, so the sort control and the tag filter show on a volume of two items. B228 and B34 start servers of their own that use the default or another value.
+5. It starts more servers for some cases. When the run selects B26, B573 or B786, it also starts the server `prefix` behind the strip proxy (see below). When the run selects an alert case, it also starts the alert servers (see "The alert cases").
+6. It starts one Chrome and drives it with the DevTools protocol. Each case has its own browser context.
+7. It runs the cases. A case fails on a console error, an uncaught exception or a CSP violation, unless the case provokes it on purpose.
+8. It stops the servers with SIGTERM, removes the container and kills Chrome. This also happens when a case fails or when you press Ctrl+C.
 
 The cases B26, B573 and B786 test Hune under two path prefixes at the same time (6.1, 6.25, 12.6a). Hune has no key for a prefix. The module `lib/prefix.mjs` starts these parts:
 
 - The PostgreSQL 18 of the stores (`lib/store_pg.mjs`), with the name `hune-test-browser-pg-<pid>-store`. Its port is bound to 127.0.0.1. It has the owner role and the application role of 5.25. The server `prefix` gets the empty database `hune_prefix`.
-- A server with this database as the primary store, the seed volume as a read-only store, and the alert module on (C90). `alerting.public_url` names the proxy and `/hune`.
+- A server with this database as its store. The seed volume is the key `seed_path` of the store. The alert module is on. `alerting.public_url` names the proxy and `/hune`.
 - The strip proxy of `lib/strip_proxy.mjs`: a small `node:http` server. It removes the prefix `/hune/` or `/grafana/` and sends the rest of the request to the server, with the header `Host` unchanged. The address with the prefix and no final `/` gets 301. Another path gets 404, and the proxy writes it to its log `outside`.
 
 The server `prefix` of a case is the view under `/hune/`, and the server `grafana` is the view under `/grafana/`. The cases check that each request of the page and each history entry stay under the prefix of the address.
@@ -93,9 +94,10 @@ The cases B700 to B797 test the alert pages of section 30a on the real server (3
 
 The runner runs these cases first. The alerts of the fixture escalate with time: step 2 is due 15 minutes and step 3 one hour after the first fire. A case that runs late in a long suite would read a later state than the state that it expects.
 
-- `lib/fake_channels.mjs`: the fake receivers of the four channels. One `node:http` server gets the types `portal` and `webhook` (`plain_http = true`). One `node:https` server gets `telegram` and `discord`, with the synthetic certificate of `crates/hune-source/tests/fixtures/tls/`. `alerting.ca_file` names its CA. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`.
+- `lib/fake_channels.mjs`: the fake receivers of the four channels. One `node:http` server gets the types `portal` and `webhook` (the URL has the scheme `http`). One `node:https` server gets `telegram` and `discord`, with the synthetic certificate of `crates/hune-source/tests/fixtures/tls/`. `alerting.ca_file` names its CA. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`.
 - `lib/alert_fixture.mjs`: the alerts of the fixture in the folders `api`, `db`, `ingest` and `web`. Their values come from the ClickHouse table `analytics.alert_metric`, so a case changes a state with one insert (`setValues`). The two volume alerts are the files of `tests/fixtures/alerts/browser/reports/`.
-- `lib/alerts.mjs`: the alert servers, the seed and the API helper of the alert routes. The server `alerts` has a PostgreSQL primary store, the seed volume as a read-only store and `alerting.min_interval = "5s"`. The server `alertsro` has `storage.read_only = true` and `alerting.postgres` (B794). The server `alertsaz` is in the mode `authzen`, with the policy `alertPolicy`.
+- `lib/alerts.mjs`: the alert servers, the seed and the API helper of the alert routes. The server `alerts` has a writable PostgreSQL store. Its `seed_path` is the seed volume, so the store holds the folder `reports` with two alerts. It has `alerting.min_interval = "5s"`.
+- `lib/alerts.mjs`, the other alert servers: the server `alertsro` is a second instance. Its store is the seed volume, read-only, with `alerting.postgres` for the state. The cases of a read-only alert use it (B735, B775, B794). The server `alertsaz` is in the mode `authzen`, with the policy `alertPolicy`.
 - `lib/alert_h.mjs`: the page helpers. They read the hooks of 32.16 (`data-chart`, `data-spans`, `data-runs`), the notices and the tooltips.
 - `lib/a11y_scan.mjs`: the scan of B779 and B780 in the browser. It checks the names, the ids, the references, the header cells, the contrast, the size of the targets and the focus rings. The repository has no copy of axe-core, so B780 runs this scan in its place.
 - `lib/tcp_proxy.mjs`: the proxy of B776. It cuts the connections of one server to PostgreSQL.
@@ -175,7 +177,7 @@ The account `hune_ro` follows 8f.14, and its key patterns are the patterns of th
 
 B551 needs a document that a save refuses, because one panel reads a key outside `keys` (7.89). The case writes this document in the volume before the start of its server. The case also checks that a save of the same document gives `bad_reference`.
 
-The cases B69 to B71 and B90 test the header (9.6, 9.9, 10.2). They use synthetic dashboards, and B70 and B71 also start a server with no primary store.
+The cases B69 to B71 and B90 test the header (9.6, 9.9, 10.2). They use synthetic dashboards, and B70 and B71 also start a read-only instance.
 
 - B69: the joined time control. The groups, the buttons that join, no second refresh button, and the keyboard.
 - B70: the Edit switch (`role="switch"`, `aria-checked`, Space and Enter, the right to write). "Add", "Save" and "Revert" in edit mode. The confirmation of "Revert". "Save" that is not active with no change.
@@ -241,7 +243,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/viewer_a.mjs`, `cases/viewer_b.mjs` | The cases B01 to B13, B24, B25, B27 and B233: the viewer, the page of one panel without a scrollbar and the list (cards, tags, no search field). |
 | `cases/prefix.mjs` | The cases B26, B573 and B786: Hune under the prefixes `/hune/` and `/grafana/` at the same time, behind the strip proxy (6.1, 6.25, 9.5, 12.6a). |
 | `cases/list_cards.mjs` | The case B228: the cards of the list page, the threshold of the filters, the folder titles, the grid, the three dots and the menu of a card, and the read-only card (9.7). |
-| `cases/stores.mjs` | The cases B241 to B244: a read-only store (`makeLabVolume`), the lock, the warning of a file that is not valid after the start (`breakFile`), the header selector and the refusal of a write. |
+| `cases/stores.mjs` | The cases B241 to B245: a read-only instance (`addLabFolders`), the folders at the root with no wrapper, no badge and no lock, the warning of a file that is not valid after the start (`breakFile`), the header selector, the refusal of a write, and the text of the refusal. |
 | `cases/loaded_pie.mjs` | The case B400: the circle of the loaded pie chart equals the real box with its fraction of a pixel, at five widths and zoom levels (9.19a, 9.29). |
 | `cases/panel_preview.mjs` | The cases B320 and B321: the loading preview of a panel (9.11). The queries are held, so the preview stays. B320 measures the preview of each of the 19 queried types with the harness, then measures the loaded panels. B321 tests the light, the reduced motion and the reload. They need the hold of a request, so they are `skip` with Firefox. |
 | `cases/preview_rings.mjs` | The cases B370 to B378: the loading preview of the pie chart and of the map (9.11). The fixtures are in `lib/preview_rings_fixtures.mjs`. The cases measure 14 pies and 6 maps against the loaded panels, check that the preview draws no data, follow a resize, test the warning line of a draft and its bars, and save captures in the light and the dark theme (`HUNE_PREVIEW_SHOTS` sets the folder). They need the hold of a request, so they are `skip` with Firefox. |
@@ -252,7 +254,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/charts_spec.mjs` | The cases B380 to B384: the chart panels against 4.26 and 9.19. The table legend with no value column, the hidden axes, a right legend that every entry leaves, the cap of the narrow fallback, the x axis of bars, and the legend of horizontal bars. |
 | `cases/loaded_panels.mjs` | The cases B390 to B392: the facts of the loaded `logs` and `table` panels that the loading preview copies. B390 and B391 measure the lines of the logs panel with `wrap` and with empty cells. B392 measures the header of a table on a fine and on a coarse pointer. |
 | `cases/var_states.mjs` | The cases B290 to B296: the states of the control of a query variable (loading, error, wait), a failure that blocks nothing, the cache of the options, the cancel of a request, and the chips of the selected values (9.10). They need the hold of a request, so they are `skip` with Firefox. |
-| `cases/root_dashboards.mjs` | The cases B300 to B305: the dashboards with no folder. The list with a root group, the dialogs New dashboard, Import and Move with the entry "Root (no folder)", the header selector, and a server with no primary store. `addRootDashboard` of `lib/env.mjs` makes a file at the root of a volume; the options `prepare` and `labPrepare` of `startServer` call it. |
+| `cases/root_dashboards.mjs` | The cases B300 to B305: the dashboards with no folder. The list with a root group, the dialogs New dashboard, Import and Move with the entry "Root (no folder)", the header selector, and a read-only instance. `addRootDashboard` of `lib/env.mjs` makes a file at the root of a volume; the option `prepare` of `startServer` calls it. |
 | `cases/json_view.mjs` | The cases B240, B270 and B271: the JSON view of the edit mode, its colours and their contrast, the marks of the gutter, the revert, the full height at four sizes and the caps of the colour layer; the look of VS Code (the palettes, the selection, the scroll bar); the band of the caret line, the boxes of the brackets, the guides and the wavy line of an error |
 | `cases/editor_a.mjs`, `cases/editor_b.mjs` | The cases B16 to B22 and B230: the editor, conflict, history, import and export, delete, no editing, the id of a new folder. |
 | `cases/misc.mjs` | The cases B14 and B15: the scripted accessibility audit. |
@@ -261,7 +263,7 @@ The case B23 starts its own server in the mode `authzen` and its own `fake-pdp`.
 | `cases/alerts_workspace.mjs` | The cases B729 to B732 and B766 to B768: the chart of the workspace, the strip, the lane and the tab History (30a.8, 30a.16). |
 | `cases/alerts_builder.mjs`, `cases/alerts_builder2.mjs` | The cases B733 to B739, B741 to B765, B775, B783, B789, B790 and B792: the tab Builder (30a.9 to 30a.15). |
 | `cases/alerts_channels.mjs` | The cases B769 to B772: Settings > Channels and the page of a channel (30a.18). |
-| `cases/alerts_access.mjs` | The cases B754, B773, B774, B794 and B797: the subjects of the mode `authzen` and the read-only deployment (30a.19). |
+| `cases/alerts_access.mjs` | The cases B754, B773, B774, B794 and B797: the subjects of the mode `authzen` and the read-only instance (30a.19). |
 | `cases/alerts_a11y.mjs` | The cases B776, B778 to B785, B788 and B791: PostgreSQL away, the widths, the themes, the keys, the scan, hostile texts and the errors of actions (30a.19 to 30a.21). |
 | `cases/authzen.mjs` | The case B23: the mode `authzen` with `fake-pdp`. |
 | `cases/shell.mjs` | The cases B49 to B54: the header bar, the theme button and the version line. |

@@ -61,7 +61,7 @@ fn the_scheme_error_stays_the_contradiction_c5_and_not_a_pep_error() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
         errors[0].starts_with(
-            "access.pdp.plain_http, access.pdp.url: `access.pdp.plain_http` (false) needs the scheme https"
+            "access.pdp.url, access.pdp.ca_file: `access.pdp.url` (\"http://pdp.example:4182\") has the scheme http and forbids"
         )
     );
 }

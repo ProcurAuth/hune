@@ -118,7 +118,7 @@ export function cellsOf(S, item) {
 /** The text of an error answer of an action (30a.21 "Errors of actions"). */
 export function actionError(error, { title = "", what = "control" } = {}) {
   const code = error && error.code;
-  if (code === "alerting_unavailable") return "PostgreSQL does not answer. Try again.";
+  if (code === "alerting_unavailable") return "The alert state database does not answer. Try again.";
   if (what === "silence" && code === "invalid_silence") {
     const reason = error.extra && error.extra.reason;
     if (reason === "ended") return "The end of the silence is in the past.";
@@ -152,7 +152,7 @@ export function silenceButton(S, item, onDone) {
   const on = own.length > 0;
   const length = lengthText(S.quickMs);
   // A button that the reader cannot use stays on the card, dimmed, with its reason (30a.7 rule 12).
-  const why = !item.status ? "PostgreSQL does not answer." : !item.access || !item.access.silence ? "You have no alert.silence" : folderOnly ? "Silenced by the group: Unsilence on the group card." : null;
+  const why = !item.status ? "The alert state database does not answer." : !item.access || !item.access.silence ? "You have no alert.silence" : folderOnly ? "Silenced by the group: Unsilence on the group card." : null;
   // A silence of the group shows the button as pressed too (dimmed): the button is the one mark of a silence on the card (30a.17 rule 9).
   const pressed = on || folderOnly;
   const btn = button(pressed ? "Unsilence" : "Silence", { "aria-pressed": String(pressed), dataset: { act: "sil", testid: `alert-card-${item.uid}-silence` } }, pressed ? "bell" : "bell-off", { size: "sm" });
@@ -182,10 +182,11 @@ export function silenceButton(S, item, onDone) {
 
 /**
  * Disable or Enable of an alert (30a.7 rule 11). Without the right, for a read-only alert and for an invalid alert, the workspace shows no button
- * (null). The card shows it dimmed with its reason (`dimmed`, 30a.7 rule 12).
+ * (null). A read-only alert has no button on the card either. For the other reasons the card shows it dimmed with its reason (`dimmed`, 30a.7 rule 12).
  */
 export function controlButton(S, item, onDone, testid = `alert-card-${item.uid}-control`, { dimmed = false } = {}) {
-  const why = item.read_only ? "Read-only file: change enabled in the file" : !item.access || !item.access.control ? "You have no alert.control" : item.state === "invalid" ? "This alert is not valid." : null;
+  if (item.read_only) return null;
+  const why = !item.access || !item.access.control ? "You have no alert.control" : item.state === "invalid" ? "This alert is not valid." : null;
   if (why && !dimmed) return null;
   const enabled = item.enabled === true;
   const label = enabled ? "Disable" : "Enable";
@@ -207,19 +208,10 @@ export function controlButton(S, item, onDone, testid = `alert-card-${item.uid}-
   return btn;
 }
 
-/** The marks of a read-only alert (30a.19): the badge "Read-only" and the lock. The card shows the lock only (30a.7 rule 13). */
-export function readOnlyMarks(item) {
-  if (!item.read_only) return [];
-  const ro = el("span", { class: "badge ro-badge", tabIndex: 0, "data-tooltip": `File of the store ${item.store}: Hune never writes it.` }, icon("lock", 12), el("span", { text: "Read-only" }));
-  const text = `Read-only file ${item.folder}/${item.uid}.alert.json: change enabled in the file`;
-  const lock = el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": text, "data-tooltip": text }, icon("lock", 16));
-  return [ro, lock];
-}
-
-/** The empty state of a chart while PostgreSQL does not answer (30a.19). */
+/** The empty state of a chart while the alert state database does not answer (30a.19). */
 export function unknownChart() {
   return el("div", { class: "avoid" }, el("div", { class: "panel__overlay", dataset: { kind: "empty" } },
-    emptyState({ icon: "plug-off", title: "Unknown: PostgreSQL does not answer.", inline: true })));
+    emptyState({ icon: "plug-off", title: "Unknown: the alert state database does not answer.", inline: true })));
 }
 
 // --- the band of open incidents (30a.4) ----------------------------------------------------------------------------------------------------
@@ -292,7 +284,7 @@ export function createBand(S) {
     const body = el("div", { class: "section__body", id: listId, hidden: !open });
     root.append(body);
     if (unknown) {
-      body.append(el("p", { class: "inc-none inc-none--unknown" }, icon("plug-off", 16), el("span", { text: "Open incidents unknown: PostgreSQL does not answer." })));
+      body.append(el("p", { class: "inc-none inc-none--unknown" }, icon("plug-off", 16), el("span", { text: "Open incidents unknown: the alert state database does not answer." })));
       return;
     }
     if (!rows.length) {
@@ -495,14 +487,16 @@ function chartWidth(node) {
 
 /**
  * The mark at the right end of the head of a card (30a.7 rule 13): always one icon of the same size, so Silence and Disable stay at one place.
- * A pencil that opens the workspace when the reader can edit the alert, else a lock with the reason.
+ * A pencil that opens the workspace when the reader can edit the alert, else a lock with the reason. A read-only instance has no mark: the function
+ * gives null, and the card draws nothing in place of the pencil.
  */
 export function editMark(item) {
-  if (!item.read_only && item.access && item.access.write) {
+  if (item.read_only) return null;
+  if (item.access && item.access.write) {
     const text = "Edit the alert";
     return el("a", { class: "amark amark--edit", href: `alerts#alert=${item.uid}`, "aria-label": text, "data-tooltip": text, "data-tooltip-align": "end", dataset: { testid: `alert-card-${item.uid}-edit` } }, icon("edit", 16));
   }
-  const text = item.read_only ? `Read-only file ${item.folder}/${item.uid}.alert.json: change enabled in the file` : "Read only: needs alert.write";
+  const text = "Read only: needs alert.write";
   return el("span", { class: "amark", role: "img", tabIndex: 0, "aria-label": text, "data-tooltip": text, "data-tooltip-align": "end", dataset: { testid: `alert-card-${item.uid}-lock` } }, icon("lock", 16));
 }
 
@@ -528,8 +522,10 @@ export function alertCard(S, item) {
   const reload = () => S.reload();
   const acts = el("div", { class: "acard__acts" });
   acts.append(silenceButton(S, item, reload));
-  acts.append(controlButton(S, item, reload, undefined, { dimmed: true }));
-  acts.append(editMark(item));
+  const control = controlButton(S, item, reload, undefined, { dimmed: true });
+  if (control) acts.append(control);
+  const mark = editMark(item);
+  if (mark) acts.append(mark);
   // One line of four cells, at the same place on each card, and the channels in a slot of one width at its right end.
   const facts = el("div", { class: "acard__facts" });
   for (const cell of cellsOf(S, item)) facts.append(cellNode(cell));

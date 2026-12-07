@@ -39,14 +39,16 @@ fn block(id: &str) -> MySqlSourceConfig {
         auth_plugin: plugin,
         tls_mode: MySqlTlsMode::VerifyFull,
         tls_ca_pem: Some(ca),
-        connect_timeout: Duration::from_secs(10),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 100_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(5),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(10),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

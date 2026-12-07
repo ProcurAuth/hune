@@ -73,7 +73,7 @@ impl Source {
 /// A key that has a value, after all checks of stage 1.
 #[derive(Clone)]
 pub struct ResolvedKey {
-    /// The path in the key table, for example `clickhouse.tls.ca_file`.
+    /// The path in the key table, for example `clickhouse.ca_file`.
     pub path: &'static str,
     /// The label of the labelled block that holds the key.
     pub label: Option<String>,

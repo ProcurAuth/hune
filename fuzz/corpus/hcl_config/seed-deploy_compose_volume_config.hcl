@@ -22,9 +22,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -48,11 +49,7 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "10s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse_ca.pem"
-    server_name = "clickhouse.example.internal"
-  }
+  ca_file            = "/run/secrets/clickhouse_ca.pem"
 }
 
 alerting {
@@ -75,7 +72,8 @@ alerting {
 #   user_file                  = "/run/secrets/postgres_metrics_username"
 #   password_file              = "/run/secrets/postgres_metrics_password"
 #   search_path                = "metrics"
-#   sslmode                    = "verify-full"
+#   tls_mode                   = "verify-full"
+#   ca_file                    = "/run/secrets/postgres_metrics_ca.pem"
 #   connect_timeout            = "5s"
 #   max_execution_time         = "1m"
 #   max_result_rows            = 100000
@@ -84,9 +82,4 @@ alerting {
 #   max_concurrent             = 16
 #   queue_wait                 = "5s"
 #   # The key max_concurrent_per_subject needs access.mode = "authzen". It is forbidden in the mode "open".
-#
-#   tls {
-#     ca_file     = "/run/secrets/postgres_metrics_ca.pem"
-#     server_name = "hune-pg-ro.example.internal"
-#   }
 # }

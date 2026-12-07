@@ -8,18 +8,30 @@ Hune runs as one process: `hune serve -c <file>`. The release archive has a `Doc
 
 | Topology | Store | Instances | Folder |
 | --- | --- | --- | --- |
-| Local | A volume (a folder) | One writer process | `deploy/compose/volume/` |
+| Local | A volume (a folder) | One process for each volume | `deploy/compose/volume/` |
 | Distributed | PostgreSQL | Two or more | `deploy/compose/postgres/` and `deploy/kubernetes/` |
 
 The `deploy/compose/postgres/` example is not highly available: its one PostgreSQL is a single point of failure. The Kubernetes example uses CloudNativePG.
 
-A process with a PostgreSQL store makes and upgrades its own schema at start, in the same binary. No command and no Job does it. The platform makes the database and two roles. The owner role owns the database. The application role has only the data rights. The block `storage.postgres.owner` names the owner role.
+A process with a PostgreSQL store makes and upgrades its own schema at start, in the same binary. No command and no Job does it. The platform makes the database and two roles. The owner role owns the database. The application role has only the data rights.
+
+The block `storage.postgres.owner` names a separate owner role. The block is optional: without it, the application role is the owner.
 
 Section 14.12 of the specification has the details.
 
 Before the first start, run `hune check-config -c <file>`. It finds each error that `serve` finds. Then run `hune print-config -c <file>`. It shows the value and the source of each key, and it hides secrets.
 
-With a volume, also run `hune check-files -c <file>`. It reads the files of each volume with the checks of the start, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it on the files of a commit. Mount the files at the `path` of each volume block. The exit code is 0 when each file is valid, and 1 for a fault.
+With a volume, also run `hune check-files -c <file>`. It reads the files of the volume with the checks of the start, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it on the files of a commit. Mount the files at `storage.volume.path`. The exit code is 0 when each file is valid, and 1 for a fault. With a PostgreSQL store, the command checks the directory `storage.postgres.seed_path` in the same way.
+
+## One instance for each volume
+
+A volume has one Hune instance. A second `hune serve` on the same directory stops at start, and its error names `storage.volume.path` or `alerting.state_path`. This rule holds for a read-only volume too. A read-only instance and a writable instance on one directory hold different locks. They are not a pair of replicas. Several replicas need a PostgreSQL store.
+
+A file system with no `flock` gives the log event `store.lock_unsupported`, and the start continues. The lock then protects nothing, so run no second process.
+
+## Run under a supervisor
+
+Run Hune under a supervisor that restarts it: the restart policy of the container platform (`restart: unless-stopped` in the Compose files), or `Restart=always` of systemd. The process aborts in one case on purpose. When the scheduler of the alerts on a SQLite state has no complete tick for too long, Hune writes the event `alerting.leader.stuck` and stops. The restart finds the state file in a consistent state. Read the log before the line to find the cause.
 
 ## Network
 
@@ -95,18 +107,18 @@ Each source has keys for the time, the rows, the bytes, the size of a query and 
 
 ## Stop
 
-SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds. The leader of the alerts starts no run and no message after the signal, and it releases its lock.
+SIGTERM and SIGINT start a graceful stop. `/readyz` answers `503` first. Hune waits 5 seconds. It stops the accept, lets the requests in flight end for `server.shutdown_grace` and cancels the queries that remain. Give the container more time than the grace plus 5 seconds. The leader of the alerts starts no run and no message after the signal, and it releases its lock or closes the SQLite file.
 
 ## A ClickHouse source with a client certificate
 
 A block `clickhouse "<id>"` with `auth = "client_certificate"` uses a client certificate and no password for its login. The account and the server need four items. Sections 8.6 and 8.12 of the specification have the full rules.
 
-A block `clickhouse "<id>"` with `auth = "user_only"` sends the user and no secret. The ClickHouse user has no password and MUST have a `HOST` restriction to the network of Hune. Hune does not check this restriction. At each start, Hune warns about a host that is not a loopback address (W37).
+A block `clickhouse "<id>"` with `auth = "user_only"` sends the user and no secret. The ClickHouse user has no password and MUST have a `HOST` restriction to the network of Hune. Hune does not check this restriction. At each start, Hune warns about a host that is not a loopback address (W21).
 
 1. The HTTPS interface of ClickHouse asks for the client certificate and checks it. In `openSSL.server`, `caConfig` names the CA file of the client certificates. `verificationMode` is `relaxed` or `strict`.
 2. The ClickHouse user has the CN of the client certificate in `ssl_certificates`, and no password.
 3. The settings profile of the user has `readonly = 2` and the constraints of 8.12. The user has `SELECT` grants only. Hune sends its limits as settings in each request, and `readonly = 1` refuses them.
-4. The server certificate holds the name of `tls.server_name` in subjectAltName. A certificate that has the name in the CN only fails the check of Hune, also when other clients accept it.
+4. The server certificate holds the name of `server_name`, or the host of the URL without `server_name`, in subjectAltName. A certificate that has the name in the CN only fails the check of Hune, also when other clients accept it.
 
 A file of `config.d` of the server, for item 1:
 
@@ -149,12 +161,12 @@ openssl pkcs8 -topk8 -nocrypt -in client.key -out client.pk8.key
 
 A new server certificate for item 4 needs the extension subjectAltName. For example, add `-addext "subjectAltName=DNS:clickhouse"` to the command `openssl req` that makes it.
 
-`hune check-config` checks the two files at start: the PEM blocks, the type of the key, and that the key matches the certificate (C48). The probe then gives the state of the source. The usual faults:
+`hune check-config` checks the two files at start: the PEM blocks, the type of the key, and that the key matches the certificate (C25). The probe then gives the state of the source. The usual faults:
 
 | Message of the probe | Cause |
 | --- | --- |
 | `certificate is not valid for any names` | The server certificate has no subjectAltName (item 4). |
-| `certificate not valid for name` | The subjectAltName of the server certificate does not hold `tls.server_name`. |
+| `certificate not valid for name` | The subjectAltName of the server certificate does not hold the name that Hune checks (`server_name`, or the host of the URL). |
 | The TLS alert `unknown_ca` or `bad_certificate` | ClickHouse does not trust the CA of the client certificate (item 1). |
 | The code 516 | The CN of the certificate is not a name of the user, or the server asks for no client certificate (items 1 and 2). |
 | `readonly` is not 2 | The profile of the user (item 3). |
@@ -368,7 +380,7 @@ For Redis 6.2 and KeyDB, write the user in the ACL file of the server (`aclfile`
 user hune_ro on #<the SHA-256 of the password> ~rpc:ban:* ~hb:* resetchannels -@all +info +dbsize +slowlog|get +scan +type +pttl +getrange +hmget +hscan +lrange +sscan +zrange +acl|getuser
 ```
 
-The grant `acl|getuser` is for `account_check = "acl"`. It lets the user read the password hashes of each user of the server. Use long random passwords for each user. Or set `account_check = "none"` and remove this grant. Then the probe does not check the rules of the user, and Hune writes the warning W18.
+The grant `acl|getuser` is for `account_check = "acl"`. It lets the user read the password hashes of each user of the server. Use long random passwords for each user. Or set `account_check = "none"` and remove this grant. Then the probe does not check the rules of the user, and Hune writes the warning W15.
 
 The server SHOULD also have these settings. Hune cannot check them:
 
@@ -394,27 +406,55 @@ The slow log of the server keeps the arguments of the commands of each client. T
 
 ## Alerting
 
-The alert module needs the PostgreSQL store as the primary store, or `storage.read_only = true` with the block `alerting.postgres`. One instance at a time runs the alerts: the leader holds a session lock of PostgreSQL. The other instances wait and take the lock when the leader stops.
+The alert module works with a volume store and with a PostgreSQL store. The state of the alerts is in one of three places. It is a SQLite file for a volume. It is the store database for a PostgreSQL store. It can also be the database of the block `alerting.postgres`.
 
-- The host of the state database MUST reach the primary server directly: `storage.postgres.host`, or `alerting.postgres.host`. A pooler between Hune and the server is not valid, because the lock needs one session.
+- With a PostgreSQL state, one instance at a time runs the alerts: the leader holds a session lock of PostgreSQL. The other instances wait and take the lock when the leader stops.
+- With a SQLite state, the one process of the volume is always the leader. There is no election. Section 26.1b of the specification has the rules.
+- The host of a PostgreSQL state database MUST reach the primary server directly: `storage.postgres.host`, or `alerting.postgres.host`. A pooler between Hune and the server is not valid, because the lock needs one session.
 - With `alerting.postgres`, each start of `serve` makes or upgrades the schema of that database with its owner role. The work never delays `/readyz`: the dashboards serve while it waits. No Job does this work.
-- With `storage.read_only = true`, the alerts are files of a volume. To change an alert, change its file and deploy it. The leader applies the change after one `rescan_interval`. Hune keeps no version of these files: keep them in `git`.
+- With `storage.read_only = false`, people create and change alerts in the page, on a volume and on PostgreSQL. With `storage.read_only = true`, the alerts are read-only. To change an alert, change its file and deploy it. The leader applies the change after one `rescan_interval`. Keep the files in `git`.
+- A read-only volume needs a place for the state: the key `alerting.state_path`, with a path outside the volume, or the block `alerting.postgres`.
 - Before a deploy of alert files, run `hune check-files -c <file>` on them. A file that is not valid stops the start of each pod, and the command finds it first.
-- A `portal` or `webhook` channel can reach a service of the same cluster in plain HTTP. Give `plain_http = true` and an `http` URL. Hune then sends the key and the messages with no TLS. The start writes a warning for a host that is not a loopback address. A file whose channels all use plain HTTP has no `alerting.ca_file`. Let only the pods of Hune reach the port of the service, for example with a NetworkPolicy.
+- The default SQLite file is `<storage.volume.path>/.hune/state.sqlite3`. A `git clean` or a restore of the volume can remove it. `print-config` shows the path that applies. Give `alerting.state_path` a path outside the volume when git manages the volume.
+- Anyone with `alert.write` on a folder can save an alert there, also on a writable volume. The alert runs its queries with the account of the source. Give the right with care.
+- A `portal` or `webhook` channel can reach a service of the same cluster in plain HTTP. Give an `http` URL: the scheme is the choice. Hune then sends the key and the messages with no TLS. The start writes a warning for a host that is not a loopback address. A file whose channels all use plain HTTP has no `alerting.ca_file`. Let only the pods of Hune reach the port of the service, for example with a NetworkPolicy.
 - Watch two metrics from a system outside Hune. The sum of `hune_alert_leader` over the instances is 1. The newest `hune_alert_last_tick_timestamp_seconds` is less than 60 s old.
-- When PostgreSQL is away, the module pauses: no run and no message. The event `alerting.paused` gives the reason, and `alerting.resumed` follows. Each alert that is overdue then runs one time.
+- When the state backend is away, the module pauses: no run and no message. The event `alerting.paused` gives the reason, and `alerting.resumed` follows. Each alert that is overdue then runs one time.
 - Section 31.8 gives the procedures for a flood of messages, a stuck leader, a leaked channel key and an author who loses a grant.
 
 ## Backup and restore
 
-The command `hune export --to <dir>` writes a store as a volume layout, with the alerts but not their state. The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard, and `hune restore --alert <uid>` a deleted alert. The history of the page restores an old version with no stop. A volume works well with `git`. Section 14.22 of the specification has the procedures.
+The command `hune export --to <dir>` writes a store as a volume layout, with the alerts but not their state.
+
+The command `hune import --from <dir>` reads it into an empty store. The command `hune restore --uid <uid>` brings back a deleted dashboard, and `hune restore --alert <uid>` a deleted alert. The history of the page restores an old version with no stop. A volume works well with `git`. The commands that write to a store (`import`, `restore` and the target of `copy-store`) need `storage.read_only = false` in their file. Section 14.22 of the specification has the procedures.
+
+## Back up the SQLite state
+
+The state of the alerts of a volume is a SQLite file. `hune export` does not copy it. Back it up by a stop and a copy:
+
+1. Stop Hune with SIGTERM and wait for the exit.
+2. Copy the file `state.sqlite3`, and its files `-wal` and `-shm` when they exist.
+3. Start Hune.
+
+Hune has no command that backs up an instance in operation. To restore, stop Hune, put the file in place and start Hune. Hune refuses a file that has a schema newer than its window.
+
+## Seed a PostgreSQL store from the image
+
+The key `storage.postgres.seed_path` fills a PostgreSQL store from files that the image holds. Use it for the dashboards that a team keeps in git.
+
+1. Put the files in the image, for example in `/var/lib/hune/seed`, in the layout of a volume. The directory has no `.history`, `.history-alert` or `.hune` entry.
+2. Run `hune check-files -c <file>` on the built image. It checks the seed files with the checks of the start.
+3. Give `storage.postgres.seed_path` in the file, with `storage.read_only = false`.
+4. Start Hune. The log line `store.seed.done` gives the counts: `created`, `unchanged`, `kept` and `deleted`.
+
+The seed only creates. A document that the store holds, or held before, is never changed. A deleted document stays deleted. A later change of a file in git does not reach the store. Two replicas that start together are safe. Section 14.27 of the specification has the details.
 
 ## Upgrade
 
 1. Read the [changelog](../CHANGELOG.md). It names each change of a key, of the format and of the schema.
-2. Run `hune check-config` of the new binary on your file.
+2. Run `hune check-config` of the new binary on your file. A file from 0.9 needs a rewrite: see "Rewrite a 0.9 file" in [Configuration](CONFIGURATION.md#rewrite-a-09-file).
 3. Make a backup with `hune export`.
-4. Replace the binary. With a volume, stop the old process first, because the lock lets one writer run.
+4. Replace the binary. With a volume, stop the old process first, because the lock lets one instance run.
 5. With PostgreSQL, update the Deployment with `RollingUpdate` and `maxUnavailable: 0`. The new pod upgrades the schema at its start. Before a release with a schema step, make a backup. A release 0.3.x binary refuses the new schema, so the first update from 0.3.x stops the old pods first (section 14.19).
 6. The first release with the alert module adds the schema step 4 and the block `alerting`. Add `alerting { enabled = false }` to each file before the update (section 14.19).
 7. A change of the document format needs no step. The server reads every released format and writes the current format at a save (section 14.20).
@@ -441,7 +481,10 @@ The command `hune export --to <dir>` writes a store as a volume layout, with the
 | `422 query_limit` with `max_scan_steps` | The walk of the query needs more steps than the key permits. Use a more exact pattern, or set a higher cap. |
 | `403 ceiling_exceeded` | A result went above a ceiling of the PDP or a key of the source. The body names the limit. |
 | `503 pdp_unavailable` | The PDP does not answer or the answer is not valid. Hune never grants in this case. |
-| `503 alerting_unavailable` | PostgreSQL does not answer for the state of the alerts. The runs pause. Read the event `alerting.paused`. |
+| `503 alerting_unavailable` | The state backend does not answer for the state of the alerts. The runs pause. Read the event `alerting.paused`. |
+| `403 read_only_store` | The store is read-only (`storage.read_only = true`). Change the files and deploy them, or use a writable store. |
+| The process stops and restarts with the event `alerting.leader.stuck` | The scheduler of the alerts on a SQLite state made no tick. The supervisor restarts the process. Read the log before the line. |
 | `404 alerting_disabled` | The file has `alerting { enabled = false }`, so the routes of the alerts do not exist. |
-| The volume does not start | Another process holds the lock. The message names the path and the holder. |
-| A change on the volume does not show | The catalog polls each volume at the `rescan_interval` of its block. |
+| The volume does not start | Another process holds the lock. The message names the path and the holder. One volume has one instance. |
+| The state of the alerts is empty after a restore of the volume | The restore removed the default file `.hune/state.sqlite3`. Give `alerting.state_path` a path outside the volume. |
+| A change on the volume does not show | The catalog scans the volume at `storage.volume.rescan_interval`. |

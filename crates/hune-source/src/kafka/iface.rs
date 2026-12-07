@@ -62,8 +62,8 @@ impl ConnectOptions {
             password: config.password.clone(),
             client_id: config.client_id.clone(),
             isolation: config.isolation,
-            max_idle: usize::try_from(config.max_concurrent).unwrap_or(usize::MAX),
-            connect_timeout: config.connect_timeout,
+            max_idle: usize::try_from(config.limits.max_concurrent).unwrap_or(usize::MAX),
+            connect_timeout: config.limits.connect_timeout,
         }
     }
 }

@@ -147,7 +147,7 @@ async fn a_server_that_does_not_speak_tls_is_unavailable_after_the_connect_timeo
     // A plain server waits for an HTTP request and never answers the TLS hello.
     let server = FakeServer::start(handler(|_| vec![Step::Close])).await;
     let mut cfg = tls_config(server.addr, CA, "clickhouse-test");
-    cfg.connect_timeout = std::time::Duration::from_millis(300);
+    cfg.limits.connect_timeout = std::time::Duration::from_millis(300);
     let src = source(cfg);
     let t = std::time::Instant::now();
     let p = src.probe().await;
@@ -236,19 +236,19 @@ async fn a_server_that_asks_for_no_certificate_still_checks_the_name_with_a_clie
 fn setup_errors() {
     let b = || ResultMemoryBudget::new(1 << 30);
     let addr: std::net::SocketAddr = "127.0.0.1:8443".parse().unwrap();
-    // https without a tls block: no system store is ever used.
+    // https without ca_file: no system store is ever used.
     let mut cfg = config(addr);
     cfg.https = true;
     let e = ClickHouseSource::new(cfg, b()).unwrap_err();
     assert!(e.message().contains("tls"), "{e}");
-    // http with a tls block.
+    // http with ca_file.
     let mut cfg = config(addr);
     cfg.tls = Some(SourceTls { ca_pem: CA.to_vec(), server_name: "x".into() });
     assert!(ClickHouseSource::new(cfg, b()).is_err());
     // A PEM text with no certificate, and a broken one.
     for pem in [&b""[..], b"hello", b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"] {
         let e = ClickHouseSource::new(tls_config(addr, pem, "x"), b()).unwrap_err();
-        assert!(e.message().starts_with("tls.ca_file"), "{e}");
+        assert!(e.message().starts_with("ca_file"), "{e}");
     }
     // A name that is not a DNS name.
     let e = ClickHouseSource::new(tls_config(addr, CA, "not a name!"), b()).unwrap_err();
@@ -268,14 +268,14 @@ fn other_setup_errors() {
         (Box::new(|c| c.user.clear()), "user"),
         (Box::new(|c| c.user = "a\nb".into()), "user"),
         (Box::new(|c| c.auth = hune_source::ClickHouseAuth::Password("a\r\nX: y".into())), "password"),
-        (Box::new(|c| c.max_concurrent = 0), "max_concurrent"),
-        (Box::new(|c| c.max_concurrent_per_subject = Some(0)), "max_concurrent_per_subject"),
-        (Box::new(|c| c.max_result_rows = 0), "max_result_rows"),
-        (Box::new(|c| c.max_result_bytes = 0), "max_result_bytes"),
-        (Box::new(|c| c.max_result_bytes = 1 << 32), "max_result_bytes"),
+        (Box::new(|c| c.limits.max_concurrent = 0), "max_concurrent"),
+        (Box::new(|c| c.limits.max_concurrent_per_subject = Some(0)), "max_concurrent_per_subject"),
+        (Box::new(|c| c.limits.max_result_rows = 0), "max_result_rows"),
+        (Box::new(|c| c.limits.max_result_bytes = 0), "max_result_bytes"),
+        (Box::new(|c| c.limits.max_result_bytes = 1 << 32), "max_result_bytes"),
         (Box::new(|c| c.max_query_size = 0), "max_query_size"),
-        (Box::new(|c| c.max_execution_time = std::time::Duration::ZERO), "max_execution_time"),
-        (Box::new(|c| c.connect_timeout = std::time::Duration::ZERO), "connect_timeout"),
+        (Box::new(|c| c.limits.max_execution_time = std::time::Duration::ZERO), "max_execution_time"),
+        (Box::new(|c| c.limits.connect_timeout = std::time::Duration::ZERO), "connect_timeout"),
     ];
     for (mutate, key) in cases {
         let mut cfg = config(addr);

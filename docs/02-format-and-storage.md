@@ -3149,7 +3149,7 @@ The optional member `lookup` of `data.query` and of an item of `extra_queries` (
 
 ### 5.1 Two backends, one contract
 
-Hune has two storage backends: the volume backend (use case LOCAL) and the PostgreSQL backend (use case DISTRIBUTED). A file names one store or more with the blocks `storage.volume "<id>"` and `storage.postgres` (5.42, section 13).
+Hune has two storage backends: the volume backend (use case LOCAL) and the PostgreSQL backend (use case DISTRIBUTED). One instance has one store. The file names it with one of the blocks `storage.volume` and `storage.postgres` (5.42, section 13). The key `storage.read_only` makes the store read-only.
 
 1. Both backends implement the one `Store` trait of 5.3, with the semantics of 5.4 and 5.5.
 2. Both backends store the canonical bytes of 4.38 and give the same etags (4.39).
@@ -3157,7 +3157,8 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 4. The catalog (5.8) sits above the trait. The server reads dashboards and alerts from the catalog. The leader of the alert module runs the alerts of the catalog (26.1).
 5. The enum `AnyStore { Volume(VolumeStore), Postgres(PgStore) }` dispatches the calls (3.4, R8).
 6. `hune copy-store`, `hune export` and `hune import` move a store between the two kinds (5.37 to 5.39).
-7. The type `Stores` holds the stores of one process behind the same trait: one primary store and the read-only stores (5.42 to 5.44).
+7. The type `OpenStore` wraps the one store of the process. It adds the flag `read_only`, the checks at start and the rule for stale files of a volume (5.42 to 5.44).
+8. On PostgreSQL, `storage.postgres.seed_path` gives the first content of the store (5.45).
 
 ### 5.2 Types
 
@@ -3168,7 +3169,7 @@ Hune has two storage backends: the volume backend (use case LOCAL) and the Postg
 | `Etag` | 32 bytes. Text form: 64 lower-case hex characters. |
 | `SaveId` | A UUID (16 bytes). Text form: `8-4-4-4-12` lower-case hex. |
 | `CanonicalDocument` | The kind (`dashboard` or `alert`), the canonical bytes, the etag, the uid, the title, the format version and the typed document. Only the validation of 4.36, after the reader chain of 4.42, makes it. For an alert, the class S checks of 22.5 make it. |
-| `Subject` | A text of 1 to 256 characters: the ProcurAuth subject, or one of the reserved texts `-` (mode `open` and the command line), `external` (5.5, rule 7) and `import-grafana` (section 15). Section 11 refuses a token whose subject is one of the three reserved texts. |
+| `Subject` | A text of 1 to 256 characters: the ProcurAuth subject, or one of the reserved texts `-` (mode `open` and the command line), `external` (5.5, rule 7), `import-grafana` (section 15) and `seed` (5.45). Section 11 refuses a token whose subject is one of the four reserved texts. |
 | `Message` | A text of 0 to 500 characters |
 | `UtcMillis` | A UTC time with millisecond precision. Text form: `YYYY-MM-DDTHH:MM:SS.mmmZ`. |
 | `WriteMeta` | `saved_by: Subject`, `saved_at: UtcMillis`, `message: Message`, `save_id: Option<SaveId>` |
@@ -3309,7 +3310,7 @@ These rules apply to both backends. The conformance suite checks each rule.
 | `Exists` | The uid (current or with versions) or the folder id exists. For a uid, it carries the folder of the current dashboard, or of the head version of a deleted dashboard. | 409 `already_exists` | no |
 | `Conflict` | `if_match` differs from the current etag, or the folder differs from `expected_folder`. It carries the `Current` of the dashboard (etag, version, folder, `saved_at`, `saved_by`). | 409 `conflict` | no |
 | `FolderNotEmpty` | The folder holds a dashboard, an alert or another entry (22.16) | 409 `folder_not_empty` | no |
-| `ReadOnly` | The store is read-only: it is not the primary store (5.42), or a command opened a volume read-only, or the target is an alert of a volume (22.11) | 403 `read_only_store` | no |
+| `ReadOnly` | The store is read-only: `storage.read_only` is `true` (5.42), or a command opened a volume read-only | 403 `read_only_store` | no |
 | `Invalid` | A stored document is not valid after its upgrade (4.42), for a `get` or a `move_to`. It carries the errors of 4.37. | 422 `stored_document_invalid` | no |
 | `NotRestorable` | The version is a tombstone or an `external` version without bytes, or its bytes are not valid after their upgrade (4.42) | 422 `not_restorable` | no |
 | `SaveIdReused` | The `save_id` belongs to a version of another request (5.5, rule 4) | 422 `idempotency_key_reused` | no |
@@ -3336,10 +3337,10 @@ A `create` above `MAX_DASHBOARDS` or `MAX_ALERTS`, or a `create_folder` above `M
 The catalog is the copy of the store in the memory of each instance. It is in `hune-store`, above the trait. The server reads the list, the documents and the SQL of the panels from it.
 
 1. At start, the catalog calls `Store::load` one time. When PostgreSQL does not answer, it tries again after each `storage.postgres.connect_timeout` (5.29). `/readyz` answers 200 after the first load (section 14).
-2. Then the catalog calls `Store::poll` with its marks and applies the changes. Each store has its own period: `rescan_interval` of its volume block, or `storage.postgres.poll_interval` (5.42, rule 9).
+2. Then the catalog calls `Store::poll` with its marks and applies the changes. The period is `storage.volume.rescan_interval` or `storage.postgres.poll_interval`.
 3. After a write of this instance, the catalog applies the result at once. A save is visible to the same instance before the answer goes to the client.
 4. A valid entry holds the canonical bytes, the typed document and the lexed SQL of each panel and variable (section 7).
-5. An invalid entry holds its errors. The list of dashboards shows it with its errors, and the server does not serve it. Section 6 gives the answers of the API for an invalid entry. Only the PostgreSQL store gives an invalid entry: a volume stops the start (5.43) or keeps the last valid state (5.44).
+5. An invalid entry holds its errors. The list of dashboards shows it with its errors, and the server does not serve it. Section 6 gives the answers of the API for an invalid entry. Only the PostgreSQL store gives an invalid entry. A volume stops the start (5.43) or keeps the last valid state (5.44).
 6. When a poll fails, the catalog keeps its content and serves it. The metric `hune_store_up` goes to 0, and the log line `store.sync_failed` occurs one time. The next poll tries again. The first poll that succeeds writes `store.sync_recovered` and sets `hune_store_up` to 1.
 7. A change between two polls is visible after one poll period, plus the time of the poll.
 8. The catalog also holds the alert entries (22.14). The leader runs the valid alert entries. An invalid alert entry is not run (26.11).
@@ -3348,13 +3349,17 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 
 ```text
 <root>/                                path of the volume block: absolute and canonical
-  .hune/                              reserved; made by a writer; mode 0750
+  .hune/                              reserved; made by a writable volume; mode 0750
     lock                               flock target; holds "<host name> <pid> <UtcMillis>" of the holder
+    state.sqlite3                      the SQLite state of the alerts (26.1b); mode 0600; see item 7
+    state.sqlite3-wal                  a sidecar of the state file; made by SQLite; mode 0600
+    state.sqlite3-shm                  a sidecar of the state file; made by SQLite; mode 0600
+    state.sqlite3.lock                 the flock target of the state file (26.1b); mode 0600
   .history/                            reserved; mode 0750
-    <uid>/                             the versions of one uid; mode 0750
+    <uid>/                             the versions of one dashboard; mode 0750
       <n>.json                         the document bytes of version n (absent for a delete)
       <n>.meta.json                    the metadata of version n (5.11); written last
-  .history-alert/                      reserved; with the alert module only (22.10); mode 0750
+  .history-alert/                      reserved; made by the first write of an alert (22.10); mode 0750
     <uid>/                             the versions of one alert; mode 0750
       <n>.alert.json                   the document bytes of version n (absent for a delete)
       <n>.meta.json                    the metadata of version n (5.11); written last
@@ -3371,6 +3376,15 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 3. A temporary file has the name `.<final name>.tmp-<16 hex>`, with 64 random bits in lower-case hex. It is in the directory of its final file.
 4. The underscore of `_folder.json` cannot start a uid, so no name collides.
 5. An alert file is `<root>/<folder id>/<uid>.alert.json`. A uid has no dot, so the stem `<uid>.alert` never fits the uid rule. Thus an alert file never collides with a dashboard file (22.3, 22.10).
+6. A dashboard and an alert are written in the same way, with the same locks, the same history steps and the same retention. The names of the table below change with the kind:
+
+| Kind | Current file | Versions | Version file |
+|---|---|---|---|
+| Dashboard | `<uid>.json` | `.history/<uid>/` | `<n>.json` |
+| Alert | `<uid>.alert.json` | `.history-alert/<uid>/` | `<n>.alert.json` |
+
+7. The state file of item 6 is not a document. The state database writes it (26.1b), and only the code of `hune-store/src/sqlite/` does so (R4). A writable volume holds it in `.hune` when the alert module is on and the file has no `alerting.state_path` and no block `alerting.postgres`. Else the file is elsewhere, or the state is in PostgreSQL.
+8. The scan never reads `.hune`. The export never writes it, and the import never reads it (5.38, 5.39).
 
 ### 5.10 Volume: entries of the scan
 
@@ -3379,15 +3393,19 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 | root | A directory whose name fits the folder id rule | A folder |
 | root | `.hune` | Reserved. It MUST be a directory. The scan does not read it. |
 | root | `.history` | Reserved. It MUST be a directory. The scan does not read it. |
+| root | `.history-alert` | Reserved. With the alert module on, it MUST be a directory. The scan does not read it. |
 | root | Another name that starts with `.` (for example `.git`) | Ignored, without a log line |
 | root | `<uid>.json`, a regular file whose stem fits the uid rule | A dashboard without a folder |
 | root | Another entry: another file, a symbolic link, a directory with a wrong name | Ignored, with the log line `store.entry_ignored` |
 | folder | `_folder.json`, a regular file | The folder file (4.41) |
 | folder | `<uid>.json`, a regular file whose stem fits the uid rule | A dashboard |
+| folder | `<uid>.alert.json`, a regular file whose stem fits the uid rule | An alert (22.10) |
 | folder | A name that starts with `.` | Ignored, without a log line (temporary files, files of an editor) |
 | folder | Another entry | Ignored, with the log line `store.entry_ignored` |
 | `.history` | A directory whose name fits the uid rule | The versions of that uid |
 | `.history/<uid>` | `<n>.json` and `<n>.meta.json` | The files of version n |
+| `.history-alert` | A directory whose name fits the uid rule | The versions of that alert |
+| `.history-alert/<uid>` | `<n>.alert.json` and `<n>.meta.json` | The files of version n |
 | `.history/<uid>` | A name that starts with `.` | Ignored, without a log line |
 | `.history/<uid>` | Another entry | Ignored, with the log line `store.entry_ignored` |
 
@@ -3397,7 +3415,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 4. A file of more than `MAX_DOCUMENT_BYTES` is an invalid entry with the error `too_large`. The scan reads at most `MAX_DOCUMENT_BYTES` plus 1 bytes of it.
 5. A file `<name>.json` at the root is a dashboard when `<name>` fits the uid rule. This holds for a file that is no dashboard, for example `package.json`: it is an invalid entry, and the start stops (5.43). A file with another kind of name, for example `README.md` or `Notes.json`, is ignored.
 6. A dashboard without a folder is in the root of the volume. Its folder is none: the API writes `null` (section 6). The access tree names the place of such a dashboard `_root` (the file ACCESS.md).
-7. With `alerting.enabled = true`, the four rows of 22.10 join this table: `.history-alert` and the files `<uid>.alert.json`. With `alerting.enabled = false`, the table does not change.
+7. With `alerting.enabled = false`, the scan ignores each alert file and writes `store.entry_ignored` for it. The module off also skips the rows of `.history-alert`.
 
 ### 5.11 Volume: history metadata file
 
@@ -3410,7 +3428,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 | `folder` | text or null | The folder id of the dashboard at this version, or `null` for a dashboard without a folder. Never `null` for an alert version (22.20). |
 | `etag` | text or null | The etag of `<n>.json`. For an `external` version without bytes: the SHA-256 of the raw bytes of the invalid file. `null` exactly when `kind` is `delete`. |
 | `saved_at` | text | A `UtcMillis` text |
-| `saved_by` | text | A subject of 1 to 256 characters, or a reserved text `-`, `external` or `import-grafana` (5.2) |
+| `saved_by` | text | A subject of 1 to 256 characters, or a reserved text `-`, `external`, `import-grafana` or `seed` (5.2) |
 | `message` | text | 0 to 500 characters |
 | `save_id` | text or null | A `SaveId` text, or `null` |
 
@@ -3419,6 +3437,7 @@ The catalog is the copy of the store in the memory of each instance. It is in `h
 3. A version without its metadata file does not exist. The writer removes such a `<n>.json` at start (5.21).
 4. A metadata file that breaks a rule is skipped by `history` and `version`, with the log line `store.entry_ignored`.
 5. A version of kind `external` has `saved_by` equal to `external`.
+6. For an alert, read `<n>.alert.json` where this section says `<n>.json` (5.9, item 6). An alert never has a version of kind `external` (22.15).
 
 Example: `<root>/.history/nodes/7.meta.json`
 
@@ -3439,7 +3458,7 @@ Example: `<root>/.history/nodes/7.meta.json`
 
 ### 5.12 Volume: path safety
 
-1. `path` of the volume block MUST be absolute. No component is empty, `.` or `..`. It has no `/` at the end. The canonical path (`realpath`) MUST equal the text, so no component is a symbolic link.
+1. `storage.volume.path` MUST be absolute. No component is empty, `.` or `..`. It has no `/` at the end. The canonical path (`realpath`) MUST equal the text, so no component is a symbolic link.
 2. At start, the backend opens the root one time with `O_DIRECTORY | O_NOFOLLOW` and keeps the descriptor.
 3. Each later access is relative to a directory descriptor: `openat`, `mkdirat`, `renameat`, `unlinkat` and `fstatat`, through `rustix`. Each call uses `O_NOFOLLOW` or `AT_SYMLINK_NOFOLLOW`.
 4. Each name comes from a checked id or a fixed name of 5.9. A name never holds `/`, and it is never `.` or `..`. No name comes from the raw text of a client.
@@ -3468,9 +3487,11 @@ When a step fails, the backend removes the temporary file and returns the error.
 
 Input: the document D with uid U, canonical bytes B and etag E_new; the value `if_match` E_if; the kind; the meta.
 
-1. When the volume is open read-only, return `ReadOnly`. A volume is open read-only when it is not the primary store (5.42).
+The steps hold for a dashboard and for an alert. For an alert, use the file and the history names of 5.9, item 6. An alert has no version of kind `external` (22.15), so step 8 writes no `external` version for it.
+
+1. When the volume is open read-only, return `ReadOnly`. A volume is open read-only when `storage.read_only` is `true`, and in the dry run of a command (5.19).
 2. Take the store lock in shared mode, then the lock of U (5.16).
-3. Find the folder F of U. Look first in the folder that the catalog gives, then in each folder directory. When no folder holds `<U>.json`, return `NotFound`.
+3. Find the folder F of U. Look first in the folder that the catalog gives, then in each folder directory. When no folder holds the file of U, return `NotFound`.
 4. Read `<F>/<U>.json`. Compute its etag E_cur: the canonical etag when the file is valid, else the SHA-256 of the raw bytes.
 5. When the meta has a `save_id`, read the metadata files of `.history/<U>`, newest first. Let v be the version with this `save_id`.
    - When v belongs to another request (5.5, rule 4), return `SaveIdReused`.
@@ -3482,7 +3503,7 @@ Input: the document D with uid U, canonical bytes B and etag E_new; the value `i
 6. When E_if differs from E_cur, or when F differs from `expected_folder`, return `Conflict` with E_cur.
 7. When E_new equals E_cur, return `Saved` for the current version with the outcome `unchanged`.
 8. Read the head version (the highest `<n>` with a metadata file). The head can be absent, or its etag can differ from E_cur. In both cases, first do steps 9 and 10 with the kind `external`. When the current file is valid, the `external` version holds its canonical bytes, and its etag is E_cur. When the current file is not valid, the version has the metadata file only, with the etag E_cur (5.11).
-9. Let n be the head number plus 1. Write `.history/<U>/<n>.json` with B: prepare, then commit (5.13). Make the directory `.history/<U>` first when it does not exist, and call `fsync` on `.history`.
+9. Let n be the head number plus 1. Write `.history/<U>/<n>.json` with B: prepare, then commit (5.13). Make the directory `.history/<U>` first when it does not exist, and call `fsync` on `.history`. The first write of an alert also makes `.history-alert`, with the mode 0750.
 10. Write `.history/<U>/<n>.meta.json`: prepare, then commit.
 11. Prepare the temporary file of `<F>/<U>.json` with B.
 12. Read `<F>/<U>.json` again and compute its etag. When it differs from E_cur, remove the temporary file. Version n stays as a version that was never current (5.5, rule 8), so its number is not used again. Write the metadata file of version n again with `save_id` null (5.13), so that a retry takes the normal path (5.5, rule 14). The `external` version of step 8, when step 8 wrote one, also stays: it records the state before this attempt. Return `Conflict` with the new etag.
@@ -3494,7 +3515,7 @@ A writer outside Hune that changes the file between steps 12 and 13 can lose its
 
 ### 5.15 Volume: the other writes
 
-Each write below starts with the check of the read-only mode and returns `ReadOnly` when the volume is open read-only (5.19).
+Each write below starts with the check of the read-only mode and returns `ReadOnly` when the volume is open read-only (5.19). Each write holds for a dashboard and for an alert, with the names of 5.9, item 6. The file of U is `<F>/<U>.json` for a dashboard and `<F>/<U>.alert.json` for an alert. The count limit is `MAX_DASHBOARDS` or `MAX_ALERTS`.
 
 `create(F, D, kind, meta)`:
 
@@ -3549,33 +3570,38 @@ Each write below starts with the check of the read-only mode and returns `ReadOn
 
 1. Take the store lock in exclusive mode.
 2. When the folder does not exist, return `FolderNotFound`.
-3. List the directory. When it holds an entry other than `_folder.json`, return `FolderNotEmpty`. The message names the first such entry.
+3. List the directory. When it holds an entry other than `_folder.json`, return `FolderNotEmpty`. An alert file counts as an entry. The message names the first such entry.
 4. Remove `_folder.json`.
 5. Remove the directory with `unlinkat` and `AT_REMOVEDIR`.
 6. Call `fsync` on the root.
 
-### 5.16 Volume: locks and the single writer
+### 5.16 Volume: locks and the single instance
 
-The volume has one writer process. A writer takes the lock of the volume at start and keeps it for the life of the process.
+One Hune process holds a volume. This holds for a writable volume and for a read-only volume. A second `serve` on the same directory stops at start. Several instances need PostgreSQL.
 
-1. At start, a writer makes the directory `.hune` with the mode 0750 when it does not exist.
+1. At start, a writable volume makes the directory `.hune` with the mode 0750 when it does not exist.
 2. It opens `.hune/lock` with `O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC` and the mode 0640.
 3. It calls `flock(LOCK_EX | LOCK_NB)` on it.
-4. When the lock is held (`EWOULDBLOCK`), the process stops with exit code 1. The message names the path and gives the content of the lock file.
+4. When the lock is held (`EWOULDBLOCK`), the process stops with exit code 1. The message names `storage.volume.path` and gives the content of the lock file.
 5. When the lock succeeds, the writer writes `<host name> <pid> <UtcMillis>` and a line end into the file, then calls `fsync`.
-6. When the file system has no `flock` (`ENOLCK`, `EOPNOTSUPP` or `EINVAL`), the writer writes the log line `store.lock_unsupported` and continues. One writer is then the duty of the operator.
-7. A volume that is open read-only takes no lock. A volume that is not the primary store is open read-only (5.19).
+6. A read-only volume makes no file. The process of `serve` calls `flock(LOCK_EX | LOCK_NB)` on the root directory, which needs no write right. The function `VolumeStore::open_exclusive` does it. When the lock is held, the process stops with exit code 1, and the message names `storage.volume.path`.
+7. When the file system has no `flock` (`ENOLCK`, `EOPNOTSUPP` or `EINVAL`), the process writes the log line `store.lock_unsupported` and continues. One instance is then the duty of the operator.
+8. The tools that read a volume beside `serve` take no lock. These are `check-files`, `export` and the source of `copy-store`. They call `VolumeStore::open` with the read-only mode.
 
-`flock` is best effort on NFS and FUSE. Several writers on one shared volume are not supported: use PostgreSQL. These commands are writers and take the same lock: `import-grafana --write`, `import`, `copy-store` with a volume target, and `restore`. Each one stops when `serve` holds the lock.
+A writable instance and a read-only instance on one directory take two different locks, so the locks do not stop this case. One directory is for one instance. Use PostgreSQL for several instances.
+
+`flock` is best effort on NFS and FUSE. These commands write a volume and take `.hune/lock`: `import-grafana --write`, `import`, `copy-store` with a volume target, and `restore`. Each one stops when a writable `serve` holds the lock. A read-only `serve` holds the lock of the root only. Each of these commands refuses a file with `storage.read_only = true` (5.37, 5.40).
+
+The state file of the alerts has its own lock file `<path>.lock`. The state backend takes it (26.1b). A second process on the same state file stops at start, and the message names `alerting.state_path` or `storage.volume.path`.
 
 Inside the process, the backend has two kinds of locks. The store lock is one async read-write lock: `create`, `create_folder`, `rename_folder` and `delete_folder` take it in exclusive mode, and the other writes take it in shared mode. The lock of a uid is one async mutex for each uid. A write takes the store lock first, then the lock of the uid, so two writes cannot block each other.
 
 ### 5.17 Volume: polling
 
-The catalog calls `Store::poll` every `rescan_interval` of the volume block. The volume backend then does these steps:
+The catalog calls `Store::poll` every `storage.volume.rescan_interval`. The volume backend then does these steps:
 
 1. List the root. For each folder directory, read the signature of `_folder.json` and list the directory.
-2. For each dashboard file and each alert file (22.10), read its signature with `fstatat`. The signature is `(dev, ino, size, mtime_ns, ctime_ns)`.
+2. For each dashboard file and each alert file (22.10, with the alert module on), read its signature with `fstatat`. The signature is `(dev, ino, size, mtime_ns, ctime_ns)`.
 3. When the signature equals the mark of the catalog, skip the file.
 4. Else read the file, validate it with the uid of its stem (4.36), and compute its etag (4.39). Then read the head metadata file of `.history/<uid>` (the highest `<n>`). The entry takes its `version`, `saved_at` and `saved_by` from it, with the rules of `Current` in 5.2 (an outside change, or no head version).
 5. A file that is absent now is a removed entry. A folder directory that is absent now is a removed folder.
@@ -3587,7 +3613,7 @@ These rules apply to the poll:
 1. The signature is a hint only. A write always compares the etag of the bytes (5.14). Thus a cache of file attributes on NFS cannot cause a lost update.
 2. A changed file can have an etag that differs from the etag of the catalog. Then the backend writes the log line `dashboard.changed` with the action `external`, the uid and the two etags (section 14). It writes no version: the next write records the version `external` (5.5, rule 7).
 
-   For an alert file, the line is `alert.changed`. No version follows, because Hune never writes a volume alert (22.10, 22.11).
+   For an alert file, the line is `alert.changed` with the action `external`. No version follows, because an alert has no version of kind `external` (22.15). `get` then shows the head version with `saved_by` equal to `external`. The next version is the head number plus 1.
 
 3. An error on one file makes that entry invalid. An error on the root fails the poll (5.8, item 6).
 4. In `.history`, the poll reads only the head metadata file of each changed uid.
@@ -3595,9 +3621,9 @@ These rules apply to the poll:
 
 ### 5.18 Volume: history and retention
 
-1. The versions of a uid are the files `<n>.meta.json` in `.history/<uid>`. The head version is the one with the highest `<n>`.
+1. The versions of a uid are the files `<n>.meta.json` in `.history/<uid>`, or in `.history-alert/<uid>` for an alert. The head version is the one with the highest `<n>`.
 2. `history` reads the metadata files only. `version` reads the metadata file and `<n>.json`, when the version has this file (5.11, rule 2).
-3. After each written version, the backend applies the retention. While the uid has more than `history_keep` versions (the primary volume only), it removes the oldest version: first `<n>.meta.json`, then `<n>.json`. Then it calls `fsync` on `.history/<uid>`.
+3. After each written version, the backend applies the retention. While the uid has more than `storage.volume.history_keep` versions, it removes the oldest version: first `<n>.meta.json`, then `<n>.json`. Then it calls `fsync` on the directory of the versions. The file has no `history_keep` with `server.history = false`: the backend then keeps the newest version only.
 4. A tombstone counts as a version.
 5. The versions of a deleted dashboard stay until a new write on the same uid applies the retention.
 6. Section 13 gives the range of `history_keep`.
@@ -3605,42 +3631,47 @@ These rules apply to the poll:
 
 ### 5.19 Volume: read-only mode
 
-A volume is open read-only when its block has no `primary = true`, in a dry run of a command, and in `check-files` (13.19a):
+A volume is read-only when the file has `storage.read_only = true`. A command that makes a dry run, and `check-files` (13.19a), also open a volume read-only.
 
-1. The backend takes no lock, makes no directory, writes no temporary file and removes nothing.
-2. Each write returns `ReadOnly`.
-3. Reads and polling work as in a writer. A read-only volume has no `.hune` and no `.history`.
-4. Several read-only processes can share a volume. One writer can write it at the same time, for example `import-grafana --write` or a job that updates a git checkout. Each write is a rename, so a reader sees each file complete, and it sees each change after one rescan.
-5. Section 11 gives the effect on the published actions.
+1. The backend writes no history, makes no directory, writes no temporary file and removes nothing. A read-only volume has no `.hune` and no `.history` of its own.
+2. Each write returns `ReadOnly`, for a dashboard, an alert and a folder.
+3. Reads and polling work as on a writable volume.
+4. The `serve` process of a read-only volume takes `flock` on the root directory (5.16). Another `serve` on the same root stops at start. The tools take no lock.
+5. A job that updates a checkout of a version control system can write the volume at the same time, for example `git pull`. Each write is a rename, so a reader sees each file complete, and it sees each change after one rescan.
+6. The alert state of a read-only volume is not in the volume. The key `alerting.state_path` names the SQLite file, or the block `alerting.postgres` names a database (26.1b). The state keeps its writes: a silence, a channel target and the run state.
+7. With `storage.read_only = true`, the keys `server.history`, `history_keep` and `server.query_inspect` are not permitted (section 13).
+8. Section 11 gives the effect on the published actions.
 
 ### 5.20 Volume: permissions and file systems
 
 1. The process runs as the user 65532 in the image (section 17).
-2. The backend makes files with the mode 0640 and directories with the mode 0750. It never changes the mode of a file that exists.
+2. The backend makes files with the mode 0640 and directories with the mode 0750. It never changes the mode of a file that exists. The SQLite state file and its sidecars have the mode 0600 (26.1b).
 3. A root that others can write (`mode & 0o002`) stops the start. A folder directory that others can write is ignored as a foreign entry.
-4. Supported: a local file system (ext4, xfs, btrfs), a Docker volume, a bind mount, NFSv4 and FUSE with one writer.
-5. Not supported: several writers on one volume. `flock` cannot exclude them on all network file systems.
+4. Supported: a local file system (ext4, xfs, btrfs), a Docker volume, a bind mount, NFSv4 and FUSE with one instance.
+5. Not supported: several instances on one volume. `flock` cannot exclude them on all network file systems.
 
 ### 5.21 Volume: checks at start
 
 The start stops with exit code 1 and a message that names the path in each of these cases:
 
-1. `path` of the volume block breaks a rule of 5.12, item 1.
+1. `storage.volume.path` breaks a rule of 5.12, item 1.
 2. The root does not exist, is not a directory, or the process cannot read it.
 3. Others can write the root.
 4. `.hune` or `.history` exists and is not a directory. With `alerting.enabled = true`, the same holds for `.history-alert` (22.10).
-5. A writer cannot write the root. The writer checks it with a probe file `.hune/probe-<16 hex>`: create with `O_EXCL`, write, `fsync`, remove.
-6. The lock is held by another process (5.16).
+5. A writable volume cannot write the root. The backend checks it with a probe file `.hune/probe-<16 hex>`: create with `O_EXCL`, write, `fsync`, remove.
+6. The lock is held by another process (5.16). This holds for a read-only volume too.
 
 The start stops for a file of the volume that cannot be read or that is not valid (5.43). The start does not stop for a foreign entry: Hune ignores it and writes `store.entry_ignored` (5.10).
 
-After it takes the lock, a writer removes the temporary files of 5.9. It looks in the root, in each folder and in each directory of `.history`. It also removes each `<n>.json` without its metadata file. The lock makes sure that no other writer owns these files. A version with its metadata file stays, also when a crash came before its effect. A retry with its `save_id` applies it (5.5, rule 14).
+After it takes the lock, a writable volume removes the temporary files of 5.9. It looks in the root, in each folder and in each directory of `.history`. With the alert module on, it also looks in each directory of `.history-alert`. It also removes each version file without its metadata file. The lock makes sure that no other writer owns these files.
+
+A version with its metadata file stays, also when a crash came before its effect. A retry with its `save_id` applies it (5.5, rule 14).
 
 ### 5.22 Volume: use with git
 
 1. Add `.hune/` to `.gitignore`.
-2. `.history/` and `.history-alert/` can be in git or in `.gitignore`. The command `git clean -fdx` removes an ignored history.
-3. A `git pull` is visible after one rescan. The next write records the version `external` before its own version.
+2. `.history/` and `.history-alert/` can be in git or in `.gitignore`. The command `git clean -fdx` removes an ignored history. It also removes the ignored state file `.hune/state.sqlite3`, which holds the alert state (26.1b). Put the state file outside the checkout with `alerting.state_path`, or do not run this command.
+3. A `git pull` is visible after one rescan. The next write of a dashboard records the version `external` before its own version. An alert has no `external` version (5.17).
 4. A file with git conflict markers is not valid JSON. It is an invalid entry until a person corrects it.
 5. A change of a file in use by an editor of Hune can conflict with a save (5.14). The save then answers `Conflict`, or, in a small window, the outside change is lost.
 6. Before a deploy, run `hune check-files` on the files of the commit (13.19a). It finds each fault of a file that stops the start (5.43).
@@ -3666,13 +3697,14 @@ The backend uses `tokio-postgres` with the pool `deadpool-postgres`. Section 13 
 
 1. After each new connection, the backend sends one batch: `SET statement_timeout`, `SET idle_in_transaction_session_timeout` (both to `storage.postgres.statement_timeout`), `SET search_path = public` and `SET timezone = 'UTC'`.
 2. A cut node never resets a connection. The keepalive and `tcp_user_timeout` close such a connection in about 25 s.
-3. With `storage.postgres.sslmode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.tls.ca_file`. The backend checks the server name `storage.postgres.tls.server_name`. It accepts TLS 1.2 and TLS 1.3. The pool prefers channel binding. The owner session requires it (item 6).
-4. With `verify-full`, the backend never uses plain TCP. With `sslmode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
-5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`.
+3. With `storage.postgres.tls_mode = "verify-full"`, the backend uses TLS through `tokio-postgres-rustls`. The root store holds only the certificates of `storage.postgres.ca_file`. The backend checks the server name `storage.postgres.server_name`. When this key is absent, the server name is `storage.postgres.host`. A host that is an IP address needs the key. The backend accepts TLS 1.2 and TLS 1.3.
+   - The pool prefers channel binding. The owner session requires it (item 6).
+4. With `verify-full`, the backend never uses plain TCP. With `tls_mode = "disable"`, it uses plain TCP. Section 13 gives the keys, the contradictions and the warning for a host that is not a loopback address.
+5. The pool connects to the primary service directly (for example the CloudNativePG service `-rw`), or through PgBouncer in session mode. Transaction pooling is not supported. The owner connection of the schema work (5.28) is always direct to the primary. It never goes through a pooler, because the schema lock needs one session. The block `storage.postgres.owner` has its own `host` and `port`. When they are absent, they are the `host` and the `port` of `storage.postgres`.
 
    With `alerting.enabled = true`, the host of the state database MUST reach the primary directly, with no pooler: `storage.postgres.host`, or `alerting.postgres.host` (26.1a). The lock session of the leader uses it (26.10). Hune opens the TCP socket of this session itself, with the settings of the table. The watchdog of 26.10 rule 12 can thus shut it down.
 
-6. Channel binding ties the SCRAM-SHA-256 login to the TLS session. It works only with TLS. With `sslmode = "disable"`, the pool and the owner session prefer it, so they do not use it.
+6. Channel binding ties the SCRAM-SHA-256 login to the TLS session. It works only with TLS. With `tls_mode = "disable"`, the pool and the owner session prefer it, so they do not use it.
    - With `verify-full`, the pool prefers channel binding. The pool can go through PgBouncer in session mode, and PgBouncer never offers `SCRAM-SHA-256-PLUS`. The check of the certificate still holds for the pool.
    - With `verify-full`, the owner session requires channel binding. When the server does not use it, the schema work refuses the session and names `storage.postgres.owner.host` (5.28).
    - For this, the owner connection MUST reach PostgreSQL directly and not a pooler. `pg_hba.conf` MUST give the owner role the method `scram-sha-256`, and not `password`, `md5` or `trust`.
@@ -3691,7 +3723,7 @@ A read (`load`, `poll`, `get`, `history`, `version`) that meets a connection err
 
 ### 5.24 PostgreSQL: DDL
 
-The schema has a number. The binary has the schema number M (4 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql`, `step-0003.sql` and `step-0004.sql` upgrade a schema of number N-1 to the number N.
+The schema has a number. The binary has the schema number M (5 in this version) and the lowest reader number K (3). The SQL is in the binary, in the folder `hune-store/schema/`. The file `base.sql` makes the full schema M in an empty database. The files `step-0002.sql` to `step-0005.sql` upgrade a schema of number N-1 to the number N.
 
 Each file qualifies every name with `public.`. No file holds `BEGIN`, `COMMIT`, a grant or a write to `hune_schema`. The schema work of 5.28 runs the files in one transaction, writes the version row and gives the rights (5.25). The files are in the form below, byte for byte.
 
@@ -3781,11 +3813,11 @@ Step 5 makes one table for the Discord channel that a person chooses. 26.3a give
 
 ### 5.25 PostgreSQL: roles and rights
 
-The platform makes the two roles. Hune never makes a role. The platform also makes the database. When the database does not exist, Hune makes it for a superuser owner role (5.28, step 1). Each role has its own block in the configuration file (13.18):
+The platform makes the roles. Hune never makes a role. The platform also makes the database. When the database does not exist, Hune makes it for a superuser owner role (5.28, step 1). The store has two roles or one role. With two roles, each role has its own place in the configuration file (13.18):
 
 | Role | Configuration | Used for | Rights |
 |---|---|---|---|
-| Owner role (example `hune_owner`) | Block `storage.postgres.owner` | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the seventeen tables of schema 5 (26.4). Has `CREATE` on the database and `CREATE` on the schema `public`. |
+| Owner role (example `hune_owner`) | Block `storage.postgres.owner`. When the block is absent, the application role is the owner role. | The schema work at start (5.28), on one direct session that closes before the pool opens | Owns the database and the seventeen tables of schema 5 (26.4). Has `CREATE` on the database and `CREATE` on the schema `public`. |
 | Application role (example `hune_app`) | Keys `storage.postgres.user` and `password_*` | The pool: every query of the process | `CONNECT` on the database and the exact list of grants below. It cannot change the schema. |
 
 The platform runs this SQL one time, for example as the bootstrap of the database cluster:
@@ -3822,19 +3854,21 @@ The rights of the application role are on the tables and not on the schema. A ta
    - `EXECUTE` on a function of `pg_catalog` that is not open to `PUBLIC`, directly or through a group role. Such a right can read the files of the server.
 2. The store can have two roles or one role.
    - With two roles, neither is a member of the other, with `INHERIT` or with `NOINHERIT`.
-   - With one role, the owner role is the application role. The key `storage.postgres.owner.user` has the same value as `storage.postgres.user`.
+   - With one role, the owner role is the application role. The file has no block `storage.postgres.owner`, or the key `storage.postgres.owner.user` has the same value as `storage.postgres.user`.
+   - With no block `owner`, the owner connection has the `host`, the `port`, the `user` and the password of `storage.postgres`. Its longest statement is twice `storage.postgres.schema_lock_timeout`.
+   - A block `owner` has the mandatory keys `user`, `password` and `statement_timeout`. Its keys `host` and `port` are optional, and they default to those of `storage.postgres`.
    - No other role is a member of the application role, because a member gets the rights of that role. The message names the member and the key `storage.postgres.user`.
    - When one role is a superuser, or when there is one role, the check of the membership between the two roles does not apply. A superuser has the rights of each role.
 3. The owner role owns the database (`pg_database.datdba`) and every table of Hune. A table that another role owns stops the start (5.28).
 4. The owner of the schema `public` is the owner role or `pg_database_owner`, and the owner role holds it with `INHERIT`. The application role is not a member of that owner. A superuser application role is exempt from this last check. For a database that a restore or `pg_upgrade` made, run `ALTER SCHEMA public OWNER TO pg_database_owner`.
 5. The check of the application role also runs at the open of `serve` (5.29, step 6). It covers each power of item 1, the parameter rights and the function rights included.
 6. After the start, a role that is not a superuser, not the owner role and not the application role cannot connect to this database. A monitoring role or a backup role of this kind loses its access, because it reads the database through the rights of `PUBLIC`.
-7. The operator sets the passwords outside this SQL. The block `storage.postgres.owner` gives its password with `password_env` or `password_file`. The pool gives its password with the same keys of `storage.postgres` (section 13).
+7. The operator sets the passwords outside this SQL. The block `storage.postgres.owner`, when it exists, gives its password with `password_env` or `password_file`. The pool gives its password with the same keys of `storage.postgres` (section 13).
 8. `pg_hba.conf` authenticates both roles with `scram-sha-256` (12.13).
-9. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS settings of `storage.postgres`.
+9. The owner connection is direct to the primary (5.23, item 5). It uses the database name and the TLS keys of `storage.postgres`.
 10. The pod keeps the secret of the owner role for its life: the mounted file stays in the pod. The security model names this risk (12.13, T33).
-11. Both blocks are in one configuration file, and `hune check-config` checks the file (13.18).
-12. The state database of the block `alerting.postgres` has its own role or roles. The rules of this paragraph and the keys of 29.4a apply (26.1a).
+11. Both roles are in one configuration file, and `hune check-config` checks the file (13.18).
+12. The state database of the block `alerting.postgres` has its own role or roles. Its block `owner` is optional in the same way. The rules of this paragraph and the keys of 29.4a apply (26.1a).
 
 ### 5.26 PostgreSQL: queries
 
@@ -3967,7 +4001,7 @@ Each write is one transaction at the level `READ COMMITTED`. A step that returns
 
 ### 5.28 PostgreSQL: the schema work at start
 
-A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres` also when the store is not the primary store. `serve` also runs it for the state database of the block `alerting.postgres`, in the leader loop of the alert module (26.1a). The three other commands run it only when the primary store of their file is the PostgreSQL store. 
+A process with a PostgreSQL store makes or upgrades its schema at start, in its own binary. No command, no Job and no init container does this work. The commands `serve`, `import`, `copy-store` (for its target) and `import-grafana --write` run the schema work one time before they open the pool. `serve` runs it for the block `storage.postgres`, also when `storage.read_only` is `true`. `serve` also runs it for the state database of the block `alerting.postgres`, in the leader loop of the alert module (26.1a). The three other commands run it only when the store of their file is the PostgreSQL store.
 
 The commands `export`, `restore`, `import-grafana` without `--write` and `copy-store` (for its source) never change the schema. They open the store and check the window (5.29).
 
@@ -3979,7 +4013,7 @@ Let M be the schema number of the binary and K its lowest reader number (5.24). 
 
 The schema work is one attempt. It never tries again by itself (the caller does, below). These are its steps:
 
-1. Open one direct session as the owner role. Use `host` and `port` of the block `storage.postgres.owner`. Use the database and the TLS settings of `storage.postgres`. Set `application_name` to `hune`, and use the connect timeout and the keepalive of 5.23. Accept any server: step 2 refuses a standby with a clear message. Then send one batch that sets these values:
+1. Open one direct session as the owner role. Use `host`, `port`, `user` and the password of the owner connection (5.25, item 2). Use the database and the TLS keys of `storage.postgres`. Set `application_name` to `hune`, and use the connect timeout and the keepalive of 5.23. Accept any server: step 2 refuses a standby with a clear message. Then send one batch that sets these values:
    - `search_path = pg_catalog, pg_temp`.
    - `row_security = off`. A statement that a row level security policy would change then fails. No policy of another role runs as the owner role.
    - `statement_timeout` to `storage.postgres.owner.statement_timeout`.
@@ -3988,7 +4022,7 @@ The schema work is one attempt. It never tries again by itself (the caller does,
    - `timezone = 'UTC'`.
    - `client_connection_check_interval = 1000`, `tcp_keepalives_idle = 10`, `tcp_keepalives_interval = 5`, `tcp_keepalives_count = 3` and `tcp_user_timeout = 10000`. With these values, the server ends the session of a dead client within seconds, also during a lock wait.
    - On PostgreSQL 17 and later: `transaction_timeout = 0`. A value on the role never stops the schema work.
-   - The session itself requires channel binding when `sslmode` is `verify-full`. A server that does not use it is refused (5.23, item 6).
+   - The session itself requires channel binding when `tls_mode` is `verify-full`. A server that does not use it is refused (5.23, item 6).
    - The open can fail with SQLSTATE `3D000`: the database does not exist. Then do these actions in this order:
      - Open one session as the owner role on the database `postgres`, with the same host, port and TLS settings.
      - When the owner role is not a superuser, refuse. `CREATEDB` is a power of 5.25, item 1, so it does not help. The message names `storage.postgres.owner.user`.
@@ -4053,12 +4087,12 @@ When the schema work refuses, the message names the key, the value and the reaso
 | The login of the owner role fails (class `28`), or the owner role has no `CONNECT` on the database (`42501`) | `storage.postgres.owner.user` | Refusal |
 | The database does not exist (`3D000`), and the owner role cannot open the database `postgres` | `storage.postgres.database` | Refusal |
 | The database does not exist (`3D000`), and the owner role is not a superuser | `storage.postgres.owner.user` | Refusal |
-| The check of the certificate fails | `storage.postgres.tls.ca_file` | Refusal |
+| The check of the certificate fails | `storage.postgres.ca_file` | Refusal |
 | A connection that fails for another cause | `storage.postgres.owner.host` | Temporary |
 | A connection to a standby, or a read-only session (step 2) | `storage.postgres.owner.host` | Refusal |
 | The owner role has a power of 5.25, item 1 (an attribute, a predefined role, a parameter right or a function right of `pg_catalog`), directly or through a role (step 4) | `storage.postgres.owner.user` | Refusal |
 | The server does not use channel binding for the owner session (step 1) | `storage.postgres.owner.host` | Refusal |
-| The owner role is the application role, or a member of it | `storage.postgres.owner.user` | Refusal |
+| The owner role is a member of the application role | `storage.postgres.owner.user` | Refusal |
 | The application role does not exist, has a power of 5.25, item 1, or has a member (step 5) | `storage.postgres.user` | Refusal |
 | The application role is a member of the owner role | `storage.postgres.user` | Refusal |
 | The owner role lacks ownership of the database (step 4), `CREATE` on the database or `CREATE` on the schema `public` (step 5) | `storage.postgres.owner.user` | Refusal |
@@ -4073,7 +4107,8 @@ When the schema work refuses, the message names the key, the value and the reaso
 | A lock wait that ends: `55P03`, or `57014` before the first step | `storage.postgres.schema_lock_timeout` | Temporary |
 | A lost lock conflict (`40P01`, `40001`), `25P03`, `25P04`, a broken connection (class `08`, `57P01`, `57P02`, `57P03`) | `storage.postgres.owner.host` | Temporary |
 
-The message of a lock wait names the holder when it can find it: `the session with pid <pid> of the role <role> holds the schema lock`. The query reads the pid and the role only. The block `storage.postgres.owner` is also necessary in the file: without it, the start stops at the check of the configuration (13.10).
+The message of a lock wait names the holder when it can find it: `the session with pid <pid> of the role <role> holds the schema lock`. The query reads the pid and the role only.
+A message names a key of the block `owner` also when the file has no such block. The key then stands for the application role, which is the owner role.
 
 An error is temporary or it is a refusal:
 
@@ -4148,13 +4183,15 @@ The tests of 5.36 check each rule of this section on a real PostgreSQL.
 4. Send P32. When N < M, stop with exit code 1: `storage.postgres: database schema number <N> is lower than the schema number <M> of this binary; a start of serve, import or copy-store with this binary upgrades it`.
 5. When M < K', stop with exit code 1: `storage.postgres: database schema number <N> is outside the window of this binary: its min_reader is <K'> and this binary has schema number <M>; use a binary of schema number <K'> or newer`. A binary with K' <= M <= N continues. A row with N of 3 or more and `min_reader` null is a partial schema: the process stops with `database schema number <N> has no usable min_reader; the schema is partial`.
 6. `serve` only: check the application role. Send P30. A superuser passes, and no other check of this step applies to it.
-   - When the role owns a table of Hune and the owner role of the block is another role, stop with exit code 1: `storage.postgres: the role <user> owns the Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
+   - When the role owns a table of Hune and the owner role is another role, stop with exit code 1: `storage.postgres: the role <user> owns the Hune tables; serve needs a role with only SELECT, INSERT, UPDATE and DELETE (5.25, 12.13)`.
    - Then read the powers of the role (5.25, item 1), the parameter rights and the function rights included.
    - A power gives the message `storage.postgres: the role <user> <power>; serve needs a role with only SELECT, INSERT, UPDATE and DELETE: the role <rule>`.
 
 A database error in steps 2 to 6 is permanent for SQLSTATE class `28`, class `42` (for example `42501` and `42P01`), `3D000` and `3F000`. Each other database error is temporary. Examples are `57014` (a timeout), `55P03` (a lock wait), `40P01` (a deadlock), `40001` (a serialisation failure) and class `53` (a resource error). An error with no SQLSTATE is a network failure, and it is temporary.
 
 A wait for PostgreSQL never stops the process. A PostgreSQL outage at start, a lock timeout of the schema work and a standby at connect cause no restart loop of the pods. A refusal for a wrong schema stops the process. Examples are a binary outside the window, a partial schema, a foreign object and a wrong right. A configuration error stops the start at once (section 13).
+
+With the key `storage.postgres.seed_path`, `serve` runs the seed after the checks of this section and before the first load of the catalog (5.45).
 
 ### 5.30 PostgreSQL: polling of the catalog
 
@@ -4276,7 +4313,7 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 | SV-03 | Root that others can write | The start stops |
 | SV-04 | `.hune` or `.history` is a symbolic link or a file | The start stops |
 | SV-05 | Second writer on a held lock | It stops; the message gives the content of the lock file |
-| SV-06 | Read-only process beside a writer | No lock; each write gives `ReadOnly`; reads work |
+| SV-06 | A reader opened with `VolumeStore::open`, beside a writer | No lock and no file made; each write gives `ReadOnly`; reads work |
 | SV-07 | Symbolic link as a folder, a dashboard file, `_folder.json`, a history directory | Not followed; foreign entry; no write through it |
 | SV-08 | Foreign entries; `.git` | Ignored; one log line for each foreign entry; no line for `.git` |
 | SV-09 | Folder without `_folder.json` | Invalid folder; its dashboards are invalid and not served |
@@ -4301,6 +4338,15 @@ No instance restarts. `/readyz` stays at 200 (section 14).
 | SV-27 | A file appears in the target folder between steps 4 and 6 of `move_to` (hook) | `Exists`; the file of the target folder does not change; version n stays as a version that was never current, with `save_id` null |
 | SV-28 | Crash after the history files of a `move_to`, before the rename (hook); then the same move with the same `save_id` | Rolls forward: `written`; the file is in the target folder; not `replayed` |
 | SV-29 | A save S gets `Conflict` at step 12 (hook); then another save is written; then S again with its `save_id` and its old `if_match` | `Conflict` from the normal path; never `replayed`; the content of S never becomes current |
+| SV-30 | `VolumeStore::open_exclusive` on a read-only volume, twice, then after a drop | The second open gives `LockHeld`, with the lock on the root directory. The open works after the drop. A writer holds `.hune/lock`, and its second open gives `LockHeld`. |
+| SV-31 | A read-only volume on a file system without `flock` (hook) | Log line `store.lock_unsupported`; the open works |
+| SV-32 | An alert: create, save, move, delete | The files `<uid>.alert.json` and `.history-alert/<uid>/` as 5.9 gives them, mode 0640, canonical bytes. The first alert write makes `.history-alert`. |
+| SV-33 | A change of an alert file outside Hune | The event `alert.changed` with the action `external`; no version is written; the next version is the head number plus 1 |
+| SV-34 | A read-only volume, each write of both kinds | `ReadOnly`; the tree of files does not change; no `.hune` is made |
+| SV-35 | The alert files off (`alerts` false) | The scan ignores each alert file with `store.entry_ignored`; a write of an alert gives `Unavailable` |
+| SV-36 | A dashboard and an alert with the same uid | Two files and two histories; no collision |
+
+The tests SV-30 to SV-36 are in `crates/hune-store/src/volume/alert_tests.rs`. The test names tell the cases. The common tests of 5.34 run on a volume for both kinds of document (section 32).
 
 ### 5.36 Conformance suite: PostgreSQL tests
 
@@ -4327,7 +4373,7 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-17 | The open of `serve` with the owner role, a member of it, and a member with `NOINHERIT`, when the options do not name one role for both | `RoleRefused` with the message of 5.29, step 6, each time. The application role starts, and so does a superuser. A command that is not `serve` opens with the owner role. |
 | SP-18 | The open with a wrong password; with an absent database; with a wrong CA; on a node in recovery, then on a primary | Permanent errors three times; for the last case, the open waits and then starts |
 | SP-19 | A row whose `etag` differs from the SHA-256 of `document` (hook) | `load`, `poll` and `get` give an invalid entry with one error `not_permitted` that names the column. A write on the row gives `Conflict`. |
-| SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 4, no step, a valid LSN) and `created`. The version row is 4 and 3. The owner role owns the tables. The application role opens the store. |
+| SP-20 | `empty_store_is_created`: the schema work on an empty database that the owner role owns | The events are `plan` (from 0, to 5, no step, a valid LSN) and `created`. The version row is 5 and 3. The owner role owns the tables. The application role opens the store. |
 | SP-21 | `same_version_is_current_and_the_grants_run_again`: a second run on schema 5 | The schema and the version row do not change. The grants run again. |
 | SP-22 | `older_store_with_rows_is_upgraded`: a store that the released SQL made, at schema 1 and at schema 2, with rows | The plan lists the steps. One `migrated` for each step. The rows keep their bytes. The catalog and the grants equal those of a new store. |
 | SP-23 | `base_sql_makes_the_catalog_of_the_released_steps` | The catalog of `base.sql` equals the catalog of the released steps 1 to 3, of step 4 and of step 5 |
@@ -4398,15 +4444,17 @@ The tests SP-01 to SP-19 are in `crates/hune-store/tests/pg_sp.rs`. The tests SP
 | SP-88 | `one_role_for_both_does_the_schema_work_and_serves`: the owner role is the application role | The schema work passes two times. No other grantee has a right on a table. `serve` opens when the options name one role for both, and it refuses a role that owns the tables when they do not. A role that is a member of the shared role is refused. |
 | SP-89 | `a_missing_database_is_made_by_a_superuser_owner_role`: the database does not exist | An owner role that is not a superuser, also one with `CREATEDB`, is refused with the key `storage.postgres.owner.user`, and no database exists. A superuser owner role makes the database: the owner role owns it, the encoding is `UTF8`, the events are `database_created`, `plan` and `created`, and the application role reads it. A second run writes no `database_created`. A name with a double quote works. |
 
-The unit tests of the crate `hune-store` check the lints and the DML fixtures: `the_schema_files_pass_the_transactional_lint`, `the_steps_from_4_pass_the_expand_only_lint`, `the_transactional_lint_refuses_each_forbidden_statement`, `the_expand_only_lint_refuses_the_rest` and `the_expand_only_lint_refuses_each_hole`, `the_expand_only_lint_refuses_the_forms_of_a_new_table_that_copy_or_change_the_kind` and `the_expand_only_lint_checks_the_type_and_the_options_of_a_new_column` (each with negative cases), `channel_binding_is_required_for_the_owner_session_with_tls_only`, `the_fixture_of_schema_3_is_the_set_of_statements_of_the_binary` and `the_fixture_of_schema_2_has_the_statements_of_the_old_binary`. The tests of `serve` on PostgreSQL are in `crates/hune/src/server/tests/pg_serve.rs` (`tests/ci/pgwire.sh`). They check the events `store.schema.*`, the wait, the refusals and the exit codes of 5.28 and 14.12.
+The unit tests of the crate `hune-store` check the lints and the DML fixtures: `the_schema_files_pass_the_transactional_lint`, `the_steps_from_4_pass_the_expand_only_lint`, `the_transactional_lint_refuses_each_forbidden_statement`, `the_expand_only_lint_refuses_the_rest` and `the_expand_only_lint_refuses_each_hole`, `the_expand_only_lint_refuses_the_forms_of_a_new_table_that_copy_or_change_the_kind` and `the_expand_only_lint_checks_the_type_and_the_options_of_a_new_column` (each with negative cases), `channel_binding_is_required_for_the_owner_session_with_tls_only`, `the_fixture_of_schema_3_is_the_set_of_statements_of_the_binary` and `the_fixture_of_schema_2_has_the_statements_of_the_old_binary`. The tests of `serve` on PostgreSQL are in `crates/hune/src/server/tests/pg_serve.rs` (`tests/ci/pgwire.sh`). They check the events `store.schema.*`, the wait, the refusals and the exit codes of 5.28 and 14.12. They also check the seed of 5.45: `pg_serve_with_a_seed_makes_the_documents_once_and_never_touches_a_change_or_a_delete`, `pg_serve_two_replicas_with_one_seed_make_one_version_one_of_each_document` and `pg_serve_stops_for_a_seed_that_is_not_valid_before_it_connects`.
 
 ### 5.37 `hune copy-store`
 
-`hune copy-store --from <a.hcl> --to <b.hcl>` copies a store into an empty store, of the same kind or of the other kind.
+`hune copy-store --from <a.hcl> --to <b.hcl>` copies a store into an empty store, of the same kind or of the other kind. Each file has one store.
 
 1. Read and check both configuration files (section 13).
-2. Open the source. A volume source is read without the lock, with the rule of 5.38, item 3.
-3. Open the target; a volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner block of its file, as `serve` does. It makes the schema in an empty database and upgrades an older one. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. The checks of 5.29 follow.
+2. Open the source. The source can have `storage.read_only = true`. A volume source is read without the lock, with the rule of 5.38, item 3.
+3. Open the target. The target MUST be writable. A target file with `storage.read_only = true` stops the command with exit code 1 and the text `storage.read_only: expected false for a command that writes to the store, found true`. A volume target takes the lock (5.16). A PostgreSQL target runs the schema work of 5.28 with the owner connection of its file, as `serve` does. It makes the schema in an empty database and upgrades an older one.
+   - The events of the work go to the standard output as JSON lines.
+   - A refusal or a temporary error stops the command with exit code 1. The checks of 5.29 follow.
 4. Read the folders and the current entries of the source. When one is invalid, print the list and stop with exit code 1. Nothing is written.
 5. Call `import_begin` on the target. When the target is not empty, stop with exit code 1.
 6. Copy the folders. Then copy the record of each kind and uid (22.20). The record holds its versions from the lowest number to the highest, and its current document.
@@ -4424,7 +4472,7 @@ After a failure, a volume target can hold a partial copy. The message says so, a
 
 1. `<dir>` MUST be an absolute path. It MUST be absent or an empty directory, and its parent MUST exist.
 2. A PostgreSQL source reads in one transaction at `REPEATABLE READ` (5.27). The export is a consistent copy at one instant.
-3. A volume source is read without the lock, so `serve` can run. For each uid, the export lists the versions, reads them, reads the current file, then lists the versions again. When the two lists differ, it reads the uid again. After 3 attempts, it stops with exit code 1.
+3. A volume source is read without the lock, so `serve` can run. The file of the source can have `storage.read_only = true`. For each uid, the export lists the versions, reads them, reads the current file, then lists the versions again. When the two lists differ, it reads the uid again. After 3 attempts, it stops with exit code 1.
 4. The source can hold an invalid folder or an invalid current document. Then the export prints the list and stops with exit code 1 before it writes.
 5. The export writes the files through the volume backend (3.4, R4). It writes each folder with its canonical `_folder.json`, and each current document. It writes each version as `.history/<uid>/<n>.json` and `<n>.meta.json`, or as `<n>.meta.json` only for a version without bytes (5.11, rule 2). It writes no `.hune/`. It writes each alert and each alert version as 22.20 gives.
 6. It prints the counts and exits with code 0.
@@ -4438,7 +4486,9 @@ The export format is the volume layout of 5.9 to 5.11. The directory is a valid 
 1. Read `<dir>` with the rules of a read-only volume (5.10 to 5.12). The source takes no lock and follows no symbolic link.
 2. Check everything before any write. Each folder is valid. Each current document is valid with the uid of its file. Each alert and each alert version passes the class S checks (22.5, 22.20). Each metadata file is valid (5.11). The SHA-256 of each `<n>.json` equals its `etag`.
 3. When a check fails, print all errors and stop with exit code 1. Nothing is written.
-4. Open the target. A PostgreSQL target runs the schema work of 5.28 with the owner block of the configuration, as `serve` does. The events of the work go to the standard output as JSON lines. A refusal or a temporary error stops the command with exit code 1. Then it does the checks of 5.29. A volume target takes the lock.
+4. Open the target. The target MUST be writable: `storage.read_only = true` stops the command with the text of 5.37, item 3. A PostgreSQL target runs the schema work of 5.28 with the owner connection of the configuration, as `serve` does. The events of the work go to the standard output as JSON lines.
+   - A refusal or a temporary error stops the command with exit code 1. Then it does the checks of 5.29.
+   - A volume target takes the lock.
 5. Call `import_begin`. When the target is not empty, stop with exit code 1.
 6. Write the folders, then each uid: its versions from the lowest number to the highest, then its current document. A PostgreSQL target writes one transaction.
 7. Verify as 5.37, item 8. Print the counts and exit with code 0.
@@ -4449,7 +4499,7 @@ The import keeps all versions, also when a uid has more than `history_keep` vers
 
 `hune restore -c <file> --uid <uid> [--version <n>]` restores a deleted dashboard. `hune restore -c <file> --alert <uid> [--version <n>]` restores a deleted alert with the same steps (22.20).
 
-1. Read and check the file. Open the store. On a volume, the command takes the lock, so `serve` MUST be stopped. On PostgreSQL, the command restores data only. It never makes or changes the schema (5.29).
+1. Read and check the file. A file with `storage.read_only = true` stops the command with the text of 5.37, item 3. Open the store. On a volume, the command takes the lock, so `serve` MUST be stopped. On PostgreSQL, the command restores data only. It never makes or changes the schema (5.29).
 2. When the uid has a current dashboard, stop with exit code 1: `the dashboard exists; restore a version in the editor`.
 3. Without `--version`, n is the highest version of the uid that has a document.
 4. Call `Store::restore(uid, n, None, meta)` with `saved_by` equal to `-` and the message `restore of version n by hune restore`.
@@ -4462,7 +4512,7 @@ An error of 5.4 stops the command with exit code 1 and the error text. A dashboa
 | Backend | Backup | Restore |
 |---|---|---|
 | Both | `hune export -c <file> --to <dir>`, for example each day from a job. Keep `<dir>` with the other backups. The export holds the alert documents, not the state of the alert module (22.21). | Stop the writers. Run `hune import -c <file> --from <dir>` into an empty store. |
-| Volume | A file copy of the root (for example `rsync -a`, a file system snapshot, or a git commit). Each write is a rename, so each file of a live copy is complete. Stop `serve` to get a copy of the whole root at one instant. | Stop `serve`. Copy the files back with the owner 65532 and the modes of 5.20. Start `serve`. |
+| Volume | A file copy of the root (for example `rsync -a`, a file system snapshot, or a git commit). Each write is a rename, so each file of a live copy is complete. Stop `serve` to get a copy of the whole root at one instant. The root holds the alert state in `.hune/state.sqlite3`, when the state is there (item 6). | Stop `serve`. Copy the files back with the owner 65532 and the modes of 5.20. Start `serve`. |
 | PostgreSQL | The backups of CloudNativePG: base backup and WAL archive. They hold the documents and the state of the alert module (22.20). | The recovery of CloudNativePG into a new cluster. Then start `serve`, which does the schema work (5.28) and checks the window (5.29). |
 
 1. The operator schedules `hune export` each day, for example with a Kubernetes CronJob. Section 17 gives no CronJob manifest.
@@ -4470,50 +4520,117 @@ An error of 5.4 stops the command with exit code 1 and the error text. A dashboa
 3. Each restore procedure is a manual step of the operator.
 4. Make a backup before a release that has a schema step. The release notes mark such a release with "schema step k". No step goes down, so the restore of this backup is the way back to the older schema.
 5. `hune restore` (5.40) restores a deleted dashboard or a deleted alert only. It never restores a schema.
+6. The state of the alerts on a volume is a SQLite file: `<root>/.hune/state.sqlite3`, or the file of `alerting.state_path`. No command makes a backup of it. Stop `serve`, then copy the file with its sidecars `-wal` and `-shm`. A copy of the file of a live process can miss the last writes.
+   - A `git clean` of the checkout, or a restore of the root from a copy that has no `.hune`, loses the default state file.
+   - The command `hune print-config` shows the path that applies (13.20).
 
-### 5.42 The stores of the process
+### 5.42 The store of the process
 
-A file names one store or more. Each block `storage.volume "<id>"` is one volume store. The block `storage.postgres` is the PostgreSQL store. The type `Stores` of `hune-store` holds them behind the `Store` trait (5.3).
+One instance has one store. The file names it with the block `storage.volume` or the block `storage.postgres`. The type `OpenStore` of `hune-store` wraps the store behind the `Store` trait (5.3).
 
-1. The primary store is the store with `primary = true`. Exactly one store has it. It is the only store that accepts a write, and the only store that has history.
-2. A file with no primary store and no `storage.read_only = true`, and a file with two or more primary stores, stop the start (5.43). With a primary store, a write is possible and Hune publishes `dashboard.write` and `source.query` (section 11). With `alerting.enabled = true`, it also publishes the alert actions of 27.2. With `storage.read_only = true`, no store accepts a write. Hune then publishes neither action, and no `alert.write` (27.2).
-3. The id of a volume store is its label. The id of the PostgreSQL store is `postgres`. A volume cannot have the label `postgres`.
-4. Each other store is read-only. A read-only volume takes no lock and writes no file (5.19). A read-only PostgreSQL store sends no write of a document to the database. The schema work of 5.28 still runs for it.
-5. A write whose target is in a read-only store returns `ReadOnly`. The target is the store of the folder or of the uid. A move needs the primary store for the dashboard and for the target folder.
-6. The content of the primary store shows at the root of the page. Each read-only store shows as one root folder. The `title` of the store is the name of this folder, and the folders of the store are below it.
-7. A folder id is unique across all stores. A dashboard uid is unique across all stores. An alert uid is unique across all stores too, and the two kinds are two name spaces (22.9, 22.12). The title of a read-only store is not the title of a folder of the primary store. A `create_folder` or a `rename_folder` with such a title returns `Exists`.
-8. Only the primary store has history. `history` of a dashboard of a read-only store gives an empty list. `version` gives `VersionNotFound`. The API does not offer these calls for such a dashboard (6.17).
-9. Each store has its own period of poll. The poller wakes at the shortest period, and `Stores` polls a store when its period has passed.
-10. A command of the command line works on the primary store only.
-11. A primary volume that more than one instance writes needs a volume that the instances share, with the lock of 5.16. A read-only volume can be a copy for each instance. The PostgreSQL store is shared by all instances.
+1. The key `storage.read_only` is mandatory. It is a boolean with no default.
+2. With `storage.read_only = false`, the store accepts writes. This holds for a volume and for PostgreSQL, and for dashboards, alerts and folders. Hune publishes `dashboard.write` and `source.query` (section 11). With `alerting.enabled = true`, it also publishes the alert actions of 27.2. The publication of `alert.write` follows `storage.read_only` only.
+3. With `storage.read_only = true`, no write is possible. Each write of the trait returns `ReadOnly`, and the API answers `403 read_only_store`. Hune publishes neither `dashboard.write` nor `alert.write` (27.2). A read-only volume takes no file in the volume (5.19). A read-only PostgreSQL store sends no write of a document to the database. The schema work of 5.28 still runs for it.
+4. With `storage.read_only = true`, the store has no history. The keys `server.history`, `history_keep` and `server.query_inspect` are not permitted. The key `storage.postgres.seed_path` is not permitted either. A restore then gives `403 history_disabled` before `403 read_only_store` (6.18).
+5. The alert state has its own writes: a silence, a channel target and the run state. They work with `storage.read_only = true` and go to the state backend (26.1a, 26.1b).
+6. The folders of the store show at the root of the page. A dashboard uid is unique in the store. An alert uid is unique too, and the two kinds are two name spaces (22.9, 22.12).
+7. The catalog polls the store every `storage.volume.rescan_interval` or every `storage.postgres.poll_interval` (5.8).
+8. A command of the command line works on the store of its file. `copy-store` takes two files, and each one has one store (5.37).
+9. One volume is for one instance (5.16). Several instances need the PostgreSQL store, which all instances share.
 
-### 5.43 Stores: checks at start
+### 5.43 The store: checks at start
 
-The start stops with exit code 1 in each of these cases. The message names the store, and the file or the ids, and the reason.
+The start stops with exit code 1 in each of these cases. The message names the block, and the file and the reason.
 
-1. A volume store breaks a rule of 5.21.
-2. A file of a volume cannot be read, or it breaks the format. This holds for a dashboard file, a folder file and a uid that is twice in the volume. With `alerting.enabled = true`, it also holds for an alert file (22.12). This rule applies to the primary volume too.
-3. A read-only store has no dashboard and no alert. With `alerting.enabled = false`, the scan ignores the alert files, so a volume that holds alert files only has no alert. The primary store can be empty, so a person can create the first dashboard.
-4. A folder id exists in two stores.
-5. A dashboard uid or an alert uid exists in two stores.
-6. A folder of the primary store has the title of a read-only store.
-7. A label, a path or a title that two stores share, and two paths where one holds the other (section 13).
-8. The file has no primary store and no `storage.read_only = true`, or it has two or more primary stores, or it has both (13.14, C10).
+1. A volume breaks a rule of 5.21. The message names `storage.volume.path`.
+2. A file of a volume cannot be read, or it breaks the format. This holds for a dashboard file, a folder file and a uid that is twice in the volume. With `alerting.enabled = true`, it also holds for an alert file (22.12). The message has one of these forms:
+   - `storage.volume: the file <root>/<file> is not valid: <reason>`
+   - `storage.volume: the folder file <root>/<id>/_folder.json is not valid: <reason>`
+3. A read-only store has no dashboard and no alert. The message is `storage.volume is a read-only store and has no dashboard and no alert`, or the same text with `storage.postgres`. With `alerting.enabled = false`, the scan ignores the alert files, so a volume that holds alert files only has no alert. A writable store can be empty, so a person can create the first dashboard.
 
-A foreign entry in a volume stays a data error: Hune ignores it and writes `store.entry_ignored` (5.10). The PostgreSQL store keeps a row that is not valid as an invalid entry (5.8, rule 5). Hune writes one line `store.loaded` for each store, with its label, its folders, its dashboards, its alerts and its invalid entries.
+A foreign entry in a volume stays a data error: Hune ignores it and writes `store.entry_ignored` (5.10). The PostgreSQL store keeps a row that is not valid as an invalid entry (5.8, rule 5). Hune writes one line `store.loaded`. It has the fields `store` and `backend` (`volume` or `postgres`), `folders`, `dashboards`, `alerts`, `invalid` and `ignored`.
 
-After the start, a folder id or a uid that a second store adds is not taken. The catalog keeps the entry of the store that holds the id, and Hune writes `store.rescan_rejected`.
+### 5.44 The store: a file that is not valid after the start
 
-### 5.44 Stores: a file that is not valid after the start
-
-At start, each file of a volume is valid (5.43). After the start, a person or a tool can change a file, for example with `git pull`.
+At start, each file of a volume is valid (5.43). After the start, a person or a tool can change a file, for example with `git pull`. This rule holds for each volume, writable or read-only, and for dashboards, alerts and folders.
 
 1. When a file becomes not valid, the catalog keeps the last valid state of the dashboard or of the alert. The leader runs the last valid state of an alert (22.12). A folder file follows the same rule.
-2. Hune writes the log line `store.rescan_rejected` one time for each change of the file. The line holds the store, the path and the reason. It stays in the log: the API never gives it.
+2. Hune writes the log line `store.rescan_rejected` one time for each change of the file. The line holds the field `store` (`volume`), the path and the reason. It stays in the log: the API never gives it.
 3. The API gives the member `stale` with the code `file_invalid` for this dashboard (section 6). The page shows a warning. Each subject that can read the dashboard sees the member.
 4. A file that is new and not valid has no last valid state. The catalog ignores it, and Hune writes the log line one time.
-5. The gauge `hune_store_invalid_files` with the label `store` counts the files of a volume that are not valid now. It counts the stale entries, the new files and the folders.
+5. The gauge `hune_store_invalid_files` has no label. It counts the files of a volume that are not valid now. It counts the stale entries, the new files and the folders.
 6. A file that becomes valid again clears the member `stale` and the count at the next poll.
 7. A file that is deleted leaves the catalog. The rule keeps no state for it.
 8. A dashboard of the PostgreSQL store stays an invalid entry (5.8, rule 5). The rule of this section is for volumes.
-9. A save of a stale dashboard of the primary volume, with the etag of the last valid state, gives `409 conflict`. The answer holds the etag of the file on disk (5.14, step 4). A save with this etag replaces the file.
+9. A save of a stale dashboard of a volume, with the etag of the last valid state, gives `409 conflict`. The answer holds the etag of the file on disk (5.14, step 4). A save with this etag replaces the file.
+
+### 5.45 The seed of the PostgreSQL store
+
+The seed gives the first content to a PostgreSQL store from files. The files are in the volume layout of 5.9. A typical use is a container image that holds the dashboards and the alerts of a deployment.
+
+The key `storage.postgres.seed_path` turns the seed on. Its value is an absolute and canonical directory, with the rules of 5.12, item 1. The key is optional. It is not permitted with `storage.read_only = true`, and it exists only in the block `storage.postgres`. Only `serve` runs the seed. No command, no flag and no Job runs it.
+
+1. Before any connection, `serve` opens the directory as a read-only volume (step 5a of 14.12). It takes no lock and writes nothing.
+2. It runs the checks of class S of the volume scan on every file of the directory, known or not (4.36, 4.41, 5.10 and 22.5). A file that is not valid stops the start before the first connection. The message names the file and the reason.
+3. After the schema work and the checks of 5.29, `serve` plans the seed (step 6a of 14.12). It reads the store with one `load`, and with one `history` call for each uid that the store has no row for.
+4. It makes the folders that a new document needs, then the new dashboards, then the new alerts. The order inside each kind is the byte order of the uid.
+5. The first load of the catalog follows. `/readyz` stays 503 until then.
+
+The seed is create-only. It never changes, moves or deletes a document or a folder. The table gives the action for each state of the store, for the pair of a kind and a uid:
+
+| State in the store | Action | Count in `store.seed.done` |
+|---|---|---|
+| No row and no version | Make the folder when it is absent, with the title of its `_folder.json`. Then `create` the document with the kind `create`. | `created` |
+| A row with the same canonical etag and the same folder | None | `unchanged` |
+| A row with another etag or another folder | None | `kept`, and the id is listed |
+| No row, but versions exist: a person deleted the document | None | `deleted` |
+| The folder exists with another title | None | `kept`, and the id of the folder is listed |
+| A row that has no file in the directory | None. The seed never deletes. | Not counted |
+
+1. A document that exists is never touched. This includes a deleted document: its tombstone version stays. A later change of a file in the directory does not reach the store.
+2. To apply a changed file to a known document, a person uses "Replace" on a dashboard (10.12) or the JSON mode of an alert. The change then has a person as its author, with the normal rights.
+3. A folder is made only when the seed makes a document in it. A folder that a person emptied and deleted does not return empty.
+4. An alert keeps its `enabled` value of the file when the seed creates it. The control route owns the value after that (22.18). The seed writes no alert state (22.21).
+5. A file that uses an older format, or that is not canonical, goes through the reader chain of 4.42. The store keeps the canonical bytes.
+6. With `alerting.enabled = false`, the scan ignores the alert files and writes `store.entry_ignored` for each one. The seed makes no alert then.
+7. A directory that holds `.history`, `.history-alert` or `.hune` is an export or a store. It stops the start with the text `storage.postgres.seed_path: the directory <path> holds <name>: it is an export or a store; use hune import into an empty store`.
+8. A directory that does not exist or that Hune cannot read stops the start. A directory with no dashboard and no alert stops the start with the text `storage.postgres.seed_path: the directory <path> has no dashboard and no alert`.
+
+Each create has these values:
+
+| Value | Content |
+|---|---|
+| Kind | `create`, version 1 |
+| `saved_by` | `seed`. This subject is reserved (5.2). A token with this subject is refused (section 11). |
+| `message` | `seed <path of the file in the directory>` |
+| `save_id` | A UUID of version 8, made from the SHA-256 of the text `seed:<kind>:<uid>:none:<etag>`. The same file always gives the same `save_id`. |
+| Role | The application role of the pool. The seed needs no other right. |
+
+The seed uses the `create` operation of 5.4 and the rules of 5.5. Thus these cases are safe:
+
+1. Two instances that start together make one version 1 for each document. The second `create` gets `Replayed` for the same `save_id`, or `Exists`. Neither is an error. The `save_id` also covers the case where `Full` comes before `Exists`.
+2. A crash leaves a prefix of the documents. Each create is one transaction. The next start makes the rest.
+3. `Unavailable` makes `serve` write `store.sync_failed` one time. It waits `storage.postgres.connect_timeout` and plans again from a new read. It does not read the files again.
+4. `Exists` on a planned create means that a person made the uid after the plan. The seed counts it as `kept`.
+5. `FolderNotFound` on a create means that a person deleted the folder after the plan. The seed plans again one time. A second case stops the start with `storage.postgres.seed_path: a folder was deleted two times during the seed; start again`.
+6. `Full` stops the start with a message that names the limit and the uid, for example `storage.postgres.seed_path: the store is full: MAX_DASHBOARDS (10000); the seed cannot create dashboard <uid>`. The limits are those of 5.7.
+
+A create of the seed writes no log line of its own. The history of the document shows the subject `seed`. The seed ends with one line `store.seed.done` (14.7):
+
+| Field | Content |
+|---|---|
+| `path` | The directory |
+| `files` | The number of files that the seed read: folder files and documents |
+| `folders_created`, `created`, `unchanged`, `kept`, `deleted` | The counts of the table above |
+| `kept_ids` | At most 20 ids `<kind>:<uid>` of the kept entries, in byte order |
+| `duration_ms` | The time of the seed |
+
+The command `hune check-files` checks the seed directory with the same reader and the same messages (13.19a). It names the key `storage.postgres.seed_path` in each fault. When a file has `storage.postgres` with no `seed_path`, the command stops with exit code 1. It prints this text:
+
+```text
+storage: the file has no block `storage.volume` and no key `storage.postgres.seed_path`, so check-files has no file to check
+```
+
+The command needs no secret and opens no connection. Run it on the built image: it checks the files that the deploy uses.
+
+The trust is the image and the configuration file. A person who changes the image can create documents at the next start. The seed never changes, moves or deletes a document, so it cannot undo the work of a person.

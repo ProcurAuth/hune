@@ -20,7 +20,7 @@ postgres "analytics" {
   user               = "hune_ro"
   password_file      = "@PW@"
   search_path        = "metrics"
-  sslmode            = "disable"
+  tls_mode           = "disable"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000

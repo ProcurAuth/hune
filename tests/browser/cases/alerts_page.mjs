@@ -546,7 +546,7 @@ export const cases = [
 
   {
     id: "B712",
-    name: "the group cards: title order, closed at the load, the one cell of each group with its tooltip, the volume group with no badge Read-only files and Silence only",
+    name: "the group cards: title order, closed at the load, the one cell of each group with its tooltip, the folder `reports` of the seed like the other groups, with no badge and no row of counts",
     server: "alerts",
     async run(t) {
       const p = await openAlerts(t);
@@ -563,11 +563,11 @@ export const cases = [
       t.assert(/^\d Crit$/.test(ingest.text) && /critical/.test(ingest.tip), "the cell of ingest: " + JSON.stringify(ingest));
       const web = await cell("web");
       t.assert(/^\d OK$/.test(web.text) && /^\d OK$/.test(web.tip), "a group of OK alerts: n OK, with no /n: " + JSON.stringify(web));
-      t.eq(await cell("reports"), { n: 1, text: "1 Crit", tip: "1 critical, 1 disabled", label: "1 Crit: 1 critical, 1 disabled", first: true }, "the volume group: one cell, an alert in error with a level counts at its level");
-      t.eq(await p.eval(`document.querySelectorAll('.gcard .ro-badge, .gcard__counts').length`), 0, "no badge Read-only files and no row of counts in a group");
+      t.eq(await cell("reports"), { n: 1, text: "1 Crit", tip: "1 critical, 1 disabled", label: "1 Crit: 1 critical, 1 disabled", first: true }, "the group reports: one cell, an alert in error with a level counts at its level");
+      t.eq(await p.eval(`document.querySelectorAll('.gcard .ro-badge, .gcard__counts').length`), 0, "no badge and no row of counts in a group");
       const acts = await p.eval(`(() => { const g = document.querySelector('[data-testid="alert-group-reports"]'); return { add: !!g.querySelector('[data-testid="alert-group-reports-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-reports-control"]'), silence: g.querySelector('[data-testid="alert-group-reports-silence"]')?.textContent.trim() }; })()`);
-      t.eq(acts, { add: false, rename: false, control: false, silence: "Silence" }, "Silence is the only action of the volume group");
-      t.eq(await p.exists(`${p.tid("alert-group-api")} [data-tooltip^="Rename the group"]`), true, "a group of the primary store has Rename");
+      t.eq([acts.add, acts.rename, acts.silence], [true, true, "Silence"], "the group reports has Add alert, Rename and Silence, as the group api: the instance is writable");
+      t.eq(await p.exists(`${p.tid("alert-group-api")} [data-tooltip^="Rename the group"]`), true, "the group api has Rename");
     },
   },
 
@@ -826,7 +826,7 @@ export const cases = [
       t.assert(re(`^last: ${AGE} ago, error$`).test(lag[2]) && re(`^next: ${AGE}$`).test(lag[3]), "last and next of an error: " + JSON.stringify(lag));
       t.assert(re(`^Query A failed: source_down · .*Error for ${AGE}$`).test((await tips("db-lag"))[0]), "the reason in the tooltip of an error: " + (await tips("db-lag"))[0]);
       t.assert(re(`^Last run ${AGE} ago, error, source_down\\.$`).test((await tips("db-lag"))[2]), "the tooltip of last for an error: " + (await tips("db-lag"))[2]);
-      t.eq((await vals("nightly-export")).slice(2), ["last: -", "next: -"], "the volume alert has no run");
+      t.eq((await vals("nightly-export")).slice(2), ["last: -", "next: -"], "a disabled alert of the folder reports has no run");
       t.eq((await vals("report-pager")).slice(2), ["last: -", "next: -"], "not scheduled");
       t.eq((await tips("report-pager"))[2], "No run: not scheduled.", "the tooltip of a not scheduled alert");
       // "disabled for <age>": an alert disabled by the control route has a version disable.

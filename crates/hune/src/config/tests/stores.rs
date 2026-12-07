@@ -1,343 +1,306 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tests of the stores of the block `storage` (13.10): `storage.volume "<id>"`, `storage.postgres`, the primary
-//! store and the contradictions C2, C10 and C30 to C34.
+//! Tests of the store of the block `storage` (13.10): one store, `storage.volume` or `storage.postgres` (C2), the key
+//! `storage.read_only` with no default, the keys that a read-only store refuses, the key `storage.postgres.seed_path`
+//! and the keys of the old model that stop the start by name.
 
 use super::*;
 
-const MAIN_PRIMARY: &str = "    primary         = true\n";
-const MAIN_HISTORY: &str = "    history_keep    = 100\n";
-const MAIN_BLOCK: &str = "  volume \"main\" {\n";
-const PG_PRIMARY: &str = "    primary             = true\n";
+const VOLUME_BLOCK: &str = "  volume {\n    path            = \"/var/lib/hune/dashboards\"\n    rescan_interval = \"5s\"\n    history_keep    = 100\n  }\n";
+const HISTORY_KEEP: &str = "    history_keep    = 100\n";
 const PG_HISTORY: &str = "    history_keep        = 100\n";
+const SERVER_ANCHOR: &str = "  ops_listen              = \"0.0.0.0:9090\"\n";
 
-/// The local file with its volume as a read-only store: no primary store, a title, no history. The file does not
-/// load: C10 needs exactly one primary store.
-fn read_only_main(text: &str) -> String {
-    let t = replace_once(text, MAIN_PRIMARY, "    title           = \"Main\"\n");
-    replace_once(&t, MAIN_HISTORY, "")
-}
-
-/// A second volume, read-only, with the label, the title and the path that the test gives.
-fn volume(label: &str, title: Option<&str>, path: &str, extra: &str) -> String {
-    let title = title.map(|t| format!("    title           = \"{t}\"\n")).unwrap_or_default();
-    format!(
-        "  volume \"{label}\" {{\n{title}    path            = \"{path}\"\n    rescan_interval = \"5s\"\n{extra}  }}\n\n"
-    )
-}
-
-fn with_volume(text: &str, block: &str) -> String {
-    replace_once(text, MAIN_BLOCK, &format!("{block}{MAIN_BLOCK}"))
+/// The text of the file before the first line `needle`, and the line number of that line, from 1.
+fn line_after(text: &str, needle: &str) -> usize {
+    line_of(text, needle)
 }
 
 #[test]
-fn the_local_file_has_one_primary_volume_and_the_distributed_file_a_primary_postgres_store() {
+fn the_local_file_has_a_volume_store_and_the_distributed_file_a_postgres_store() {
     let fx = Fx::new();
     let local = fx.load(&fx.local()).unwrap().config.storage;
-    assert_eq!(local.primary_id(), Some("main"));
+    assert!(!local.read_only);
+    assert!(local.volume().is_some() && local.postgres().is_none());
     let dist = fx.load(&fx.distributed()).unwrap().config.storage;
-    assert_eq!(dist.primary_id(), Some("postgres"));
+    assert!(!dist.read_only);
+    assert!(dist.volume().is_none() && dist.postgres().is_some());
 }
 
 #[test]
-fn c10_a_file_with_no_primary_store_stops_the_start_and_lists_the_store_blocks() {
+fn c2_the_file_has_exactly_one_store() {
     let fx = Fx::new();
-    // One store: the message names it.
-    let text = read_only_main(&fx.local());
+    let expected = |found: &str| {
+        format!(
+            "storage.volume, storage.postgres: expected exactly one of the blocks `storage.volume` and `storage.postgres`, found {found}"
+        )
+    };
+    let none = replace_once(&fx.local(), VOLUME_BLOCK, "");
+    assert_eq!(fx.one(&none), expected("none"));
+    // A volume and a PostgreSQL store.
+    let both = replace_once(
+        &fx.distributed(),
+        "storage {\n  read_only = false\n\n",
+        &format!("storage {{\n  read_only = false\n\n{VOLUME_BLOCK}\n"),
+    );
+    assert_eq!(fx.one(&both), expected("both"));
+}
+
+#[test]
+fn a_second_volume_block_stops_the_start() {
+    let fx = Fx::new();
+    let text = replace_once(&fx.local(), VOLUME_BLOCK, &format!("{VOLUME_BLOCK}\n{VOLUME_BLOCK}"));
+    let second = text.lines().collect::<Vec<_>>().iter().rposition(|l| *l == "  volume {").unwrap() + 1;
+    let first = line_of(&text, "  volume {");
     assert_eq!(
         fx.one(&text),
-        "storage: the file has no primary store; give `primary = true` to `storage.volume \"main\"`, or give `storage.read_only = true`"
+        format!("storage.volume: duplicate block; the first one is at line {first} (line {second})")
     );
-    // Two stores: the message lists both, in the order of the file.
-    let lab = volume("lab", Some("Lab"), "/var/lib/hune/lab", "");
-    assert_eq!(
-        fx.one(&with_volume(&text, &lab)),
-        "storage: the file has no primary store; give `primary = true` to exactly one of `storage.volume \"lab\"` and `storage.volume \"main\"`, or give `storage.read_only = true`"
-    );
-    // Three stores: a comma list.
-    let dist = replace_once(&fx.distributed(), PG_PRIMARY, "    title             = \"Archive\"\n");
-    let dist = replace_once(&dist, PG_HISTORY, "");
-    let text = replace_once(
-        &dist,
-        "storage {\n",
-        &format!("storage {{\n{}", volume("lab", Some("Lab"), "/var/lib/hune/lab", "")),
-    );
-    let text = replace_once(
-        &text,
-        "storage {\n",
-        &format!("storage {{\n{}", volume("alt", Some("Alt"), "/var/lib/hune/alt", "")),
-    );
+}
+
+#[test]
+fn storage_read_only_is_mandatory_and_has_no_default() {
+    let fx = Fx::new();
+    for text in [fx.local(), fx.distributed(), fx.read_only()] {
+        let missing = remove(&text, "storage.read_only");
+        let line = line_of(&missing, "storage {");
+        let e = fx.one(&missing);
+        assert_eq!(e, format!("storage.read_only: missing attribute; expected a boolean (line {line})"), "{e}");
+    }
+}
+
+#[test]
+fn storage_read_only_takes_only_a_plain_boolean() {
+    let fx = Fx::new();
+    for bad in ["\"true\"", "1", "\"false\""] {
+        let text = set(&fx.local(), "storage.read_only", bad);
+        let line = line_of(&text, "read_only");
+        assert_eq!(fx.one(&text), format!("storage.read_only: expected a boolean, found {bad} (line {line})"));
+    }
+    // `_env` and `_file` are not for the key: it takes only a value in the file.
+    let text = rename(&fx.local(), "storage.read_only", "read_only_env");
+    let line = line_of(&text, "read_only_env");
     assert_eq!(
         fx.one(&text),
-        "storage: the file has no primary store; give `primary = true` to exactly one of `storage.volume \"alt\"`, `storage.volume \"lab\"` and `storage.postgres`, or give `storage.read_only = true`"
+        format!("storage.read_only: `read_only` accepts only a value in the file, not `_env` or `_file` (line {line})")
     );
-    // `primary = false` on the only store means the same as no key.
-    let off = replace_once(&fx.local(), MAIN_PRIMARY, "    primary         = false\n    title           = \"Main\"\n");
-    let off = replace_once(&off, MAIN_HISTORY, "");
-    assert!(fx.one(&off).starts_with("storage: the file has no primary store"));
 }
 
 #[test]
-fn a_read_only_volume_and_a_read_only_postgres_store_can_follow_a_primary_store() {
+fn a_read_only_store_refuses_history_history_keep_and_query_inspect() {
     let fx = Fx::new();
-    let lab = volume("lab", Some("Lab"), "/var/lib/hune/lab", "");
-    let text = with_volume(&fx.local(), &lab);
-    let storage = fx.load(&text).unwrap().config.storage;
-    assert_eq!(storage.volumes.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["lab", "main"]);
-    assert_eq!(storage.primary_id(), Some("main"));
-    // The PostgreSQL store as a read-only store, next to a primary volume. A volume as the primary store needs the alert
-    // module off (C90).
-    let dist = alerting_off(&fx.distributed());
-    let dist = replace_once(&dist, PG_PRIMARY, "    title             = \"Archive\"\n");
-    let dist = replace_once(&dist, PG_HISTORY, "");
+    // `server.history`
+    let with_history = stores_read_only_main(&fx.local());
+    assert!(fx.errors(&with_history).is_empty(), "no history key is the valid form");
+    let text =
+        replace_once(&with_history, SERVER_ANCHOR, &format!("{SERVER_ANCHOR}  history                 = false\n"));
+    let line = line_of(&text, "  history ");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "server.history: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line {line})"
+        )
+    );
+    // `storage.volume.history_keep`
+    let text = replace_once(
+        &with_history,
+        "    rescan_interval = \"5s\"\n",
+        "    rescan_interval = \"5s\"\n    history_keep    = 100\n",
+    );
+    let line = line_of(&text, "history_keep");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "storage.volume.history_keep: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line {line})"
+        )
+    );
+    // `server.query_inspect`
+    let text =
+        replace_once(&with_history, SERVER_ANCHOR, &format!("{SERVER_ANCHOR}  query_inspect           = false\n"));
+    let line = line_of(&text, "  query_inspect ");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "server.query_inspect: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line {line})"
+        )
+    );
+    // `storage.postgres.history_keep`
+    let dist = stores_read_only_postgres(&fx.distributed());
+    assert!(fx.errors(&dist).is_empty());
     let text = replace_once(
         &dist,
-        "storage {\n",
-        "storage {\n  volume \"main\" {\n    path            = \"/var/lib/hune/dashboards\"\n    primary         = true\n    rescan_interval = \"5s\"\n    history_keep    = 100\n  }\n\n",
+        "    poll_interval       = \"5s\"\n",
+        "    poll_interval       = \"5s\"\n    history_keep        = 100\n",
     );
-    let storage = fx.load(&text).unwrap().config.storage;
-    assert_eq!(storage.primary_id(), Some("main"));
-    let pg = storage.postgres.as_ref().unwrap();
-    assert_eq!((pg.primary, pg.title.as_deref(), pg.history_keep), (false, Some("Archive"), None));
+    let line = line_of(&text, "history_keep");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "storage.postgres.history_keep: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line {line})"
+        )
+    );
 }
 
 #[test]
-fn the_removed_keys_stop_the_start_as_unknown_keys() {
+fn a_writable_store_needs_server_history_and_history_keep_follows_it() {
+    let fx = Fx::new();
+    let no_history = remove(&fx.local(), "server.history");
+    let e = fx.one(&no_history);
+    assert!(e.starts_with("server.history: missing attribute"), "{e}");
+    // `history = false` and a `history_keep`: the key has no meaning.
+    let off = set(&fx.local(), "server.history", "false");
+    let e = fx.one(&off);
+    assert!(e.starts_with("storage.volume.history_keep: not permitted when `server.history` is false"), "{e}");
+    let loaded = fx.load(&replace_once(&off, HISTORY_KEEP, "")).unwrap();
+    assert!(!loaded.config.server.history);
+    assert_eq!(loaded.config.storage.history_keep(), None);
+    // `history = true` and no `history_keep`: the key is necessary.
+    let e = fx.one(&replace_once(&fx.local(), HISTORY_KEEP, ""));
+    assert!(e.starts_with("storage.volume.history_keep: missing attribute"), "{e}");
+    let e = fx.one(&replace_once(&fx.distributed(), PG_HISTORY, ""));
+    assert!(e.starts_with("storage.postgres.history_keep: missing attribute"), "{e}");
+}
+
+#[test]
+fn a_read_only_store_loads_and_keeps_no_history() {
+    let fx = Fx::new();
+    let loaded = fx.load(&stores_read_only_main(&fx.local())).unwrap();
+    assert!(loaded.config.storage.read_only);
+    assert!(!loaded.config.server.history);
+    assert!(!loaded.config.server.query_inspect);
+    assert_eq!(loaded.config.storage.history_keep(), None);
+    let loaded = fx.load(&stores_read_only_postgres(&fx.distributed())).unwrap();
+    assert!(loaded.config.storage.read_only && loaded.config.storage.postgres().is_some());
+    // The print shows no value of a key that a read-only store refuses.
+    let out = render_print_config(&loaded);
+    assert!(out.contains("storage.read_only = true  # file\n"), "{out}");
+    assert!(!out.contains("server.history"), "{out}");
+    assert!(!out.contains("history_keep"), "{out}");
+}
+
+#[test]
+fn the_keys_of_the_old_model_stop_the_start_and_the_error_names_the_key() {
     let fx = Fx::new();
     let local = fx.local();
+    // A label on the block `volume`.
+    let text = replace_once(&local, "  volume {\n", "  volume \"main\" {\n");
+    let line = line_of(&text, "volume \"main\"");
+    let e = fx.one(&text);
+    assert!(e.starts_with("storage.volume \"main\": "), "{e}");
+    assert!(e.ends_with(&format!("(line {line})")), "{e}");
+    // `primary` and `title` of the volume.
+    for key in ["primary         = true", "title           = \"Main\""] {
+        let name = key.split_whitespace().next().unwrap();
+        let text = replace_once(
+            &local,
+            "    rescan_interval = \"5s\"\n",
+            &format!("    rescan_interval = \"5s\"\n    {key}\n"),
+        );
+        let line = line_of(&text, key);
+        assert_eq!(fx.one(&text), format!("storage.volume.{name}: unknown attribute (line {line})"));
+    }
+    // `primary` and `title` of the PostgreSQL store.
+    let dist = fx.distributed();
+    for key in ["primary             = true", "title               = \"Archive\""] {
+        let name = key.split_whitespace().next().unwrap();
+        let text = replace_once(
+            &dist,
+            "    port                = 5432\n    database            = \"hune\"\n",
+            &format!("    port                = 5432\n    {key}\n    database            = \"hune\"\n"),
+        );
+        let line = line_of(&text, key);
+        assert_eq!(fx.one(&text), format!("storage.postgres.{name}: unknown attribute (line {line})"));
+    }
+    // The old key `storage.backend`, and `read_only` in the block `volume`.
     let text = replace_once(&local, "storage {\n", "storage {\n  backend = \"volume\"\n");
     assert!(fx.one(&text).starts_with("storage.backend: unknown attribute (line "), "{}", fx.one(&text));
-    let text = replace_once(&local, MAIN_PRIMARY, &format!("{MAIN_PRIMARY}    read_only       = false\n"));
-    assert!(fx.one(&text).starts_with("storage.volume \"main\".read_only: unknown attribute (line "));
     let text = replace_once(
         &local,
-        "  ops_listen              = \"0.0.0.0:9090\"\n",
-        "  ops_listen              = \"0.0.0.0:9090\"\n  editing                 = true\n",
+        "    rescan_interval = \"5s\"\n",
+        "    rescan_interval = \"5s\"\n    read_only       = false\n",
     );
+    assert!(fx.one(&text).starts_with("storage.volume.read_only: unknown attribute (line "));
+    // The key `server.editing` of an older model.
+    let text = replace_once(&local, SERVER_ANCHOR, &format!("{SERVER_ANCHOR}  editing                 = true\n"));
     assert!(fx.one(&text).starts_with("server.editing: unknown attribute (line "));
 }
 
 #[test]
-fn c2_the_file_needs_a_store() {
+fn storage_postgres_seed_path_is_optional_typed_and_only_for_the_postgres_store() {
     let fx = Fx::new();
-    let no_volume = "  volume \"main\" {\n    path            = \"/var/lib/hune/dashboards\"\n    primary         = true\n    rescan_interval = \"5s\"\n    history_keep    = 100\n  }\n";
-    let text = replace_once(&fx.local(), no_volume, "");
-    assert_eq!(
-        fx.one(&text),
-        "storage.volume, storage.postgres: the file has no store; give at least one block `storage.volume \"<id>\"` or the block `storage.postgres`"
-    );
-}
-
-#[test]
-fn c10_two_stores_with_primary_true_stop_the_start() {
-    let fx = Fx::new();
-    let second = volume("lab", None, "/var/lib/hune/lab", "    primary         = true\n    history_keep    = 100\n");
-    let text = with_volume(&fx.local(), &second);
-    assert_eq!(
-        fx.one(&text),
-        "storage.volume \"lab\".primary, storage.volume \"main\".primary: `storage.volume \"lab\".primary` (true) and `storage.volume \"main\".primary` (true): exactly one store has `primary = true`"
-    );
-    // A volume and the PostgreSQL store.
     let dist = fx.distributed();
-    let text = replace_once(
-        &dist,
-        "storage {\n",
-        "storage {\n  volume \"main\" {\n    path            = \"/var/lib/hune/dashboards\"\n    primary         = true\n    rescan_interval = \"5s\"\n    history_keep    = 100\n  }\n\n",
-    );
+    let loaded = fx.load(&dist).unwrap();
+    assert!(loaded.config.storage.postgres().unwrap().seed_path.is_none());
+    let out = render_print_config(&loaded);
+    assert!(!out.contains("seed_path"), "{out}");
+    // A value in the file.
+    let text = replace_once(&dist, PG_HISTORY, &format!("{PG_HISTORY}    seed_path           = \"/srv/hune/seed\"\n"));
+    let loaded = fx.load(&text).unwrap_or_else(|e| panic!("{e:#?}"));
     assert_eq!(
-        fx.one(&text),
-        "storage.volume \"main\".primary, storage.postgres.primary: `storage.volume \"main\".primary` (true) and `storage.postgres.primary` (true): exactly one store has `primary = true`"
+        loaded.config.storage.postgres().unwrap().seed_path.as_deref(),
+        Some(std::path::Path::new("/srv/hune/seed"))
     );
-}
-
-#[test]
-fn c30_a_read_only_store_needs_a_title_and_the_primary_store_has_none() {
-    let fx = Fx::new();
-    let local = fx.local();
-    let with_title = replace_once(&local, MAIN_PRIMARY, &format!("{MAIN_PRIMARY}    title           = \"Main\"\n"));
-    assert_eq!(
-        fx.one(&with_title),
-        "storage.volume \"main\".title, storage.volume \"main\".primary: `storage.volume \"main\".title` (\"Main\") is not permitted on the primary store; the primary store shows at the root of the page"
-    );
-    let no_title = with_volume(&local, &volume("lab", None, "/var/lib/hune/lab", ""));
-    assert_eq!(
-        fx.one(&no_title),
-        "storage.volume \"lab\".title, storage.volume \"lab\".primary: `storage.volume \"lab\".title` is necessary: the store is read-only and the title is the name of its root folder"
-    );
-    // The PostgreSQL store follows the same rule.
-    let dist = fx.distributed();
-    let text = replace_once(&dist, PG_PRIMARY, &format!("{PG_PRIMARY}    title             = \"Archive\"\n"));
-    assert!(fx.one(&text).starts_with(
-        "storage.postgres.title, storage.postgres.primary: `storage.postgres.title` (\"Archive\") is not permitted"
-    ));
-    let text = replace_once(&replace_once(&dist, PG_PRIMARY, ""), PG_HISTORY, "");
-    // With no primary store, C10 comes too: the title error is in the list.
-    let e = fx.errors(&text);
-    assert!(e.contains(&"storage.postgres.title, storage.postgres.primary: `storage.postgres.title` is necessary: the store is read-only and the title is the name of its root folder".to_owned()), "{e:?}");
-}
-
-#[test]
-fn c31_only_the_primary_store_has_history() {
-    let fx = Fx::new();
-    let local = fx.local();
-    let no_history = replace_once(&local, MAIN_HISTORY, "");
-    assert_eq!(
-        fx.one(&no_history),
-        "storage.volume \"main\".history_keep, storage.volume \"main\".primary: `storage.volume \"main\".history_keep` is necessary: the store is the primary store and `server.history` is true"
-    );
-    let lab = volume("lab", Some("Lab"), "/var/lib/hune/lab", "    history_keep    = 7\n");
-    assert_eq!(
-        fx.one(&with_volume(&local, &lab)),
-        "storage.volume \"lab\".history_keep, storage.volume \"lab\".primary: `storage.volume \"lab\".history_keep` (7) is not permitted: only the primary store has history"
-    );
-    let dist = fx.distributed();
-    let text = replace_once(&dist, PG_HISTORY, "");
-    assert_eq!(
-        fx.one(&text),
-        "storage.postgres.history_keep, storage.postgres.primary: `storage.postgres.history_keep` is necessary: the store is the primary store and `server.history` is true"
-    );
-}
-
-#[test]
-fn c32_the_paths_of_the_volumes_are_different_and_none_holds_another() {
-    let fx = Fx::new();
-    let local = fx.local();
-    let same = volume("lab", Some("Lab"), "/var/lib/hune/dashboards", "");
-    assert_eq!(
-        fx.one(&with_volume(&local, &same)),
-        "storage.volume \"lab\".path, storage.volume \"main\".path: `storage.volume \"lab\".path` (\"/var/lib/hune/dashboards\") and `storage.volume \"main\".path` (\"/var/lib/hune/dashboards\"): the second is the same path"
-    );
-    let inside = volume("lab", Some("Lab"), "/var/lib/hune/dashboards/lab", "");
-    assert_eq!(
-        fx.one(&with_volume(&local, &inside)),
-        "storage.volume \"lab\".path, storage.volume \"main\".path: `storage.volume \"lab\".path` (\"/var/lib/hune/dashboards/lab\") and `storage.volume \"main\".path` (\"/var/lib/hune/dashboards\"): the second holds the first path"
-    );
-    let outside = volume("lab", Some("Lab"), "/var/lib/hune", "");
-    assert_eq!(
-        fx.one(&with_volume(&local, &outside)),
-        "storage.volume \"lab\".path, storage.volume \"main\".path: `storage.volume \"lab\".path` (\"/var/lib/hune\") and `storage.volume \"main\".path` (\"/var/lib/hune/dashboards\"): the second is inside the first path"
-    );
-    // A name that only starts like the other path is a different path.
-    let near = volume("lab", Some("Lab"), "/var/lib/hune/dashboards2", "");
-    assert!(fx.errors(&with_volume(&local, &near)).is_empty());
-}
-
-#[test]
-fn c33_a_volume_cannot_have_the_label_postgres() {
-    let fx = Fx::new();
-    let text = with_volume(&fx.local(), &volume("postgres", Some("Pg"), "/var/lib/hune/pg", ""));
-    assert_eq!(
-        fx.one(&text),
-        "storage.volume \"postgres\": the label \"postgres\" is the id of the PostgreSQL store; give another label"
-    );
-}
-
-#[test]
-fn c34_two_read_only_stores_have_two_titles() {
-    let fx = Fx::new();
-    let a = volume("a", Some("Lab"), "/var/lib/hune/a", "");
-    let b = volume("b", Some("Lab"), "/var/lib/hune/b", "");
-    let text = with_volume(&with_volume(&fx.local(), &a), &b);
-    assert_eq!(
-        fx.one(&text),
-        "storage.volume \"a\".title, storage.volume \"b\".title: `storage.volume \"a\".title` (\"Lab\") and `storage.volume \"b\".title` (\"Lab\") name the same root folder"
-    );
-}
-
-#[test]
-fn the_label_of_a_volume_follows_the_label_rule() {
-    let fx = Fx::new();
-    for bad in ["Lab", "a_b", "-a", "", &"a".repeat(41)] {
-        let text = with_volume(&fx.local(), &volume(bad, Some("Lab"), "/var/lib/hune/lab", ""));
-        let e = fx.errors(&text);
-        assert!(
-            e.iter().any(|m| m.contains("expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$")),
-            "{bad:?}: {e:?}"
+    let out = render_print_config(&loaded);
+    assert!(out.contains("storage.postgres.seed_path = \"/srv/hune/seed\"  # file\n"), "{out}");
+    // A path that is not canonical.
+    for bad in ["/srv/hune/seed/", "/srv/../seed", "/srv//seed", "/srv/./seed"] {
+        let text = replace_once(&dist, PG_HISTORY, &format!("{PG_HISTORY}    seed_path           = \"{bad}\"\n"));
+        let line = line_of(&text, "seed_path");
+        assert_eq!(
+            fx.one(&text),
+            format!(
+                "storage.postgres.seed_path: expected an absolute canonical path with no \".\", \"..\" or empty segment and no last \"/\", found \"{bad}\" (line {line})"
+            )
         );
     }
-    let text = with_volume(&fx.local(), &volume("lab-2", Some("Lab"), "/var/lib/hune/lab", ""));
-    assert!(fx.errors(&text).is_empty());
-}
-
-#[test]
-fn a_file_with_more_than_sixteen_volumes_stops_the_start() {
-    let fx = Fx::new();
-    let mut text = fx.local();
-    for n in 0..16 {
-        text =
-            with_volume(&text, &volume(&format!("v{n}"), Some(&format!("V{n}")), &format!("/var/lib/hune/v{n}"), ""));
-    }
-    let e = fx.errors(&text);
-    assert_eq!(e.len(), 1, "{e:?}");
-    assert!(
-        e[0].starts_with("storage.volume: expected 0 to 16 blocks `storage.volume \"<label>\"`, found 17"),
-        "{}",
-        e[0]
-    );
-}
-
-/// A file whose `storage` block says `read_only = true`, with the store `main` read-only and no history.
-fn read_only_file(fx: &Fx) -> String {
-    let text = replace_once(&read_only_main(&fx.local()), "storage {\n", "storage {\n  read_only = true\n");
-    text.replace("  history                 = true\n", "  history                 = false\n")
-}
-
-#[test]
-fn c10_the_key_read_only_replaces_the_primary_store() {
-    let fx = Fx::new();
-    let loaded = fx.load(&read_only_file(&fx)).unwrap();
-    assert!(loaded.config.storage.read_only);
-    assert!(loaded.config.storage.primary().is_none());
-    // The value `false` is not valid: no hidden default, no second form.
-    let text = read_only_file(&fx).replace("read_only = true", "read_only = false");
-    let e = fx.errors(&text);
-    assert!(e.iter().any(|m| m.starts_with("storage.read_only: `storage.read_only` (false) is not valid")), "{e:?}");
-    assert!(!e.iter().any(|m| m.contains("has no primary store")), "{e:?}");
-    // A primary store and the key together stop the start.
-    let both = replace_once(&fx.local(), "storage {\n", "storage {\n  read_only = true\n");
-    let e = fx.errors(&both);
-    assert!(
-        e.iter().any(
-            |m| m.starts_with("storage.read_only, storage.volume \"main\".primary: `storage.read_only` (true) and")
-        ),
-        "{e:?}"
-    );
-}
-
-#[test]
-fn c35_a_file_with_no_primary_store_has_no_history() {
-    let fx = Fx::new();
-    let text = read_only_file(&fx).replace("  history                 = false\n", "  history                 = true\n");
-    let e = fx.errors(&text);
-    assert!(
-        e.contains(&"storage.read_only, server.history: `server.history` (true) and `storage.read_only` (true): only the primary store has history; give `server.history = false`".to_owned()),
-        "{e:?}"
-    );
-}
-
-#[test]
-fn c36_a_file_with_no_primary_store_has_no_query_inspect() {
-    let fx = Fx::new();
-    let text = replace_once(
-        &read_only_file(&fx),
-        "  ops_listen              = \"0.0.0.0:9090\"\n",
-        "  ops_listen              = \"0.0.0.0:9090\"\n  query_inspect           = true\n",
-    );
-    let e = fx.errors(&text);
-    assert!(
-        e.iter().any(|m| m.starts_with("storage.read_only, server.query_inspect: `server.query_inspect` (true)")),
-        "{e:?}"
-    );
-}
-
-#[test]
-fn c31_the_primary_store_has_history_keep_only_when_the_history_is_on() {
-    let fx = Fx::new();
-    let off = fx.local().replace("  history                 = true\n", "  history                 = false\n");
-    let e = fx.errors(&off);
+    let text = replace_once(&dist, PG_HISTORY, &format!("{PG_HISTORY}    seed_path           = \"seed\"\n"));
+    let line = line_of(&text, "seed_path");
     assert_eq!(
-        e,
-        vec!["storage.volume \"main\".history_keep, server.history: `storage.volume \"main\".history_keep` (100) is not permitted: `server.history` is false, so the store keeps no earlier version".to_owned()]
+        fx.one(&text),
+        format!(
+            "storage.postgres.seed_path: expected an absolute path of 1 to 4096 bytes, found \"seed\" (line {line})"
+        )
     );
-    let loaded = fx.load(&replace_once(&off, MAIN_HISTORY, "")).unwrap();
-    assert!(!loaded.config.server.history);
+    // The key is for the PostgreSQL store only: a volume has no such key.
+    let text = replace_once(
+        &fx.local(),
+        "    rescan_interval = \"5s\"\n",
+        "    rescan_interval = \"5s\"\n    seed_path       = \"/srv/hune/seed\"\n",
+    );
+    assert!(fx.one(&text).starts_with("storage.volume.seed_path: unknown attribute (line "), "{}", fx.one(&text));
+    // A read-only store never writes, so it has no seed.
+    let read_only = stores_read_only_postgres(&dist);
+    let text = replace_once(
+        &read_only,
+        "    poll_interval       = \"5s\"\n",
+        "    poll_interval       = \"5s\"\n    seed_path           = \"/srv/hune/seed\"\n",
+    );
+    let line = line_of(&text, "seed_path");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "storage.postgres.seed_path: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false (line {line})"
+        )
+    );
+}
+
+#[test]
+fn the_keys_of_the_volume_keep_their_ranges() {
+    let fx = Fx::new();
+    let text = replace_once(&fx.local(), "    rescan_interval = \"5s\"\n", "    rescan_interval = \"1s\"\n");
+    assert!(fx.errors(&text).is_empty());
+    let text = replace_once(&fx.local(), "    rescan_interval = \"5s\"\n", "    rescan_interval = \"10ms\"\n");
+    let e = fx.one(&text);
+    assert!(e.starts_with("storage.volume.rescan_interval: expected a duration from "), "{e}");
+    let text = replace_once(
+        &fx.local(),
+        "    path            = \"/var/lib/hune/dashboards\"\n",
+        "    path            = \"dashboards\"\n",
+    );
+    let line = line_after(&text, "path ");
+    assert_eq!(
+        fx.one(&text),
+        format!(
+            "storage.volume.path: expected an absolute path of 1 to 4096 bytes, found \"dashboards\" (line {line})"
+        )
+    );
 }

@@ -45,7 +45,7 @@ hune import-grafana --in <dir>
 | `--accept` | text file | Optional. The list of accepted losses (15.10). |
 | `--report` | path without extension | Optional. Writes `<path>.json` and `<path>.md` (15.11). |
 | `--nginx-map` | file | Optional. Writes the nginx maps of 15.17. They hold no prefix. |
-| `-c`, `--config` | configuration file | The option of 13.1. Necessary with `--write` (13.18). Optional in a dry run: then the importer opens the store read-only and compares (15.13). |
+| `-c`, `--config` | configuration file | The option of 13.1. Necessary with `--write` (13.18). The file names one store. With `--write`, the file must have `storage.read_only = false`. Optional in a dry run: then the importer opens the store read-only and compares (15.13). |
 | `--write` | none | Writes the documents through the store. |
 | `--replace` | none | Only with `--write`. Replaces a document whose uid exists with other bytes. |
 
@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 2,
-  "hune_version": "0.9.10",
+  "hune_version": "0.10.0",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -991,11 +991,13 @@ The Markdown report has these parts, in this order:
 | 0 | Each item that needs acceptance is accepted, no line is stale, and each write succeeded. | yes with `--write` |
 | 1 | An item needs acceptance and has none, or an acceptance line is stale. | none |
 | 2 | Usage or input error: an option, a file, a schema version, a map file, the configuration. | none |
-| 3 | Write refused or failed: a uid with other bytes or in another folder, or a folder with another title, without `--replace`; a deleted uid; a held volume lock; a refusal of the schema work; a store error. | 15.13 |
+| 3 | Write refused or failed: `--write` with `storage.read_only = true`; a uid with other bytes or in another folder, or a folder with another title, without `--replace`; a deleted uid; a held volume lock; a refusal of the schema work; a store error. | 15.13 |
 
 ### 15.13 The write and the idempotent final import
 
-With `--write`, the importer does these steps in this order:
+With `--write`, the importer first reads the configuration. A file with `storage.read_only = true` stops the command with exit code 3 and the error `storage.read_only: expected false for a command that writes to the store, found true`. This check comes before the read of any input file. A dry run does not stop here.
+
+Then the importer does these steps in this order:
 
 1. Read and convert every input file. Check the acceptance file. On exit code 1 or 2, stop here.
 2. Open the store of `-c`. For the volume, take the writer lock of 5.16. A held lock gives exit code 3. For PostgreSQL, run the schema work of 5.28 one time. A refusal or a Temporary error gives exit code 3.
@@ -1033,13 +1035,16 @@ version and variant bits of RFC 9562 set. The input of the SHA-256 names one tra
 | Write | Input of the SHA-256 |
 |---|---|
 | create | `import-grafana:<uid>:none:<new etag>` |
-| save | `import-grafana:<uid>:<If-Match>:<new etag>` |
-| move | `import-grafana:<uid>:<If-Match>:move:<new folder>` |
+| save | `import-grafana:<uid>:v<n>:<If-Match>:<new etag>` |
+| move | `import-grafana:<uid>:v<n>:<If-Match>:move:<new folder>` |
 
-So each transition has its own `save_id`. Example: a dashboard changes from A to B, then to A again. The second A gets a
-new `save_id`, because its `If-Match` is the etag of B. A repeated write after a crash or a lost answer sends the same
-`save_id`. The store then answers `replayed` (5.5), and the result is the result of the first write: `written`,
-`replaced`, `moved` or `moved_replaced`.
+`<n>` is the number of the current version of the dashboard, or 0 when the current file is not valid. A save that follows a move in the same step (`moved_replaced`) uses `v<n+1>`, because the move made the version `n+1`.
+
+So each transition has its own `save_id`. A pair of etags can come again, for example A to B, B to A, and A to B. Each step then has a higher version number and a new `save_id`. The store never answers `replayed` for a real change.
+
+Example: a dashboard changes from A to B, then to A again. The second A gets a new `save_id`, because its `If-Match` is the etag of B and its version number is higher.
+
+A repeated write after a crash or a lost answer sends the same `save_id`. The store then answers `replayed` (5.5). The result is the result of the first write: `written`, `replaced`, `moved` or `moved_replaced`.
 
 A store error in step 5 stops the command with exit code 3. The dashboards before it stay written. A new run with the same
 input completes the work, because a written dashboard gives `unchanged`.
@@ -1269,10 +1274,10 @@ Preconditions:
 
 | When | Step |
 |---|---|
-| T − 14 d | Add the service `hune` to the compose file of the host, with the volume as a read-only store: no `primary = true`, no `history_keep`, and a `title`. Give the file a second volume `scratch`, empty, with `primary = true` and `history_keep`, because a file needs one primary store (C10). Add the nginx location `/hune/` (below). Run the first import with `--write`. The importer uses a second file, `import.hcl`, equal to the file of `serve` except that the volume has `primary = true` and `history_keep`, and has no `title`. A read-only `serve` takes no lock (5.19), so the importer takes it (5.16). |
+| T − 14 d | Add the service `hune` to the compose file of the host, with `storage.read_only = true`: the file has no `server.history`, no `history_keep` and no `server.query_inspect`. Add the nginx location `/hune/` (below). Run the first import with `--write`. The importer uses a second file, `import.hcl`, equal to the file of `serve` except that it has `storage.read_only = false`, `server.history = true` and `history_keep`. A read-only `serve` holds the lock of the root directory, and the importer holds the lock `.hune/lock` (5.16). The two locks do not conflict. |
 | T − 14 d to T − 2 d | Parallel run. Grafana stays the editor and the source of truth. After each Grafana change, and at least one time each day, export and import again with `--write --replace`. Users compare the two tools. Hune fixes come as new releases. The operator reads the nginx log for `/grafana/public-dashboards/` and `/grafana/goto/` (19.2). |
 | T − 2 d | Edit freeze. Give the role Viewer to each Grafana user. When an environment variable of the Grafana service sets the role, create the container again without a build (`docker compose up -d --no-deps grafana`). Grafana then refuses saves. Tell the users about the freeze. |
-| T | Final export and final import with `--write --replace`. Run V3 again for each dashboard that changed after the last V3. Give the volume of Hune `primary = true` and `history_keep`, remove its `title`, remove the volume `scratch`, and start it again. Set `GF_SERVER_ROOT_URL=/grafana-old/` on Grafana, create it again without a build, and route `/grafana-old/` to it. Replace the nginx location `/grafana/` with the location of Hune and the redirects of 15.17: the prefix `/grafana/` then leads to Hune too (12.6a). |
+| T | Final export and final import with `--write --replace`. Run V3 again for each dashboard that changed after the last V3. Give the file of `serve` `storage.read_only = false`, `server.history = true` and `history_keep`, and start it again. Set `GF_SERVER_ROOT_URL=/grafana-old/` on Grafana, create it again without a build, and route `/grafana-old/` to it. Replace the nginx location `/grafana/` with the location of Hune and the redirects of 15.17: the prefix `/grafana/` then leads to Hune too (12.6a). |
 | T to T + 14 d | Grafana stays reachable read-only at `/grafana-old/`, behind the same login, for comparison. |
 | T + 14 d | Stop the Grafana container (`docker compose stop grafana`). Do not touch its data volume. |
 | T + 30 d | End of the rollback window. Remove the Grafana service and archive `grafana.db` (19.10). |
@@ -1318,7 +1323,7 @@ Rollback is possible from T to T + 30 d. These are its triggers:
 
 Rollback procedure:
 
-1. Remove `primary = true` and `history_keep` from the store of Hune, and give it a `title`. Add an empty volume `scratch` with `primary = true` and `history_keep`. Start it again. This stops new edits in the store of Hune.
+1. Give the file of `serve` `storage.read_only = true`, and remove `server.history`, `history_keep` and `server.query_inspect`. Start it again. This stops new edits in the store of Hune.
 2. Run `hune export -c <file> --to <dir>` (5.38) to a private directory. It keeps the edits that people made in Hune
    after T.
 3. Give the Grafana users their roles of before the freeze again. Remove `GF_SERVER_ROOT_URL` from the Grafana service. Start
@@ -1450,6 +1455,7 @@ that names a production database or a host of a real deployment.
 | Seeded random | The lexer and the substitution (16.4). | builder container | `rust`, `nightly` |
 | Configuration | The key table, the forms, the contradictions (16.5). The environment case K14 needs ClickHouse and `fake-pdp`. | builder container and the binary; K14 in `tests/compose/api.yaml` | `rust`; K14 in `api` |
 | Store conformance | The `Store` trait on the volume and on PostgreSQL 15 and 18 (16.6, 16.7). | `tests/compose/store.yaml` | `store` |
+| SQLite state | The alert state backend of a volume: schema, migration, bounds, lock, crash and the vendored library (SX-04), and the volume alert files (SX-03). | builder container | `rust` |
 | Restore drill | Export, import and byte equality (16.14). | `tests/compose/store.yaml` | `store` |
 | API black-box | The HTTP behaviour of the binary, both backends, both modes (16.8). | `tests/compose/api.yaml` | `api` |
 | ClickHouse integration | The client, the limits, the cancellation, the types, the account (16.9). | `tests/compose/source.yaml` | `source` |
@@ -1624,7 +1630,7 @@ The logs panel (F33) adds these tests to the groups of the table:
 The map (F37) adds these tests to the groups of the table:
 
 - `hune-core`: `crates/hune-core/tests/document_geomap.rs` has 8 tests (4.33g). They cover the canonical order, each range, the closed options with no tile source, the rule of the sizes and the frame of one query.
-- `hune`: `crates/hune/src/config/tests/geomap.rs` has 7 tests (13.12c). They cover each refusal of the shared list FE-85, the attribution, the zoom, the closed block, the derived line of `print-config` and W9. `crates/hune/src/server/tests/geomap.rs` has 3 tests: the header of 12.8 byte for byte with no block, the header from the parts, and the session member (6.10).
+- `hune`: `crates/hune/src/config/tests/geomap.rs` has 7 tests (13.12c). They cover each refusal of the shared list FE-85, the attribution, the zoom, the closed block, the derived line of `print-config` and W10. `crates/hune/src/server/tests/geomap.rs` has 3 tests: the header of 12.8 byte for byte with no block, the header from the parts, and the session member (6.10).
 - `hune-grafana`: `crates/hune-grafana/tests/geomap.rs` has 7 tests (I42).
 - Front end: FE-85 in `tests/frontend/geomap.test.mjs` and `tests/frontend/geomap_frame.test.mjs` (16.10a). The second file drives the real panel frame through refreshes: a failed tile is asked one time in a view.
 - Browser: the cases B226 and B227.
@@ -1689,9 +1695,9 @@ The JSON view of the edit mode (10.4) adds these tests to the groups of the tabl
 - Front end: `tests/frontend/json_area.test.mjs` tests the colour of each kind of token, a text that is not valid and the cap of 2,000 parts for a row. It tests the line diff for the marks of the gutter. The cases are an added, a modified and a deleted line. Other cases are the two ends of the text, a long text and the compare by place above the cap. It also reads the CSS: the colour tokens, the metrics of the two layers and the rule of the height.
 - Browser: the cases B240, B270, B271 and B272.
 
-The stores in the page (9.6, 9.7, 9.8) add these tests to the groups of the table:
+The read-only store in the page (9.6, 9.7, 9.8) adds these tests to the groups of the table:
 
-- Front end: `tests/frontend/stores.test.mjs` tests the groups by store, the marks of a card and the items of the selector. It tests the texts and the message of `read_only_store` too.
+- Front end: `tests/frontend/stores.test.mjs` tests the marks of a card and the items of the selector. It tests the texts and the message of `read_only_store` too.
 - Browser: the cases B241 to B244. The case B01 and the entry case B33 use a dashboard that becomes not valid after the start.
 
 The dashboards with no folder (9.6, 9.7, 10.7, 10.12, 10.13) add these tests to the groups of the table:
@@ -1855,22 +1861,25 @@ sample, unchanged. The Prometheus case PQ05 (16.9p) adds a check against the rea
 | K13 | The output of `hune print-reference --format markdown` equals the committed `docs/configuration-reference.md` (13.21). |
 | K14 | These variables, set to bad values, change nothing: `RUST_LOG`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SDK_DISABLED`, `OTEL_SERVICE_NAME`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`. The test compares the output of `print-config` and the behaviour of a panel query. It is the test `environment_has_no_effect` of 13.24, and it runs in the compose project of 16.8 (job `api`). It has three parts: K14a in the mode `open` (from M2), K14b in the mode `authzen` with `fake-pdp` (from M6), K14c with `telemetry.enabled = true` (from M7, a build with the OTLP exporter). |
 | K15 | The output of `print-reference` passes `check-config` when its secret files exist: the `local` output in every build, the `distributed` output from M7. A build before M7 gives the error `telemetry.enabled: this build has no OTLP exporter` on the `distributed` output, and the test checks this error text. |
-| K16 | The block `postgres "<id>"`: each key at its minimum and its maximum; each form of 13.5 for `user` and `password`; a secret in clear text; the contradictions C14 to C20; the warning W7; the output of `print-config` for the example of 13.12a; the tables of 13.12a in the reference document. |
-| K17 | The key `server.query_inspect` (13.8): 5 tests in `crates/hune/src/config/tests/inspect.rs`. An absent key is `false` with the source `default`. The key in the file gives its value with the source `file`. The key is in the key table, in the reference and in the order of `print-config`. A wrong form or value stops the start. The contradiction C21 stops the start. One test in `crates/hune/tests/config_cli.rs` checks the line of `print-config` with the sources `default` and `file`. |
-| K18 | The block `mongodb "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `uri`, two forms and no form; a URI in the file with a password or an option of a credential, and a URI in the file with no secret; a URI that the driver refuses; each option of the refused list of 8b.4; MONGODB-OIDC and MONGODB-CR; a URI with no login; `mongodb+srv`; a relative path, a missing file and a bad PEM file of `tlsCAFile` and of `tlsCertificateKeyFile`; the contradictions C14, C15, C23, C24, C25, C27 and C49; the warnings W8 and W16; the hidden text of the URI in `print-config`, in the start log and in each error; the output of `print-config` for the example of 13.12b; the tables of 13.12b in the reference document. |
-| K19 | The keys `server.repeat_max_per_panel`, `server.repeat_max_per_section` and `server.repeat_max_per_dashboard` (13.8): 8 tests in `crates/hune/src/config/tests/repeat.rs`. An absent key has its default with the source `default`. A key in the file gives its value with the source `file`. The keys are in the key table, in the reference and in the order of `print-config`. A value below 1 or above its bound (200, 50 and 200), a wrong type, a form `_env` or `_file`, a duplicate key and an unknown key in the block stop the start, and the error names the key, the range and the value. The contradictions C28 and C29 stop the start, also when the key that is more than the dashboard limit is absent. The member `repeat_limits` of `GET /api/session` (6.10) holds the three values: 2 tests in `crates/hune/src/server/tests/core.rs`. The reference document equals the output of `print-reference`. |
+| K16 | The block `postgres "<id>"`: each key at its minimum and its maximum; each form of 13.5 for `user` and `password`; a secret in clear text; the contradictions C10, C11, C4 and C12; the warning W8; the output of `print-config` for the example of 13.12a; the tables of 13.12a in the reference document. |
+| K17 | The key `server.query_inspect` (13.8): 5 tests in `crates/hune/src/config/tests/inspect.rs`. An absent key is `false` with the source `default`. The key in the file gives its value with the source `file`. The key is in the key table, in the reference and in the order of `print-config`. A wrong form or value stops the start. One test in `crates/hune/tests/config_cli.rs` checks the line of `print-config` with the sources `default` and `file`. |
+| K18 | The block `mongodb "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `uri`, two forms and no form; a URI in the file with a password or an option of a credential, and a URI in the file with no secret; a URI that the driver refuses; each option of the refused list of 8b.4; MONGODB-OIDC and MONGODB-CR; a URI with no login; `mongodb+srv`; a relative path, a missing file and a bad PEM file of `tlsCAFile` and of `tlsCertificateKeyFile`; the contradictions C10, C11, C13 and C26; the warnings W9 and W14; the hidden text of the URI in `print-config`, in the start log and in each error; the output of `print-config` for the example of 13.12b; the tables of 13.12b in the reference document. |
+| K19 | The keys `server.repeat_max_per_panel`, `server.repeat_max_per_section` and `server.repeat_max_per_dashboard` (13.8): 8 tests in `crates/hune/src/config/tests/repeat.rs`. An absent key has its default with the source `default`. A key in the file gives its value with the source `file`. The keys are in the key table, in the reference and in the order of `print-config`. A value below 1 or above its bound (200, 50 and 200), a wrong type, a form `_env` or `_file`, a duplicate key and an unknown key in the block stop the start, and the error names the key, the range and the value. The contradictions C14 and C15 stop the start, also when the key that is more than the dashboard limit is absent. The member `repeat_limits` of `GET /api/session` (6.10) holds the three values: 2 tests in `crates/hune/src/server/tests/core.rs`. The reference document equals the output of `print-reference`. |
 | K20 | The key `server.compress_static` (13.8, 9.3): 4 tests in `crates/hune/src/config/tests/static_gzip.rs`. An absent key is `true` with the source `default`, and a key in the file has the source `file`. A text, an integer, a form `_env` or `_file`, a duplicate key and an unknown near name stop the start, and the error names the key, the type and the value. The answers of the static files: 7 tests in `crates/hune/src/server/tests/static_gzip.rs`. The encoder: 17 tests in `crates/hune/src/gzip/`, with round trips through `gzip -d` and Node.js. The parse of `Accept-Encoding`: 3 tests in `crates/hune/src/server/encoding.rs`. |
 | K21 | The key `server.transform_max_cells` (13.8, 4.35): 8 tests in `crates/hune/src/config/tests/transform_cells.rs`. An absent key is 10,000,000 with the source `default`. The values 1, 2,500,000 and 100,000,000 have the source `file`. The values 0 and 100,000,001, a wrong type, `_env` or `_file`, a duplicate and a near name stop the start, and the error names the key, the range and the value. No environment variable gives the value. The member `transform_max_cells` of `GET /api/session` (6.10) has 2 tests in `crates/hune/src/server/tests/core.rs`. |
 | K22 | The key `server.list_filters_min_dashboards` (13.8, 9.7): 6 tests in `crates/hune/src/config/tests/list_filters.rs`. An absent key is 6 with the source `default`. The values 0, 1, 25 and 1000 have the source `file`. The values 1001 and 4294967296, a wrong type, `_env` or `_file`, a duplicate and a near name stop the start, and the error names the key, the range and the value. No environment variable gives the value. The member `list_filters_min_dashboards` of `GET /api/session` (6.10) has 2 tests in `crates/hune/src/server/tests/core.rs`. |
-| K23 | The stores of 13.10: 17 tests in `crates/hune/src/config/tests/stores.rs`. One test for each of C2, C10 and C30 to C36, the labels, the limit of 16 volumes, the removed keys (`unknown attribute`), a file with no primary store (the exact message of C10), a file with two primary stores, and a read-only PostgreSQL store next to a primary volume. |
+| K23 | The one store of 13.10: 11 tests in `crates/hune/src/config/tests/stores.rs`. The two reference files; C2 with no block and with two blocks; a second `storage.volume` block; `storage.read_only` with no default and with a value that is not a Boolean; `server.history`, `history_keep` and `server.query_inspect` that a read-only store refuses (C16 to C18); the necessary `server.history` of a writable store and `history_keep` that follows it; a read-only store that loads; each key of the 0.9 model, which stops the start with `unknown attribute` and names the key (the list is in "Rewrite a 0.9 file" of `docs/CONFIGURATION.md`); `storage.postgres.seed_path` (optional, absolute, only with `storage.postgres`, not with `read_only`); the range of each key of the volume. |
 | K24 | The keys `server.history` and `server.export` (13.8): 7 tests in `crates/hune/src/config/tests/rights.rs`. An absent key stops the start, with the key, the type and the value. A value that is not a Boolean stops the start. `true` and `false` give their value with the source `file`. The effective configuration shows both keys. The keys also apply in the mode `open`. |
-| K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C14, C15 and C39 to C45; the warnings W10 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
-| K25p | The block `prometheus "<id>"`: each key at its minimum and its maximum; each form of 13.5 for `user`, `password`, `token` and `header_value`; a secret in clear text; each value of `auth` and of `flags_check`, with the keys that the value forbids; a URL with a bad path prefix; each refused header name; the contradictions C14, C15 and C60 to C66; the warnings W12 to W14; the output of `print-config` for the example of 13.12p; the tables of 13.12p in the reference document. |
-| MY26 | The block `mysql "<id>"` (13.12e): each key at its minimum and its maximum, and one step out; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `auth_plugin` and of `tls_mode`, with the block `tls` that the mode needs or forbids; the host rule of 13.13; the contradictions C70 to C74 and C14 and C15 with a `mysql` block, each with its exact message; the warning W15 for a loopback host and for another host; the lines of `print-config` (13.20). |
-| K26 | The block `redis "<id>"`: each key at its minimum and its maximum; each list at its least and its most items, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `account_check` and of `tls_mode`, with the keys that the mode forbids. Also the rules of a key pattern, the user `default`, the forms of `host`, C80 to C84, W18 and W19, and the line of `print-config` for each key. |
-| K27 | `check-files` (13.19a), with the binary in a container with `--network none`. A volume with a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders gives one line for each error, in the order of 13.19a, and the exit code 1. A good volume gives no output and the exit code 0. A file whose secret files and CA files do not exist passes, because the command reads none of them. A configuration error gives the errors of 13.14 and opens no volume. A file with no block `storage.volume` gives its error and the exit code 1. The command passes while another process holds the lock of the primary volume. After the run, the names, the sizes and the times of change of each entry of the volume are the same. No `--config` gives the exit code 2. |
+| K25 | The block `kafka "<id>"`: each key at its minimum and its maximum; each list at 1 item and at its maximum, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `sasl_mechanism` and of `tls_mode`, with the keys that the mode forbids; a topic that starts with `__`; a broker with `://`, `@` or a blank; the contradictions C4, C10, C11 and C20 to C22; the warnings W8 and W11; the output of `print-config` for the example of 13.12d; the tables of 13.12d in the reference document. |
+| K25p | The block `prometheus "<id>"`: each key at its minimum and its maximum; each form of 13.5 for `user`, `password`, `token` and `header_value`; a secret in clear text; each value of `auth` and of `flags_check`, with the keys that the value forbids; a URL with a bad path prefix; each refused header name; the contradictions C10, C11, C5 and C27 to C29; the warnings W4, W12 and W13; the output of `print-config` for the example of 13.12p; the tables of 13.12p in the reference document. |
+| MY26 | The block `mysql "<id>"` (13.12e): each key at its minimum and its maximum, and one step out; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `auth_plugin` and of `tls_mode`, with the keys `ca_file` and `server_name` that the mode needs or forbids; the host rule of 13.13; the contradictions C4, C30, C10 and C11 with a `mysql` block, each with its exact message; the warning W8 for a loopback host and for another host; the lines of `print-config` (13.20). |
+| K26 | The block `redis "<id>"`: each key at its minimum and its maximum; each list at its least and its most items, and one more item; each form of 13.5 for `user` and `password`; a secret in clear text; each value of `account_check` and of `tls_mode`, with the keys that the mode forbids. Also the rules of a key pattern, the user `default`, the forms of `host`, C4 and C31, W15 and W8, and the line of `print-config` for each key. |
+| K27 | `check-files` (13.19a), with the binary in a container with `--network none`. A volume with a dashboard that is not valid, a folder with no `_folder.json` and one uid in two folders gives one line for each error, in the order of 13.19a, and the exit code 1. A good volume gives no output and the exit code 0. A file whose secret files and CA files do not exist passes, because the command reads none of them. A configuration error gives the errors of 13.14 and opens no volume. The command passes while `serve` holds the volume, because it takes no lock (`k27_the_command_runs_while_another_process_holds_the_lock_and_changes_nothing`). A PostgreSQL file with a `seed_path` checks the seed directory, and the faults name `storage.postgres.seed_path`. A PostgreSQL file with no `seed_path` gives the error ``storage: the file has no block `storage.volume` and no key `storage.postgres.seed_path`, so check-files has no file to check`` and the exit code 1. A read-only volume that holds no dashboard and no alert gives the fault ``storage.volume is a read-only store and has no dashboard and no alert``. A writable volume can be empty. After the run, the names, the sizes and the times of change of each entry of the volume are the same. No `--config` gives the exit code 2. |
 | K28 | No key sets a path prefix (6.1). The attribute `base_path` in the block `server` stops the start with `server.base_path: unknown attribute` and its line, also with the value `"/"`. `print-config`, `print-reference` and the reference have no key of a prefix. `alerting.public_url` with a path, such as `https://hune.example.org/hune`, passes with no other key. |
-| K29 | The key `auth` of a block `clickhouse "<id>"` (13.12): tests in `crates/hune/src/config/tests/clickhouse_auth.rs`. An absent `auth` stops the start. Each value runs with the keys that it needs, and a key of the other value gives the mode error of C46. Each form of 13.5 for `client_key`, a key in clear text and a relative `client_cert_file` stop the start. Each check of 13.13 has a test: a file with no certificate, a key in the form PKCS #1, SEC1 or encrypted, and a key of another type. C47 with an `http` URL, and C48 with the key of another certificate, stop the start. No error message holds a byte of the key. The attributes `insecure_skip_verify`, `verify` and `skip_verify` of the block `tls` stop the start with `unknown attribute`. `print-config` shows `<hidden>` and the source of the key. |
+| K29 | The key `auth` of a block `clickhouse "<id>"` (13.12): tests in `crates/hune/src/config/tests/clickhouse_auth.rs`. An absent `auth` stops the start. Each value runs with the keys that it needs, and a key of the other value gives the mode error of C23. Each form of 13.5 for `client_key`, a key in clear text and a relative `client_cert_file` stop the start. Each check of 13.13 has a test: a file with no certificate, a key in the form PKCS #1, SEC1 or encrypted, and a key of another type. C24 with an `http` URL, and C25 with the key of another certificate, stop the start. No error message holds a byte of the key. The attributes `insecure_skip_verify`, `verify` and `skip_verify` of a `clickhouse` block stop the start with `unknown attribute`. `print-config` shows `<hidden>` and the source of the key. |
+| K30 | The state of the alerts of a volume (13.10, 29.4): 11 tests in `crates/hune/src/config/tests/state.rs`. A writable volume with no state key keeps its state in `<storage.volume.path>/.hune/state.sqlite3` (source `default` in `print-config`). The key `alerting.state_path` gives the file. The block `alerting.postgres` gives the state database of a volume. A PostgreSQL store keeps the state in its own database. C44 (`state_path` and the block `alerting.postgres` are exclusive), C45 (`state_path` with `storage.postgres`), C46 (a read-only volume needs `state_path` or the block `alerting.postgres`), C47 (with a read-only volume the file is outside the volume) and C48 (a canonical file path whose parent directory exists) each have a test with the exact message. `state_path` stops the start with the module off, and it takes only a value in the file. |
+| K31 | The rules that the seven kinds of source share: 5 tests in `crates/hune/src/config/tests/source_family.rs`. C7 (the memory budget is at least two times `max_result_bytes` of each source), C8 and C9 (the value for each subject), the whole seconds of `max_execution_time`, and C10 (1 to 64 source blocks in all), each with a case for each of the seven kinds. |
+| K32 | The optional block `owner` of `storage.postgres` and `alerting.postgres` (13.10): tests in `crates/hune/src/config/tests/owner.rs`. A file with no block gives the owner values `default` in `print-config`: the host and the port of the store, and the application role as the owner. A block gives its own values with their sources. An empty block stops the start with `owner.user: missing`. C19 and C42 (the owner statement timeout is more than the schema lock timeout) stop the start. C49 stops a link with `tls_mode = "verify-full"` or an `https` URL, an IP address as host, and no `server_name`. |
 
 ### 16.6 Store conformance suite
 
@@ -1897,7 +1906,10 @@ name has the text.
 | Case | Backend | Check |
 |---|---|---|
 | SX-01 | volume | An `fsync` error (fault injection in the test build): the save fails with `Unavailable`, the temporary file is removed, and the backend calls `fsync` no second time (5.13). |
-| SX-02 | stores | `Stores` (5.42 to 5.44): 14 tests in `crates/hune-store/tests/stores.rs`. The first load and the merge, the refusal of each write into a read-only store, the ids that two stores cannot share, each start rule, the primary store with no dashboard, the last valid state of a file that becomes not valid, a file that is new and not valid, the period of each store, and a write in the primary store that the catalog sees at once. |
+| SX-02 | OpenStore | `OpenStore` (5.42 to 5.44): 19 tests in `crates/hune-store/src/open_store/tests/mod.rs`. The first load, the refusal of each write of a dashboard and of an alert in a read-only store, a writable store with history, a dashboard at the root, the start faults of 5.43 (a read-only store with no document, an invalid file with its block, file and reason, an invalid alert file), `check_files` in the order of 13.19a, the last valid state of a file or a folder that becomes not valid, a new file that is not valid, the catalog that sees an own write at once, and the folder writes. |
+| SX-03 | volume | The alert files of a volume: 16 tests in `crates/hune-store/src/volume/alert_tests.rs`. The file `<uid>.alert.json` and its versions in `.history-alert`, the retention by `history_keep`, a dashboard and an alert with the same uid, an outside change that gives the event `alert.changed` with the action `external` and no version, an alert file that becomes not valid, an alert at the root, `FolderNotEmpty` for a folder that holds an alert, a read-only volume that refuses each write of both kinds and makes no file, the lock of a read-only volume on the root directory, a file system with no `flock` (`store.lock_unsupported`), the alert files off, the first alert write that makes `.history-alert`, the roll-forward of a write that stops after its version, and the clean-up at the start. |
+| SX-04 | SQLite | The state backend of a volume (26.1b): 59 tests in `crates/hune-store/tests/sqlite_*.rs`. `sqlite_schema` (8): the five steps with the numbers of the PostgreSQL steps, STRICT tables, the checks of the state tables, the migration of a file of each older step and a migration that fails. `sqlite_open` (13): the lock, a second open that is refused, a file of another application, a file that is not a database, a newer schema, and a path that starts with `file:` (no URI). `sqlite_crash` (5): a second process that holds the lock, and a process that stops before or after the commit. It has its own test binary, and its tests run one after the other. `sqlite_state` (11): one writer session, the lost lock file, the write of one run, the retention, the hot reads on 20,000 rows and the dispatcher reads. `sqlite_api` (8): the 21 routes of reads and writes. `sqlite_bounds` (8): the bounds `STATEMENT_TIMEOUT`, `MAINTENANCE_TIMEOUT` and `READERS`, the interrupt of a statement, the writer gate and a cancelled call. `sqlite_vendored_lib` (6): the library is the vendored source, the compile options are the fixed list, no extension loads, and WAL with `synchronous=FULL` works. |
+| SX-05 | seed | The seed (5.45): 8 tests in `crates/hune/src/server/seed/tests/mod.rs`. The seed makes the folders, the dashboards and the alerts in an empty store; a second run changes nothing; a document that a person changed or deleted is never touched; a folder with another title is kept; an invalid file, an export, a store, a missing directory and an empty directory stop the start with the key `storage.postgres.seed_path`; with the module off the scan ignores the alert files; the `save_id` of a create is deterministic. |
 
 ### 16.8 API black-box suite
 
@@ -1913,7 +1925,7 @@ and reads nothing inside the process. The compose project holds these services:
 - `fake-pdp` of the pinned ProcurAuth commit.
 
 The cases A01 to A38 run four times: volume in mode `open`, PostgreSQL in mode `open`, and the same two with
-a second, read-only store. The last two runs check the cases that name the read-only store. The runs on PostgreSQL start at
+`storage.read_only = true`. The last two runs check the cases that name the read-only store. The runs on PostgreSQL start at
 M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, from M6. Their configuration is
 `tests/api/authzen.hcl`: the audience `hune-test`, the sources `prod` and `conf`, and `cache_ttl = "30s"`.
 
@@ -1976,7 +1988,7 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A55 | Mode `authzen`: the ceilings `max_rows` and `max_duration` lower the limits of a MongoDB query. A result above the ceiling gives `403 ceiling_exceeded`. |
 | A56 | The log holds no query text and no value of a MongoDB query. `query.run` has `source_kind` `mongodb` and the field `mongo_code`. The action document holds the `mongodb` source in `resources`. |
 | A60 | The parameter `tag` of 6.12. One dashboard has the tag `chain` and one has not. `tag=chain` lists the first. `tag=other` lists none. A tag of 65 bytes, an empty `tag` and two `tag` give `400 bad_request`. `tag` with `q` and `folder` keeps the dashboards that pass all. Mode `authzen`: a dashboard that the subject cannot see is not in the list, with or without `tag`. |
-| A61 | The stores (5.42 to 5.44, 6.10 to 6.14, 11.35). 16 tests in `crates/hune/src/server/tests/stores.rs`. The session lists the stores. The list, the folders and the read give `read_only`, `store` and `stale`. Each write into a read-only store gives `403 read_only_store` and changes nothing, in the mode `open` and in the mode `authzen`. Hune never asks `dashboard.write` for it. A subject with no right gets the same bytes for a target of a read-only store and for one that does not exist. Each start rule stops the start with the label, the file and the reason. A file that becomes not valid keeps its last valid state, with the warning, the log line and the gauge. |
+| A61 | The one store (5.42 to 5.44, 6.10 to 6.14, 11.35). 13 tests in `crates/hune/src/server/tests/stores.rs`. The session has `read_only` and `backend` (`volume` or `postgres`), and it has no other member for the store. The answers of the list, of the folders and of a dashboard have no member for the store. Each write into a read-only store gives `403 read_only_store` and changes nothing, in the mode `open` and in the mode `authzen`. Hune never asks `dashboard.write` for it. Each start rule stops the start with the block, the file and the reason. A writable store can be empty. The log line `store.loaded` comes once, with `store` and `backend`. A file that becomes not valid keeps its last valid state, with the warning, the log line and the gauge. A new file that is not valid has no entry. A file at the root of a volume that is no dashboard stops the start. |
 | A70 | Several queries (6.20, 4.15a). A panel with 3 queries answers 3 requests with `ref`, one for each query, each with its own `query_id`. A request with no `ref` runs the first query. A `ref` that no query has gives `404 not_found`. A body with an SQL member, a `source` member or a `ref` of a wrong type gives `400`. |
 | A71 | Hidden queries (6.20, T65). A request for a hidden query gives `400 bad_request`, with the `ref` and for a hidden first query with no `ref`. The log has no `query.run` line, and no query reaches the source. A panel with all queries hidden is a valid document. |
 | A72 | The save (7.18, 11.21). A save, a restore, an import and a `validate_only` check each query of a panel. A fault in the third query gives the pointer `/sections/0/panels/<n>/data/extra_queries/1/sql/<line>`. 8 queries are valid and 9 give `out_of_range`. A document with 401 queries gives `too_large`. A panel with `repeat` and `extra_queries` gives `not_permitted`. |
@@ -2005,10 +2017,10 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A140 | The query parameters of ClickHouse (7.6a). A panel query, an options query, an annotation query and a preview with `{name:Type}` give 200. The source receives the SQL with the forms and no value, and the pairs `param_<name>` after `log_comment`, in the byte order of the names. Other values give the same SQL (PQ). The member `names` of 6.14 names the variables of the forms. |
 | A141 | The refusals of 7.6a send no byte to the source. A value outside the grammar of its type, 1,001 items and pairs above 4,096 bytes give `422 variable_value_refused`, with a reason that names the type and holds no value. A form that a constant makes in the final text gives `422 sql_invalid`. A save with each fault of 7.18, items 10 to 15, gives `422 invalid_document` with the code and the line. A status 414 of a proxy gives `422 query_error` with `clickhouse_code` = `null`, and the source stays up. |
 | A142 | The keys `server.history` and `server.export` as a ceiling, in the mode `open` and in the mode `authzen` (6.14, 6.17, 11.21). With `history` false, each history route and the restore give `403 history_disabled`, and the PDP gets no question. With `export` false, `download=true` on a read gives `403 export_disabled`, and the PDP gets no question. The answer does not depend on the uid. |
-| A143 | A dashboard of a read-only store has no history (6.17). A read of its history gives `404 history_unavailable` after `dashboard.read`. A subject that cannot read it gets the same bytes as for an unknown uid. |
+| A143 | A read-only store has no history (6.17). The key `server.history` is absent, so a read of the history and the restore give `403 history_disabled`, before `read_only_store`. The read of a dashboard works. |
 | A144 | The actions `dashboard.history` and `dashboard.export` (11.18, 11.21). `fake-pdp` refuses one of them for one subject: the history routes or `download=true` give 403 for this subject only, and the flags `access.history` and `access.export` are `false`. A restore needs `dashboard.history` and `dashboard.write`. The order of the questions is `dashboard.read` first. |
 | A145 | The action document holds `dashboard.history` and `dashboard.export` only when the keys are `true`, in the order of 11.18. The golden file of A45 shows both. |
-| A146 | The flags (6.12, 6.14, 11.25). Each item of the list, each folder and each read gives `access` with `write`, `history` and `export`. `history` is `false` in a read-only store. The session has no member that names a mode without a primary store. |
+| A146 | The flags (6.12, 6.14, 11.25). Each item of the list, each folder and each read gives `access` with `write`, `history` and `export`. `history` is `false` and `write` is `false` in a read-only store. The session has `read_only` and the member `editing` is `false` with it. |
 | A147 | The milestone MKF. A panel query on a `kafka` source gives a frame with the expected columns and kinds (7.16f), for each query type of 7.40. A dashboard with one panel on each of the seven kinds of source is saved and read back. |
 | A148 | `GET /api/sources` lists the `kafka` source with `kind` `kafka` and its state, and no broker, user, topic, group or secret. |
 | A149 | A save, a restore and a preview with a query for a `kafka` source that breaks 7.39 to 7.44 are refused, with the pointer of the line (7.47). The set holds an unknown query type, an unknown member, a topic and a group that the source does not list, a placeholder in each name place, a macro in a text place, and a `lag` on a source with no key `groups`. |
@@ -2024,6 +2036,8 @@ M5. The cases A39 to A45 run on the volume in mode `authzen` with `fake-pdp`, fr
 | A159 | A save, a restore and a preview on a `redis` source run the checks RQ1 to RQ8. A literal key outside `keys` gives `422 invalid_document` with `bad_reference`. A key of a value outside `keys` gives `422 variable_value_refused`, and the server gets no command. |
 | A160 | Mode `authzen`: the ceilings `max_rows` and `max_duration` apply to a `redis` source. A ceiling of 0 sends no command. A source with no grant of `source.query` gets 403, and an unknown source id never goes to the PDP. |
 | A161 | The log holds no query text, no key and no value of a Redis query. `query.run` has `source_kind` `redis` and the field `redis_code`. The action document holds the `redis` source in `resources`. |
+| A162 | The alert routes on a volume (22.10, 30). 6 tests in `crates/hune/src/server/tests/alert_sqlite.rs`. The SQLite leader leads at once, runs an alert and sends one message through the fake channel. The alert routes create, read, save, enable, disable and delete a file of a writable volume. A read-only volume refuses each alert write with `403 read_only_store` and keeps its alert state in `alerting.state_path`. A second `serve` on a writable volume, on a read-only volume or on the same state file stops at start and names `storage.volume.path` or `alerting.state_path`. A tool can still read the read-only volume. |
+| A163 | The seed on PostgreSQL (5.45). 3 tests in `crates/hune/src/server/tests/pg_serve.rs`. `serve` with a `seed_path` makes the documents one time and never touches a change or a delete. Two replicas with one seed make one version of each document. A seed that is not valid stops the start before the connection to PostgreSQL. |
 | A100 | A document with one transform of each of the eleven kinds is saved and read back with the same canonical bytes (4.38). The etag is the same for the same bytes. |
 | A101 | Each of 20 invalid transforms of 4.25a gives `422 invalid_document` with the code and the pointer of 4.37 (`unknown_member`, `missing_member`, `wrong_type`, `out_of_range`, `too_large`, `not_unique`, `bad_format`, `not_permitted`). No other error stops the list. |
 | A102 | The import of a Grafana dashboard with the 11 ids gives the rows of 15.6: the classes, the fallbacks and the report. The saved document has the new kinds and the same bytes again after a second save. |
@@ -2037,7 +2051,7 @@ The lookup join adds the cases LJ30 to LJ49 (7.90 to 7.99). They are tests of `c
 | LJ32 | The cap. With `server.lookup_max_keys = 3`, 3 distinct keys run B. 4 distinct keys give `422 query_limit` with `limit` = `lookup_max_keys`, `value` = 3 and `part` = `lookup`, and the fake gets no request for B. |
 | LJ33 | The time. In the mode `authzen`, `fake-pdp` gives `max_duration` = 3. The fake answers A in 1.2 s, and B gets `max_execution_time` = 1. When the fake answers A in 2.2 s, the request gives `403 ceiling_exceeded` with `ceiling` = `max_duration` and `part` = `lookup`, and the fake gets no request for B. |
 | LJ34 | One source. A and B on one source with `max_concurrent = 1` and `max_concurrent_per_subject = 1` give `200`. 10 such requests at the same time each end with `200` or `503 source_busy` within the bound of their waits. |
-| LJ35 | The budget. After a success, after each error and after a close of the client during A and during B, the budget `server.max_result_memory_bytes` holds no byte of the request. A small budget makes the admission of B wait, and the request gives `503 source_busy` with `source` = S(B) and `part` = `lookup` after `queue_wait`. A budget of 2 × `max_result_bytes` (C11) refuses a lookup with a key at once, and a plain query that comes 100 ms later gets its frame at once. With 3 × `max_result_bytes`, the lookup runs. |
+| LJ35 | The budget. After a success, after each error and after a close of the client during A and during B, the budget `server.max_result_memory_bytes` holds no byte of the request. A small budget makes the admission of B wait, and the request gives `503 source_busy` with `source` = S(B) and `part` = `lookup` after `queue_wait`. A budget of 2 × `max_result_bytes` (C7) refuses a lookup with a key at once, and a plain query that comes 100 ms later gets its frame at once. With 3 × `max_result_bytes`, the lookup runs. |
 | LJ36 | The member `part`. A `sql_invalid` at run time in the text of A gives `part` = `query`, and in the text of B gives `part` = `lookup`. A `404`, a `409`, a `400` and a `variable_value_refused` of 7.7 have no `part`. A key that breaks P gives `part` = `lookup`. An error of a query with no lookup has no `part`. |
 | LJ37 | `422 lookup_invalid`. The answers of the fake give each reason of 7.97, with its `row`. No message holds the marker text of a key or of a cell. |
 | LJ38 | Inspect. With `server.query_inspect = true`, `sql` is the text of A, and `lookup.sql` is the final text of B. `fake-pdp` refuses `source.query` on S(B), and only `lookup.sql` leaves the answer. The PDP gets one evaluations request. The members of the answer come in the order of 7.97. |
@@ -2073,7 +2087,7 @@ CA (`verificationMode` `relaxed`), and the users of C16 and C17 exist.
 | C07 | Each ClickHouse type of section 8 gives its frame kind and value: `UInt64` maximum and `Int128` as exact text, `Decimal(38, 9)` as exact text, `DateTime64(3)` and `Date` as Unix seconds, `Nullable`, `LowCardinality`, `Bool`, NaN and infinities. |
 | C08 | `system.query_log` holds the `query_id` and the `log_comment` of section 8 for each query. |
 | C09 | Account contract: each `CHECK GRANT` line and the `SHOW GRANTS` line of 8.12 give the value that 8.12 writes beside them, with the test database `analytics` in place of the production database. |
-| C10 | TLS with the test CA succeeds. A wrong `tls.server_name` stops the connection. No system CA store is read. |
+| C10 | TLS with the test CA succeeds. A wrong `server_name` stops the connection. No system CA store is read. |
 | C11 | A ClickHouse that is down: the panel query fails with a retryable error, `/readyz` stays 200, and the source state is down. |
 | C12 | A `SETTINGS` clause in the SQL gives an error of ClickHouse, and the query does not run, in each of these cases: a value above a constraint of the profile; `result_overflow_mode = 'break'`; `timeout_overflow_mode = 'break'`; `read_overflow_mode = 'break'` (the `CONST` constraints of 8.12). |
 | C13 | After 15 s without a query, the next query succeeds on the first attempt: the client never sends on a connection that ClickHouse closed (its `keep_alive_timeout` is 10 s). |
@@ -2141,7 +2155,7 @@ The name of each test starts with its case id in lower case, for example `ps04_r
 | PS09 | One statement. The text `SELECT 1; SELECT 2` sent to the client of `hune-source` gives the server error 42601. Through the binary it gives `422 sql_invalid`. The proxy shows no message `Query` ('Q') whose text is not a constant of 8a.5 or 8a.12. |
 | PS10 | Each row of the table of 7.25 gives its result at save and at run. Each refused function gives `sql_invalid`. A refused name inside a comment or a string gives no refusal. |
 | PS11 | The probe. The role `hune_ro` gives `up`. Each deviant role gives `misconfigured`, and the log line `source.misconfigured` names its check (R1, R2, R3, R4, R7, R8). The advice A1 to A4 each write one `source.advice` line for one change. |
-| PS12 | TLS. The test CA with channel binding succeeds. A wrong `tls.server_name`, a certificate from another CA, and a server with the method `md5` or `password` each stop the connection. `sslmode = "disable"` works on the loopback interface. No system CA store is read. |
+| PS12 | TLS. The test CA with channel binding succeeds. A wrong `server_name`, a certificate from another CA, and a server with the method `md5` or `password` each stop the connection. With `server_name` absent, the host gives the name. `tls_mode = "disable"` works on the loopback interface. No system CA store is read. |
 | PS13 | A stopped PostgreSQL: the panel query fails with a retryable `source_unavailable`, `/readyz` stays 200, and the state is `down`. After the restart, the state is `up`. |
 | PS14 | The pool. After 70 s without a query, the next query succeeds on the first attempt. A connection that the admin session ends before `BEGIN READ ONLY` gives one retry and a success. A connection that it ends after `BEGIN READ ONLY` gives `503 source_unavailable`, and the proxy shows no second run. |
 | PS15 | Attribution. `pg_stat_activity` holds the `application_name` and the comment of 8a.11 with the `query_id` and the uid. For 1,000 random subjects, the comment never closes before its end. |
@@ -2373,7 +2387,7 @@ The cases of the first part need no server. They run with the fake client of 8f.
 
 | Case | Check |
 |---|---|
-| RD01 | The probe. The user `hune_ro` gives `up` on each server. Each deviant user gives `misconfigured`, and the log line `source.misconfigured` names the check R1 and the rule. `account_check = "none"` sends no ACL GETUSER and gives W18. The advice A1 writes one `source.advice` line for one change. The part with no server runs R0, R1 and A1 on the replies of each server. |
+| RD01 | The probe. The user `hune_ro` gives `up` on each server. Each deviant user gives `misconfigured`, and the log line `source.misconfigured` names the check R1 and the rule. `account_check = "none"` sends no ACL GETUSER and gives W15. The advice A1 writes one `source.advice` line for one change. The part with no server runs R0, R1 and A1 on the replies of each server. |
 | RD02 | The query `info` gives rows for each section of 7.84 on each server, and the fields of a section with `fields`: a number, a text and a time. The field `db0.keys` of `keyspace` equals the query `dbsize`. |
 | RD03 | For 2,000 random values of each run (16.4), a query `get` that holds the value in a whole-leaf placeholder and in an embedded placeholder of a key finds the key whose name holds the value. The values hold `$`, `*`, `?`, `[`, quote marks, backslashes, `{`, `}`, U+2028 and long texts. A placeholder in each name place is refused at save and at run. |
 | RD04 | The query `get`: each column, each type, a key that does not exist, a time to live and no time to live, a value in the modes `text` and `base64`, a value of a type other than `string`. A redacted key gives `null` and `true` in `redacted`, and the proxy sees no GETRANGE for it. |
@@ -2488,7 +2502,7 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B76 | Back and Forward (10.2a, rules 9 and 6). A scripted walk goes through the seven states by their controls. Then the case presses Back to the start and Forward to the end. After each press, `data-hune-view` and the URL are the state of the entry, the page shows one view, and the page writes `replaceState` only for the normal form. With changes in the draft, a Back out of edit mode keeps the draft and shows the notice with "Resume" and "Discard". "Resume" opens the state `edit` with the draft. An open Save drawer closes at each press. |
 | B77 | Reload (10.2a, rule 10). For each of the seven states, the case reloads the page. The state, the URL and `data-hune-origin` are the same. A sampler of frames (`requestAnimationFrame`, from the first frame) sees no frame with the hold off and a view that is not the state, no frame with an empty main area, and no change of more than 0.5 px of the toolbar. `leave` after the reload uses `history.back()`. A draft comes back with the notice "Your draft is back.". |
 | B78 | Deep links (10.2a, rules 1, 3, 4 and 11). The case loads the vectors of `FE-26`: each URL with two or more view names, with an unknown id, with an unknown value and with the form `panel-<id>`. For each, `data-hune-view` is the state of the vector, the URL is the normal form, the page shows one view, and a notice shows for an id that does not exist. The URL with `editPanel` and `viewPanel` shows the panel editor and no panel view. |
-| B79 | Rights (10.2a, rule 8, and 10.14). For a dashboard of a read-only store: each deep link with edit names shows the state `view` or `panel-view`, the notice "You cannot edit this dashboard.", the URL with no edit name, and no "Resume" notice, also when a draft is in `localStorage`. The draft stays. `editview=history` shows the standard refusal page. For a dashboard of the primary store with `access.write` equal to `false`, the page presses Back and Forward over edit entries: the same result, and `editview=history` shows the history with no "Restore". A save that gets `403` keeps edit mode and the draft. |
+| B79 | Rights (10.2a, rule 8, and 10.14). For a dashboard of a read-only store (`storage.read_only = true`): each deep link with edit names shows the state `view` or `panel-view`, the notice "You cannot edit this dashboard.", the URL with no edit name, and no "Resume" notice, also when a draft is in `localStorage`. The draft stays. `editview=history` shows the standard refusal page. For a dashboard of a writable store with `access.write` equal to `false`, the page presses Back and Forward over edit entries: the same result, and `editview=history` shows the history with no "Restore". A save that gets `403` keeps edit mode and the draft. |
 | B80 | Placed controls (4.7a, 9.10). A dashboard places `env` (select), `node` (multi, All, `hide = "label"`) and `min_weight` (number, title "Threshold", second section). `account` has no placement and `region` has `hide = "variable"`. Each hook `variable-<name>` occurs one time and is inside its frame. The frames have the grid places of the placements, and the bar shows `account` only. A change of `env` writes `var-env` and runs the stat with the new value. A change of `node` and an entry of `min_weight` that breaks the number grammar behave as in the bar (B08). A reload with `var-env` in the URL shows the value in the frame. |
 | B81 | The row under the header has no height when no variable is left (9.10). A dashboard whose variables are all placed (or have `hide = "variable"`) and that has no dashboard link shows no row: its height is 0, and the first panel starts at the same place at the first frame and after the load of the options (the probe of B58, no move of more than 0.5 px). With a dashboard link, the row stays and holds the link only. A dashboard with variables that have no placement shows the bar with exactly these variables. |
 | B82 | Keyboard and accessibility of a placed control (9.26). The Tab order is the order of the grid. `Enter`, `Space`, the arrows, `Escape` and the search field work in a frame as in the bar. After `Escape`, the focus returns to the button. A text control applies on `Enter` and on blur. The accessible names are `<label>: <text>`, also with `hide = "label"`. The frame has `role="group"` and the name of its title, else of its label. Scripted checks (unique ids, resolved references, contrast of the texts, focus ring of 3:1) run in both themes (axe-core needs the network). |
@@ -2632,10 +2646,10 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B232 | The defaults from the Save dialog (10.9). With no difference, "Save" is not active. A different range makes "Save" active and "Revert" not. The dialog shows one box for each value that differs, both off at first, with the hint of the current value and the default. The range alone, then the refresh alone, change only their own members of the saved document. The address then names only the values that still differ. |
 | B233 | The view of one panel has no page scrollbar (9.8). At 1440x900, 1280x720, 768x600 and 390x844, in the light and the dark theme, for a dashboard without variables and a dashboard with variables: the document and the body are not taller than the window, and no vertical scrollbar takes room from the page. Without variables the panel starts one page padding under the header and ends one page padding above the window edge: 16 px, and 12 px at 390 px. With variables the panel ends at least one page padding above the window edge. |
 | B240 | The JSON view of the edit mode (10.4). The text has colours: a key, a text, a number and the punctuation each have a colour, in the light and the dark theme, with 4.5:1 or more on the area. The bars of the gutter have 3:1 or more. The text area is transparent, and the first row of the layer is the first line of the text. A draft with no change has no mark. A changed line gets `modified`, two new lines get `added`, a deleted line leaves a mark at the border, and a syntax fault marks the line of the list of errors. A revert gives back the saved text and clears the marks. The area ends one page padding above the edge of the window, and the page has no scroll, at 1440x900, 1280x720, 768x900 and 390x800, with and without the list of errors. A text of 6,000 lines draws a window of rows and not all of them, a jump draws the row at the top, and a text of one line has 2,000 coloured parts at most. |
-| B241 | A read-only store (9.7). A server with a primary volume and a read-only volume `lab`. The list shows the store as a root group with a lock and its title. Its folders are under the title. Each card of the store has the lock and no three dots, and all cards have one height. The menu "New" lists New dashboard, New folder and Import. The dialog "New dashboard" lists the folders of the primary only. |
-| B242 | A file of the read-only store that is not valid after the start (9.7, 9.8). The API gives `read_only`, `store` and `stale`, with no path. The card has the warning mark and the lock. The page has the warning notice, the lock and no switch "Edit". The mark goes when the file is valid again. |
-| B243 | The header selector (9.6). The read-only store is a row with a lock. A click opens its two folders, and a click on a dashboard of the store opens it. |
-| B244 | A write to the read-only store (6.8). The API gives `403 read_only_store` for a create, a save and a delete, and the primary accepts a write. The page of the dashboard with `edit=1` has no edit control and has the lock. |
+| B241 | A read-only store (9.7). A server with `storage.read_only = true` and a volume with one folder. The list shows each folder and each dashboard with a lock. Each card has the lock and no three dots, and all cards have one height. The menu "New" is absent. |
+| B242 | A file of the read-only store that is not valid after the start (9.7, 9.8). The API gives `read_only` and `stale`, with no path. The card has the warning mark and the lock. The page has the warning notice, the lock and no switch "Edit". The mark goes when the file is valid again. |
+| B243 | The header selector (9.6). The read-only store shows its folders with a lock. A click on a folder opens it, and a click on a dashboard opens it. |
+| B244 | A write to the read-only store (6.8). The API gives `403 read_only_store` for a create, a save and a delete. The page of the dashboard with `edit=1` has no edit control and has the lock. A writable server accepts the same writes. |
 | B260 | Select and copy a legend (9.8e). A drag over the text of a legend item selects the text and toggles no series. A plain click toggles the series, and a second click gives the first state again. A triple click selects the text. Ctrl+C on a focused item with no selection copies its text. |
 | B261 | Select and copy a link (9.8e). A drag over the text of a link in a table cell selects the text and does not follow the link. A plain click follows the link. |
 | B262 | Select and copy the text of a chart (9.8e). The line chart, the bar chart and the pie chart each have a layer of 1 to 400 texts that is hidden from assistive technology. A drag over the labels of the vertical axis selects them, and a copy gives one label on each line. A triple click selects a text of the pie chart. The tooltip shows over the plot, and the point of the plot is not under the layer. |
@@ -2653,12 +2667,12 @@ The case B153 has its own limit of 900 s. Its states and its hover probe add abo
 | B294 | The cache of the options (9.10). One request for each variable at load. A refresh in the time of the cache sends none. A new quick range sends one request, for the variable that follows the period. A return to the first range sends none. |
 | B295 | The cancel of the options (9.10). A refresh cancels the request in flight of the same variable. A click on the brand cancels the request that runs. |
 | B296 | The chips (9.10). One chip for each value, and the name of the control keeps the text of the selection. A click on a chip opens the popup. A click on a cross removes the value, and the URL and the panel follow. `Enter` on a cross removes. The last chip and the chip "All" have no cross. `Backspace` in the field of an open variable removes the last typed value. At 390 px, the chip "+<n>" shows the count of the hidden chips and stays in the row. |
-| B300 | The list page with dashboards with no folder (9.7). The root group of the primary is first and has no title. The folder below it keeps its title. The root group of the read-only store is the first group under its title, with a lock and no menu. GET `api/folders` has the member `root` and no root item. |
+| B300 | The list page with dashboards with no folder (9.7). The root group is first and has no title. The folder below it keeps its title. GET `api/folders` has the member `root` and no root item. |
 | B301 | The dialog New dashboard (10.7). Its select has "Root (no folder)" first, and the folders after it. A dashboard that the dialog makes has the folder `null` in the API, and it shows in the root group. |
 | B302 | The dialog Import (10.12). Its select has "Root (no folder)" first. A file that the dialog imports there has the folder `null`. |
 | B303 | The dialog Move (10.7). A dashboard in a folder can move to the root. A dashboard at the root has no root entry and moves to a folder. The API shows both moves. |
-| B304 | The header selector (9.6). The dashboards with no folder are lines on their own, first, then the folder row and the store row. The root dashboard of the read-only store comes before its folders. |
-| B305 | A read-only store with root dashboards (11.25). The root dashboards of this store show in its block with a lock and no menu. The primary store has the button New. |
+| B304 | The header selector (9.6). The dashboards with no folder are lines on their own, first, then the folder rows. The root dashboards come before the folders. |
+| B305 | A read-only store with root dashboards (11.25). The root dashboards show in the root group with a lock and no menu. A writable store has the button New. |
 | B306 | The flags `access.history` and `access.export` (9.9, 10.11, 10.14). With `history` false, the dashboard menu has no "History", and `editview=history` by hand shows the refusal page. With `export` false, the menu and the card have no "Export" or "Download", and a version view has no "Export this version". A dashboard of a read-only store has no "History". |
 | B320 | The preview of each panel type (9.11). A dashboard has one panel of each of the 19 queried types, with the queries held. Each preview shows the family of its type, hidden from assistive technology, with the light. A family that has no shapes shows the neutral form: no shape and no claimed part. The harness releases the queries and reads each loaded panel. The box of the preview is the box of the loaded panel, and no claimed part differs from the loaded panel. |
 | B321 | The light and the reload (9.11). The light has the animation `panel-skel` and a block display. With the reduced motion, the animation is `none` and the display is `none`. The preview uses neutral tones in the light and the dark theme. After the load, a reload has `data-wait="reload"` and shows no preview. |
@@ -3223,7 +3237,7 @@ a written reason. `docs/CONFORMANCE.md` records the counts of passed, failed and
 | I01 | Each row of 15.6, each row of its value tables and each step of its rule of value mappings has a synthetic fixture in each input form that holds the member: v1 raw, v1 wrapped, v2alpha1, v2beta1. The fixtures include a `byRegexp` override and a stat `reduceOptions.fields` with the pattern `/^Total$/` (19.29), each v2 variable sort name, and a v2 transformation item. The expected document and the expected items are golden files. |
 | I02 | A member that no row names (the fixture holds `"zzz": 1`) gives `unsupported` with the reason "unknown member". The member `"zzz0": false` gives metadata. |
 | I03 | The JSON report validates against `tests/golden/import/report.schema.json`. The Markdown report equals its golden file. |
-| I04 | Exit codes: 0; 1 for an item without acceptance; 1 for a stale line; 2 for each error of 15.2 and 15.4; 3 for each case of step 3 of 15.13 and for a held volume lock. |
+| I04 | Exit codes: 0; 1 for an item without acceptance; 1 for a stale line; 2 for each error of 15.2 and 15.4; 3 for each case of step 3 of 15.13, for a held volume lock, and for `--write` with `storage.read_only = true`. The last case writes nothing, and a dry run with the same file exits 0 (`a_read_only_store_refuses_write_and_a_missing_volume_stops_the_run` in `crates/hune/tests/import_grafana_cli.rs`). |
 | I05 | A dry run writes nothing: the hash of the store tree is the same before and after. With `-c`, the results `unchanged`, `would_write`, `would_refuse`, `would_create` and `would_rename` are correct. |
 | I06 | Idempotence: the second `--write` run gives `unchanged` for each dashboard, writes no history version and exits 0. The volume tree is byte-equal. |
 | I07 | `--replace`: a changed dashboard gets one version with the author `import-grafana`. An equal dashboard gets none. |
@@ -3235,7 +3249,8 @@ a written reason. `docs/CONFORMANCE.md` records the counts of passed, failed and
 | I13 | `--report` or `--nginx-map` inside a git checkout gives exit code 2. |
 | I14 | The amd64 and arm64 binaries give byte-equal documents and reports (except `created_at`). The `image` job runs this case. |
 | I15 | Expansion vectors (below). |
-| I16 | A, B, A: import A, then `--replace` with B, then `--replace` with A again. The third run gives `replaced`, a new version of kind `import`, and the bytes of A in the store. Its `save_id` differs from the `save_id` of the first run. |
+| I16 | A, B, A: import A, then `--replace` with B, then `--replace` with A again. The third run gives `replaced`, a new version of kind `import`, and the bytes of A in the store. Its `save_id` differs from the `save_id` of the first run (`a_b_a_gives_a_new_version_and_a_new_save_id`). |
+| I16a | A, B, A, B: the same runs and a fourth run `--replace` with B. The fourth run gives `replaced`, a new version, and the bytes of B in the store. Its `save_id` differs from the `save_id` of the second run, because the transition holds the number of the current version (15.13). With the old input of the transition, the fourth run gave `replayed` and left A (`a_b_a_b_writes_the_second_b_as_a_new_version`). |
 | I17 | A crash of the importer after the write and before the report (fault injection). PostgreSQL, after the commit: a new run reads the store at step 3 and gives `unchanged`. Volume, after the history files and before the rename: a new run gives `replaced` (or `written` for a new uid) through the roll-forward of 5.14, step 5. In both cases the uid has one version for the write. |
 | I18 | `--replace` with a dashboard in another folder gives `moved` (same bytes) or `moved_replaced` (other bytes). A folder with another title gives `renamed`. Without `--replace`, each of these cases gives exit code 3 and writes nothing. |
 | I19 | A uid whose current file is not valid (a hook writes bad JSON): `--write --replace` saves over it with the etag of the raw bytes. The history holds a version of kind `external` without bytes (5.14), then the version of kind `import`. |
@@ -3375,6 +3390,8 @@ long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
 The jobs `nightly` and `load` stay by hand.
 
+The scripts `tests/ci/pgwire.sh` and `tests/ci/store-pg.sh` run the PostgreSQL tests of `serve`, of the alert module and of the store. They are not jobs of the gate, because they take long. `nightly.sh` runs `pgwire.sh`. Run `store-pg.sh` by hand.
+
 A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.ok`, after all jobs passed. The script
 `tests/ci/release.sh` (17.3) refuses a commit that this file does not name.
 
@@ -3398,7 +3415,7 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
 | `alerting` | push | `tests/ci/alerting.sh` | The compose project `tests/compose/alerting.yaml`, then the cases AL-P and AL-C of the job `alerting` (32.18). |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again; then `tests/ci/pgwire.sh`. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh`; `tests/load/run.sh alerting` for the alert module | 16.16; 32.13 of the alerting specification. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -3410,7 +3427,7 @@ a job can only pass when its code exists:
 | M2 | also `source` | `api`: also A18 to A24 and K14a |
 | M3a | also `import` | no change |
 | M3b | also `frontend` and `browser` | no change |
-| M4 | also `store` on the volume | `store`: the common tests of 5.34 except SC-44 and SC-47, the volume tests of 5.35, SX-01; `api`: A01 to A38 and A46 on the volume, with and without a read-only store |
+| M4 | also `store` on the volume | `store`: the common tests of 5.34 except SC-44 and SC-47, the volume tests of 5.35, SX-01; `api`: A01 to A38 and A46 on the volume, with `storage.read_only` equal to `false` and to `true` |
 | M5 | `store` and `api` also on PostgreSQL 15 and 18; `failover` when its paths changed | `store`: every case, the restore drill included; `api`: A01 to A38 and A46 on both backends |
 | M6 | `api` also in mode `authzen`; `procurauth` when its paths changed | `api`: also A39 to A45 and K14b |
 | M7 | no new job | `api`: also K14c, with the OTLP exporter |
@@ -3477,10 +3494,12 @@ are split with `''` where they would match the policy script itself.
 | No image push | `grep -rnE --exclude=policy.sh 'ghcr''\.io\|docker/login''-action\|packages: *wr''ite\|push: *tr''ue' .github/workflows tests/ci tests/compose tests/conformance build tools deploy` prints nothing. A second check does the same for `docker push`, `docker login`, `buildx --push` and `imagetools create`. |
 | No environment read outside the engine (3.4, R2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_])env::(var\|var_os\|vars\|vars_os\|set_var\|remove_var)\b' crates \| grep -vE '^crates/hclconf/src/env\.rs:\|/build\.rs:\|/tests/'` prints nothing. Only `crates/hclconf/src/env.rs` is exempt; tests and `build.rs` are exempt too. |
 | No environment read in the MongoDB driver copy (13.2 rule 5, 8b.15) | The check searches the Rust files of `vendor/mongodb` (the test files excepted) for `env::var`, `var_os`, `vars`, `option_env!`, `getenv`, `/.dockerenv` and `resolv.conf`, and `crates/` for the names of the platform variables. It skips comment lines. A finding is accepted only when the list `tests/ci/env-read-allow.txt` holds it. The list is empty. |
+| Local copy of the SQLite binding (26.1b) | `tools/check-vendor-lock.sh --sqlite`: each file of `vendor/libsqlite3-sys` is in `vendor/libsqlite3-sys.lock.json` with its SHA-256, each changed Rust file holds `// hune:`, the changed `Cargo.toml` holds `# hune:`, the reverse of `vendor/libsqlite3-sys.patch` gives the upstream hashes of the lock, `Cargo.toml` holds the `[patch.crates-io]` line, `Cargo.lock` has the crate with no source, and no file of the copy is ignored by git |
+| No environment read and no tool lookup in the SQLite build script (26.1b) | The file `vendor/libsqlite3-sys/build.rs` reads only `OUT_DIR`. It holds no `pkg_config`, `vcpkg`, `bindgen::` and `Command::new` outside the comments. |
 | Local copy of the MongoDB driver (8b.2) | `tools/check-vendor-lock.sh --mongodb`: each file of `vendor/mongodb` is in `vendor/mongodb.lock.json` with its SHA-256, each changed Rust file holds `// hune:`, the reverse of `vendor/mongodb.patch` gives the upstream hashes of the lock, `Cargo.toml` and `fuzz/Cargo.toml` hold the `[patch.crates-io]` line, and `Cargo.lock` has the crate with no source |
 | No read of the configuration file outside the module `config` (13.2, rule 4) | `grep -rnE --include='*.rs' 'hclconf::' crates \| grep -vE '^crates/hclconf/\|^crates/hune/src/config/'` prints nothing |
 | No process spawn | `grep -rnE --include='*.rs' 'process::Command' crates \| grep -v '/tests/'` |
-| No file write outside the volume backend and the CLI output module | `grep -rnE --include='*.rs' 'fs::(write\|create_dir\|create_dir_all\|remove_file\|remove_dir\|remove_dir_all\|rename\|hard_link\|set_permissions\|copy)\|File::create\|OpenOptions\|openat\|renameat\|unlinkat\|mkdirat' crates \| grep -vE '^crates/hune-store/src/volume/\|^crates/hune/src/cli/output\.rs:\|/build\.rs:\|/tests/'` |
+| No file write outside the volume backend, the SQLite state module and the CLI output module (R4) | `grep -rnE --include='*.rs' 'fs::(write\|create_dir\|create_dir_all\|remove_file\|remove_dir\|remove_dir_all\|rename\|hard_link\|set_permissions\|copy)\|File::create\|OpenOptions\|openat\|renameat\|unlinkat\|mkdirat' crates \| grep -vE '^crates/hune-store/src/volume/\|^crates/hune-store/src/sqlite/\|^crates/hune/src/cli/output\.rs:\|/build\.rs:\|/tests/'`. Only `crates/hune-store/src/sqlite/` writes the alert state file and its sidecar files `-wal`, `-shm` and `.lock` (26.1b). |
 | No command document from a caller (8b.5) | `grep -rnE --include='*.rs' '\.run_command\(\|run_cursor_command\|run_raw_command' crates \| grep -vE '^crates/hune-source/src/mongo/driver\.rs:\|/tests/\|/tests\.rs:'` prints nothing |
 | No MongoDB crate outside the driver module (8b.2) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(mongodb\|bson)::' crates \| grep -vE '^crates/hune-source/src/mongo/driver\.rs:\|/tests/\|/tests\.rs:'` prints nothing, and `grep -lE '^(mongodb\|bson) *=' crates/*/Cargo.toml` prints only `crates/hune-source/Cargo.toml` |
 | No write call of the driver (8b.5) | `grep -rnE --include='*.rs' '\.(insert_one\|insert_many\|update_one\|update_many\|replace_one\|delete_one\|delete_many\|drop\|create_collection\|create_index\|create_indexes\|drop_index\|find_one_and_[a-z_]+)\(' crates/hune-source/src/mongo \| grep -vE '/tests/\|/tests\.rs:'` prints nothing |
@@ -3497,6 +3516,7 @@ are split with `''` where they would match the policy script itself.
 | Only `resp.rs` writes the bytes of a command (8f.2) | The header of a RESP array (`*<count>\r\n`, as `*{}\r\n` or `*%d\r\n`) does not appear in `crates/*/src/redis/` outside `resp.rs`, the unit tests and `fake_server.rs`. The fake server writes replies, and the header of a reply is the same as the header of a command. |
 | No Redis client crate (8f.2) | `deps.lock.txt`, `Cargo.toml`, `crates/*/Cargo.toml` and `fuzz/Cargo.toml` hold no crate `redis`, `fred`, `deadpool-redis`, `bb8-redis`, `r2d2_redis`, `redis-protocol`, `redis-async`, `mobc-redis`, `rustis` or `resp`. |
 | No unsafe code | each crate root holds `#![forbid(unsafe_code)]`: `grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs` prints nothing |
+| No SQLite crate outside the SQLite module (26.1b) | `grep -rnE --include='*.rs' '(^\|[^[:alnum:]_:])(rusqlite\|libsqlite3_sys)::' crates \| grep -vE '^crates/hune-store/src/sqlite/\|/tests/\|/tests\.rs:'` prints nothing. The crates `rusqlite` and `libsqlite3-sys` are in no `Cargo.toml` of `crates/` and `fuzz/` except `crates/hune-store/Cargo.toml`. |
 | No remote load in the front end | `grep -rnE "(src\|href)=[\"']?https?:\|import[^;]*[\"']https?:\|url\([\"']?https?:" web` |
 | No inline script | `grep -rnP '<script(?![^>]*\bsrc=)(?![^>]*type="application/json")' web` |
 | npm only in test images | `find . -name package.json -not -path './tests/browser/*' -not -path './tools/parity/*' -not -path './target/*' -not -path './vendor/*'` prints nothing |
@@ -3504,8 +3524,8 @@ are split with `''` where they would match the policy script itself.
 | Lexer vectors | the SHA-256 of `tests/fixtures/sql-lex-vectors.json` equals its line in `tests/images.lock` (`tools/check-vendor-lock.sh`). The tests of the lexers check the lines of `sql-lex-vectors-pg.json` and `sql-lex-vectors-my.json`. |
 | Engine `hclconf` | `crates/hclconf/PROVENANCE` exists, says "not a copy" and names the edition 2021; `crates/hclconf/Cargo.toml` holds `edition = "2021"` (17.1) |
 | Configuration reference | `hune print-reference --format markdown \| diff -u docs/configuration-reference.md -` (K13, 13.21) |
-| Licences, advisories, bans, sources | `cargo deny --locked check advisories bans licenses sources` with `deny.toml` (17.9) |
-| Dependency list | `deps.lock.txt` equals the list that 17.9 generates. The local copy of `mongodb` is a line with the tag `(vendor)`. |
+| Licences, advisories, bans, sources | `cargo deny --locked check advisories bans licenses sources` with `deny.toml` (17.9). `deny.toml` bans the crates `bindgen`, `pkg-config`, `vcpkg` and `sqlcipher-src`, so the SQLite build uses no system library and no generated binding. |
+| Dependency list | `deps.lock.txt` equals the list that 17.9 generates. The local copies of `mongodb` and `libsqlite3-sys` are lines with the tag `(vendor)`. |
 | Synthetic fixtures | No file under `tests/` or `deploy/` holds a word of the forbidden word list as a whole word. An extra check searches each file outside `target/`, `.git/` and `private/`. The list is outside the repository: the CI secret `HUNE_POLICY_WORDS`, or the untracked file `private/policy-words.txt`. With no list, both checks fail. |
 | Addresses in tests | each IPv4 literal under `tests/` and `deploy/` is in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or the documentation ranges `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` (`tools/check-addresses.sh`) |
 | Documentation language | `python3 -I tools/ste_lint.py docs/*.md README.md CHANGELOG.md` reports no error |
@@ -3543,6 +3563,8 @@ hune/
   Cargo.lock                 committed; every build uses --locked
   vendor/mongodb/            the local copy of the crate mongodb 3.10.0 with no environment read (8b.2); vendor/mongodb.patch,
                              vendor/mongodb.lock.json
+  vendor/libsqlite3-sys/     the local copy of the crate libsqlite3-sys 0.40.0 with the SQLite 3.54.1 source and a fixed
+                             build script (26.1b); vendor/libsqlite3-sys.patch, vendor/libsqlite3-sys.lock.json
   rust-toolchain.toml        one exact stable version, the two musl targets, rustfmt, clippy
   deny.toml                  cargo deny policy (17.9)
   deps.lock.txt              the resolved crate list (17.9)
@@ -3553,7 +3575,7 @@ hune/
                              src/mongo/, src/kafka/ and src/redis/ hold the JSON query languages of the three kinds
                              src/prom/ holds the PromQL lexer, the expansion and the frames of the kind prometheus
     hclconf/                 HCL engine of Hune, with PROVENANCE; edition = "2021" (below)
-    hune-store/             Store trait, volume, PostgreSQL, conformance suite (feature "conformance")
+    hune-store/             Store trait, OpenStore, volume, PostgreSQL, the SQLite state module src/sqlite/ (26.1b), conformance suite (feature "conformance")
     hune-source/            DataSource trait, ClickHouse HTTP client, frames, limits; src/postgres/, src/mongo/,
                              src/kafka/, src/mysql/ and src/redis/ hold the clients of the other kinds (src/kafka/codecs.rs names the decompressors);
                              src/prometheus/ holds the client of the kind prometheus
@@ -3584,7 +3606,7 @@ hune/
   .github/workflows/         ci.yaml, nightly.yaml, conformance.yml, release.yaml
 ```
 
-The `.gitignore` file holds `/target/`, `/dist/`, `/private/` and `/parity-out/`. It does not hold `/vendor/`: the directory holds the local copy of `mongodb`.
+The `.gitignore` file holds `/target/`, `/dist/`, `/private/` and `/parity-out/`. It does not hold `/vendor/`: the directory holds the local copies of `mongodb` and `libsqlite3-sys`.
 
 The crate `hclconf` pins `edition = "2021"` in its `Cargo.toml`, and its `PROVENANCE` file records it. Reason: its file
 `src/env.rs` calls `std::env::remove_var`, which is an `unsafe` function from the edition 2024. Each crate of the
@@ -3616,7 +3638,7 @@ no network and builds.
 
 ```sh
 # Stage 1, with network: fetch the sources of every crate of Cargo.lock. The directory vendor/ of the
-# repository holds the local copy of mongodb, so the fetched sources go to target/cargo-vendor/.
+# repository holds the local copies of mongodb and libsqlite3-sys, so the fetched sources go to target/cargo-vendor/.
 docker run --rm -v "$PWD:/src" -w /src hune-builder \
   sh -c 'cargo vendor --locked --versioned-dirs target/cargo-vendor > vendor-config.toml'
 
@@ -3648,6 +3670,8 @@ incremental = false
 <target>`. The same sources, toolchain and builder image give the same bytes. The release job checks it (17.3).
 
 The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The feature `kafka-codecs` turns on the decompressors of the Kafka record batches: gzip, snappy, lz4 and zstd (8c.2, 17.9). A build with `--no-default-features` has neither. It refuses a `mongodb` block at start, and it answers a compressed Kafka batch with `422 query_error`.
+
+The binary holds SQLite 3.54.1 as a static C library. The build script of `vendor/libsqlite3-sys` compiles the one file `sqlite3/sqlite3.c` with the crate `cc` and the C compiler `musl-gcc` of the variable `CC_<triple>` above. It needs no network, no system library and no generated binding. The list of the compile options is fixed in the script (26.1b). The binary is about 1.2 MB larger than before. The SQLite code is in the public domain, and `LICENSE-THIRD-PARTY` holds its notice (17.4).
 
 ### 17.3 Release workflow
 
@@ -3733,7 +3757,7 @@ Each archive holds one directory with these files:
 | `deploy/` | The examples of 17.6, 17.7 and 17.8. |
 | `LICENSE-MIT` | The text of the MIT licence. The project licence is `MIT OR Apache-2.0`. |
 | `LICENSE-APACHE` | The text of the Apache-2.0 licence. |
-| `LICENSE-THIRD-PARTY` | The licence notice of each crate of `deps.lock.txt`, with the local copy of the crate `mongodb` (Apache-2.0). It also holds the notice of the copied chart engine (MIT, ClickHouse Dash), of the font Inter (SIL OFL 1.1) and of `hclconf` (`tools/third-party.sh`). These parts keep their own licences. |
+| `LICENSE-THIRD-PARTY` | The licence notice of each crate of `deps.lock.txt`, with the local copy of the crate `mongodb` (Apache-2.0). It also holds the notice of the copied chart engine (MIT, ClickHouse Dash), of the font Inter (SIL OFL 1.1), of `hclconf` and of the SQLite source (public domain: the blessing at the head of `sqlite3.c`) (`tools/third-party.sh`). These parts keep their own licences. The script fails when `sqlite3.c` has no such notice. |
 | `README.md`, `CHANGELOG.md` | The files of the repository. |
 
 The archives are deterministic:
@@ -3787,7 +3811,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.9.10 /path/to/hune_0.9.10_linux_amd64
+docker build -t hune:0.10.0 /path/to/hune_0.10.0_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3798,7 +3822,7 @@ docker build -t hune:0.9.10 /path/to/hune_0.9.10_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.9.10
+    image: hune:0.10.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3856,9 +3880,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -3882,11 +3907,7 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "10s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse_ca.pem"
-    server_name = "clickhouse.example.internal"
-  }
+  ca_file            = "/run/secrets/clickhouse_ca.pem"
 }
 
 alerting {
@@ -3897,13 +3918,15 @@ alerting {
 `stop_grace_period` (30 s) is `server.shutdown_grace` (20 s) plus `SHUTDOWN_DRAIN` (5 s) plus 5 s, the minimum of 14.13.
 `server.idle_timeout` (75 s) is above the keep-alive time of 60 s of an nginx upstream, as 12.6 asks. `max_request_bytes`
 is the document limit of 4 MiB plus 64 KiB, the lowest value of 13.8. The mode `open` forbids
-`max_concurrent_per_subject` (13.14, C13).
+`max_concurrent_per_subject` (13.14, C9).
+
+The volume belongs to one instance of Hune. A second instance on the same directory stops at start and names `storage.volume.path` (5.16). Several instances need PostgreSQL (17.7).
 
 At a deployment behind an nginx that exists, the same file differs in these values. The compose service joins the network of nginx and publishes no port. The file has no prefix: the location of nginx removes it (12.6a).
 
 | Key | Value |
 |---|---|
-| `primary` of the volume | absent during the parallel run (a read-only store); `true` from T (15.15) |
+| `storage.read_only` | `true` during the parallel run, with no `server.history`, no `history_keep` and no `server.query_inspect`; `false` from T (15.15) |
 | `clickhouse "prod".url` | `"https://<clickhouse host>:8443"` |
 | `clickhouse "prod".database` | `"<database>"` |
 | `clickhouse "prod".user` | the account of 19.6 |
@@ -3913,7 +3936,7 @@ At a deployment behind an nginx that exists, the same file differs in these valu
 
 This example shows several instances on one PostgreSQL. It is NOT a high-availability setup: the one PostgreSQL is a single
 point of failure. The reference for high availability is CloudNativePG (17.8). The example uses no TLS to PostgreSQL on the
-private compose network (`sslmode = "disable"`), so the start gives the warning W5 of 13.15.
+private compose network (`tls_mode = "disable"`), so the start gives the warning W5 of 13.15.
 
 The example uses the two roles of 5.25. `serve` stops at start with a role that is a superuser or that owns the tables
 (5.29, step 6). The superuser `postgres` makes the roles at the first start of the database. It also gives the database
@@ -3960,7 +3983,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.9.10
+    image: hune:0.10.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4056,25 +4079,24 @@ volume. `deploy/compose/postgres/config.hcl` is the file of 17.6 with this `stor
 
 ```hcl
 storage {
+  read_only = false
+
   postgres {
     host              = "postgres"
     port              = 5432
     database          = "hune"
     user              = "hune_app"
     password_file     = "/run/secrets/pg_app_password"
-    sslmode           = "disable"
+    tls_mode          = "disable"
     max_connections   = 8
     connect_timeout   = "5s"
     statement_timeout = "10s"
     poll_interval     = "5s"
-    primary           = true
     history_keep      = 100
 
     schema_lock_timeout = "60s"
 
     owner {
-      host              = "postgres"
-      port              = 5432
       user              = "hune_owner"
       password_file     = "/run/secrets/pg_owner_password"
       statement_timeout = "120s"
@@ -4083,8 +4105,8 @@ storage {
 }
 ```
 
-The block `owner` is the connection of the schema work (14.12). It goes direct to the primary and never to a pooler.
-It uses the database name and the TLS keys of `storage.postgres`.
+The block `owner` is optional. It is the connection of the schema work (14.12). It goes direct to the PostgreSQL server and never to a pooler.
+It uses the database name and the TLS keys of `storage.postgres`. Its `host` and `port` are those of `storage.postgres` here, so the example gives neither key. Without the block, the application role is the owner.
 
 ### 17.8 Kubernetes example manifests
 
@@ -4111,8 +4133,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.9.10 /path/to/hune_0.9.10_linux_amd64
-docker save hune:0.9.10 | sudo k3s ctr images import -
+docker build -t hune:0.10.0 /path/to/hune_0.10.0_linux_amd64
+docker save hune:0.10.0 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4207,33 +4229,29 @@ data:
     }
 
     storage {
+      read_only = false
+
       postgres {
         host              = "postgresql-rw.data.svc"
         port              = 5432
         database          = "hune"
         user              = "hune_app"
         password_file     = "/etc/hune/secrets/pg-app/password"
-        sslmode           = "verify-full"
+        tls_mode          = "verify-full"
+        ca_file           = "/etc/hune/secrets/pg-ca/ca.crt"
         max_connections   = 8
         connect_timeout   = "5s"
         statement_timeout = "10s"
         poll_interval     = "5s"
-        primary           = true
         history_keep      = 100
 
         # The wait for the schema lock at start. Keep it shorter than the startupProbe of 30-deployment.yaml.
         schema_lock_timeout = "60s"
 
-        tls {
-          ca_file     = "/etc/hune/secrets/pg-ca/ca.crt"
-          server_name = "postgresql-rw.data.svc"
-        }
-
         # The owner role makes and upgrades the schema at each start (14.12). The connection goes direct
         # to the primary: never use a pooler for "host" here. The database name and the TLS keys are those above.
+        # The block is optional. The host and the port of the owner are those of this block unless the block gives them.
         owner {
-          host              = "postgresql-rw.data.svc"
-          port              = 5432
           user              = "hune_owner"
           password_file     = "/etc/hune/secrets/pg-owner/password"
           statement_timeout = "120s"
@@ -4257,7 +4275,6 @@ data:
         url             = "https://pdp.procurauth.svc:8443"
         token_file      = "/etc/hune/secrets/pdp/token"
         ca_file         = "/etc/hune/secrets/pdp/ca.crt"
-        plain_http      = false
         timeout         = "500ms"
         cache_ttl       = "30s"
         max_connections = 4
@@ -4279,11 +4296,7 @@ data:
       max_concurrent             = 16
       queue_wait                 = "10s"
       max_concurrent_per_subject = 6
-
-      tls {
-        ca_file     = "/etc/hune/secrets/clickhouse/ca.crt"
-        server_name = "clickhouse.example.internal"
-      }
+      ca_file                    = "/etc/hune/secrets/clickhouse/ca.crt"
     }
 
     alerting {
@@ -4341,7 +4354,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.9.10
+          image: hune:0.10.0
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:
@@ -4425,7 +4438,7 @@ saves fail with 503; the editor keeps the draft (section 10).
 - `web/js/vendor/chdash/` and `web/css/vendor/chdash/` hold a copy of the ClickHouse Dash chart engine at a recorded
   commit, with the MIT notice. The lock file `web/js/vendor/chdash/chdash.lock.json` holds the SHA-256 of each file (9.24). `tools/update-chdash.sh` prints the upstream differences for a manual
   update. Nothing updates the copy automatically.
-- The repository commits one directory under `vendor/`: the local copy of `mongodb` (8b.2). The file `vendor/mongodb.lock.json` holds the checksum of the original crate and the SHA-256 of each file, and `vendor/mongodb.patch` holds the edits. After an edit, `tools/check-vendor-lock.sh --mongodb-update` writes both again, and the job `policy` checks them. The build of 17.2 makes `target/cargo-vendor/` in stage 1 and builds offline in stage 2. Nothing goes to the upstream repository of the driver.
+- The repository commits two directories under `vendor/`: the local copy of `mongodb` (8b.2) and the local copy of `libsqlite3-sys` (26.1b). The file `vendor/mongodb.lock.json` holds the checksum of the original crate and the SHA-256 of each file, and `vendor/mongodb.patch` holds the edits. After an edit, `tools/check-vendor-lock.sh --mongodb-update` writes both again, and the job `policy` checks them. The files `vendor/libsqlite3-sys.lock.json` and `vendor/libsqlite3-sys.patch` follow the same rule with `tools/check-vendor-lock.sh --sqlite` and `--sqlite-update`. The build of 17.2 makes `target/cargo-vendor/` in stage 1 and builds offline in stage 2. Nothing goes to the upstream repository of the driver or of the SQLite binding.
 - `rust-toolchain.toml` names one exact version. `tests/images.lock` pins every image by digest.
 
 The MongoDB source uses two crates from crates.io:
@@ -4442,6 +4455,13 @@ The Kafka source uses four crates from crates.io for the decompressors of the re
 - `ruzstd` =0.9.1 (MIT), the decoder of zstd. It needs the crate `twox-hash` too.
 
 Each licence expression holds a licence of the `allow` list, so `deny.toml` needs no new exception. A search of the sources of the six crates found no read of an environment variable (13.23). Only `crates/hune-source/src/kafka/codecs.rs` names them (16.18). The file `deps.lock.txt` gives the versions of `adler2` and `twox-hash`.
+
+The alert state of a volume uses two crates (26.1b). Only `crates/hune-store/src/sqlite/` names them (16.18):
+
+- `rusqlite` =0.43.0 (MIT), the SQLite binding. It has no default features. The features are `bundled`, `cache` and `limits`. It has no `load_extension`, no `functions`, no `hooks`, no `serde_json`, no `chrono` and no `time`.
+- `libsqlite3-sys` =0.40.0 (MIT), the C binding with the SQLite 3.54.1 source. The build uses the patched copy `vendor/libsqlite3-sys/` (26.1b), and `deps.lock.txt` lists it as `libsqlite3-sys 0.40.0 (vendor)`. The build script of the copy has a fixed list of compile options. It reads only `OUT_DIR`, and it looks for no tool. `deny.toml` bans `bindgen`, `pkg-config`, `vcpkg` and `sqlcipher-src`, so no feature can pull them in.
+
+The SQLite C source is in the public domain. The licence expression of the two Rust crates is in the `allow` list, so `deny.toml` needs no new exception.
 
 The Prometheus source uses no new crate. Its client is the HTTP client of the ClickHouse source (8d.1).
 
@@ -4482,6 +4502,7 @@ deny = [
   { name = "rustls-native-certs" }, { name = "rustls-platform-verifier" },
   { name = "webpki-roots", wrappers = ["mongodb"] },
   { name = "hickory-resolver" }, { name = "hickory-proto" }, { name = "aws-config" }, { name = "aws-sigv4" },
+  { name = "bindgen" }, { name = "pkg-config" }, { name = "vcpkg" }, { name = "sqlcipher-src" },
 ]
 
 [sources]
@@ -4497,7 +4518,8 @@ The bans hold these rules:
 - no HTTP client that reads proxy variables;
 - no CA store of the system and no bundled roots;
 - no axum and no sqlx;
-- no SRV resolver and no AWS authentication for the MongoDB driver (8b.4).
+- no SRV resolver and no AWS authentication for the MongoDB driver (8b.4);
+- no system library lookup, no generated binding and no SQLCipher for SQLite (26.1b).
 
 `allow-wildcard-paths = true` accepts a dependency with no version from a crate of the workspace to another crate of
 the workspace or to a ProcurAuth crate. Such a dependency has a path or a pinned git commit. Each crate of the workspace has `publish = false`. A registry
@@ -4519,7 +4541,7 @@ for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
 done | LC_ALL=C sort -u
 ```
 
-The script `tests/ci/policy.sh` also lists the packages whose manifest is under `vendor/`, with the tag ` (vendor)` after the version. The line `mongodb 3.10.0 (vendor)` shows that the crate is a local copy. The command `tests/ci/policy.sh --print-deps` prints the list. The byte order makes the list equal on the host and in the builder container. The rule `wrappers = ["mongodb"]` of `deny.toml` names the package, so it works for the copy.
+The script `tests/ci/policy.sh` also lists the packages whose manifest is under `vendor/`, with the tag ` (vendor)` after the version. The lines `mongodb 3.10.0 (vendor)` and `libsqlite3-sys 0.40.0 (vendor)` show that a crate is a local copy. The command `tests/ci/policy.sh --print-deps` prints the list. The byte order makes the list equal on the host and in the builder container. The rule `wrappers = ["mongodb"]` of `deny.toml` names the package, so it works for the copy.
 
 So each new crate, and each new version, is a visible line in the diff of a commit. The reviewer checks it.
 

@@ -24,9 +24,9 @@ pub enum PgSslMode {
     /// TLS 1.2 or 1.3. The root store holds only the certificates of `ca_pem`. The server
     /// certificate MUST hold `server_name`.
     VerifyFull {
-        /// The content of the PEM file `storage.postgres.tls.ca_file`.
+        /// The content of the PEM file `storage.postgres.ca_file`.
         ca_pem: Vec<u8>,
-        /// The name that the certificate must hold (`storage.postgres.tls.server_name`).
+        /// The name that the certificate must hold (`storage.postgres.server_name`).
         server_name: String,
     },
 }
@@ -55,7 +55,7 @@ pub struct PgOptions {
     pub user: String,
     /// The password, read from `password_env` or `password_file` by the caller. `None` sends none.
     pub password: Option<String>,
-    /// `storage.postgres.sslmode` with the CA bytes and the server name.
+    /// `storage.postgres.tls_mode` with the CA bytes and the server name.
     pub sslmode: PgSslMode,
     /// `storage.postgres.max_connections`: the size of the pool.
     pub max_connections: usize,
@@ -142,15 +142,14 @@ pub(crate) fn build_tls(mode: &PgSslMode) -> Result<Tls, PgOpenError> {
     let mut roots = rustls::RootCertStore::empty();
     let mut count = 0usize;
     for item in CertificateDer::pem_slice_iter(ca_pem) {
-        let cert =
-            item.map_err(|e| config_error(format!("storage.postgres.tls.ca_file: not a PEM certificate: {e}")))?;
+        let cert = item.map_err(|e| config_error(format!("storage.postgres.ca_file: not a PEM certificate: {e}")))?;
         roots
             .add(cert)
-            .map_err(|e| config_error(format!("storage.postgres.tls.ca_file: a certificate is not usable: {e}")))?;
+            .map_err(|e| config_error(format!("storage.postgres.ca_file: a certificate is not usable: {e}")))?;
         count += 1;
     }
     if count == 0 {
-        return Err(config_error("storage.postgres.tls.ca_file: the file holds no certificate".to_owned()));
+        return Err(config_error("storage.postgres.ca_file: the file holds no certificate".to_owned()));
     }
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)

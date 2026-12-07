@@ -138,17 +138,19 @@ pub fn config_for(user: &str, password: &str, mech: KafkaSaslMechanism) -> Kafka
         topics: topics(),
         groups: Some(groups()),
         isolation: KafkaIsolation::ReadCommitted,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 100_000,
-        max_result_bytes: 33_554_432,
         max_scan_offsets: 1_000_000,
         max_fetch_bytes: 268_435_456,
         max_batch_bytes: 8_388_608,
         max_partitions: 256,
-        max_concurrent: 8,
-        queue_wait: Duration::from_secs(10),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 8,
+            queue_wait: Duration::from_secs(10),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

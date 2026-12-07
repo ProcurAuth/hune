@@ -9,7 +9,7 @@
 // after Disable or Enable of the title row, so a later Save sends the new etag (30.9, 30a.15).
 // The members of `host`:
 // - `alert`: the answer of `GET /api/alerts/{uid}` (30.6) of a saved alert, with `document`, `etag`, `version`, `folder`, `access`,
-//   `read_only`, `store`, `updated_at` and `updated_by`; or null for a new alert. The workspace mounts the builder after this read.
+//   `read_only`, `updated_at` and `updated_by`; or null for a new alert. The workspace mounts the builder after this read.
 // - `item`: the list item of the alert (30.4), for its `unknown_channels`, or null.
 // - `newFolder`: the folder of `#new=<folder id>`, or null.
 // - `session`: the answer of `GET api/session` (6.10, 30.18): `subject`, `editing` and `alerting` (`min_interval_ms`, `parse_limits`).
@@ -44,7 +44,7 @@ import { SaveAttempt, classifySaveError, conflictKind, draftFileName, savedText 
 import { showDraftPanel } from "../editor/conflict.js";
 import {
   LIMITS, canonicalOrder, checkBody, clockTime, draftStateText, dropCondition, newDraft, readAlertRecord, refItems, refTypes, renameRef,
-  restoreQuestion, saveNeeds, shortTime, typeWords, versionFile, versionsText, withRefItems, draftUid,
+  alertFilePath, restoreQuestion, saveNeeds, shortTime, typeWords, versionFile, versionsText, withRefItems, draftUid,
 } from "./builder_model.js";
 import { cardOf, errorLine, groupOf, isRequired, parentPlace, pointerParts, problemCountText, problemOrder, requiredLine, saveState } from "./model.js";
 import { optionsPane } from "./options.js";
@@ -100,7 +100,8 @@ export function mountBuilder(host) {
   S.folder = S.baseFolder;
   const attempt = new SaveAttempt(fill);
   const moveAttempt = new SaveAttempt(fill);
-  const readOnlyFile = Boolean(alert && alert.read_only);
+  // A read-only alert is a file only on a volume. A read-only PostgreSQL store has no file, so it has no File line and no menu of a file.
+  const readOnlyFile = Boolean(alert && alert.read_only) && !(session && session.backend === "postgres");
   const canWrite = S.isNew || Boolean(alert.access && alert.access.write === true && !alert.read_only);
   const readOnly = !canWrite;
   const canControl = Boolean(alert && alert.access && alert.access.control === true && !alert.read_only);
@@ -693,9 +694,9 @@ export function mountBuilder(host) {
     const node = el("div", { class: "ab-pop", role: "group", "aria-label": "Versions", dataset: { testid: "alert-versions-menu" } });
     const list = el("ul", { class: "ab-vlist" });
     if (readOnlyFile) {
-      const path = `${S.base.folder}/${S.base.uid}.alert.json`;
+      const path = alertFilePath(S.base);
       const textOf = async () => prettyJson(S.base.document);
-      node.append(el("p", { class: "ab-pop__head", text: `File ${path} of the volume store ${S.base.store}: no version in Hune.` }),
+      node.append(el("p", { class: "ab-pop__head", text: `File ${path}: no version in Hune.` }),
         el("ul", { class: "ab-vlist" }, el("li", { class: "ab-vrow" },
           el("div", { class: "ab-vrow__line" }, el("span", { class: "ab-vrow__n", text: "File" }), el("span", { class: "ab-muted", text: "the document that Hune runs" })),
           el("div", { class: "ab-vrow__actions" },
@@ -790,7 +791,7 @@ export function mountBuilder(host) {
     notice(savedText(answer));
     removeStored(storeKey(), ALERT_DRAFT_PREFIX);
     const access = S.base ? S.base.access : { write: true, control: true, silence: true, history: true };
-    S.base = { ...(S.base || {}), uid: answer.uid || S.base.uid, folder: answer.folder ?? S.folder, etag: answer.etag, version: answer.version, document, updated_at: answer.saved_at, updated_by: answer.saved_by, access, read_only: false, store: S.base ? S.base.store : "postgres" };
+    S.base = { ...(S.base || {}), uid: answer.uid || S.base.uid, folder: answer.folder ?? S.folder, etag: answer.etag, version: answer.version, document, updated_at: answer.saved_at, updated_by: answer.saved_by, access, read_only: false };
     S.baseDoc = document;
     S.baseFolder = S.base.folder;
     S.folder = S.base.folder;
@@ -1047,7 +1048,7 @@ export function mountBuilder(host) {
   function toolbar(parts) {
     const disabled = S.isNew || (!readOnlyFile && !(S.base.access && S.base.access.history === true));
     const versions = el("button", { type: "button", class: "btn btn--sm ab-versions", "aria-haspopup": "true", "aria-expanded": "false", dataset: { testid: "alert-versions", focus: "alert-versions" } },
-      icon("history", 16), el("span", { text: versionsText({ alert: S.isNew ? null : S.base, compare: S.compare ? S.compare.n : null }) }), icon("chevron-down", 14));
+      icon("history", 16), el("span", { text: versionsText({ alert: S.isNew ? null : S.base, compare: S.compare ? S.compare.n : null, file: readOnlyFile }) }), icon("chevron-down", 14));
     if (disabled) versions.setAttribute("aria-disabled", "true");
     versions.addEventListener("click", () => {
       if (!disabled) openVersions(versions);
@@ -1055,7 +1056,7 @@ export function mountBuilder(host) {
     const err = el("p", { class: "field-error ab-switch-error", role: "alert", text: S.switchError, hidden: !S.switchError });
     return el("div", { class: "ab-toolbar" },
       el("div", { class: "ab-toolbar__bar", role: "toolbar", "aria-label": "Builder tools", dataset: { testid: "alert-actions" } },
-        versions, ...(readOnly ? [] : [parts.left]), el("span", { class: "ab-spacer" }), parts.right, parts.askBox),
+        versions, ...(readOnlyFile ? [el("span", { class: "muted-note", dataset: { testid: "alert-file" }, text: `File ${alertFilePath(S.base)}` })] : []), ...(readOnly ? [] : [parts.left]), el("span", { class: "ab-spacer" }), parts.right, parts.askBox),
       parts.away, err);
   }
 

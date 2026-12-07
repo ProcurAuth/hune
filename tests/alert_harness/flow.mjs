@@ -137,7 +137,7 @@ try {
 
   // 30a.19: the scenarios.
   await load("alerts", "pgaway");
-  ok(/PostgreSQL does not answer since/.test(await text("[data-testid='alerts-banner']")) && (await ev(`document.querySelector("[data-testid='alerts-banner']").getAttribute("role")`)) === "alert", "PostgreSQL away: the banner with role alert");
+  ok(/the alert state database does not answer since/.test(await text("[data-testid='alerts-banner']")) && (await ev(`document.querySelector("[data-testid='alerts-banner']").getAttribute("role")`)) === "alert", "the state database away: the banner with role alert");
   await load("alerts", "readonly");
   ok(!(await has("[data-testid='alerts-new']")) && !(await has("[data-testid^='alert-group-'][data-testid$='-add']")), "a read-only deployment: no New alert and no Add alert");
   await load("alerts", "viewer");

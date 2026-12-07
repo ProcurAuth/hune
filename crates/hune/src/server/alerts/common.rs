@@ -11,7 +11,7 @@ use hune_core::alert::{Alert, ExpressionBody, Level};
 use hune_core::document::TextEnum;
 use hune_core::ids::Uid;
 use hune_core::time::UtcMillis;
-use hune_store::{AlertEntry, CatalogEntry, DocKey, FolderId, PgStore, StoreError};
+use hune_store::{AlertApi, AlertEntry, CatalogEntry, FolderId, StoreError};
 use serde::Serialize;
 
 /// The keys of the block `alerting`. The pipeline answers `404 alerting_disabled` before each route of 30.3 with the
@@ -38,9 +38,9 @@ pub fn unavailable() -> ApiError {
     ApiError::new(Code::AlertingUnavailable, "The state of the alerts cannot be read or written now.")
 }
 
-/// The pool of the state database (30.1 rule 6), or `503 alerting_unavailable` while no pool is open.
-pub fn state_pool(ctx: &Ctx) -> Result<&PgStore, ApiError> {
-    ctx.state.state_pool().ok_or_else(unavailable)
+/// The state database of the routes (30.1 rule 6), or `503 alerting_unavailable` while none is open.
+pub fn state_api(ctx: &Ctx) -> Result<&AlertApi, ApiError> {
+    ctx.state.alert_api().ok_or_else(unavailable)
 }
 
 /// Maps the result of a read or a write of the state: a failure is `503 alerting_unavailable`, and its cause goes to
@@ -74,22 +74,14 @@ pub fn channel_names(keys: &AlertingEnabled) -> Vec<&str> {
     keys.channels.iter().map(|c| c.name.as_str()).collect()
 }
 
-/// The store of an alert of the catalog (30.4): its id, and `true` when it is read-only (27.18).
-pub fn store_facts(services: &Services, uid: &Uid) -> (String, bool) {
-    match services.store.store_of_uid(&DocKey::alert(uid.clone())) {
-        Some(info) => (info.id.clone(), !info.primary),
-        None => (services.store.primary_id().unwrap_or_default().to_owned(), services.store.primary_id().is_none()),
-    }
+/// True when the store is read-only, so the alert is (27.18): `storage.read_only = true`.
+pub fn alert_is_read_only(services: &Services, _uid: &Uid) -> bool {
+    services.store.read_only()
 }
 
-/// True when the alert is in a read-only store (27.18). With no primary store, each store is read-only.
-pub fn alert_is_read_only(services: &Services, uid: &Uid) -> bool {
-    services.store.uid_is_read_only(&DocKey::alert(uid.clone()))
-}
-
-/// True when a folder of the catalog is in a read-only store, or when no store is the primary store (27.18 rule 9).
-pub fn folder_is_read_only(services: &Services, folder: &FolderId) -> bool {
-    services.store.folder_is_read_only(folder)
+/// True when the store is read-only, so each folder is (27.18 rule 9).
+pub fn folder_is_read_only(services: &Services, _folder: &FolderId) -> bool {
+    services.store.read_only()
 }
 
 /// True when the catalog holds the folder. The root is never a folder of an alert (22.17).

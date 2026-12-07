@@ -1217,7 +1217,8 @@ async fn an_old_binary_keeps_working_during_and_after_step_4() {
     assert_eq!((version_row(&admin).await.0, version_row(&admin).await.1), (5, Some(3)), "26.17 rule 1");
     old.check_schema().await.expect("window after the step");
     let current = store.get(&hune_store::conformance::uid("d1")).await.unwrap();
-    store.save(&doc("d1", "After"), &current.etag, &fid("f"), VersionKind::Save, &meta(99)).await.unwrap();
+    // The number is far above the saves of the loop (each save of the loop has its own number): a fast run must not reuse one.
+    store.save(&doc("d1", "After"), &current.etag, &fid("f"), VersionKind::Save, &meta(1_000_000)).await.unwrap();
     PgStore::open_expecting(ctx.app_options(&ctx.db), 3).await.expect("a new old-binary start inside the window");
     // K moves above 3: the old binary leaves the window.
     admin.client.execute("UPDATE public.hune_schema SET min_reader = 4", &[]).await.unwrap();

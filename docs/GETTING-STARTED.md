@@ -25,23 +25,23 @@ The script `init.sql` makes the database `demo` with synthetic tables. It also m
 The release has a static binary for Linux amd64. Check the archive against `SHA256SUMS`.
 
 ```sh
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.9.10/hune_0.9.10_linux_amd64.tar.gz
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.9.10/SHA256SUMS
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.10.0/hune_0.10.0_linux_amd64.tar.gz
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.10.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf hune_0.9.10_linux_amd64.tar.gz
+tar -xzf hune_0.10.0_linux_amd64.tar.gz
 ```
 
 The archive also holds `config.reference.hcl` (a complete configuration file), the folder `deploy/` and a `Dockerfile` for a local image.
 
 ## 4. Check the configuration
 
-The demo configuration uses the volume store in `/tmp/hune-demo/dashboards`. Copy the demo dashboards there. The password comes from the environment variable that the key `password_env` names.
+The demo configuration uses the volume store in `/tmp/hune-demo/dashboards`, with `read_only = false`. Thus the page can write. Copy the demo dashboards there. The password comes from the environment variable that the key `password_env` names.
 
 ```sh
 mkdir -p /tmp/hune-demo && cp -R hune/examples/demo/dashboards /tmp/hune-demo/dashboards
 export HUNE_DEMO_CH_PASSWORD=hune-demo-password
-hune_0.9.10_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
-hune_0.9.10_linux_amd64/hune print-config -c hune/examples/demo/hune.hcl
+hune_0.10.0_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
+hune_0.10.0_linux_amd64/hune print-config -c hune/examples/demo/hune.hcl
 ```
 
 `check-config` finds each error and sends nothing on the network. `print-config` shows the value that applies for each key and the source of the value. A secret shows as `<hidden>`.
@@ -49,7 +49,7 @@ hune_0.9.10_linux_amd64/hune print-config -c hune/examples/demo/hune.hcl
 ## 5. Run Hune
 
 ```sh
-hune_0.9.10_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
+hune_0.10.0_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
 ```
 
 Open `http://127.0.0.1:8080/`. The list shows the demo folders. Open a dashboard and change the time range. Pick a value of a variable. Open the inspect view of a panel to see the SQL that the server sent. The page can write: the switch Edit opens the editor.
@@ -68,6 +68,7 @@ rm -rf /tmp/hune-demo
 ## Next steps
 
 - Read the [configuration](CONFIGURATION.md) and write your own file with `hune print-reference --format hcl --profile local`.
+- To serve files that people must not change in the page, set `read_only = true` in the block `storage`. Then give a place for the alert state, if you use alerts ([configuration](CONFIGURATION.md#the-store)).
 - Use a read-only account for each source. [Security model](SECURITY-MODEL.md) tells why.
 - Import dashboards from Grafana with `hune import-grafana`. Section 15 of the [specification](SPECIFICATION.md) has the steps.
 - Add access control with [ProcurAuth](ACCESS.md), or put a reverse proxy that signs users in in front of Hune.

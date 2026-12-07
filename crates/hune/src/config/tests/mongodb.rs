@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Case K18 of 16.5: the block `mongodb "<id>"` (13.12b): the key `uri` and its three forms, the checks of the URI of
 //! 13.13 (a secret in the file, the parser of the driver, the refused options, the login, the files), the
-//! contradictions C14, C15, C23 to C25, C27 and C49, the warnings W8 and W16, the refusal of a build without the
+//! contradictions C10, C11, C13 and C26, the warnings W9 and W14, the refusal of a build without the
 //! driver, the read modes, the output of `print-config` and the reference document.
 //!
 //! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and the example block
@@ -549,18 +549,6 @@ fn each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
 }
 
 #[test]
-fn a_whole_number_of_seconds_is_necessary_for_max_execution_time() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    let e = fx.one(&set(&base, "mongodb.max_execution_time", "\"1500ms\""));
-    assert!(
-        e.starts_with("mongodb \"events\".max_execution_time: expected a whole number of seconds, found \"1500ms\""),
-        "{e}"
-    );
-    assert!(fx.errors(&set(&base, "mongodb.max_execution_time", "\"2000ms\"")).is_empty());
-}
-
-#[test]
 fn the_label_text_is_1_to_60_characters_and_the_block_label_follows_13_12() {
     let fx = Fx::new();
     let base = open_file(&fx);
@@ -660,37 +648,19 @@ fn a_removed_key_is_an_unknown_key_and_a_duplicate_key_stops_the_start() {
         let shown = name.strip_suffix("_file").unwrap_or(name);
         assert!(e.starts_with(&format!("mongodb \"events\".{shown}")) && e.contains("unknown attribute"), "{e}");
     }
-    let text = format!("{}  tls {{\n    ca_file = \"/x\"\n  }}\n}}\n", base.trim_end().strip_suffix('}').unwrap());
+    let text = format!("{}  ca_file = \"/x\"\n}}\n", base.trim_end().strip_suffix('}').unwrap());
     let e = fx.one(&text);
-    assert!(e.starts_with("mongodb \"events\".tls: unknown block"), "{e}");
+    assert!(e.starts_with("mongodb \"events\".ca_file: unknown attribute"), "{e}");
     let errors = fx.errors(&add_line(&base, "  databases ", "  queue_wait = \"1s\""));
     assert!(errors.iter().any(|e| e.contains("duplicate attribute")), "{errors:?}");
 }
 
 // ---------------------------------------------------------------------------------------
-// The contradictions C14, C15, C23 to C25, C27 and C49.
+// The contradictions C10, C11, C13 and C26.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
-    let fx = Fx::new();
-    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.mongo_sources.len()), (10, 9));
-    assert_eq!(fx.load(&many([0, 0, 1, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 64, 0, 0, 0, 0])).unwrap().config.mongo_sources.len(), 64);
-    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
-    assert_eq!(
-        fx.one(&many([0, 0, 65, 0, 0, 0, 0])),
-        "mongodb: expected 0 to 64 blocks `mongodb \"<label>\"`, found 65"
-    );
-    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
-}
-
-#[test]
-fn c15_a_label_is_unique_across_the_seven_kinds() {
+fn c11_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     let text = replace_once(&base, "mongodb \"events\" {", "mongodb \"prod\" {");
@@ -724,48 +694,7 @@ fn c15_a_label_is_unique_across_the_seven_kinds() {
 }
 
 #[test]
-fn c23_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    let text = set(&base, "server.max_result_memory_bytes", "33554432");
-    let errors = fx.errors(&text);
-    assert!(
-        errors.contains(
-            &"server.max_result_memory_bytes, mongodb \"events\".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `mongodb \"events\".max_result_bytes` (33554432)".to_string()
-        ),
-        "{errors:#?}"
-    );
-    let text = set(&text, "mongodb.max_result_bytes", "16777216");
-    let text = set(&text, "clickhouse.max_result_bytes", "16777216");
-    assert!(fx.errors(&text).is_empty());
-}
-
-#[test]
-fn c24_the_value_for_each_subject_is_at_most_max_concurrent() {
-    let fx = Fx::new();
-    let base = authzen_file(&fx);
-    assert_eq!(
-        fx.one(&set(&base, "mongodb.max_concurrent_per_subject", "20")),
-        "mongodb \"events\".max_concurrent_per_subject, mongodb \"events\".max_concurrent: `mongodb \"events\".max_concurrent_per_subject` (20) is more than `mongodb \"events\".max_concurrent` (16)"
-    );
-    assert!(fx.errors(&set(&base, "mongodb.max_concurrent_per_subject", "16")).is_empty());
-}
-
-#[test]
-fn c25_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
-    let fx = Fx::new();
-    let text = append(&fx.local(), &fx.substitute(&block(true)));
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "mongodb \"events\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
-            line_of(&text, "max_concurrent_per_subject")
-        )
-    );
-}
-
-#[test]
-fn c27_the_list_databases_holds_none_of_admin_local_and_config() {
+fn c13_the_list_databases_holds_none_of_admin_local_and_config() {
     let fx = Fx::new();
     let base = open_file(&fx);
     for name in ["admin", "local", "config"] {
@@ -783,7 +712,7 @@ fn c27_the_list_databases_holds_none_of_admin_local_and_config() {
 }
 
 #[test]
-fn c49_the_timeouts_of_the_uri_have_the_value_of_connect_timeout() {
+fn c26_the_timeouts_of_the_uri_have_the_value_of_connect_timeout() {
     let fx = Fx::new();
     // The URI of the operator has serverSelectionTimeoutMS=5000 and the block has 5s: valid.
     assert!(fx.errors(&with_uri(&fx, X509_URI)).is_empty());
@@ -811,7 +740,7 @@ fn stage_2_and_3_do_not_run_when_stage_1_has_an_error() {
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("mongodb \"prod\".max_concurrent:"));
-    // A bad URI (stage 2) hides C49 (stage 3).
+    // A bad URI (stage 2) hides C26 (stage 3).
     let text = with_uri(&fx, "mongodb://hune_ro@db/?appName=x&serverSelectionTimeoutMS=1");
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
@@ -819,11 +748,11 @@ fn stage_2_and_3_do_not_run_when_stage_1_has_an_error() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The warnings W8 and W16.
+// The warnings W9 and W14.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn w8_a_uri_with_no_tls_for_a_host_that_is_not_a_loopback_address() {
+fn w9_a_uri_with_no_tls_for_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
     let loaded = fx.load(&with_uri(&fx, "mongodb://hune_ro@db.example:27017/?directConnection=true")).unwrap();
     let w = mongo_warnings(&loaded);
@@ -847,7 +776,7 @@ fn w8_a_uri_with_no_tls_for_a_host_that_is_not_a_loopback_address() {
 }
 
 #[test]
-fn w16_tls_insecure_gives_a_warning_at_each_start_that_names_the_source_and_the_option() {
+fn w14_tls_insecure_gives_a_warning_at_each_start_that_names_the_source_and_the_option() {
     let fx = Fx::new();
     let loaded = fx.load(&with_uri(&fx, X509_URI)).unwrap();
     let w = mongo_warnings(&loaded);
@@ -861,13 +790,13 @@ fn w16_tls_insecure_gives_a_warning_at_each_start_that_names_the_source_and_the_
     assert!(
         mongo_warnings(&loaded)[0].message.starts_with("mongodb \"events\".uri has tlsAllowInvalidCertificates=true:")
     );
-    // `false` gives no warning. W16 comes after W15 and before W18 (13.15).
+    // `false` gives no warning. W14 comes after the warnings of `mysql` and before W15 (13.15).
     assert!(mongo_warnings(&fx.load(&with_uri(&fx, "mongodb://hune_ro@db/?tlsInsecure=false")).unwrap()).is_empty());
     let mysql = fx
         .substitute(&mysql::block(false))
         .replace("\"verify-full\"", "\"disable\"")
         .replace("\"caching_sha2_password\"", "\"mysql_native_password\"");
-    let mysql = mysql.split("\n  tls {").next().unwrap().to_string() + "\n}\n";
+    let mysql = remove(&mysql, "mysql.ca_file");
     let loaded = fx.load(&append(&with_uri(&fx, X509_URI), &mysql)).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).filter(|k| k.starts_with("m")).collect();
     assert_eq!(keys, ["mysql \"shop\".tls_mode", "mongodb \"events\".uri"]);
@@ -935,7 +864,7 @@ fn the_read_modes_read_the_uri_and_its_files_as_13_18_says() {
     let fx = Fx::new();
     let file = fx.dir.path().join("hune.hcl");
     let env = CapturedEnvironment::default();
-    // `uri_file`: only the mode All reads the URI. The others show `<not read>`, and C49 and W16 do not run.
+    // `uri_file`: only the mode All reads the URI. The others show `<not read>`, and C26 and W14 do not run.
     crate::config::test_support::write_file(&file, open_file(&fx)).unwrap();
     for mode in [ReadMode::Nothing, ReadMode::Files, ReadMode::ImportWrite, ReadMode::StoreCommands] {
         let loaded = load_with(&file, &env, mode).unwrap();
@@ -1068,10 +997,16 @@ fn the_typed_result_holds_every_field_of_the_example_block() {
     assert_eq!(m.databases, ["analytics"]);
     assert_eq!(m.collections, ["node_load", "node_events"]);
     assert_eq!(m.read_preference, hune_core::mongo::ReadPreference::SecondaryPreferred);
-    assert_eq!(m.connect_timeout, Duration::from_secs(5));
-    assert_eq!(m.max_execution_time, Duration::from_secs(60));
-    assert_eq!((m.max_result_rows, m.max_result_bytes, m.max_query_size), (100_000, 33_554_432, 1_048_576));
-    assert_eq!((m.max_concurrent, m.queue_wait, m.max_concurrent_per_subject), (16, Duration::from_secs(5), Some(6)));
+    assert_eq!(m.limits.connect_timeout, Duration::from_secs(5));
+    assert_eq!(m.limits.max_execution_time, Duration::from_secs(60));
+    assert_eq!(
+        (m.limits.max_result_rows, m.limits.max_result_bytes, m.max_query_size),
+        (100_000, 33_554_432, 1_048_576)
+    );
+    assert_eq!(
+        (m.limits.max_concurrent, m.limits.queue_wait, m.limits.max_concurrent_per_subject),
+        (16, Duration::from_secs(5), Some(6))
+    );
 }
 
 #[test]
@@ -1090,7 +1025,7 @@ fn the_typed_result_of_the_uri_of_the_operator_and_of_a_replica_set() {
     let host = |h: &str, port: u16| MongoHost { host: h.to_string(), port };
     assert_eq!(u.hosts, vec![host("mongo-0", 27017), host("2001:db8::1", 27018), host("10.0.0.7", 27017)]);
     assert_eq!((u.replica_set.as_deref(), u.direct_connection), (Some("rs0"), false));
-    assert_eq!(source(&loaded, 0).max_concurrent_per_subject, None);
+    assert_eq!(source(&loaded, 0).limits.max_concurrent_per_subject, None);
 }
 
 #[test]

@@ -279,14 +279,16 @@ mod tests {
             auth,
             database: "d".into(),
             tls: None,
-            connect_timeout: std::time::Duration::from_secs(1),
-            max_execution_time: std::time::Duration::from_secs(1),
-            max_result_rows: 1,
-            max_result_bytes: 1,
             max_query_size: 1,
-            max_concurrent: 1,
-            queue_wait: std::time::Duration::ZERO,
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: std::time::Duration::from_secs(1),
+                max_execution_time: std::time::Duration::from_secs(1),
+                max_result_rows: 1,
+                max_result_bytes: 1,
+                max_concurrent: 1,
+                queue_wait: std::time::Duration::ZERO,
+                max_concurrent_per_subject: None,
+            },
         };
         RequestTemplate::new(&cfg).unwrap()
     }

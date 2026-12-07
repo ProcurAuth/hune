@@ -46,7 +46,7 @@ pub(super) fn keys_with(channels: Vec<ChannelConfig>, ca_pem: Option<&[u8]>) -> 
         public_url: "https://hune.example.org".to_owned(),
         ca_file: ca_pem.map(|_| "/run/secrets/ca.pem".into()),
         ca_pem: ca_pem.map(<[u8]>::to_vec),
-        postgres: None,
+        state: crate::config::StateConfig::StorePostgres,
         channels,
     }
 }
@@ -457,7 +457,7 @@ async fn al_c17_plain_http_portal_and_webhook_need_no_ca_and_never_give_tls() {
     let fake = FakeHttp::start(false, Reply::status(201, r#"{"targets":1}"#)).await;
     let portal_kind = portal(&fake.url(false, ""), true);
     let webhook_kind = webhook(&fake.url(false, "/v1/alerts"), true);
-    // No channel uses TLS, so the keys have no CA file (C100).
+    // No channel uses TLS, so the keys have no CA file (C40).
     let keys = keys_with(vec![channel("p", portal_kind.clone()), channel("w", webhook_kind.clone())], None);
     let channels = Channels::new(&keys).unwrap();
     let a = channels.get("p").unwrap().send(&Outgoing { text: "t", key: KEY, at: at(), destination: None }).await;
@@ -479,7 +479,7 @@ async fn al_c17_plain_http_portal_and_webhook_need_no_ca_and_never_give_tls() {
     assert_eq!(class(&a), Some((Class::Connect, true)));
     let a = send(portal("http://no-such-host.invalid", true), None, "t").await;
     assert_eq!(class(&a), Some((Class::Dns, true)));
-    // A channel with TLS and no CA file does not start: C100 never lets it happen.
+    // A channel with TLS and no CA file does not start: C40 never lets it happen.
     assert!(Channels::new(&keys_with(vec![channel("w", webhook("https://x.example.org/h", false))], None)).is_err());
 }
 
@@ -496,7 +496,7 @@ async fn al_c14_the_test_send_has_the_fixed_text_one_attempt_and_a_key_of_its_ow
         ],
         Some(CA),
     );
-    keys.postgres = Some(closed_state_database());
+    keys.state = crate::config::StateConfig::AlertingPostgres(closed_state_database());
     // A read-only deployment with the alert files of a volume (29.11), as in `alert_api`.
     let h = Harness::start_with(test_timing(), fill, move |c| {
         read_only(c);

@@ -77,15 +77,17 @@ fn config(addr: SocketAddr) -> PromSourceConfig {
         header: None,
         scrape_interval: Duration::from_secs(15),
         flags_check: PromFlagsCheck::Required,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 1000,
-        max_result_bytes: 1 << 20,
         max_series: 50,
         max_query_size: 16_384,
-        max_concurrent: 4,
-        queue_wait: Duration::from_millis(300),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 1000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_millis(300),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -526,7 +528,7 @@ async fn pq06_a_body_above_the_cap_gives_query_limit_with_a_content_length_or_a_
     let b2 = big.clone();
     let server = FakeServer::start(handler(move |rec| probe_reply(rec).unwrap_or_else(|| json(&b2)))).await;
     let mut cfg = config(server.addr);
-    cfg.max_result_bytes = 300;
+    cfg.limits.max_result_bytes = 300;
     let src = source(cfg);
     let e = src.query(range(), limits(), ctx()).await.unwrap_err();
     assert_eq!((e.code(), e.limit_name(), e.limit_value()), ("query_limit", Some("max_result_bytes"), Some(300)));
@@ -545,7 +547,7 @@ async fn pq06_a_body_above_the_cap_gives_query_limit_with_a_content_length_or_a_
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_result_bytes = 300;
+    cfg.limits.max_result_bytes = 300;
     let src = source(cfg);
     let e = src.query(range(), limits(), ctx()).await.unwrap_err();
     assert_eq!((e.code(), e.limit_name()), ("query_limit", Some("max_result_bytes")));
@@ -562,7 +564,7 @@ async fn pq06_a_body_above_the_cap_gives_query_limit_with_a_content_length_or_a_
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_result_bytes = 5000;
+    cfg.limits.max_result_bytes = 5000;
     let src = source(cfg);
     let e = src.query(range(), limits(), ctx()).await.unwrap_err();
     assert_eq!(e.limit_name(), Some("max_result_bytes"));
@@ -588,7 +590,7 @@ async fn pq06_the_buffer_of_the_body_never_grows_past_the_cap() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_result_bytes = CAP as u64;
+    cfg.limits.max_result_bytes = CAP as u64;
     let client = PromHttpClient::new(&cfg).unwrap();
     let deadline = || tokio::time::Instant::now() + Duration::from_secs(5);
     // Ten chunks with no content length.

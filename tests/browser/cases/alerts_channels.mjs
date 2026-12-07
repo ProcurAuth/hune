@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser cases of Settings > Channels and of the page of one channel (32.17, 30a.18), on the real server `alerts` and the fake receivers of
-// lib/fake_channels.mjs (the types portal and webhook with plain_http, telegram and discord with the test CA).
+// lib/fake_channels.mjs (the types portal and webhook with an http URL, telegram and discord with the test CA).
 import { alertApi, prepareMetrics, setValues } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { SECRETS } from "../lib/fake_channels.mjs";

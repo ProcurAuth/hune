@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Case K25 of 16.8: the block `kafka "<id>"` (13.12d), the contradictions C14, C15 and C39 to C45, the
-//! warnings W10 and W11, the output of `print-config` and the reference document.
+//! Case K25 of 16.8: the block `kafka "<id>"` (13.12d), the contradictions C4, C10, C11 and C20 to C22, the
+//! warnings W8 and W11, the output of `print-config` and the reference document.
 //!
 //! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and the example
 //! block of 13.12d. The secret files that the block names exist in the test directory.
@@ -31,10 +31,7 @@ pub(super) fn block(authzen: bool) -> String {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
-  }
+  ca_file                    = "/run/secrets/kafka-events-ca/ca.crt"
 }
 "#
     .to_string();
@@ -54,17 +51,9 @@ fn authzen_file(fx: &Fx) -> String {
     append(&fx.distributed(), &fx.substitute(&block(true)))
 }
 
-/// Remove the block `tls` of the block `kafka`: the last block `tls` of the file.
+/// Remove the key `ca_file` of the block `kafka`.
 fn remove_tls_of_kafka(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().rposition(|l| *l == "  tls {").unwrap();
-    let last = first + lines[first..].iter().position(|l| *l == "  }").unwrap();
-    let mut out: Vec<&str> = lines[..first].to_vec();
-    if out.last() == Some(&"") {
-        out.pop();
-    }
-    out.extend(&lines[last + 1..]);
-    out.join("\n") + "\n"
+    remove(text, "kafka.ca_file")
 }
 
 /// The file LOCAL with the example block, without TLS: `tls_mode = "disable"` and no block `tls`.
@@ -155,12 +144,15 @@ fn k25_the_typed_value_holds_each_key_and_the_bytes_of_the_ca_file() {
     assert_eq!(k.topics, ["orders", "refunds"]);
     assert_eq!(k.groups.as_deref(), Some(&["billing".to_string(), "audit".to_string()][..]));
     assert_eq!(k.isolation, KafkaIsolation::ReadCommitted);
-    assert_eq!(k.connect_timeout, Duration::from_secs(5));
-    assert_eq!(k.max_execution_time, Duration::from_secs(60));
-    assert_eq!((k.max_result_rows, k.max_result_bytes, k.max_scan_offsets), (100_000, 33_554_432, 1_000_000));
+    assert_eq!(k.limits.connect_timeout, Duration::from_secs(5));
+    assert_eq!(k.limits.max_execution_time, Duration::from_secs(60));
+    assert_eq!(
+        (k.limits.max_result_rows, k.limits.max_result_bytes, k.max_scan_offsets),
+        (100_000, 33_554_432, 1_000_000)
+    );
     assert_eq!((k.max_fetch_bytes, k.max_batch_bytes, k.max_partitions), (268_435_456, 8_388_608, 256));
-    assert_eq!((k.max_concurrent, k.queue_wait), (16, Duration::from_secs(5)));
-    assert_eq!(k.max_concurrent_per_subject, Some(6));
+    assert_eq!((k.limits.max_concurrent, k.limits.queue_wait), (16, Duration::from_secs(5)));
+    assert_eq!(k.limits.max_concurrent_per_subject, Some(6));
     // The other values of the keys.
     let text = set(&open_file(&fx), "kafka.isolation", "\"read_uncommitted\"");
     assert_eq!(fx.load(&text).unwrap().config.kafka_sources[0].isolation, KafkaIsolation::ReadUncommitted);
@@ -174,7 +166,7 @@ fn k25_the_typed_value_holds_each_key_and_the_bytes_of_the_ca_file() {
     }
     // The mode `open` has no key per subject.
     let loaded = fx.load(&open_file(&fx)).unwrap();
-    assert_eq!(loaded.config.kafka_sources[0].max_concurrent_per_subject, None);
+    assert_eq!(loaded.config.kafka_sources[0].limits.max_concurrent_per_subject, None);
     // `disable` has no CA bytes, and `none` has no user and no password.
     let k = &fx.load(&no_login_file(&fx)).unwrap().config.kafka_sources[0];
     assert_eq!((k.sasl_mechanism, k.user.as_deref(), k.password.as_deref()), (KafkaSaslMechanism::None, None, None));
@@ -193,7 +185,7 @@ fn k25_print_config_gives_each_key_with_its_source_and_hides_the_password() {
         "kafka \"events\".label = \"Events\"  # file",
         "kafka \"events\".brokers = [\"kafka-0:9093\", \"kafka-1:9093\", \"kafka-2:9093\"]  # file",
         "kafka \"events\".tls_mode = \"verify-full\"  # file",
-        "kafka \"events\".tls.ca_file = \"/run/secrets/kafka-events-ca/ca.crt\"  # file",
+        "kafka \"events\".ca_file = \"/run/secrets/kafka-events-ca/ca.crt\"  # file",
         "kafka \"events\".sasl_mechanism = \"scram-sha-512\"  # file",
         "kafka \"events\".user = \"hune_ro\"  # file:/run/secrets/kafka-events/username",
         "kafka \"events\".password = <hidden>  # file:/run/secrets/kafka-events/password",
@@ -278,7 +270,7 @@ fn k25_a_partial_read_mode_loads_a_block_whose_files_do_not_exist() {
     assert_eq!((k.user.as_deref(), k.password.as_deref()), (Some(""), Some("")));
     assert!(!render_print_config(&loaded).contains("kfepass"));
     let e = load_mode(&fx, &no_files, ReadMode::Nothing).unwrap_err();
-    assert!(e[0].starts_with("kafka \"events\".tls.ca_file: cannot read the file"), "{e:?}");
+    assert!(e[0].starts_with("kafka \"events\".ca_file: cannot read the file"), "{e:?}");
     // A label that is not a source id: the mode `StoreCommands` does not check it and gives no entry.
     let bad = replace_once(&no_files, "kafka \"events\" {", "kafka \"Bad_Label\" {");
     let loaded = load_mode(&fx, &bad, ReadMode::StoreCommands).unwrap();
@@ -298,7 +290,7 @@ fn k25_each_necessary_key_is_necessary_and_the_error_names_it() {
     let line = line_of(&base, "kafka \"events\" {");
     let not_necessary = ["kafka.max_concurrent_per_subject", "kafka.groups", "kafka.user", "kafka.password"];
     let mut count = 0;
-    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("kafka.") && !k.path.starts_with("kafka.tls.")) {
+    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("kafka.")) {
         if not_necessary.contains(&key.path) {
             continue;
         }
@@ -309,10 +301,10 @@ fn k25_each_necessary_key_is_necessary_and_the_error_names_it() {
         assert!(errors[0].ends_with(&format!("(line {line})")), "{}", errors[0]);
         count += 1;
     }
-    assert_eq!(count, 17);
-    // The key of the block `tls` is necessary when the block exists.
-    let e = fx.one(&remove(&base, "kafka.tls.ca_file"));
-    assert!(e.starts_with("kafka \"events\".tls.ca_file: missing attribute; expected an absolute path"), "{e}");
+    assert_eq!(count, 18);
+    // The key `ca_file` is necessary with `tls_mode = "verify-full"`.
+    let e = fx.one(&remove(&base, "kafka.ca_file"));
+    assert!(e.starts_with("kafka \"events\".ca_file: missing attribute; expected an absolute path"), "{e}");
 }
 
 #[test]
@@ -330,7 +322,7 @@ fn k25_the_user_accepts_three_forms_and_the_password_two() {
     // The password has no form V.
     let e = fx.one(&use_form(&base, "password_file", "password", "\"/x\""));
     assert!(e.contains("a secret accepts only `password_env` or `password_file`"), "{e}");
-    // No form for the password: C43 gives the engine message of a necessary secret.
+    // No form for the password: C20 gives the engine message of a necessary secret.
     let text = remove(&base, "kafka.password_file");
     assert_eq!(
         fx.one(&text),
@@ -454,7 +446,7 @@ fn k25_a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value(
 fn k25_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
-    // A key that depends on another goes with its companion: the contradictions C40, C41 and C45 hold.
+    // A key that depends on another goes with its companion: the contradictions C7, C8 and C22 hold.
     let budget = ("server.max_result_memory_bytes", "2147483648");
     let one_fetch = ("kafka.max_batch_bytes", "1048576");
     let one_slot = ("kafka.max_concurrent_per_subject", "1");
@@ -499,18 +491,6 @@ fn k25_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     assert!(fx.errors(&set(&base, "kafka.label", &quoted(&"é".repeat(60)))).is_empty());
     let e = fx.one(&set(&base, "kafka.label", &quoted(&"é".repeat(61))));
     assert!(e.contains("expected a text of 1 to 60 characters"), "{e}");
-}
-
-#[test]
-fn k25_a_whole_number_of_seconds_is_necessary_for_max_execution_time() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    let e = fx.one(&set(&base, "kafka.max_execution_time", "\"1500ms\""));
-    assert!(
-        e.starts_with("kafka \"events\".max_execution_time: expected a whole number of seconds, found \"1500ms\""),
-        "{e}"
-    );
-    assert!(fx.errors(&set(&base, "kafka.max_execution_time", "\"2000ms\"")).is_empty());
 }
 
 #[test]
@@ -736,13 +716,13 @@ fn k25_an_unknown_key_and_a_duplicate_key_stop_the_start() {
     let text = add_line(&base, "  topics ", "  topics = [\"x\"]");
     let errors = fx.errors(&text);
     assert!(errors.iter().any(|e| e.contains("duplicate attribute")), "{errors:?}");
-    let at = base.rfind("  tls {").unwrap();
+    let at = base.rfind("  ca_file ").unwrap();
     let text = format!("{}  options {{\n  }}\n\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
     assert!(e.starts_with("kafka \"events\".options: unknown block"), "{e}");
-    let text = replace_once(&base, "    ca_file = ", "    server_name = \"kafka-0\"\n    ca_file = ");
+    let text = format!("{}  server_name = \"kafka-0\"\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
-    assert!(e.starts_with("kafka \"events\".tls.server_name: unknown attribute"), "{e}");
+    assert!(e.starts_with("kafka \"events\".server_name: unknown attribute"), "{e}");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -757,12 +737,12 @@ fn k25_each_tls_mode_has_the_keys_that_it_needs_and_none_that_it_forbids() {
         assert_eq!(fx.errors(&base), Vec::<String>::new(), "{mode}");
         // The CA file is read and checked as the other CA files are.
         if tls {
-            let e = fx.one(&set(&base, "kafka.tls.ca_file", "\"/nonexistent/ca.crt\""));
-            assert!(e.starts_with("kafka \"events\".tls.ca_file: "), "{e}");
+            let e = fx.one(&set(&base, "kafka.ca_file", "\"/nonexistent/ca.crt\""));
+            assert!(e.starts_with("kafka \"events\".ca_file: "), "{e}");
             crate::config::test_support::write_file(fx.dir.path().join("bad.pem"), "not a certificate\n").unwrap();
-            let e = fx.one(&set(&base, "kafka.tls.ca_file", &quoted(&fx.path("bad.pem"))));
-            assert!(e.starts_with("kafka \"events\".tls.ca_file: "), "{e}");
-            let e = fx.one(&set(&base, "kafka.tls.ca_file", "\"relative.pem\""));
+            let e = fx.one(&set(&base, "kafka.ca_file", &quoted(&fx.path("bad.pem"))));
+            assert!(e.starts_with("kafka \"events\".ca_file: "), "{e}");
+            let e = fx.one(&set(&base, "kafka.ca_file", "\"relative.pem\""));
             assert!(e.contains("expected an absolute path"), "{e}");
         }
     }
@@ -799,29 +779,11 @@ fn k25_each_sasl_mechanism_has_the_keys_that_it_needs_and_none_that_it_forbids()
 }
 
 // ---------------------------------------------------------------------------------------
-// The contradictions C14, C15 and C39 to C45.
+// The contradictions C4, C10, C11 and C20 to C22.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
-    let fx = Fx::new();
-    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the seven kinds.
-    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.kafka_sources.len()), (10, 9));
-    // Only kafka blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 1, 0, 0, 0])).unwrap().config.kafka_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 64, 0, 0, 0])).unwrap().config.kafka_sources.len(), 64);
-    // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
-    assert_eq!(fx.one(&many([0, 0, 0, 65, 0, 0, 0])), "kafka: expected 0 to 64 blocks `kafka \"<label>\"`, found 65");
-    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
-}
-
-#[test]
-fn k25_c15_a_label_is_unique_across_the_seven_kinds() {
+fn k25_c11_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -873,7 +835,7 @@ fn k25_c15_a_label_is_unique_across_the_seven_kinds() {
 }
 
 #[test]
-fn k25_c15_the_action_document_never_sees_two_sources_with_one_label() {
+fn k25_c11_the_action_document_never_sees_two_sources_with_one_label() {
     // In the mode `authzen`, the duplicate label is the only error: the check of the action document does not add one.
     let fx = Fx::new();
     let text = replace_once(&authzen_file(&fx), "kafka \"events\" {", "kafka \"prod\" {");
@@ -883,91 +845,33 @@ fn k25_c15_the_action_document_never_sees_two_sources_with_one_label() {
 }
 
 #[test]
-fn k25_c39_the_block_tls_exists_only_with_verify_full() {
+fn k25_c4_ca_file_exists_only_with_verify_full() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // verify-full without the block.
+    // verify-full without ca_file.
     let text = remove_tls_of_kafka(&base);
     assert_eq!(
         fx.one(&text),
         format!(
-            "kafka \"events\".tls: missing block; expected when `kafka \"events\".tls_mode` is \"verify-full\" (line {})",
+            "kafka \"events\".ca_file: missing attribute; expected an absolute path of 1 to 4096 bytes (line {})",
             line_of(&text, "kafka \"events\" {")
         )
     );
-    // disable with the block.
+    // disable with ca_file.
     let text = set(&base, "kafka.tls_mode", "\"disable\"");
-    let tls_line = text.lines().enumerate().filter(|(_, l)| *l == "  tls {").map(|(i, _)| i + 1).last().unwrap();
+    let ca_line = text.lines().collect::<Vec<_>>().iter().rposition(|l| l.starts_with("  ca_file ")).unwrap() + 1;
     assert_eq!(
         fx.one(&text),
         format!(
-            "kafka \"events\".tls: not permitted when `kafka \"events\".tls_mode` is \"disable\"; the key is only for `kafka \"events\".tls_mode` = \"verify-full\" (line {tls_line})"
+            "kafka \"events\".ca_file: not permitted when `kafka \"events\".tls_mode` is \"disable\"; the key is only for `kafka \"events\".tls_mode` = \"verify-full\" (line {ca_line})"
         )
     );
-    // disable without the block is valid.
+    // disable without ca_file is valid.
     assert!(fx.errors(&disabled_file(&fx)).is_empty());
 }
 
 #[test]
-fn k25_c40_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    // The ClickHouse block has the same limit: C11 also finds it.
-    let text = set(&base, "server.max_result_memory_bytes", "33554432");
-    let errors = fx.errors(&text);
-    assert!(
-        errors.contains(
-            &"server.max_result_memory_bytes, kafka \"events\".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `kafka \"events\".max_result_bytes` (33554432)".to_string()
-        ),
-        "{errors:#?}"
-    );
-    // The exact limit (2 x) is valid.
-    let text = set(&text, "kafka.max_result_bytes", "16777216");
-    let text = set(&text, "clickhouse.max_result_bytes", "16777216");
-    assert!(fx.errors(&text).is_empty());
-    let text = set(&text, "kafka.max_result_bytes", "16777217");
-    let errors = fx.errors(&text);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("(33554432) is less than 2 x `kafka \"events\".max_result_bytes` (16777217)"));
-}
-
-#[test]
-fn k25_c41_the_value_for_each_subject_is_at_most_max_concurrent() {
-    let fx = Fx::new();
-    let base = authzen_file(&fx);
-    let text = set(&base, "kafka.max_concurrent_per_subject", "20");
-    assert_eq!(
-        fx.one(&text),
-        "kafka \"events\".max_concurrent_per_subject, kafka \"events\".max_concurrent: `kafka \"events\".max_concurrent_per_subject` (20) is more than `kafka \"events\".max_concurrent` (16)"
-    );
-    assert!(fx.errors(&set(&base, "kafka.max_concurrent_per_subject", "16")).is_empty());
-    let text = set(&set(&base, "kafka.max_concurrent_per_subject", "256"), "kafka.max_concurrent", "256");
-    assert!(fx.errors(&text).is_empty());
-}
-
-#[test]
-fn k25_c42_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
-    let fx = Fx::new();
-    let text = append(&fx.local(), &fx.substitute(&block(true)));
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "kafka \"events\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
-            line_of(&text, "max_concurrent_per_subject")
-        )
-    );
-    let text = remove(&authzen_file(&fx), "kafka.max_concurrent_per_subject");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "kafka \"events\".max_concurrent_per_subject: missing attribute; expected an integer from 1 to 256 (line {})",
-            line_of(&text, "kafka \"events\" {")
-        )
-    );
-}
-
-#[test]
-fn k25_c43_user_and_password_exist_exactly_when_the_mechanism_is_not_none() {
+fn k25_c20_user_and_password_exist_exactly_when_the_mechanism_is_not_none() {
     let fx = Fx::new();
     let mode_error = |key: &str, text: &str, needle: &str| {
         format!(
@@ -993,7 +897,7 @@ fn k25_c43_user_and_password_exist_exactly_when_the_mechanism_is_not_none() {
 }
 
 #[test]
-fn k25_c44_the_mechanism_plain_needs_tls() {
+fn k25_c21_the_mechanism_plain_needs_tls() {
     let fx = Fx::new();
     let text = set(&disabled_file(&fx), "kafka.sasl_mechanism", "\"plain\"");
     assert_eq!(
@@ -1005,14 +909,14 @@ fn k25_c44_the_mechanism_plain_needs_tls() {
     for mechanism in ["scram-sha-256", "scram-sha-512"] {
         assert!(fx.errors(&set(&disabled_file(&fx), "kafka.sasl_mechanism", &quoted(mechanism))).is_empty());
     }
-    // `none` and `disable` is valid: the warnings W10 and W11 tell it.
+    // `none` and `disable` is valid: the warnings W8 and W11 tell it.
     let text = set(&no_login_file(&fx), "kafka.tls_mode", "\"disable\"");
     let text = remove_tls_of_kafka(&text);
     assert!(fx.errors(&text).is_empty());
 }
 
 #[test]
-fn k25_c45_one_batch_fits_in_the_bytes_of_one_query() {
+fn k25_c22_one_batch_fits_in_the_bytes_of_one_query() {
     let fx = Fx::new();
     let base = open_file(&fx);
     let text = set(&set(&base, "kafka.max_batch_bytes", "67108864"), "kafka.max_fetch_bytes", "33554432");
@@ -1037,7 +941,7 @@ fn k25_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("kafka \"prod\".max_partitions:"));
-    // A bad item of a list (stage 2) hides C45 (stage 3).
+    // A bad item of a list (stage 2) hides C22 (stage 3).
     let text = set(&set(&base, "kafka.max_batch_bytes", "67108864"), "kafka.max_fetch_bytes", "33554432");
     let text = set(&text, "kafka.topics", "[\"a b\"]");
     let errors = fx.errors(&text);
@@ -1046,11 +950,11 @@ fn k25_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The warnings W10 and W11.
+// The warnings W8 and W11.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k25_w10_tls_mode_disable_for_a_broker_that_is_not_a_loopback_address() {
+fn k25_w8_tls_mode_disable_for_a_broker_that_is_not_a_loopback_address() {
     let fx = Fx::new();
     let base = disabled_file(&fx);
     let loaded = fx.load(&base).unwrap();
@@ -1096,13 +1000,13 @@ fn k25_w11_sasl_mechanism_none_for_a_broker_that_is_not_a_loopback_address() {
 }
 
 #[test]
-fn k25_w10_and_w11_come_together_in_the_order_of_the_table_after_w9() {
+fn k25_w8_and_w11_come_together_in_the_order_of_the_table_after_w9() {
     let fx = Fx::new();
     let text = set(&remove_tls_of_kafka(&no_login_file(&fx)), "kafka.tls_mode", "\"disable\"");
     let loaded = fx.load(&text).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
     assert_eq!(keys, ["access.mode", "kafka \"events\".tls_mode", "kafka \"events\".sasl_mechanism"]);
-    // With the block `geomap`, W9 comes before W10.
+    // With the block `geomap`, W10 comes before the warnings of the block `kafka`.
     let geomap = "geomap {\n  tile_url    = \"https://tiles.example.org/osm/{z}/{x}/{y}.png\"\n  attribution = \"Map tiles: example.org\"\n  max_zoom    = 19\n}";
     let loaded = fx.load(&append(&text, geomap)).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
@@ -1121,12 +1025,11 @@ fn k25_the_reference_document_has_the_rows_of_13_12d() {
     let doc = REFERENCE_DOC;
     for row in [
         "| `kafka \"<id>\"` | 0 to 64 | always | never |",
-        "| `kafka \"<id>\".tls` | 0 or 1 | `tls_mode = \"verify-full\"` of the block | `tls_mode = \"disable\"` of the block |",
         "| `kafka \"<id>\".brokers` | a list of 1 to 64 texts, each of 1 to 262 bytes with no space and no control character | no | V | always | never | `[\"kafka-0:9093\", \"kafka-1:9093\", \"kafka-2:9093\"]` |",
         "| `kafka \"<id>\".user` | a text of 1 to 255 bytes with no control character | no | V, E, F | `sasl_mechanism` is not `\"none\"` | `sasl_mechanism = \"none\"` | `user_file = \"/run/secrets/kafka-events/username\"` |",
         "| `kafka \"<id>\".password` | a text of 1 to 1024 bytes | yes | E, F | `sasl_mechanism` is not `\"none\"` | `sasl_mechanism = \"none\"` | `password_file = \"/run/secrets/kafka-events/password\"` |",
         "| `kafka \"<id>\".groups` | a list of 1 to 256 texts, each of 1 to 249 bytes with no control character | no | V | never (the key is optional) | never |",
-        "| `kafka \"<id>\".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = \"verify-full\"` | `tls_mode = \"disable\"` |",
+        "| `kafka \"<id>\".ca_file` | an absolute path of 1 to 4096 bytes | no | V | `kafka.tls_mode = \"verify-full\"` | `kafka.tls_mode = \"disable\"` |",
         "| `kafka \"<id>\".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = \"authzen\"` | `access.mode = \"open\"` | `6` |",
     ] {
         assert!(doc.contains(row), "{row}");

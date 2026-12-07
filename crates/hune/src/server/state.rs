@@ -3,12 +3,12 @@
 //! the stop phase, the health and the services of the store.
 
 use crate::access::Access;
-use crate::config::{AccessConfig, Config, PrimaryRef};
+use crate::config::{AccessConfig, Config, StoreConfig};
 use crate::log::Logger;
 use crate::metrics::Metrics;
 use crate::telemetry::Telemetry;
 use hune_source::{AnySource, ResultMemoryBudget};
-use hune_store::{Catalog, Stores};
+use hune_store::{Catalog, OpenStore};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -39,8 +39,8 @@ pub enum StopStage {
 
 /// The services that need the store. The start hook makes them (14.12 steps 6 to 9).
 pub struct Services {
-    /// The stores of the process: the primary store and the read-only stores (5.42).
-    pub store: Stores,
+    /// The one store of the process (5.42).
+    pub store: OpenStore,
     /// The catalog in memory.
     pub catalog: Arc<Catalog>,
 }
@@ -205,10 +205,10 @@ pub struct AppState {
     services: OnceLock<Services>,
     open_connections: AtomicU64,
     alerting_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// The pool of the application role on the state database (26.1a, 30.1 rule 6). The routes of the state read and
-    /// write through it. It is the pool of the store `storage.postgres`, or the pool that the leader loop opens on
-    /// `alerting.postgres` after the schema work. `None` until then, and with the module off.
-    state_pool: OnceLock<hune_store::PgStore>,
+    /// The reads and writes of the routes on the state database (26.1a, 26.1b, 30.1 rule 6). It is the pool of the
+    /// store `storage.postgres`, the pool that the leader loop opens on `alerting.postgres` after the schema work, or
+    /// the SQLite file that the start opens. `None` until then, and with the module off.
+    alert_api: OnceLock<hune_store::AlertApi>,
     /// The time of the first failed read of the state tables in the current row of failed reads (30.4, `since` of
     /// `state_unavailable`). `None` after a read that worked.
     state_failed_since: Mutex<Option<hune_core::time::UtcMillis>>,
@@ -275,7 +275,7 @@ impl AppState {
             services: OnceLock::new(),
             open_connections: AtomicU64::new(0),
             alerting_task: Mutex::new(None),
-            state_pool: OnceLock::new(),
+            alert_api: OnceLock::new(),
             state_failed_since: Mutex::new(None),
             chart_reads: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_CHART_READS)),
             dry_runs: Arc::new(Semaphore::new(crate::server::alerts::limits::MAX_INFLIGHT_DRY_RUNS)),
@@ -325,15 +325,15 @@ impl AppState {
         *self.test_sender.lock().unwrap_or_else(PoisonError::into_inner) = sender;
     }
 
-    /// Gives the pool of the state database to the routes of the state (26.1a, 30.1 rule 6). It does nothing when the
-    /// pool is set already.
-    pub fn set_state_pool(&self, pool: hune_store::PgStore) {
-        let _ = self.state_pool.set(pool);
+    /// Gives the state database to the routes of the state (26.1a, 26.1b, 30.1 rule 6). It does nothing when it is set
+    /// already.
+    pub fn set_alert_api(&self, api: hune_store::AlertApi) {
+        let _ = self.alert_api.set(api);
     }
 
-    /// The pool of the state database, or `None` while no pool is open.
-    pub fn state_pool(&self) -> Option<&hune_store::PgStore> {
-        self.state_pool.get()
+    /// The reads and writes of the routes on the state database, or `None` while no state database is open.
+    pub fn alert_api(&self) -> Option<&hune_store::AlertApi> {
+        self.alert_api.get()
     }
 
     /// Records the result of one read of the state tables, for the member `since` of `alerting` (30.4). A failure
@@ -434,13 +434,11 @@ impl AppState {
         }
     }
 
-    /// The name of the backend of the primary store: `volume` or `postgres`. It is `none` when no store is the
-    /// primary store.
+    /// The name of the backend of the store: `volume` or `postgres`.
     pub fn backend_name(&self) -> &'static str {
-        match self.config.storage.primary() {
-            Some(PrimaryRef::Volume(_)) => "volume",
-            Some(PrimaryRef::Postgres(_)) => "postgres",
-            None => "none",
+        match self.config.storage.store {
+            StoreConfig::Volume(_) => "volume",
+            StoreConfig::Postgres(_) => "postgres",
         }
     }
 }

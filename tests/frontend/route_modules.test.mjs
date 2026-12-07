@@ -32,5 +32,5 @@ test("the file helpers are in export_file.js, and every user imports them from t
   assert.match(src, /export async function exportDashboard\(/);
   for (const file of ["dashboard.js", "list.js"]) assert.match(readFileSync(join(WEB, file), "utf8"), /import \{ exportDashboard \} from "\.\/export_file\.js";/);
   for (const file of ["editor/diff_view.js", "editor/history.js", "editor/conflict.js"]) assert.match(readFileSync(join(WEB, file), "utf8"), /import \{ saveTextFile \} from "\.\.\/export_file\.js";/);
-  assert.match(readFileSync(join(WEB, "switcher.js"), "utf8"), /import \{ groupByStore, groupDashboards, isRootGroup, rootGroupCount \} from "\.\/stores\.js";/);
+  assert.match(readFileSync(join(WEB, "switcher.js"), "utf8"), /import \{ groupDashboards, isRootGroup \} from "\.\/stores\.js";/);
 });

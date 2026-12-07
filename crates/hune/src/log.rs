@@ -324,10 +324,11 @@ impl Logger {
         self.event(LogLevel::Error, "server.signal_again").field("signal", signal).emit();
     }
 
-    /// Writes `store.loaded` (14.7).
-    pub fn store_loaded(&self, store: &str, backend: &str, counts: &StoreCounts, elapsed_ms: u64) {
+    /// Writes `store.loaded` (14.7). `backend` is the name of the one store: `volume` or `postgres`. The field `store`
+    /// has the same value.
+    pub fn store_loaded(&self, backend: &str, counts: &StoreCounts, elapsed_ms: u64) {
         self.event(LogLevel::Info, "store.loaded")
-            .field("store", store)
+            .field("store", backend)
             .field("backend", backend)
             .field("folders", counts.folders)
             .field("dashboards", counts.dashboards)
@@ -338,7 +339,26 @@ impl Logger {
             .emit();
     }
 
-    /// Writes `store.rescan_rejected` (14.7): a poll did not take a change of a store (5.44).
+    /// Writes `store.seed.done` (14.7, 5.45): the result of the seed of the PostgreSQL store. `kept_ids` holds at most
+    /// 20 ids `<kind>:<uid>`, in byte order.
+    pub fn store_seed_done(&self, path: &str, files: usize, r: &crate::server::seed::SeedReport, duration_ms: u64) {
+        let kept_ids: Vec<&str> =
+            r.kept_ids.iter().take(crate::server::seed::MAX_KEPT_IDS).map(String::as_str).collect();
+        self.event(LogLevel::Info, "store.seed.done")
+            .field("path", path)
+            .field("files", files as u64)
+            .field("folders_created", r.folders_created)
+            .field("created", r.created)
+            .field("unchanged", r.unchanged)
+            .field("kept", r.kept)
+            .field("deleted", r.deleted)
+            .field("kept_ids", kept_ids)
+            .field("duration_ms", duration_ms)
+            .emit();
+    }
+
+    /// Writes `store.rescan_rejected` (14.7): a poll did not take a change of a store (5.44). `store` is the name of
+    /// the backend: `volume` or `postgres`.
     pub fn store_rescan_rejected(&self, store: &str, path: &str, reason: &str) {
         self.event(LogLevel::Error, "store.rescan_rejected")
             .field("store", store)

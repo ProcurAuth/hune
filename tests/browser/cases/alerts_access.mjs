@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser cases of the access of the alert pages (32.17, 30a.19): the subjects of fake-pdp on the server `alertsaz` (lib/alerts.mjs, alertPolicy),
-// and the read-only deployment `alertsro` with `storage.read_only = true` and `alerting.postgres` (26.1a).
+// and the read-only instance `alertsro`: `storage.read_only = true` on a volume, with `alerting.postgres` for the state (26.1a). The page of a read-only
+// instance has no badge, no lock and no word "Read-only": an action that the instance cannot do is not drawn, and Silence stays.
 import { alertApi } from "../lib/alerts.mjs";
 import { metricSql } from "../lib/alert_fixture.mjs";
+import { readOnlyMarks } from "../lib/h.mjs";
 import { openAlerts, sleep, textOf, textsOf, tipOf, waitBuilder } from "../lib/alert_h.mjs";
 
 /** A page of the server `alertsaz` as a subject. */
@@ -141,18 +143,19 @@ export const cases = [
 
   {
     id: "B794",
-    name: "a read-only deployment: no New alert, Add alert or Rename; each group with no badge Read-only files and Silence; the lock and Silence on each card; the builder in read mode with no Dry run; the row File",
+    name: "a read-only instance: no New alert, Add alert, Rename, Disable or Delete and no mark; each group and each card has Silence; the builder in read mode with no Dry run; the line File and the row File",
     server: "alertsro",
     timeout: 180000,
     async run(t) {
       const s = await t.api.session();
-      t.eq(s.json.alerting && s.json.alerting.enabled, true, "the module is on");
+      t.eq([s.json.alerting && s.json.alerting.enabled, s.json.read_only], [true, true], "the module is on and the instance is read-only");
       const p = await openAlerts(t, "?open=all", { width: 1400, height: 1100 });
       t.eq(await p.exists(p.tid("alerts-new")), false, "no New alert");
-      const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => ({ id: g.dataset.folder, ro: !!g.querySelector(".ro-badge"), silence: !!g.querySelector('[data-testid$="-silence"]'), add: !!g.querySelector('[data-testid$="-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-' + g.dataset.folder + '-control"]') }))`);
-      t.eq(groups, [{ id: "reports", ro: false, silence: true, add: false, rename: false, control: false }], "each group: no badge Read-only files, and Silence");
-      const cards = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].map((c) => ({ uid: c.dataset.testid.slice(11), lock: !!c.querySelector('.acard__acts .amark[aria-label$="change enabled in the file"]'), silence: c.querySelector('[data-testid$="-silence"]')?.getAttribute("aria-disabled") !== "true", control: c.querySelector('[data-testid$="-control"]')?.getAttribute("aria-disabled") === "true", badge: !!c.querySelector(".ro-badge") }))`);
-      t.eq(cards.map((c) => [c.uid, c.lock, c.silence, c.control, c.badge]), [["nightly-export", true, true, true, false], ["report-pager", true, true, true, false]], "the lock and Silence, Disable dimmed, no badge");
+      t.eq(await readOnlyMarks(p), [], "no badge, no lock and no word Read-only on the alert list");
+      const groups = await p.eval(`[...document.querySelectorAll('[data-folder]')].filter((g) => !g.hidden).map((g) => ({ id: g.dataset.folder, silence: !!g.querySelector('[data-testid$="-silence"]'), add: !!g.querySelector('[data-testid$="-add"]'), rename: !!g.querySelector('[data-tooltip^="Rename the group"]'), control: !!g.querySelector('[data-testid="alert-group-' + g.dataset.folder + '-control"]') }))`);
+      t.eq(groups, [{ id: "reports", silence: true, add: false, rename: false, control: false }], "each group: Silence only, no Add alert, no Rename and no Disable");
+      const cards = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-card-"][data-state]')].map((c) => ({ uid: c.dataset.testid.slice(11), silence: !!c.querySelector('[data-testid$="-silence"]') && c.querySelector('[data-testid$="-silence"]').getAttribute("aria-disabled") !== "true", control: !!c.querySelector('[data-testid$="-control"]'), badge: !!c.querySelector(".ro-badge, .acard__acts .amark") }))`);
+      t.eq(cards.map((c) => [c.uid, c.silence, c.control, c.badge]), [["nightly-export", true, false, false], ["report-pager", true, false, false]], "Silence on each card, no Disable (not drawn, not dimmed), no badge and no lock");
       // The Silence of a group makes one folder silence.
       await p.click(p.tid("alert-group-reports-silence"));
       await p.waitFor(`document.querySelector('[data-testid="alert-group-reports-silence"]')?.textContent.trim() === "Unsilence"`, { what: "the group silence" });
@@ -160,13 +163,24 @@ export const cases = [
       t.eq(Object.keys(JSON.parse(post.body)).sort(), ["end_ms", "folder", "note", "start_ms"], "one folder silence");
       await p.click(p.tid("alert-group-reports-silence"));
       await p.waitFor(`document.querySelector('[data-testid="alert-group-reports-silence"]')?.textContent.trim() === "Silence"`, { what: "Unsilence" });
-      // The builder in read mode, the Dry run refused, the row File.
+      // The builder in read mode, no Dry run, the line File in the toolbar, the row File and the head of the menu.
       await p.goto(t.url("alerts#alert=report-pager"));
       await waitBuilder(p);
-      t.eq([await p.exists(p.tid("alert-read-note")), await p.exists(p.tid("alert-dry-run")), await p.exists(p.tid("alert-save"))], [false, false, false], "no note, no Dry run and no Save in a read-only deployment");
+      t.eq([await p.exists(p.tid("alert-read-note")), await p.exists(p.tid("alert-dry-run")), await p.exists(p.tid("alert-save"))], [false, false, false], "no note, no Dry run and no Save on a read-only instance");
+      t.eq([await p.exists(p.tid("alert-delete")), await p.exists(p.tid("alert-control"))], [false, false], "no Delete and no Disable on the page of the alert");
+      t.eq(await readOnlyMarks(p), [], "no badge, no lock and no word Read-only on the page of the alert");
+      t.assert((await p.eval(`document.querySelector(".ab-toolbar").textContent`)).includes("File reports/report-pager.alert.json"), "the toolbar shows File and the path");
       await p.click(p.tid("alert-versions"));
       await p.waitSel(p.tid("alert-versions-menu"));
       t.eq(await textsOf(p, `${p.tid("alert-versions-menu")} .ab-vrow__n`), ["File"], "the row File");
+      t.eq(await textOf(p, `${p.tid("alert-versions-menu")} .ab-pop__head`), "File reports/report-pager.alert.json: no version in Hune.", "the head of the menu");
+      // The server agrees: a save, a delete and a disable are refused with read_only_store.
+      const a = alertApi(t.server);
+      const g = await a.get("report-pager");
+      const save = await a.save("report-pager", g.etag, g.json.document);
+      t.eq([save.status, save.json.error.code], [403, "read_only_store"], "the save is refused");
+      const control = await a.control("report-pager", g.etag, false);
+      t.eq([control.status, control.json.error.code], [403, "read_only_store"], "the disable is refused");
       void metricSql;
       void sleep;
     },

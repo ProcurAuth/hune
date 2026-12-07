@@ -75,10 +75,13 @@ pub fn alerting_keys(postgres: Option<PostgresConnection>) -> AlertingEnabled {
         group_window: Duration::from_secs(1),
         max_series_listed: 10,
         public_url: "https://hune.example.org".to_owned(),
-        // A channel with TLS needs the CA file (C100): the start makes the clients of the channels.
+        // A channel with TLS needs the CA file (C40): the start makes the clients of the channels.
         ca_file: Some("/run/secrets/ca.pem".into()),
         ca_pem: Some(super::fake_channels::CA.to_vec()),
-        postgres,
+        state: match postgres {
+            Some(connection) => crate::config::StateConfig::AlertingPostgres(connection),
+            None => crate::config::StateConfig::StorePostgres,
+        },
         channels: vec![webhook("ops"), webhook("mail")],
     }
 }
@@ -105,13 +108,10 @@ pub(super) fn fill(root: &Path) {
     std::fs::write(folder.join(format!("{UID}.alert.json")), alert_text(UID, "Disk free", true)).unwrap();
 }
 
-/// A read-only deployment (29.11): `storage.read_only = true`, the files of a volume, `server.history = false` (C35)
+/// A read-only deployment (29.11): `storage.read_only = true`, the files of a volume, `server.history = false` (C17)
 /// and the state database of `alerting.postgres`.
 pub(super) fn read_only(c: &mut Config) {
-    c.storage.read_only = true;
-    c.storage.volumes[0].primary = false;
-    c.storage.volumes[0].title = Some("Files".to_owned());
-    c.server.history = false;
+    super::harness::make_read_only(c);
     c.alerting = AlertingConfig::Enabled(alerting_keys(Some(closed_state_database())));
 }
 

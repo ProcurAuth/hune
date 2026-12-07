@@ -129,12 +129,12 @@ pub(crate) fn tls_client_config_with(
     let mut roots = rustls::RootCertStore::empty();
     let mut count = 0usize;
     for item in CertificateDer::pem_slice_iter(&tls.ca_pem) {
-        let cert = item.map_err(|e| SourceSetupError::new(format!("tls.ca_file: the PEM text is not valid: {e}")))?;
-        roots.add(cert).map_err(|e| SourceSetupError::new(format!("tls.ca_file: a certificate is not valid: {e}")))?;
+        let cert = item.map_err(|e| SourceSetupError::new(format!("ca_file: the PEM text is not valid: {e}")))?;
+        roots.add(cert).map_err(|e| SourceSetupError::new(format!("ca_file: a certificate is not valid: {e}")))?;
         count += 1;
     }
     if count == 0 {
-        return Err(SourceSetupError::new("tls.ca_file: the PEM text holds no CERTIFICATE block"));
+        return Err(SourceSetupError::new("ca_file: the PEM text holds no CERTIFICATE block"));
     }
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider)
@@ -186,7 +186,7 @@ impl<'a> From<&'a ClickHouseSourceConfig> for Endpoint<'a> {
                 ClickHouseAuth::Password(_) | ClickHouseAuth::UserOnly => None,
                 ClickHouseAuth::ClientCertificate(identity) => Some(identity),
             },
-            connect_timeout: cfg.connect_timeout,
+            connect_timeout: cfg.limits.connect_timeout,
         }
     }
 }
@@ -199,7 +199,7 @@ impl<'a> From<&'a PromSourceConfig> for Endpoint<'a> {
             https: cfg.https,
             tls: cfg.tls.as_ref(),
             identity: None,
-            connect_timeout: cfg.connect_timeout,
+            connect_timeout: cfg.limits.connect_timeout,
         }
     }
 }
@@ -209,16 +209,15 @@ impl Connector {
         let ep: Endpoint<'a> = endpoint.into();
         let tls = match (ep.tls, ep.https) {
             (Some(t), true) => {
-                let name = ServerName::try_from(t.server_name.clone()).map_err(|_| {
-                    SourceSetupError::new("tls.server_name: the value is not a DNS name or an IP address")
-                })?;
+                let name = ServerName::try_from(t.server_name.clone())
+                    .map_err(|_| SourceSetupError::new("server_name: the value is not a DNS name or an IP address"))?;
                 Some((TlsConnector::from(Arc::new(tls_client_config_with(t, ep.identity)?)), name))
             }
             (None, true) => {
-                return Err(SourceSetupError::new("tls: an https source needs tls.ca_file and tls.server_name"));
+                return Err(SourceSetupError::new("tls: an https source needs ca_file and server_name"));
             }
             (Some(_), false) => {
-                return Err(SourceSetupError::new("tls: an http source takes no tls block"));
+                return Err(SourceSetupError::new("tls: an http source takes no ca_file"));
             }
             (None, false) if ep.identity.is_some() => {
                 return Err(SourceSetupError::new(
@@ -481,14 +480,16 @@ mod tests {
             auth: ClickHouseAuth::Password("p".into()),
             database: "d".into(),
             tls: None,
-            connect_timeout: Duration::from_secs(1),
-            max_execution_time: Duration::from_secs(1),
-            max_result_rows: 1,
-            max_result_bytes: 1,
             max_query_size: 1,
-            max_concurrent: 1,
-            queue_wait: Duration::ZERO,
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(1),
+                max_execution_time: Duration::from_secs(1),
+                max_result_rows: 1,
+                max_result_bytes: 1,
+                max_concurrent: 1,
+                queue_wait: Duration::ZERO,
+                max_concurrent_per_subject: None,
+            },
         };
         Connector::new(&cfg).unwrap()
     }
@@ -612,14 +613,16 @@ mod tests {
             auth: ClickHouseAuth::ClientCertificate(identity),
             database: "d".into(),
             tls: None,
-            connect_timeout: Duration::from_secs(1),
-            max_execution_time: Duration::from_secs(1),
-            max_result_rows: 1,
-            max_result_bytes: 1,
             max_query_size: 1,
-            max_concurrent: 1,
-            queue_wait: Duration::ZERO,
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(1),
+                max_execution_time: Duration::from_secs(1),
+                max_result_rows: 1,
+                max_result_bytes: 1,
+                max_concurrent: 1,
+                queue_wait: Duration::ZERO,
+                max_concurrent_per_subject: None,
+            },
         };
         let e = Connector::new(&cfg).unwrap_err();
         assert!(e.message().starts_with("auth: an http source sends no client certificate"), "{e}");

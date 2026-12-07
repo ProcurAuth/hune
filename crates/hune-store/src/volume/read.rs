@@ -3,7 +3,9 @@
 //!
 //! The functions read both kinds of document. A dashboard is `<folder>/<uid>.json` or `<uid>.json` at the root. An
 //! alert is `<folder>/<uid>.alert.json`; the scan reads it only when the options of the volume say so (22.10 item 3).
-//! The scan never reads `.history-alert`: an alert of a volume has no version (22.11 item 5). Only the export reads it.
+//! An alert has versions in `.history-alert` like a dashboard has in `.history` (0.10.0): the head version of an alert
+//! gives the fields `version`, `saved_at` and `saved_by` of its current file. A change of an alert file outside Hune
+//! gives no `external` version, because an alert never has this version kind (`DocKind::allows`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -28,8 +30,23 @@ const CTX_FOLDER_INVALID: u8 = 1;
 /// Bit of `EntryMark::ctx`: the uid is in more than one folder.
 const CTX_DUPLICATE: u8 = 2;
 
+/// The document of either kind, for the code that does not depend on the kind.
+pub(crate) enum AnyDoc {
+    Dashboard(CanonicalDocument),
+    Alert(CanonicalAlert),
+}
+
+impl AnyDoc {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            AnyDoc::Dashboard(d) => d.bytes(),
+            AnyDoc::Alert(a) => a.bytes(),
+        }
+    }
+}
+
 /// The current file of a uid, read from its folder. The type parameter is the kind of the document.
-pub(crate) struct CurFile<D = CanonicalDocument> {
+pub(crate) struct CurFile<D = AnyDoc> {
     pub folder: FolderId,
     pub stat: FileStat,
     /// The etag that a write compares (5.14, step 4). For a valid document of the current format, the etag of the
@@ -45,7 +62,21 @@ pub(crate) struct CurFile<D = CanonicalDocument> {
     pub old_bytes: Option<Vec<u8>>,
 }
 
-impl<D: StoreDocument> CurFile<D> {
+impl<D> CurFile<D> {
+    /// The same file with its document in another type.
+    fn map_doc<E>(self, f: impl FnOnce(D) -> E) -> CurFile<E> {
+        CurFile {
+            folder: self.folder,
+            stat: self.stat,
+            etag: self.etag,
+            doc: self.doc.map(f),
+            format: self.format,
+            old_bytes: self.old_bytes,
+        }
+    }
+}
+
+impl CurFile<AnyDoc> {
     /// The bytes that the history keeps for the current file: the file bytes of an older format, else the
     /// canonical bytes. `None` for a file that is not valid.
     pub(crate) fn history_bytes(&self) -> Option<&[u8]> {
@@ -100,8 +131,16 @@ pub(crate) fn alert_file_uid(name: &str) -> Option<Uid> {
     name.strip_suffix(DocKind::Alert.file_suffix()).and_then(|stem| Uid::parse(stem).ok())
 }
 
+/// The uid of a file name of the kind: `<uid>.json` for a dashboard, `<uid>.alert.json` for an alert.
+pub(crate) fn file_uid_of(kind: DocKind, name: &str) -> Option<Uid> {
+    match kind {
+        DocKind::Dashboard => name.strip_suffix(kind.file_suffix()).and_then(|stem| Uid::parse(stem).ok()),
+        DocKind::Alert => alert_file_uid(name),
+    }
+}
+
 /// The error of an alert file at the root of a volume: an alert needs a folder (22.10, 22.17).
-fn alert_needs_a_folder() -> Vec<ValidationError> {
+pub(crate) fn alert_needs_a_folder() -> Vec<ValidationError> {
     one_error(ErrorCode::NotPermitted, "an alert needs a folder: an alert file at the root of a volume is not valid")
 }
 
@@ -181,11 +220,6 @@ impl Inner {
         }
     }
 
-    /// The folders that hold a file `<uid>.json`, in byte order.
-    pub(crate) fn locate(&self, uid: &Uid) -> Result<Vec<FolderId>, StoreError> {
-        self.locate_kind(DocKind::Dashboard, uid)
-    }
-
     /// The places that hold the file of a document of the kind, in byte order: `<uid>.json` or `<uid>.alert.json`.
     pub(crate) fn locate_kind(&self, kind: DocKind, uid: &Uid) -> Result<Vec<FolderId>, StoreError> {
         let name = format!("{uid}{}", kind.file_suffix());
@@ -204,9 +238,15 @@ impl Inner {
         Ok(out)
     }
 
-    /// Reads `<folder>/<uid>.json`. `None` when it is absent.
-    pub(crate) fn read_dashboard(&self, folder: &FolderId, uid: &Uid) -> Result<Option<CurFile>, StoreError> {
-        self.read_doc(folder, uid)
+    /// Reads the current file of a document of the kind in a place, for the code of the writes. `None` when it is
+    /// absent.
+    pub(crate) fn read_cur(&self, kind: DocKind, folder: &FolderId, uid: &Uid) -> Result<Option<CurFile>, StoreError> {
+        Ok(match kind {
+            DocKind::Dashboard => {
+                self.read_doc::<CanonicalDocument>(folder, uid)?.map(|c| c.map_doc(AnyDoc::Dashboard))
+            }
+            DocKind::Alert => self.read_doc::<CanonicalAlert>(folder, uid)?.map(|c| c.map_doc(AnyDoc::Alert)),
+        })
     }
 
     /// Reads the file of a document of the kind `D` in a place. `None` when it is absent.
@@ -232,11 +272,6 @@ impl Inner {
         }
     }
 
-    /// Opens `.history/<uid>`. `None` when it is absent, or a link.
-    pub(crate) fn hist_dir(&self, uid: &Uid) -> Result<Option<Dir>, StoreError> {
-        self.hist_dir_of(DocKind::Dashboard, uid)
-    }
-
     /// Opens `.history/<uid>` or `.history-alert/<uid>`. `None` when it is absent, or a link.
     pub(crate) fn hist_dir_of(&self, kind: DocKind, uid: &Uid) -> Result<Option<Dir>, StoreError> {
         let top = kind.history_dir();
@@ -252,13 +287,8 @@ impl Inner {
         }
     }
 
-    /// The version numbers with a metadata file, from the lowest to the highest. Other entries that are not
-    /// permitted give the event `store.entry_ignored`.
-    pub(crate) fn list_versions(&self, uid: &Uid, dir: &Dir) -> Result<Vec<u64>, StoreError> {
-        self.list_versions_of(DocKind::Dashboard, uid, dir)
-    }
-
-    /// [`Inner::list_versions`] for the version directory of a document of the kind.
+    /// The version numbers with a metadata file in the version directory of a document of the kind, from the lowest
+    /// to the highest. Other entries that are not permitted give the event `store.entry_ignored`.
     pub(crate) fn list_versions_of(&self, kind: DocKind, uid: &Uid, dir: &Dir) -> Result<Vec<u64>, StoreError> {
         let top = kind.history_dir();
         let mut metas = Vec::new();
@@ -281,12 +311,8 @@ impl Inner {
         Ok(metas)
     }
 
-    /// Reads one metadata file. A file that breaks a rule is skipped with an event (5.11, item 4).
-    pub(crate) fn read_meta(&self, dir: &Dir, uid: &Uid, n: u64) -> Result<Option<VersionMeta>, StoreError> {
-        self.read_meta_of(DocKind::Dashboard, dir, uid, n)
-    }
-
-    /// [`Inner::read_meta`] for a version of a document of the kind.
+    /// Reads one metadata file of a version of a document of the kind. A file that breaks a rule is skipped with an
+    /// event (5.11, item 4).
     pub(crate) fn read_meta_of(
         &self,
         kind: DocKind,
@@ -321,22 +347,13 @@ impl Inner {
         }
     }
 
-    /// The head version: the valid metadata file with the highest number.
-    pub(crate) fn head(&self, uid: &Uid) -> Result<Head, StoreError> {
-        self.head_of(DocKind::Dashboard, uid)
-    }
-
-    /// The head version of a document of the kind. An alert of a volume has no version (22.11 item 5): the scan and
-    /// `get` do not read `.history-alert`, so an alert has no head.
+    /// The head version of a document of the kind: the valid metadata file with the highest number.
     pub(crate) fn head_of(&self, kind: DocKind, uid: &Uid) -> Result<Head, StoreError> {
-        if kind == DocKind::Alert {
-            return Ok(Head { meta: None, max_n: 0 });
-        }
-        let Some(dir) = self.hist_dir(uid)? else { return Ok(Head { meta: None, max_n: 0 }) };
-        let metas = self.list_versions(uid, &dir)?;
+        let Some(dir) = self.hist_dir_of(kind, uid)? else { return Ok(Head { meta: None, max_n: 0 }) };
+        let metas = self.list_versions_of(kind, uid, &dir)?;
         let max_n = metas.last().copied().unwrap_or(0);
         for n in metas.iter().rev() {
-            if let Some(m) = self.read_meta(&dir, uid, *n)? {
+            if let Some(m) = self.read_meta_of(kind, &dir, uid, *n)? {
                 return Ok(Head { meta: Some(m), max_n });
             }
         }
@@ -605,8 +622,7 @@ impl Inner {
                 Ok(None) => continue,
                 Err(e) => read_error_entry(&folder, &uid, e),
             };
-            // Hune never writes an alert of a volume (22.11): each change of an alert file is an outside change.
-            let own = D::KIND == DocKind::Dashboard && self.is_own_write(&uid, entry.etag());
+            let own = self.is_own_write(D::KIND, &uid, entry.etag());
             if emit_changes && previous.is_none_or(|m| m.etag != *entry.etag()) && !own {
                 self.push_event(StoreEvent::ExternalChange {
                     kind: D::KIND,
@@ -767,8 +783,8 @@ impl Inner {
         dir.stat(&version_file(kind, n)).ok().filter(|s| s.ftype == FType::File).map(|s| s.sig.size)
     }
 
-    /// `Store::history` (5.4). A `limit` above 100 gives 100. The history of an alert of a volume is empty (22.11
-    /// item 5): an alert file gives an empty list, and an absent alert gives `NotFound`.
+    /// `Store::history` (5.4). A `limit` above 100 gives 100. With the alert files off (22.10 item 3), an alert has no
+    /// history: `NotFound`.
     pub(crate) fn history_sync(
         &self,
         kind: DocKind,
@@ -776,17 +792,16 @@ impl Inner {
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<VersionMeta>, StoreError> {
-        if kind == DocKind::Alert {
-            let present = self.opts.alerts && !self.locate_kind(kind, uid)?.is_empty();
-            return if present { Ok(Vec::new()) } else { Err(StoreError::NotFound) };
+        if kind == DocKind::Alert && !self.opts.alerts {
+            return Err(StoreError::NotFound);
         }
         let limit = limit.min(MAX_HISTORY_PAGE) as usize;
-        let hist = self.hist_dir(uid)?;
+        let hist = self.hist_dir_of(kind, uid)?;
         let metas = match &hist {
-            Some(d) => self.list_versions(uid, d)?,
+            Some(d) => self.list_versions_of(kind, uid, d)?,
             None => Vec::new(),
         };
-        if metas.is_empty() && self.locate(uid)?.is_empty() {
+        if metas.is_empty() && self.locate_kind(kind, uid)?.is_empty() {
             return Err(StoreError::NotFound);
         }
         let mut out = Vec::new();
@@ -795,7 +810,7 @@ impl Inner {
             if out.len() >= limit {
                 break;
             }
-            if let Some(mut m) = self.read_meta(&dir, uid, *n)? {
+            if let Some(mut m) = self.read_meta_of(kind, &dir, uid, *n)? {
                 m.size = if m.kind == VersionKind::Delete { None } else { self.version_size(kind, &dir, *n) };
                 out.push(m);
             }
@@ -803,9 +818,9 @@ impl Inner {
         Ok(out)
     }
 
-    /// `Store::version` (5.4). An alert of a volume has no version: `VersionNotFound` (22.11 item 5).
+    /// `Store::version` (5.4). With the alert files off, an alert has no version: `VersionNotFound`.
     pub(crate) fn version_sync(&self, kind: DocKind, uid: &Uid, n: u64) -> Result<Version, StoreError> {
-        if kind == DocKind::Alert {
+        if kind == DocKind::Alert && !self.opts.alerts {
             return Err(StoreError::VersionNotFound);
         }
         self.read_version(kind, uid, n)

@@ -522,8 +522,8 @@ async fn a75_each_source_counts_its_own_queries_and_a_busy_query_fails_alone() {
     let h = start_with_fake(&prod, fill, |c| {
         with_conf(&conf)(c);
         for b in &mut c.clickhouse {
-            b.max_concurrent_per_subject = Some(1);
-            b.queue_wait = Duration::from_millis(250);
+            b.limits.max_concurrent_per_subject = Some(1);
+            b.limits.queue_wait = Duration::from_millis(250);
         }
     })
     .await;
@@ -564,8 +564,8 @@ async fn a75_eight_requests_of_one_panel_at_the_same_time_take_permits_queue_and
     }))
     .await;
     let h = start_with_fake(&prod, fill, |c| {
-        c.clickhouse[0].max_concurrent_per_subject = Some(2);
-        c.clickhouse[0].queue_wait = Duration::from_millis(300);
+        c.clickhouse[0].limits.max_concurrent_per_subject = Some(2);
+        c.clickhouse[0].limits.queue_wait = Duration::from_millis(300);
     })
     .await;
     let doc = multi_doc("multi75b", |d| {

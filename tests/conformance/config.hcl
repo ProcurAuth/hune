@@ -23,9 +23,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/data/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -46,7 +47,6 @@ access {
   pdp {
     url             = "http://127.0.0.1:8181"
     token_file      = "/conformance/pdp-credential.txt"
-    plain_http      = true
     timeout         = "2s"
     cache_ttl       = "0s"
     max_connections = 4

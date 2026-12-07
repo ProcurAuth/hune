@@ -860,16 +860,18 @@ async fn the_options_come_from_the_configuration_of_the_block() {
         password: pw.clone(),
         account_check: RedisAccountCheck::Acl,
         key_lists: lists(),
-        connect_timeout: Duration::from_secs(3),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1000,
-        max_result_bytes: 1 << 20,
         max_value_bytes: 1 << 16,
         max_scan_steps: 100,
         scan_count: 100,
-        max_concurrent: 8,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(3),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 8,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     };
     let o = ConnectOptions::from_config(&config);
     assert_eq!((o.host.as_str(), o.port, o.max_idle, o.user.as_str()), ("redis.internal", 6380, 8, "hune_ro"));

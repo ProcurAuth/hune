@@ -215,7 +215,7 @@ fn the_document_of_11_18_for_two_sources() {
              "description": "List and open dashboards, and run their saved queries and the queries of their variables.",
              "limits": ["max_rows", "max_duration"]},
             {"name": "dashboard.history", "resource_types": ["service", "folder", "dashboard"],
-             "description": "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version."},
+             "description": "List the versions of a dashboard, read one version and compare two versions. With dashboard.write, restore a version."},
             {"name": "dashboard.export", "resource_types": ["service", "folder", "dashboard"],
              "description": "Download the file of the current document of a dashboard."},
             {"name": "dashboard.view_query", "resource_types": ["service", "folder", "dashboard"],
@@ -279,7 +279,7 @@ fn dashboard_history_and_dashboard_export_are_published_only_when_their_key_is_t
     neither.history = false;
     neither.export = false;
     assert_eq!(action_names(&neither), ["dashboard.read", "dashboard.view_query", "dashboard.write", "source.query"]);
-    // The write actions and the resources never depend on the keys: a primary store always exists.
+    // The write actions and the resources never depend on the keys: a store always exists.
     let doc = neither.build_document().unwrap().to_value();
     assert_eq!(doc["resources"][0]["path"], "source:prod");
     assert_eq!(doc["limits"][0]["max"], 1000);
@@ -347,11 +347,13 @@ fn the_pep_checks_map_to_the_keys_of_13_11() {
         assert!(message.starts_with("expected "), "{message}");
         assert!(!message.contains("bad token"), "the value of a secret never shows: {message}");
     }
-    // The scheme error is the contradiction C5 of 13.14, so stage 2 does not report it.
+    // B3: the scheme of the URL is the choice of a link with no TLS. Stage 2 gives `plain_http` from the scheme, so an
+    // `http` URL with `plain_http` true has no error, and the PEP refuses an `http` URL when `plain_http` is false.
     let mut j = inputs("dashboards", vec![source("prod", "Production", 10, 10)]);
     j.pdp_url = "http://pdp.example:4182".to_owned();
+    assert!(j.build_pep_config().unwrap().check().is_err());
+    j.plain_http = true;
     assert!(j.check().is_empty());
-    assert!(j.build_pep_config(false).unwrap().check().is_err());
 }
 
 #[test]
@@ -370,7 +372,7 @@ fn the_pep_config_fields_map_to_their_own_key_or_to_an_internal_error() {
 #[test]
 fn the_values_of_11_10_reach_the_pep_config() {
     let i = inputs("dashboards", vec![source("prod", "Production", 10, 10)]);
-    let c = i.build_pep_config(false).unwrap();
+    let c = i.build_pep_config().unwrap();
     assert_eq!(c.service_id, "dashboards");
     assert_eq!(c.token_header, "X-Identity-Token");
     assert_eq!(c.max_token_age_seconds, 300);
@@ -411,8 +413,8 @@ fn load_authzen(d: &std::path::Path) -> crate::config::LoadedConfig {
 fn a45_the_document_of_tests_api_authzen_hcl_is_the_golden_file() {
     let dir = tempfile::tempdir().unwrap();
     let loaded = load_authzen(dir.path());
-    // W3: plain_http gives a warning, and nothing else does.
-    assert!(loaded.warnings.iter().any(|w| w.key == "access.pdp.plain_http"));
+    // W3: an `http` URL of the PDP gives a warning, and nothing else does.
+    assert!(loaded.warnings.iter().any(|w| w.key == "access.pdp.url"));
     let i = PepInputs::from_config(&loaded.config).unwrap().expect("mode authzen");
     assert_eq!(i.audience, "hune-test");
     assert_eq!(i.cache_ttl, Duration::from_secs(30));
@@ -718,14 +720,16 @@ fn the_pep_inputs_hold_each_mysql_block_with_its_limits_and_the_document_names_n
         auth_plugin: hune_source::MySqlAuthPlugin::CachingSha2Password,
         tls_mode: hune_source::MySqlTlsMode::VerifyFull,
         tls_ca_pem: Some(Vec::new()),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(45),
-        max_result_rows: 25_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 16,
-        queue_wait: Duration::from_secs(5),
-        max_concurrent_per_subject: Some(6),
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(45),
+            max_result_rows: 25_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 16,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: Some(6),
+        },
     });
     let i = PepInputs::from_config(&config).unwrap().expect("mode authzen");
     // The `mysql` blocks come after the blocks of the kinds before it in the key table (13.18).
@@ -821,10 +825,9 @@ fn al_x16_the_action_document_with_the_alert_module() {
     );
 }
 
-/// AL-X16, AL-X20: with no PostgreSQL primary store, the document holds no `alert.write`, and with
-/// `storage.read_only = true` no `source.query` either (27.2).
+/// AL-X16, AL-X20: with `storage.read_only = true`, the document holds no `alert.write` and no `source.query` (27.2).
 #[test]
-fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
+fn al_x20_no_alert_write_in_a_read_only_store() {
     let base = inputs("dashboards", vec![source("prod", "Production", 100_000, 60)]);
     let i = with_alerts(base, false, vec![channel("ops", "Ops")]);
     let doc = i.build_document().unwrap().to_value();
@@ -842,6 +845,27 @@ fn al_x20_no_alert_write_without_a_postgresql_primary_store() {
             "alert.channel.write"
         ]
     );
+}
+
+/// 27.2, 0.10.0: `alert.write` follows `storage.read_only` only. A writable store publishes it (the test file holds a
+/// volume), and a read-only store does not. The kind of the store has no part in the rule.
+#[test]
+fn alert_write_follows_read_only_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = load_authzen(dir.path()).config;
+    config.alerting = crate::config::AlertingConfig::Enabled(crate::server::tests::alert_api::alerting_keys(None));
+    let actions = |config: &crate::config::Config| -> Vec<String> {
+        let i = PepInputs::from_config(config).unwrap().expect("mode authzen");
+        let doc = i.build_document().unwrap().to_value();
+        doc["actions"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_owned()).collect()
+    };
+    for read_only in [false, true] {
+        config.storage.read_only = read_only;
+        let names = actions(&config);
+        assert_eq!(names.iter().any(|n| n == "alert.write"), !read_only, "read_only = {read_only}");
+        assert_eq!(names.iter().any(|n| n == "dashboard.write"), !read_only, "read_only = {read_only}");
+        assert!(names.iter().any(|n| n == "alert.control"), "silences stay for a read-only store");
+    }
 }
 
 /// 27.2: with the module off, the document is the document of 11.18, byte for byte.

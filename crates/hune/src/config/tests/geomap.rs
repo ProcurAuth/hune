@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Tests of the optional block `geomap` (13.12c): the grammar of `tile_url` with each refusal of the shared
-//! list FE-85, the attribution, the zoom, the closed block, the derived `img-src` of `print-config` and of the start log, and W9.
+//! list FE-85, the attribution, the zoom, the closed block, the derived `img-src` of `print-config` and of the start log, and W10.
 
 use super::*;
 
@@ -63,7 +63,7 @@ fn a_valid_block_gives_the_typed_parts_the_derived_source_and_w9() {
         w9[0].message,
         "geomap.tile_url is set: the browser of each viewer contacts https://tiles.example.org. That host sees the address of the viewer and the area of the map."
     );
-    // W9 is the last warning (13.15).
+    // W10 is the last warning (13.15).
     assert_eq!(loaded.warnings.last().map(|w| w.key.as_str()), Some("geomap.tile_url"));
 }
 

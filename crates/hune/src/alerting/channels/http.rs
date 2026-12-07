@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! One HTTP request of a channel (28.2 rules 4 to 9): `hyper` and `rustls` with the provider `ring`, HTTP/1.1, TLS 1.2
-//! or TLS 1.3 with the roots of `alerting.ca_file` only, or no TLS layer for a channel with `plain_http = true`. No
+//! or TLS 1.3 with the roots of `alerting.ca_file` only, or no TLS layer for a channel with an `http` URL. No
 //! proxy, no redirect, no environment variable. Each attempt opens one connection and closes it after the answer. The
 //! caller sets the deadline of the attempt.
 
@@ -189,7 +189,7 @@ pub(crate) async fn tls(
 
 /// Sends one `POST` to `target` with the headers `Host`, `Content-Type: application/json`, `User-Agent`,
 /// `Connection: close` and the headers of the type, and reads the answer. A channel with TLS gives its connector; a
-/// channel with `plain_http = true` gives `None` and an `http` target. A header value with a control character never
+/// channel with an `http` URL gives `None` and an `http` target. A header value with a control character never
 /// goes out (28.2 rule 9): the request fails with `protocol` before the connection.
 pub(crate) async fn post(
     target: &Target,
@@ -248,8 +248,8 @@ pub(crate) async fn request(
     let io = match (target.https, connector) {
         (true, Some(c)) => Io::Tls(Box::new(tls(c, &target.host, tcp).await.map_err(failed)?)),
         (false, None) => Io::Plain(tcp),
-        // A channel with TLS needs the roots of `alerting.ca_file` (C100), and a plain channel has an `http` URL
-        // (C104). Another pair never sends.
+        // A channel with TLS needs the roots of `alerting.ca_file` (C40), and a plain channel has an `http` URL
+        // (B3: the scheme is the choice). Another pair never sends.
         _ => return Err(failed(Class::Tls)),
     };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()

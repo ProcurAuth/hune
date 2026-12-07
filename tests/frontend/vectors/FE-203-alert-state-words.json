@@ -860,7 +860,7 @@
     "$unknown"
    ],
    "expect": "unknown",
-   "note": "status null: PostgreSQL does not answer (30.4)"
+   "note": "status null: the alert state database does not answer (30.4)"
   },
   {
    "id": "FE-203-03",
@@ -2145,7 +2145,7 @@
      "tone": "unknown",
      "word": "Unknown"
     },
-    "line": "Unknown: PostgreSQL does not answer.",
+    "line": "Unknown: the alert state database does not answer.",
     "fixedId": null,
     "readOnly": false,
     "callout": null,
@@ -2154,7 +2154,7 @@
     "note": null,
     "changed": null
    },
-   "note": "PostgreSQL does not answer: no source, not writable"
+   "note": "the alert state database does not answer: no source, not writable"
   },
   {
    "id": "FE-203-85",

@@ -14,6 +14,12 @@ cargo build --release --locked -p hune
 
 The Git dependencies `procurauth-core` and `procurauth-pep` come from `https://github.com/ProcurAuth/procurauth` at a fixed commit. `Cargo.lock` fixes every version. The directory `vendor/mongodb/` is a patched copy of the crate `mongodb` that reads no environment variable (see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). `tools/check-vendor-lock.sh` checks the copies against their lock files.
 
+The directory `vendor/libsqlite3-sys/` is a patched copy of the crate `libsqlite3-sys`. It holds the C source of SQLite (the amalgamation, in the public domain). The SQLite file of the alert state uses it (section 26.1b of the specification). The library is static, so the binary needs no system library. The build needs no network after the copy is in the repository. The binary grows by about 1.2 MB.
+
+The build script of the copy has one fixed list of compile options. It reads no environment variable of its own and uses no `pkg-config` and no `bindgen`. The build compiles the C file, so the build host needs a C compiler. The CI scripts use `musl-gcc` for the musl targets.
+
+Only the module `crates/hune-store/src/sqlite/` uses the crates `rusqlite` and `libsqlite3-sys`. `tools/check-vendor-lock.sh --sqlite` checks the copy against `vendor/libsqlite3-sys.lock.json` and `vendor/libsqlite3-sys.patch`.
+
 The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The second one turns on the decompressors of the Kafka record batches (gzip, snappy, lz4 and zstd). The clients of Kafka, MySQL and Redis are code of Hune, with no crate of their product. The MySQL and Redis clients have no feature. A build with `--no-default-features` has neither feature.
 
 ## Checks
@@ -26,9 +32,9 @@ The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. Th
 | Front-end tests | `node --test tests/frontend/` |
 | Policy | `tests/ci/policy.sh` |
 | Documents and site | `python3 -I scripts/check-docs.py` |
-| Copied files | `tools/check-vendor-lock.sh` |
+| Copied files | `tools/check-vendor-lock.sh` (also `--sqlite`, `--mongodb`, `--chdash` and `--lexer`, one at a time) |
 
-The Rust tests that need a database or a server are ignored by default. The scripts in `tests/ci/` start the containers that they need and remove them.
+The Rust tests that need a database or a server are ignored by default. The scripts in `tests/ci/` start the containers that they need and remove them. The tests of the SQLite state (`crates/hune-store/tests/sqlite_*.rs`) need no server. They run with `cargo test -p hune-store --locked`. The tests of the volume alert files and of the seed need no server either. The tests of `serve` on PostgreSQL, the seed included, run with `tests/ci/pgwire.sh`.
 
 ## The merge gate
 

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { SQL, doc, panel, section } from "../lib/docs.mjs";
 import { SEED_FROM, SEED_TO } from "../lib/env.mjs";
 import { moreItem } from "../lib/ed.mjs";
-import { panelStates, sleep, waitPanelsReady } from "../lib/h.mjs";
+import { panelStates, readOnlyMarks, sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const UID58 = "flash58";
 const UID59 = "flash59";
@@ -379,7 +379,7 @@ export const cases = [
 
       // 9. The rights: a viewer has no "Edit" and no group of the edit mode. The theme and More actions are at the right end, so they keep the
       //    place they have for an editor, and the viewer has no blank slot at the right.
-      const viewer = await t.ownServer("viewer", { editing: false, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID59}.json`), JSON.stringify(flashDoc(UID59))) });
+      const viewer = await t.ownServer("viewer", { readOnly: true, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID59}.json`), JSON.stringify(flashDoc(UID59))) });
       for (const width of [1920, 1280, 768, 390]) {
         const e = await openAt(t, t.dash(UID59), width);
         const asEditor = await e.eval(RECTS);
@@ -389,8 +389,10 @@ export const cases = [
         if (!asEditor["edit-toggle"]) found.push(`${width}: the editor has no Edit button`);
         if (asViewer.bar) found.push(`${width}: the viewer has an edit bar`);
         found.push(...moved(asEditor, asViewer, ["dashboard-menu", "theme"]).map((m) => `${width} viewer: ${m}`));
-        // A dashboard of a read-only store has no lock and no switch Edit: the time control is the last control of the page.
+        // A dashboard of a read-only instance has no lock, no badge and no switch Edit: the time control is the last control of the page.
         if (asViewer.lock) found.push(`${width}: the viewer has a lock`);
+        const marks = await readOnlyMarks(v);
+        if (marks.length) found.push(`${width}: the viewer has a read-only mark: ${marks}`);
         found.push(...judgeNoBlank(asViewer, "refresh-interval", `${width} viewer`));
         if (asViewer.header[0] !== asEditor.header[0]) found.push(`${width}: the header height differs for a viewer (${asViewer.header[0]}, ${asEditor.header[0]})`);
       }

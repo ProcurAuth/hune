@@ -22,6 +22,7 @@ mod pipeline;
 mod query;
 mod response;
 pub(crate) mod route;
+pub(crate) mod seed;
 pub(crate) mod source_blocks;
 mod sources;
 mod spans;
@@ -29,7 +30,7 @@ pub(crate) mod startup;
 pub(crate) mod state;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::config::{AccessConfig, LoadedConfig};
 use crate::log::Logger;

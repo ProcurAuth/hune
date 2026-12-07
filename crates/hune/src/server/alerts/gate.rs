@@ -356,7 +356,7 @@ pub struct AlertFlags {
     pub control: bool,
     /// `alert.control`, also for a read-only store: a silence is a state row (27.10).
     pub silence: bool,
-    /// No question: `server.history` for an alert of the primary store.
+    /// No question: `server.history` for an alert of a writable store.
     pub history: bool,
 }
 

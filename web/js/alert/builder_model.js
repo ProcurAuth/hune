@@ -462,10 +462,13 @@ export const shownRows = (total, pages) => Math.min(total, ROWS_STEP * pages);
 /** The file names of an alert (22.3). */
 export const versionFile = (uid, n) => `${uid}-v${n}.alert.json`;
 
-/** The text of the versions button (30a.21). `alert` is the answer of 30.6, or null for a new alert. */
-export function versionsText({ alert, compare = null, unknown = false }) {
+/** The path of the file of a read-only alert, as the instance reads it (30a.21). The API gives the folder and the uid, not the path. */
+export const alertFilePath = (alert) => `${alert.folder}/${alert.uid}.alert.json`;
+
+/** The text of the versions button (30a.21). `alert` is the answer of 30.6, or null for a new alert. `file` is false for a read-only PostgreSQL store, which has no file. */
+export function versionsText({ alert, compare = null, unknown = false, file = true }) {
   if (!alert) return "No version yet";
-  if (alert.read_only) return `File ${alert.folder}/${alert.uid}.alert.json`;
+  if (alert.read_only && file) return "Versions";
   if (!alert.access || alert.access.history !== true) return "No history on this server";
   if (unknown) return "Versions unknown";
   if (compare !== null) return `Compare: v${compare} and the draft`;

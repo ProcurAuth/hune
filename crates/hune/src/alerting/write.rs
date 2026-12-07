@@ -14,7 +14,7 @@ use hune_core::alert::state::{
 };
 use hune_core::document::TextEnum;
 use hune_core::etag::Etag;
-use hune_store::postgres::alert_state::{StateError, id_text};
+use hune_store::state::{StateError, id_text};
 use serde_json::Value;
 
 /// A transaction that did not commit and did not end the leadership, or the end of the leadership.

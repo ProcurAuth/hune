@@ -132,35 +132,35 @@ impl PostgresSource {
     /// # Errors
     ///
     /// A value is out of range, a key cannot go in the startup packet, or the TLS settings do not
-    /// match the `sslmode` or do not build.
+    /// match the `tls_mode` or do not build.
     pub fn new(config: PostgresSourceConfig, budget: ResultMemoryBudget) -> Result<PostgresSource, SourceSetupError> {
         check(!config.host.is_empty(), "host: the value is empty")?;
         check(config.port != 0, "port: the value is 0")?;
         check(!config.user.is_empty(), "user: the value is empty")?;
         check(!config.database.is_empty(), "database: the value is empty")?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_query_size >= 1, "max_query_size: the value is below 1")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let connector = Connector::new(&config)?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(PostgresSource {
             inner: Arc::new(Inner {
-                pool: Pool::new(config.max_concurrent as usize),
+                pool: Pool::new(config.limits.max_concurrent as usize),
                 config,
                 connector,
                 admission,
@@ -475,7 +475,7 @@ impl PostgresSource {
 
     async fn run_probe(&self) -> Probe {
         let previous = self.state();
-        let limit = probe::probe_deadline(self.inner.config.connect_timeout);
+        let limit = probe::probe_deadline(self.inner.config.limits.connect_timeout);
         let (probe, report) = match timeout(limit, self.probe_steps(previous)).await {
             Ok(x) => x,
             Err(_) => (probe::finish(previous, &ProbeOutcome::Fault { sqlstate: None }), None),
@@ -563,14 +563,16 @@ mod tests {
             search_path: vec!["metrics".to_owned()],
             sslmode: PostgresSslMode::Disable,
             tls: None,
-            connect_timeout: Duration::from_secs(2),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100_000,
-            max_result_bytes: 33_554_432,
             max_query_size: 1_048_576,
-            max_concurrent: 16,
-            queue_wait: Duration::from_secs(5),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(2),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100_000,
+                max_result_bytes: 33_554_432,
+                max_concurrent: 16,
+                queue_wait: Duration::from_secs(5),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 
@@ -602,13 +604,13 @@ mod tests {
     fn a_value_out_of_range_is_a_setup_error() {
         type Edit = fn(&mut PostgresSourceConfig);
         let cases: [(Edit, &str); 8] = [
-            (|c| c.max_concurrent = 0, "max_concurrent"),
-            (|c| c.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
-            (|c| c.max_result_rows = 0, "max_result_rows"),
-            (|c| c.max_result_bytes = 0, "max_result_bytes"),
-            (|c| c.max_result_bytes = u64::MAX, "max_result_bytes"),
-            (|c| c.max_execution_time = Duration::from_millis(500), "max_execution_time"),
-            (|c| c.connect_timeout = Duration::ZERO, "connect_timeout"),
+            (|c| c.limits.max_concurrent = 0, "max_concurrent"),
+            (|c| c.limits.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
+            (|c| c.limits.max_result_rows = 0, "max_result_rows"),
+            (|c| c.limits.max_result_bytes = 0, "max_result_bytes"),
+            (|c| c.limits.max_result_bytes = u64::MAX, "max_result_bytes"),
+            (|c| c.limits.max_execution_time = Duration::from_millis(500), "max_execution_time"),
+            (|c| c.limits.connect_timeout = Duration::ZERO, "connect_timeout"),
             (|c| c.port = 0, "port"),
         ];
         for (edit, key) in cases {

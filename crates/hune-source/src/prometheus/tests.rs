@@ -34,15 +34,17 @@ fn config() -> PromSourceConfig {
         header: None,
         scrape_interval: Duration::from_secs(15),
         flags_check: PromFlagsCheck::Required,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 1000,
-        max_result_bytes: 1 << 20,
         max_series: 50,
         max_query_size: 16_384,
-        max_concurrent: 4,
-        queue_wait: Duration::from_millis(300),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 1000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_millis(300),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -163,14 +165,14 @@ fn a_value_out_of_range_is_a_setup_error() {
     let cases: [(Edit, &str); 10] = [
         (|c| c.host.clear(), "url"),
         (|c| c.port = 0, "url"),
-        (|c| c.max_concurrent = 0, "max_concurrent"),
-        (|c| c.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
-        (|c| c.max_result_rows = 0, "max_result_rows"),
-        (|c| c.max_result_bytes = u64::MAX, "max_result_bytes"),
+        (|c| c.limits.max_concurrent = 0, "max_concurrent"),
+        (|c| c.limits.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
+        (|c| c.limits.max_result_rows = 0, "max_result_rows"),
+        (|c| c.limits.max_result_bytes = u64::MAX, "max_result_bytes"),
         (|c| c.max_series = 0, "max_series"),
         (|c| c.max_query_size = 0, "max_query_size"),
-        (|c| c.max_execution_time = Duration::from_millis(500), "max_execution_time"),
-        (|c| c.connect_timeout = Duration::ZERO, "connect_timeout"),
+        (|c| c.limits.max_execution_time = Duration::from_millis(500), "max_execution_time"),
+        (|c| c.limits.connect_timeout = Duration::ZERO, "connect_timeout"),
     ];
     for (edit, key) in cases {
         let mut c = config();
@@ -218,7 +220,7 @@ async fn pq01_the_cap_of_the_probe_answers_does_not_depend_on_max_result_bytes()
     // The answer of `flags` of a real Prometheus has about 6 KiB: a small key must not break the probe.
     let fake = healthy();
     let mut c = config();
-    c.max_result_bytes = 100;
+    c.limits.max_result_bytes = 100;
     let s = source_with(c, &fake);
     assert_eq!(s.probe().await.state, SourceState::Up);
     assert!(fake.seen().iter().all(|x| x.max_body >= 1 << 20));
@@ -386,7 +388,7 @@ async fn pq01_a_slow_first_probe_gives_source_busy_after_queue_wait() {
     let fake = healthy();
     fake.set_default(PromKind::BuildInfo, FakePromReply::Hang);
     let mut c = config();
-    c.queue_wait = Duration::from_millis(100);
+    c.limits.queue_wait = Duration::from_millis(100);
     let s = source_with(c, &fake);
     let started = Instant::now();
     let e = run(&s, range_plan()).await.unwrap_err();
@@ -480,8 +482,8 @@ async fn pq01_a_source_whose_probe_never_passed_sends_no_query() {
 async fn pq01_a_misconfigured_verdict_during_the_wait_for_a_permit_stops_the_query() {
     let fake = healthy();
     let mut c = config();
-    c.max_concurrent = 1;
-    c.queue_wait = Duration::from_secs(5);
+    c.limits.max_concurrent = 1;
+    c.limits.queue_wait = Duration::from_secs(5);
     let s = source_with(c, &fake);
     assert_eq!(s.probe().await.state, SourceState::Up);
     // The first query holds the only permit for 400 ms. The second one waits for it.
@@ -522,8 +524,8 @@ async fn pq01_a_query_result_never_overwrites_a_later_misconfigured_verdict() {
         let fake = healthy();
         fake.set_default(PromKind::QueryRange, FakePromReply::error(PromErrorClass::Network, "The connection failed."));
         let mut c = config();
-        c.max_concurrent = 64;
-        c.queue_wait = Duration::from_secs(5);
+        c.limits.max_concurrent = 64;
+        c.limits.queue_wait = Duration::from_secs(5);
         let s = source_with(c, &fake);
         assert_eq!(s.probe().await.state, SourceState::Up);
         let tasks: Vec<_> = (0..8)
@@ -644,7 +646,7 @@ async fn pq06_max_series_series_pass_and_one_more_fails() {
 async fn pq06_the_byte_limits() {
     let fake = healthy();
     let mut c = config();
-    c.max_result_bytes = 300;
+    c.limits.max_result_bytes = 300;
     let s = source_with(c, &fake);
     s.probe().await;
     // An answer above `max_result_bytes`: the client gives `TooLarge`.
@@ -784,7 +786,7 @@ async fn pq07_a_server_that_does_not_answer_gives_query_timeout_at_the_deadline(
 async fn pq07_the_decode_of_a_large_answer_stops_at_the_deadline() {
     let fake = healthy();
     let mut c = config();
-    c.max_result_bytes = 64 << 20;
+    c.limits.max_result_bytes = 64 << 20;
     c.max_series = 1;
     let s =
         PromSource::with_fake_deadline(c, ResultMemoryBudget::new(1 << 30), fake.clone(), Duration::from_millis(20))
@@ -1177,8 +1179,8 @@ async fn pq11_a_text_that_is_not_json_or_not_the_right_shape_is_a_bad_response()
 async fn pq11_the_two_requests_of_one_source_run_at_once_up_to_max_concurrent() {
     let fake = healthy();
     let mut c = config();
-    c.max_concurrent = 1;
-    c.queue_wait = Duration::from_millis(100);
+    c.limits.max_concurrent = 1;
+    c.limits.queue_wait = Duration::from_millis(100);
     let s = source_with(c, &fake);
     s.probe().await;
     fake.set_default(PromKind::QueryRange, FakePromReply::json(matrix_one(1)).after(Duration::from_millis(400)));

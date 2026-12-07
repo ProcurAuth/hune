@@ -167,30 +167,27 @@ impl KafkaSource {
             login == config.user.is_some() && login == config.password.is_some(),
             "user, password: they belong to a login only",
         )?;
+        check(config.tls_mode == KafkaTlsMode::Disable || config.tls_ca_pem.is_some(), "ca_file: the block has no CA")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.tls_mode == KafkaTlsMode::Disable || config.tls_ca_pem.is_some(),
-            "tls.ca_file: the block has no CA",
-        )?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
-        check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_scan_offsets >= 1, "max_scan_offsets: the value is below 1")?;
         check(config.max_fetch_bytes >= 1, "max_fetch_bytes: the value is below 1")?;
         check(config.max_batch_bytes >= 1, "max_batch_bytes: the value is below 1")?;
         check(config.max_partitions >= 1, "max_partitions: the value is below 1")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(KafkaSource {
@@ -477,7 +474,7 @@ impl KafkaSource {
         &self,
         previous: SourceState,
     ) -> (Probe, Option<Vec<probe::Advice>>, Option<Arc<dyn ErasedClient>>) {
-        let limit = probe::probe_deadline(self.inner.config.connect_timeout);
+        let limit = probe::probe_deadline(self.inner.config.limits.connect_timeout);
         let options = ConnectOptions::from_config(&self.inner.config);
         let steps = async {
             // Each probe makes a new client: it checks TLS, the login and the checks again (8c.13).
@@ -688,15 +685,15 @@ mod tests {
             (|c| c.groups = Some(vec![]), "groups"),
             (|c| c.client_id.clear(), "client_id"),
             (|c| c.user = Some("u".to_owned()), "user"),
-            (|c| c.max_concurrent = 0, "max_concurrent"),
-            (|c| c.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
-            (|c| c.max_result_rows = 0, "max_result_rows"),
-            (|c| c.max_result_bytes = u64::MAX, "max_result_bytes"),
+            (|c| c.limits.max_concurrent = 0, "max_concurrent"),
+            (|c| c.limits.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
+            (|c| c.limits.max_result_rows = 0, "max_result_rows"),
+            (|c| c.limits.max_result_bytes = u64::MAX, "max_result_bytes"),
             (|c| c.max_scan_offsets = 0, "max_scan_offsets"),
             (|c| c.max_fetch_bytes = 0, "max_fetch_bytes"),
             (|c| c.max_batch_bytes = 0, "max_batch_bytes"),
             (|c| c.max_partitions = 0, "max_partitions"),
-            (|c| c.connect_timeout = Duration::ZERO, "connect_timeout"),
+            (|c| c.limits.connect_timeout = Duration::ZERO, "connect_timeout"),
         ];
         for (edit, key) in cases {
             let mut c = config();
@@ -904,8 +901,8 @@ mod tests {
     #[tokio::test]
     async fn the_admission_limits_the_queries_and_a_dropped_query_gives_the_permits_back() {
         let mut c = config();
-        c.max_concurrent = 1;
-        c.queue_wait = Duration::from_millis(150);
+        c.limits.max_concurrent = 1;
+        c.limits.queue_wait = Duration::from_millis(150);
         let fake = healthy();
         let s = source_with(c, &fake);
         s.probe().await;

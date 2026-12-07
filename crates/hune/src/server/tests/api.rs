@@ -68,7 +68,7 @@ pub(super) async fn current(h: &Harness, uid: &str) -> Resp {
 }
 
 #[tokio::test]
-async fn a01_list_shows_the_dashboards_with_their_store() {
+async fn a01_list_shows_the_dashboards_and_the_read_only_flag() {
     let h = Harness::start_with(test_timing(), fill, |_| {}).await;
     let r = get(h.addr, "/api/dashboards").await;
     assert_eq!(r.status, 200);
@@ -83,8 +83,9 @@ async fn a01_list_shows_the_dashboards_with_their_store() {
     assert_eq!(items[0]["title"], "Nodes");
     assert_eq!(items[0]["tags"], json!(["chain"]));
     assert_eq!(items[0]["access"]["write"], true);
-    // The store of the dashboard (5.42): the primary store, so it is not read-only and it has no warning.
-    assert_eq!((items[0]["read_only"].as_bool(), items[0]["store"].as_str()), (Some(false), Some("main")));
+    // A writable store: the dashboard is not read-only and it has no warning. The member `store` does not exist.
+    assert_eq!(items[0]["read_only"].as_bool(), Some(false));
+    assert!(items[0].get("store").is_none(), "{}", items[0]);
     assert!(items[0].get("stale").is_none());
     assert!(items[0].get("errors").is_none());
     let etag = items[0]["etag"].as_str().unwrap();
@@ -775,7 +776,7 @@ async fn a17_folders() {
     assert_eq!(j["access"]["create"], true);
     assert_eq!(
         j["items"][0],
-        json!({"id": "ops", "title": "Operations", "access": {"write": true}, "read_only": false, "store": "main"})
+        json!({"id": "ops", "title": "Operations", "access": {"write": true}, "read_only": false})
     );
     assert_eq!(j["items"][1]["id"], "transit");
     assert_eq!(j["items"][1]["title"], "Transit desk");
@@ -928,57 +929,8 @@ async fn a25_session_has_mode_subject_and_editing() {
     );
 }
 
-#[tokio::test]
-async fn a26_each_write_into_a_read_only_store_is_refused_and_each_read_route_of_it_works() {
-    let (h, _d, _r) = super::stores::start_two().await;
-    let uid = super::stores::LAB_UID;
-    let list = get(h.addr, "/api/dashboards").await.json();
-    let lab = list["items"].as_array().unwrap().iter().find(|i| i["uid"] == uid).unwrap().clone();
-    let ifm = format!("\"{}\"", lab["etag"].as_str().unwrap());
-    type WriteCase = (&'static str, String, Vec<(&'static str, String)>, Vec<u8>);
-    let writes: Vec<WriteCase> = vec![
-        (
-            "PUT",
-            format!("/api/dashboards/{uid}"),
-            vec![("Idempotency-Key", key()), ("If-Match", ifm.clone())],
-            put_body(&doc_text(uid, "Changed"), ""),
-        ),
-        (
-            "DELETE",
-            format!("/api/dashboards/{uid}"),
-            vec![("Idempotency-Key", key()), ("If-Match", ifm.clone())],
-            vec![],
-        ),
-        (
-            "POST",
-            format!("/api/dashboards/{uid}/restore"),
-            vec![("Idempotency-Key", key()), ("If-Match", ifm.clone())],
-            br#"{"version":1}"#.to_vec(),
-        ),
-        (
-            "POST",
-            format!("/api/dashboards/{uid}/move"),
-            vec![("Idempotency-Key", key()), ("If-Match", ifm.clone())],
-            br#"{"folder":"ops"}"#.to_vec(),
-        ),
-        ("PUT", format!("/api/folders/{}", super::stores::LAB_FOLDER), vec![], br#"{"title":"X"}"#.to_vec()),
-        ("DELETE", format!("/api/folders/{}", super::stores::LAB_FOLDER), vec![], vec![]),
-    ];
-    for (m, p, hs, body) in &writes {
-        let mut headers: Vec<(&str, &str)> = vec![JSON];
-        for (k, v) in hs {
-            headers.push((k, v));
-        }
-        let r = call(h.addr, m, p, &headers, body).await;
-        assert_eq!((r.status, r.code().as_str()), (403, "read_only_store"), "{m} {p}");
-    }
-    for path in ["/api/session", "/api/folders", "/api/dashboards", &format!("/api/dashboards/{uid}"), "/api/sources"] {
-        assert_eq!(get(h.addr, path).await.status, 200, "{path}");
-    }
-    let list = get(h.addr, "/api/dashboards").await.json();
-    let after = list["items"].as_array().unwrap().iter().find(|i| i["uid"] == uid).unwrap().clone();
-    assert_eq!(after["etag"], lab["etag"], "no write happened");
-}
+// TODO(L5): the test a26 (each write into a read-only store of two stores) needs two stores. L5 writes it again for
+// `storage.read_only = true`.
 
 #[tokio::test]
 async fn a27_write_guard_on_the_api() {

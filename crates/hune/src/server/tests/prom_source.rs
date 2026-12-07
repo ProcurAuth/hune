@@ -32,15 +32,17 @@ pub(super) fn prom_block(id: &str, label: &str) -> PromSourceConfig {
         header: None,
         scrape_interval: Duration::from_secs(15),
         flags_check: PromFlagsCheck::Required,
-        connect_timeout: Duration::from_secs(1),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 50_000,
-        max_result_bytes: 33_554_432,
         max_series: 2000,
         max_query_size: 16_384,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(1),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 50_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

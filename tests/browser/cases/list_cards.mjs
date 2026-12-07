@@ -5,7 +5,7 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { api, seedDocument } from "../lib/env.mjs";
-import { sleep } from "../lib/h.mjs";
+import { readOnlyMarks, sleep } from "../lib/h.mjs";
 
 const LONG = "A dashboard with a very long title that cannot fit on one line of a card of four hundred pixels";
 
@@ -170,13 +170,14 @@ export const cases = [
       t.eq(await pq.count('article[data-testid^="row-"]'), 3, "q has no effect when the filters are hidden");
 
       // ---- a read-only user: no button on a card, and no access word.
-      const ro = await t.ownServer("readonly", { prepare: TWO, editing: false, serverLines: ["list_filters_min_dashboards = 0"] });
+      const ro = await t.ownServer("readonly", { prepare: TWO, readOnly: true, serverLines: ["list_filters_min_dashboards = 0"] });
       const pr = await t.open(ro.url);
       await size(pr, 1280, 900);
       await cardsShown(pr);
       t.eq(await pr.count('.card__more, [data-testid^="row-menu-"], [data-testid^="card-edit-"], [data-testid^="card-delete-"]'), 0, "a read-only card has no three dots");
       t.eq(await pr.count("article[data-testid^=\"row-\"] button:not(.list-tag)"), 0, "a read-only card has no button but its tag chips");
       t.assert(!/Can edit|Read only/.test(await pr.eval("document.body.textContent")), "no access word on the page");
+      t.eq(await readOnlyMarks(pr), [], "no badge, no lock and no word Read-only on the list of a read-only instance");
     },
   },
 ];

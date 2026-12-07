@@ -60,7 +60,7 @@ async fn a_ca_file_without_certificate_is_permanent() {
     let mode = PgSslMode::VerifyFull { ca_pem: b"no certificate here".to_vec(), server_name: "db".to_owned() };
     let e = PgStore::open(options(1, mode)).await.unwrap_err();
     assert_eq!(e.kind, PgOpenErrorKind::Permanent);
-    assert!(e.message.contains("storage.postgres.tls.ca_file"), "{e}");
+    assert!(e.message.contains("storage.postgres.ca_file"), "{e}");
 }
 
 #[tokio::test]

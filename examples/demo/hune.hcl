@@ -26,9 +26,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/tmp/hune-demo/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }

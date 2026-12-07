@@ -582,8 +582,8 @@ async fn busy_when_the_source_has_no_free_place() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_concurrent = 1;
-    cfg.queue_wait = Duration::from_millis(100);
+    cfg.limits.max_concurrent = 1;
+    cfg.limits.queue_wait = Duration::from_millis(100);
     let src = source(cfg);
     src.probe().await;
     let s2 = src.clone();
@@ -605,9 +605,9 @@ async fn busy_per_subject_only_for_that_subject() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_concurrent = 4;
-    cfg.max_concurrent_per_subject = Some(1);
-    cfg.queue_wait = Duration::from_millis(100);
+    cfg.limits.max_concurrent = 4;
+    cfg.limits.max_concurrent_per_subject = Some(1);
+    cfg.limits.queue_wait = Duration::from_millis(100);
     let src = source(cfg);
     src.probe().await;
     let s2 = src.clone();
@@ -626,8 +626,8 @@ async fn busy_when_the_memory_budget_is_used() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_result_bytes = 1 << 20;
-    cfg.queue_wait = Duration::from_millis(100);
+    cfg.limits.max_result_bytes = 1 << 20;
+    cfg.limits.queue_wait = Duration::from_millis(100);
     // One query takes 2 MiB: the budget holds one.
     let budget = hune_source::ResultMemoryBudget::new(3 << 20);
     let src = hune_source::ClickHouseSource::new(cfg, budget.clone()).unwrap();
@@ -684,8 +684,8 @@ async fn a_query_that_waits_for_the_only_place_reports_its_queue_time() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_concurrent = 1;
-    cfg.queue_wait = Duration::from_secs(10);
+    cfg.limits.max_concurrent = 1;
+    cfg.limits.queue_wait = Duration::from_secs(10);
     let src = source(cfg);
     src.probe().await;
     // The first query holds the only place. Its own queue time is near 0.
@@ -718,8 +718,8 @@ async fn a_refused_query_reports_the_time_that_it_waited() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.max_concurrent = 1;
-    cfg.queue_wait = Duration::from_millis(150);
+    cfg.limits.max_concurrent = 1;
+    cfg.limits.queue_wait = Duration::from_millis(150);
     let src = source(cfg);
     src.probe().await;
     let s2 = src.clone();

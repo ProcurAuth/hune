@@ -138,7 +138,7 @@ impl HttpClient {
     pub fn new(cfg: &PromSourceConfig) -> Result<HttpClient, SourceSetupError> {
         let template = PromTemplate::new(cfg)?;
         let connector = Connector::new(cfg)?;
-        let pool = Pool::new(cfg.max_concurrent as usize, IDLE_TIMEOUT);
+        let pool = Pool::new(cfg.limits.max_concurrent as usize, IDLE_TIMEOUT);
         Ok(HttpClient { inner: Arc::new(HttpInner { template, connector, pool }) })
     }
 

@@ -21,7 +21,7 @@ set -eu
 . "$(dirname "$0")/ci-lib.sh"
 
 # The list has each package with a source (the registry and the git dependencies) and each local copy under
-# vendor/ (the patched crate mongodb has no source). A local copy has the tag " (vendor)", so the
+# vendor/ (the patched crates mongodb and libsqlite3-sys have no source). A local copy has the tag " (vendor)", so the
 # list shows that the crate is not the one of the registry. A workspace crate is not in the list.
 deps_list() {
     for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
@@ -179,9 +179,10 @@ run_check "No hclconf use outside the module config" \
 run_check "No process spawn (R3)" \
     "grep -rnE --include='*.rs' 'process::Command' crates | grep -v '/tests/'"
 
-# --- 5 No file write outside the volume backend and the CLI output module ---
-run_check "No file write outside the volume backend (R4)" \
-    "grep -rnE --include='*.rs' 'fs::(write|create_dir|create_dir_all|remove_file|remove_dir|remove_dir_all|rename|hard_link|set_permissions|copy)|File::create|OpenOptions|openat|renameat|unlinkat|mkdirat' crates | grep -vE '^crates/hune-store/src/volume/|^crates/hune/src/cli/output\\.rs:|/build\\.rs:|/tests/'"
+# --- 5 No file write outside the volume backend, the SQLite state module and the CLI output module ---
+# R4 (26.1b): `hune-store/src/sqlite/` writes the one alert state file and its sidecar files (`-wal`, `-shm`, `.lock`).
+run_check "No file write outside the volume backend and the SQLite state module (R4)" \
+    "grep -rnE --include='*.rs' 'fs::(write|create_dir|create_dir_all|remove_file|remove_dir|remove_dir_all|rename|hard_link|set_permissions|copy)|File::create|OpenOptions|openat|renameat|unlinkat|mkdirat' crates | grep -vE '^crates/hune-store/src/volume/|^crates/hune-store/src/sqlite/|^crates/hune/src/cli/output\\.rs:|/build\\.rs:|/tests/'"
 
 # --- 5a No simple protocol for the SQL of a caller (8a.5, 16.18) ---
 # The names of the simple protocol (and of COPY) appear only in the store and in fixed.rs of the PostgreSQL source.
@@ -564,6 +565,10 @@ run_check "No Redis client crate (8f.2)" \
 # --- 6 No unsafe code ---
 run_check "No unsafe code (R5)" \
     "grep -L 'forbid(unsafe_code)' crates/*/src/lib.rs crates/hune/src/main.rs"
+# The SQLite crates stay in the SQLite state module of hune-store (26.1b): the unsafe code of the dependency stays behind it,
+# and the rest of Hune uses no SQLite type. The tests of hune-store may use the crate.
+run_check "No SQLite crate outside the SQLite module (26.1b)" \
+    "grep -rnE --include='*.rs' '(^|[^[:alnum:]_:])(rusqlite|libsqlite3_sys)::' crates | grep -vE '^crates/hune-store/src/sqlite/|/tests/|/tests\\.rs:'; grep -lE '^(rusqlite|libsqlite3-sys) *=|^rusqlite\\.workspace' crates/*/Cargo.toml fuzz/Cargo.toml | grep -v '^crates/hune-store/Cargo\\.toml\$'"
 
 # --- 7 No remote load in the front end ---
 # The pattern is in a file so that the quotes stay simple. Files under vendor/ are copies: the check skips
@@ -588,6 +593,14 @@ run_check "Copied chart engine" "tools/check-vendor-lock.sh --chdash"
 run_check "Lexer vectors" "tools/check-vendor-lock.sh --lexer"
 # --- 10a Local copy of the MongoDB driver ---
 run_check "Local copy of the MongoDB driver (lock and patch)" "tools/check-vendor-lock.sh --mongodb"
+# --- 10b Local copy of the SQLite binding (26.1b) ---
+run_check "Local copy of the SQLite binding (lock and patch)" "tools/check-vendor-lock.sh --sqlite"
+# The build script of the copy reads only OUT_DIR (set by cargo): no variable of the upstream script that changes the
+# options of the SQLite build, and no tool lookup (pkg-config, vcpkg, bindgen).
+run_check "No environment read in the SQLite build script" '
+grep -nE "env::(var|var_os|vars|vars_os)" vendor/libsqlite3-sys/build.rs | grep -v "env::var(\"OUT_DIR\")" || true
+grep -nE "pkg_config|vcpkg|bindgen::|Command::new" vendor/libsqlite3-sys/build.rs | grep -vE "^[0-9]+:[[:space:]]*//" || true
+'
 
 # --- 12 Engine hclconf ---
 run_check "Engine hclconf (PROVENANCE)" '

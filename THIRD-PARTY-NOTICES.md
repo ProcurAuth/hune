@@ -156,13 +156,26 @@ Four icons of the sprite have the same paths as Tabler Icons (`chevron-down`, `c
 Copyright (c) 2020-2025 Paweł Kuna. MIT licence: the text is the same as the MIT text of ClickHouse Dash above, with this
 copyright line.
 
-## Vendored crate
+## Vendored crates
 
 The directory `vendor/mongodb/` is a copy of the crate `mongodb` 3.10.0, under the licence Apache-2.0. Hune changes it in a few
 places, so that the driver reads no environment variable and its parser of the URI does not panic. Each changed Rust line has a
 comment that starts with `// hune:`.
 `vendor/mongodb.patch` holds the changes, and `vendor/mongodb.lock.json` holds the hash of each file. The copy keeps the text
 of the licence in `vendor/mongodb/LICENSE`.
+
+The directory `vendor/libsqlite3-sys/` is a copy of the crate `libsqlite3-sys` 0.40.0 (licence MIT, package checksum
+`b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215` in the index of crates.io). It holds the C source of
+SQLite 3.54.1 (the amalgamation `sqlite3/sqlite3.c`), which Hune compiles and links static for the alert state file of a
+volume. The authors of SQLite put the source of SQLite in the public domain, so it has no licence text and no condition:
+the notice of SQLite is "The author disclaims copyright to this source code. In place of a legal notice, here is a
+blessing: May you do good and not evil. May you find forgiveness for yourself and forgive others. May you share freely,
+never taking more than you give." The Rust files of the crate are under the MIT licence of `vendor/libsqlite3-sys/LICENSE`.
+Hune replaces the build script `build.rs` (a fixed list of compile options, no bindgen, no pkg-config, no loadable
+extension, no environment variable), includes the pregenerated bindings from the source tree in `src/lib.rs`, and sets no
+default feature in `Cargo.toml`. The changed lines have a comment that starts
+with `// hune:` or `# hune:`. `vendor/libsqlite3-sys.patch` holds the changes, and `vendor/libsqlite3-sys.lock.json` holds the
+hash of each file. The crate `rusqlite` 0.43.0 (MIT) comes from the registry.
 
 ## Ported code
 
@@ -184,8 +197,8 @@ is preserved.
 The release binary links the crates below (`Cargo.lock` fixes each version). The list comes from `cargo metadata` for the
 targets `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, without the crates of the workspace and the crates that
 only the tests use. Each crate gives its licence expression. When a crate offers a choice (`OR`), the choice is yours.
-The crates `procurauth-core` and `procurauth-pep` come from the repository ProcurAuth/procurauth. The crate `mongodb` is the
-vendored copy.
+The crates `procurauth-core` and `procurauth-pep` come from the repository ProcurAuth/procurauth. The crates `mongodb` and
+`libsqlite3-sys` are the vendored copies.
 
 | Crate | Version | Licence |
 | --- | --- | --- |
@@ -241,10 +254,13 @@ vendored copy.
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | errno | 0.3.14 | MIT OR Apache-2.0 |
 | fallible-iterator | 0.2.0 | MIT/Apache-2.0 |
+| fallible-iterator | 0.3.0 | MIT/Apache-2.0 |
+| fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | ff | 0.13.1 | MIT/Apache-2.0 |
 | find-msvc-tools | 0.1.15 | MIT OR Apache-2.0 |
 | flagset | 0.4.7 | Apache-2.0 |
+| foldhash | 0.2.0 | Zlib |
 | funty | 2.0.0 | MIT |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
@@ -259,6 +275,7 @@ vendored copy.
 | getrandom | 0.4.3 | MIT OR Apache-2.0 |
 | group | 0.13.0 | MIT/Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
+| hashlink | 0.12.2 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hmac | 0.12.1 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
@@ -274,6 +291,7 @@ vendored copy.
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
+| libsqlite3-sys | 0.40.0 | MIT |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
@@ -323,6 +341,7 @@ vendored copy.
 | regex-syntax | 0.8.11 | MIT OR Apache-2.0 |
 | rfc6979 | 0.4.0 | Apache-2.0 OR MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
+| rusqlite | 0.43.0 | MIT |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustc_version_runtime | 0.3.0 | MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -338,7 +357,7 @@ vendored copy.
 | serde_bytes | 0.11.19 | MIT OR Apache-2.0 |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | serde_with | 3.24.0 | MIT OR Apache-2.0 |
 | serde_with_macros | 3.24.0 | MIT OR Apache-2.0 |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |

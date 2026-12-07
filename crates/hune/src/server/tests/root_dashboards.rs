@@ -146,7 +146,7 @@ async fn the_folders_answer_has_the_member_root_and_no_root_item() {
     let j = r.json();
     assert_eq!(j["root"]["access"]["write"], true, "{}", r.text());
     assert_eq!(j["root"]["read_only"], false);
-    assert!(j["root"]["store"].is_string());
+    assert!(j["root"].get("store").is_none(), "{}", r.text());
     let ids: Vec<String> =
         j["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(ids, vec!["ops", "transit"], "the root is not a folder");

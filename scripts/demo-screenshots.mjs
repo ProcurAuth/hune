@@ -615,7 +615,6 @@ async function bootAuthzen(work, boot) {
   pdp {
     url             = "http://127.0.0.1:${pdpPort}"
     token_file      = "${cred}"
-    plain_http      = true
     timeout         = "1s"
     cache_ttl       = "0s"
     max_connections = 4

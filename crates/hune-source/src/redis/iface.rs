@@ -358,8 +358,8 @@ impl ConnectOptions {
             tls_ca_pem: config.tls_ca_pem.clone(),
             user: config.user.clone(),
             password: Secret::new(config.password.clone()),
-            max_idle: usize::try_from(config.max_concurrent).unwrap_or(usize::MAX),
-            connect_timeout: config.connect_timeout,
+            max_idle: usize::try_from(config.limits.max_concurrent).unwrap_or(usize::MAX),
+            connect_timeout: config.limits.connect_timeout,
         }
     }
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { BINARY, SEED_FROM, SEED_TO, WORK, seedDocument } from "../lib/env.mjs";
 import { backToDashboard, draftOf, enterEdit, makeSeed, saveDialog, setFiles, setPanelTitle, waitDraft, waitNotice, moreItem } from "../lib/ed.mjs";
-import { sleep, waitPanelsReady } from "../lib/h.mjs";
+import { readOnlyMarks, sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const titleOf = (p) => p.eval(`document.querySelector('.edit-grid [data-testid="panel-2"] .panel__title').textContent`);
 
@@ -338,25 +338,26 @@ export const cases = [
 
   {
     id: "B22",
-    name: "a dashboard of a read-only store has no edit control and no History entry; the primary store is empty (13.10, 11.25)",
-    server: "noedit",
+    name: "a dashboard of a read-only instance has no edit control, no History entry and no read-only mark; the instance refuses each write (13.10, 11.25)",
+    server: "readonly",
     async run(t) {
       const sess = await t.api.session();
-      t.eq(sess.json.editing, true, "session.editing is always true: a primary store always exists");
-      t.eq(Object.fromEntries(sess.json.stores.map((x) => [x.id, x.read_only])), { main: true, scratch: false }, "the seed volume is read-only and the scratch volume is the primary store");
+      t.eq([sess.json.editing, sess.json.read_only], [false, true], "the session says read_only: no editing");
+      t.eq(["stores" in sess.json, sess.json.backend], [false, "volume"], "the session has no member stores and names the backend");
       const p = await t.open(t.url(""));
       t.eq(await p.exists(p.tid("row-menu-nodes")), false, "a card that cannot be edited has no three dots");
-      // The volume is a read-only store: each card has no lock and no three dots.
-      t.eq(await p.exists(p.tid("row-menu-stale-one")), false, "a card of a read-only store has no three dots");
-      t.eq(await p.count('[data-testid^="card-lock-"], .card__mark--lock'), 0, "a card of a read-only store has no lock");
+      // The instance is read-only: each card has no three dots, and the list has no lock, no badge and no word "Read-only".
+      t.eq(await p.exists(p.tid("row-menu-stale-one")), false, "a card of a read-only instance has no three dots");
+      t.eq(await readOnlyMarks(p), [], "no read-only mark on the list");
+      t.eq(await p.eval(`(() => { const e = document.querySelector('[data-testid="list-new-menu"]'); return !e || e.hidden; })()`), true, "no button New");
       // The flags of the answer: no write and no history in a read-only store, the export follows the key.
       const one = await t.api.dashboard("nodes");
-      t.eq(one.json.access, { write: false, history: false, export: true }, "the flags of a dashboard of a read-only store");
+      t.eq([one.json.access, one.json.read_only], [{ write: false, history: false, export: true }, true], "the flags of a dashboard of a read-only instance");
       // the dashboard page: no edit toggle, and edit=1 opens no editor
       const d = await t.open(t.dash("nodes"));
       await waitPanelsReady(d, [1, 2, 3]);
       t.eq(await d.exists(d.tid("edit-toggle")), false, "no edit toggle");
-      t.eq(await d.exists(d.tid("read-only-lock")), false, "a dashboard of a read-only store shows no lock");
+      t.eq(await readOnlyMarks(d), [], "a dashboard of a read-only instance shows no badge, no lock and no word Read-only");
       const e = await t.open(t.dash("nodes", "edit=1"));
       await waitPanelsReady(e, [1, 2, 3]);
       const forbidden = await e.eval(`["edit-toggle", "edit-bar", "save-button", "add-panel", "add-section", "json-tab", "discard-button", "edit-grid"].filter((id) => document.querySelector('[data-testid="' + id + '"]'))`);
@@ -376,8 +377,8 @@ export const cases = [
       await h.waitSel(h.tid("dashboard-forbidden"));
       t.eq(await h.exists(h.tid("history")), false, "no history page");
       const hist = await t.api.history("nodes");
-      t.eq([hist.status, hist.json.error.code], [404, "history_unavailable"], "the history route of a read-only store");
-      // the server refuses a write into the read-only store
+      t.eq([hist.status, hist.json.error.code], [403, "history_disabled"], "the history route of a read-only instance: it keeps no history");
+      // the server refuses a write on a read-only instance
       const w = await t.api.create("transit", seedDocument("nope", "Nope"));
       t.eq([w.status, w.json.error.code], [403, "read_only_store"], "write refused by the server");
       void backToDashboard;

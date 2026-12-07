@@ -235,7 +235,7 @@ impl RefBlock {
 /// A descriptor of a key.
 #[derive(Debug, Clone, Copy)]
 pub struct KeyDesc {
-    /// The path, for example `server.listen` or `clickhouse.tls.ca_file`. The last part is
+    /// The path, for example `server.listen` or `clickhouse.ca_file`. The last part is
     /// the name of the attribute. The rest is the path of its block.
     pub path: &'static str,
     /// The type and the range.

@@ -440,7 +440,8 @@ HCL = """
 server {
   listen                  = "127.0.0.1:2"
   ops_listen              = "127.0.0.1:1"
-  editing                 = true
+  history                 = true
+  export                  = true
   max_connections         = 1024
   idle_timeout            = "75s"
   shutdown_grace          = "30s"
@@ -451,10 +452,9 @@ log { level = "info" }
 telemetry { enabled = false }
 alerting { enabled = false }
 storage {
-  backend = "volume"
+  read_only = false
   volume {
     path            = "%(volume)s"
-    read_only       = false
     rescan_interval = "1s"
     history_keep    = 100
   }
@@ -504,7 +504,7 @@ postgres "analytics" {
   user                 = "hune_ro"
   password_file        = "%(password)s"
   search_path          = "metrics"
-  sslmode              = "disable"
+  tls_mode             = "disable"
   connect_timeout      = "5s"
   max_execution_time   = "1m"
   max_result_rows      = 100000

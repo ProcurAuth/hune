@@ -188,37 +188,34 @@ impl RedisSource {
     ) -> Result<RedisSource, SourceSetupError> {
         check(!config.host.is_empty(), "host: the value is empty")?;
         check(config.port >= 1, "port: the value is 0")?;
-        check(
-            config.tls_mode == RedisTlsMode::Disable || config.tls_ca_pem.is_some(),
-            "tls.ca_file: the block has no CA",
-        )?;
+        check(config.tls_mode == RedisTlsMode::Disable || config.tls_ca_pem.is_some(), "ca_file: the block has no CA")?;
         check(!config.user.is_empty(), "user: the value is empty")?;
         check(config.user != "default", "user: the value is default")?;
         check(!config.password.is_empty(), "password: the value is empty")?;
         check(!config.key_lists.keys().is_empty(), "keys: the list is empty")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_value_bytes >= 1, "max_value_bytes: the value is below 1")?;
         check(
-            config.max_value_bytes <= config.max_result_bytes,
+            config.max_value_bytes <= config.limits.max_result_bytes,
             "max_value_bytes: the value is above max_result_bytes",
         )?;
         check(config.max_scan_steps >= 1, "max_scan_steps: the value is below 1")?;
         check(config.scan_count >= 1, "scan_count: the value is below 1")?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(RedisSource {
@@ -308,7 +305,7 @@ impl RedisSource {
                 match &inner.maker {
                     Maker::Wire(options) => WireClient::connect(options.clone())
                         .await
-                        .map(|c| SharedClient::new(c.with_open_wait(inner.config.queue_wait))),
+                        .map(|c| SharedClient::new(c.with_open_wait(inner.config.limits.queue_wait))),
                     Maker::Given => Err(RedisError::network("The source has no client.")),
                 }
             })
@@ -549,7 +546,9 @@ impl RedisSource {
             let client = self.client().await?;
             run_probe(&client, &config.user, config.account_check, config.key_lists.keys()).await
         };
-        let (state, detail, advice) = match tokio::time::timeout(probe_deadline(config.connect_timeout), steps).await {
+        let (state, detail, advice) = match tokio::time::timeout(probe_deadline(config.limits.connect_timeout), steps)
+            .await
+        {
             Ok(Ok(report)) => match report.failure {
                 None => (SourceState::Up, None, Some(report.advice)),
                 Some(f) => (SourceState::Misconfigured, Some(f.reason), None),

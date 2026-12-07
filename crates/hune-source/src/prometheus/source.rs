@@ -165,24 +165,24 @@ impl PromSource {
     ) -> Result<PromSource, SourceSetupError> {
         check(!config.host.is_empty(), "url: the host is empty")?;
         check(config.port != 0, "url: the port is 0")?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_series >= 1, "max_series: the value is below 1")?;
         check(config.max_query_size >= 1, "max_query_size: the value is below 1")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         let (state_tx, _) = watch::channel(SourceState::Unknown);
         Ok(PromSource {
@@ -460,14 +460,14 @@ impl PromSource {
     ) -> (Result<Frame, SourceError>, bool) {
         let cfg = &self.inner.config;
         let ectx = ErrorCtx { source: &cfg.id, query_id, limits };
-        let keys = KeyLimits { max_series: u64::from(cfg.max_series), max_result_bytes: cfg.max_result_bytes };
+        let keys = KeyLimits { max_series: u64::from(cfg.max_series), max_result_bytes: cfg.limits.max_result_bytes };
         let request = match self.request_of(plan, limits) {
             Ok(r) => r,
             Err(e) => return (Err(e), false),
         };
         let started = Instant::now();
         let deadline = started + self.request_deadline(limits);
-        let answer = match self.inner.client.send(&request, cfg.max_result_bytes, deadline).await {
+        let answer = match self.inner.client.send(&request, cfg.limits.max_result_bytes, deadline).await {
             Ok(a) => a,
             Err(e) => {
                 let m = map_client(&ectx, keys, e);
@@ -477,7 +477,7 @@ impl PromSource {
         let caps = FrameCaps {
             max_rows: limits.max_result_rows,
             max_series: u64::from(cfg.max_series),
-            max_result_bytes: cfg.max_result_bytes,
+            max_result_bytes: cfg.limits.max_result_bytes,
         };
         let stats = FrameStats {
             elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
@@ -540,7 +540,7 @@ impl PromSource {
         let cfg = &self.inner.config;
         let outcome = probe::run(
             &self.inner.client,
-            ProbeConfig { connect_timeout: cfg.connect_timeout, flags_check: cfg.flags_check },
+            ProbeConfig { connect_timeout: cfg.limits.connect_timeout, flags_check: cfg.flags_check },
         )
         .await;
         self.inner.last_probe_passed.store(outcome.state == SourceState::Up, Ordering::Release);

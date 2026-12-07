@@ -568,7 +568,7 @@
      "checked": false
     }
    ],
-   "note": "Unknown while PostgreSQL does not answer"
+   "note": "Unknown while the alert state database does not answer"
   },
   {
    "id": "FE-206-15",

@@ -2,7 +2,7 @@
 //! The cancel request (8a.7).
 //!
 //! A [`Canceller`] sends a CancelRequest on a new connection to the same host and port, with the
-//! same TLS rules as the session (the name check of `tls.server_name` included). It never calls
+//! same TLS rules as the session (the name check of `server_name` included). It never calls
 //! `pg_cancel_backend` or `pg_terminate_backend` (8a.7). The request needs no privilege and no
 //! SQL.
 //!

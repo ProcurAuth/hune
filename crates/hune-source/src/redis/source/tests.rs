@@ -168,21 +168,21 @@ fn a_value_out_of_range_is_a_setup_error() {
     let cases: [(Edit, &str); 17] = [
         (|c| c.host.clear(), "host"),
         (|c| c.port = 0, "port"),
-        (|c| c.tls_mode = RedisTlsMode::VerifyFull, "tls.ca_file"),
+        (|c| c.tls_mode = RedisTlsMode::VerifyFull, "ca_file"),
         (|c| c.user.clear(), "user"),
         (|c| c.user = "default".to_owned(), "user"),
         (|c| c.password.clear(), "password"),
         (|c| c.key_lists = KeyLists::new(vec![], vec![]), "keys"),
-        (|c| c.connect_timeout = Duration::ZERO, "connect_timeout"),
-        (|c| c.max_execution_time = Duration::from_millis(500), "max_execution_time"),
-        (|c| c.max_result_rows = 0, "max_result_rows"),
-        (|c| c.max_result_bytes = u64::MAX, "max_result_bytes"),
+        (|c| c.limits.connect_timeout = Duration::ZERO, "connect_timeout"),
+        (|c| c.limits.max_execution_time = Duration::from_millis(500), "max_execution_time"),
+        (|c| c.limits.max_result_rows = 0, "max_result_rows"),
+        (|c| c.limits.max_result_bytes = u64::MAX, "max_result_bytes"),
         (|c| c.max_value_bytes = 0, "max_value_bytes"),
-        (|c| c.max_value_bytes = c.max_result_bytes + 1, "max_value_bytes"),
+        (|c| c.max_value_bytes = c.limits.max_result_bytes + 1, "max_value_bytes"),
         (|c| c.max_scan_steps = 0, "max_scan_steps"),
         (|c| c.scan_count = 0, "scan_count"),
-        (|c| c.max_concurrent = 0, "max_concurrent"),
-        (|c| c.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
+        (|c| c.limits.max_concurrent = 0, "max_concurrent"),
+        (|c| c.limits.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
     ];
     for (edit, key) in cases {
         let mut c = config();
@@ -408,7 +408,7 @@ async fn a_query_on_an_unknown_source_waits_for_the_first_probe() {
 #[tokio::test]
 async fn the_wait_for_the_first_probe_ends_at_queue_wait() {
     let mut c = config();
-    c.queue_wait = Duration::from_millis(150);
+    c.limits.queue_wait = Duration::from_millis(150);
     let fake = scripted("redis", "hune_ro");
     fake.push(Step::replies(vec![wire_reply(REDIS_INFO_SERVER)]).after(Duration::from_secs(5)));
     let s = source_with(c, &fake);
@@ -552,8 +552,8 @@ async fn a_query_of_another_kind_and_a_ceiling_of_zero_fail_before_a_command() {
 #[tokio::test]
 async fn the_admission_limits_the_queries_reserves_twice_max_result_bytes_and_a_dropped_query_gives_all_back() {
     let mut c = config();
-    c.max_concurrent = 1;
-    c.queue_wait = Duration::from_millis(150);
+    c.limits.max_concurrent = 1;
+    c.limits.queue_wait = Duration::from_millis(150);
     let fake = scripted("redis", "hune_ro");
     let s = source_with(c.clone(), &fake);
     s.probe().await;
@@ -570,7 +570,7 @@ async fn the_admission_limits_the_queries_reserves_twice_max_result_bytes_and_a_
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(s.admission_stats().in_flight, 1);
-    assert_eq!(s.admission_stats().memory_in_use, 2 * c.max_result_bytes);
+    assert_eq!(s.admission_stats().memory_in_use, 2 * c.limits.max_result_bytes);
     let e = s.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err();
     assert_eq!((e.code(), e.http_status(), e.retry_after_secs()), ("source_busy", 503, Some(1)));
     // The client leaves: the future drops, the connection closes, and the permits and the memory come back.
@@ -584,8 +584,8 @@ async fn the_admission_limits_the_queries_reserves_twice_max_result_bytes_and_a_
 #[tokio::test]
 async fn the_limit_of_one_subject_and_a_budget_too_small() {
     let mut c = config();
-    c.max_concurrent_per_subject = Some(1);
-    c.queue_wait = Duration::from_millis(100);
+    c.limits.max_concurrent_per_subject = Some(1);
+    c.limits.queue_wait = Duration::from_millis(100);
     let fake = scripted("redis", "hune_ro");
     let s = source_with(c.clone(), &fake);
     s.probe().await;
@@ -611,7 +611,8 @@ async fn the_limit_of_one_subject_and_a_budget_too_small() {
     first.abort();
     let _ = first.await;
     // A budget that cannot hold `2 × max_result_bytes` refuses each query.
-    let small = RedisSource::with_client(c.clone(), ResultMemoryBudget::new(c.max_result_bytes), fake.clone()).unwrap();
+    let small =
+        RedisSource::with_client(c.clone(), ResultMemoryBudget::new(c.limits.max_result_bytes), fake.clone()).unwrap();
     small.probe().await;
     assert_eq!(small.query(query(GET), limits(100, 1 << 20), ctx()).await.unwrap_err().code(), "source_busy");
 }
@@ -746,7 +747,7 @@ async fn failed_queries_keep_their_clean_connection() {
     let mut c = config();
     c.port = server.port();
     c.password = password;
-    c.max_concurrent = 1;
+    c.limits.max_concurrent = 1;
     let s = RedisSource::new(c, budget()).unwrap();
     assert_eq!(s.probe().await.state, SourceState::Up);
     for i in 0..200 {
@@ -786,8 +787,8 @@ async fn a_query_past_the_rate_of_new_connections_gets_source_busy() {
     let mut c = config();
     c.port = server.port();
     c.password = password;
-    c.max_concurrent = 1;
-    c.queue_wait = Duration::from_millis(300);
+    c.limits.max_concurrent = 1;
+    c.limits.queue_wait = Duration::from_millis(300);
     let s = RedisSource::new(c, budget()).unwrap();
     assert_eq!(s.probe().await.state, SourceState::Up);
     let get = r#"{"get":{"keys":["app:a"],"columns":["value"],"value":"text"}}"#;

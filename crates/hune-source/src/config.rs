@@ -27,6 +27,28 @@ impl fmt::Debug for SourceTls {
     }
 }
 
+/// The timeouts, the bounds of a result and the pool of one source. Each kind of source has them (8.8, 13.12 to 13.12f).
+///
+/// The binary builds the value from the shared keys of the block. The binary has checked each range before it builds
+/// the value, so the crate does not check them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceLimits {
+    /// The time to connect, and to do the TLS handshake and the login (the text of each kind says which steps).
+    pub connect_timeout: Duration,
+    /// The time limit of a query, in whole seconds. The probe does not use it.
+    pub max_execution_time: Duration,
+    /// The row limit of a result.
+    pub max_result_rows: u64,
+    /// The byte limit of a result.
+    pub max_result_bytes: u64,
+    /// The most queries at one time on the source. For some kinds it is also the size of the pool.
+    pub max_concurrent: u32,
+    /// The longest wait for a place (8.8).
+    pub queue_wait: Duration,
+    /// The most queries at one time for one subject. `None` in the mode `open`.
+    pub max_concurrent_per_subject: Option<u32>,
+}
+
 /// The client certificate of a ClickHouse source with `auth = "client_certificate"` (8.6).
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClientIdentity {
@@ -91,22 +113,10 @@ pub struct ClickHouseSourceConfig {
     pub database: String,
     /// The TLS settings. They are necessary for `https` and forbidden for `http`.
     pub tls: Option<SourceTls>,
-    /// The time to connect and to do the TLS handshake.
-    pub connect_timeout: Duration,
-    /// The time limit of a query. The probe does not use it.
-    pub max_execution_time: Duration,
-    /// The row limit of a result. The probe uses it.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The size limit of the SQL.
     pub max_query_size: u64,
-    /// The most queries at one time on the source.
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8.8).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for ClickHouseSourceConfig {
@@ -121,19 +131,13 @@ impl fmt::Debug for ClickHouseSourceConfig {
             .field("auth", &self.auth)
             .field("database", &self.database)
             .field("tls", &self.tls)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_query_size", &self.max_query_size)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
 
-/// The `sslmode` of a `postgres "<id>"` block (13.12a, 8a.4).
+/// The `tls_mode` of a `postgres "<id>"` block (13.12a, 8a.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PostgresSslMode {
     /// TLS 1.2 or 1.3, with the check of the certificate and of the name.
@@ -179,22 +183,10 @@ pub struct PostgresSourceConfig {
     pub sslmode: PostgresSslMode,
     /// The TLS settings. They are necessary for `verify-full` and forbidden for `disable`.
     pub tls: Option<SourceTls>,
-    /// The time for the connection, TLS, login and setup check (8a.4).
-    pub connect_timeout: Duration,
-    /// The time limit of a query, in whole seconds.
-    pub max_execution_time: Duration,
-    /// The row limit of a result.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The size limit of the SQL.
     pub max_query_size: u64,
-    /// The most queries at one time on the source, and the size of its pool (8a.9).
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8a.10).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for PostgresSourceConfig {
@@ -210,14 +202,8 @@ impl fmt::Debug for PostgresSourceConfig {
             .field("search_path", &self.search_path)
             .field("sslmode", &self.sslmode)
             .field("tls", &self.tls)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_query_size", &self.max_query_size)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -275,7 +261,7 @@ pub struct MongoUri {
     /// True when the link uses TLS.
     pub tls: bool,
     /// The option that turns off the check of the certificate: `tlsInsecure` or `tlsAllowInvalidCertificates`, with
-    /// the value `true` (W16). `None` when the driver checks the certificate.
+    /// the value `true` (W14). `None` when the driver checks the certificate.
     pub tls_insecure: Option<&'static str>,
     /// The path of `tlsCAFile`: an absolute path.
     pub tls_ca_file: Option<std::path::PathBuf>,
@@ -287,9 +273,9 @@ pub struct MongoUri {
     pub user: Option<String>,
     /// The database of the login: `authSource`, or the default of the driver (8b.4).
     pub auth_source: String,
-    /// The value of `connectTimeoutMS` (C49).
+    /// The value of `connectTimeoutMS` (C26).
     pub connect_timeout: Option<Duration>,
-    /// The value of `serverSelectionTimeoutMS` (C49).
+    /// The value of `serverSelectionTimeoutMS` (C26).
     pub server_selection_timeout: Option<Duration>,
 }
 
@@ -372,22 +358,10 @@ pub struct MongoSourceConfig {
     pub collections: Vec<String>,
     /// The read preference of each command (8b.5).
     pub read_preference: ReadPreference,
-    /// The time for the connection, TLS, login and server selection (8b.4).
-    pub connect_timeout: Duration,
-    /// The time limit of a query, in whole seconds.
-    pub max_execution_time: Duration,
-    /// The row limit of a result.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The size limit of the expanded command, in BSON bytes.
     pub max_query_size: u64,
-    /// The most queries at one time on the source.
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8b.9).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for MongoSourceConfig {
@@ -401,14 +375,8 @@ impl fmt::Debug for MongoSourceConfig {
             .field("databases", &self.databases)
             .field("collections", &self.collections)
             .field("read_preference", &self.read_preference)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_query_size", &self.max_query_size)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -446,7 +414,7 @@ impl KafkaTlsMode {
 pub enum KafkaSaslMechanism {
     /// No login.
     None,
-    /// PLAIN (RFC 4616), over TLS only (C44).
+    /// PLAIN (RFC 4616), over TLS only (C21).
     Plain,
     /// SCRAM-SHA-256 (RFC 7677).
     ScramSha256,
@@ -506,7 +474,7 @@ impl KafkaIsolation {
 /// The settings of one `kafka "<id>"` block (8c.2, 13.12d).
 ///
 /// The binary builds this value from its own configuration types. The crate does not read the file.
-/// The binary has checked each range of 13.12d and the contradictions C39 to C45 before it builds the value.
+/// The binary has checked each range of 13.12d and the contradictions C4 and C20 to C22 before it builds the value.
 #[derive(Clone)]
 pub struct KafkaSourceConfig {
     /// The id of the block.
@@ -521,7 +489,7 @@ pub struct KafkaSourceConfig {
     pub tls_ca_pem: Option<Vec<u8>>,
     /// The SASL mechanism.
     pub sasl_mechanism: KafkaSaslMechanism,
-    /// The user name: `Some` exactly when the mechanism is not `None` (C43).
+    /// The user name: `Some` exactly when the mechanism is not `None` (C20).
     pub user: Option<String>,
     /// The password: `Some` exactly when the mechanism is not `None`. The crate never logs it and never
     /// shows it in an error.
@@ -534,14 +502,8 @@ pub struct KafkaSourceConfig {
     pub groups: Option<Vec<String>>,
     /// The isolation level of ListOffsets and Fetch.
     pub isolation: KafkaIsolation,
-    /// The time for the connection, TLS, ApiVersions and the login of one broker (8c.4).
-    pub connect_timeout: Duration,
-    /// The deadline of a query, in whole seconds (8c.8).
-    pub max_execution_time: Duration,
-    /// The row limit of a result.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The most offsets in the ranges of one query `messages` (7.41).
     pub max_scan_offsets: u64,
     /// The most bytes of fetch answers and decompressed batches of one query (8c.7).
@@ -550,12 +512,6 @@ pub struct KafkaSourceConfig {
     pub max_batch_bytes: u64,
     /// The most partitions that one query reads (8c.7).
     pub max_partitions: u32,
-    /// The most queries at one time on the source.
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8c.11).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for KafkaSourceConfig {
@@ -573,17 +529,11 @@ impl fmt::Debug for KafkaSourceConfig {
             .field("topics", &self.topics)
             .field("groups", &self.groups)
             .field("isolation", &self.isolation)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_scan_offsets", &self.max_scan_offsets)
             .field("max_fetch_bytes", &self.max_fetch_bytes)
             .field("max_batch_bytes", &self.max_batch_bytes)
             .field("max_partitions", &self.max_partitions)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -624,7 +574,7 @@ impl fmt::Debug for PromAuth {
 pub enum PromFlagsCheck {
     /// `required`: the probe reads the request `flags` of 8d.5 and refuses a write route (check P2).
     Required,
-    /// `none`: the probe does not read the flags (warning W13).
+    /// `none`: the probe does not read the flags (warning W12).
     None,
 }
 
@@ -658,7 +608,7 @@ pub struct PromSourceConfig {
     pub port: u16,
     /// The path prefix of the URL: empty, or `/seg1/seg2` with no `/` at the end (13.13).
     pub path_prefix: String,
-    /// The TLS settings. They are necessary for `https` and forbidden for `http` (C60).
+    /// The TLS settings. They are necessary for `https` and forbidden for `http` (C5).
     pub tls: Option<SourceTls>,
     /// The credential of each request.
     pub auth: PromAuth,
@@ -668,24 +618,12 @@ pub struct PromSourceConfig {
     pub scrape_interval: Duration,
     /// The key `flags_check` (8d.11).
     pub flags_check: PromFlagsCheck,
-    /// The time to connect and to do the TLS handshake.
-    pub connect_timeout: Duration,
-    /// The time limit of a query, in whole seconds (8d.7).
-    pub max_execution_time: Duration,
-    /// The row limit of a result (8d.6).
-    pub max_result_rows: u64,
-    /// The byte limit of an answer and of a frame (8d.6).
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The series limit of an answer (8d.6).
     pub max_series: u32,
     /// The size limit of the final PromQL text (7.55).
     pub max_query_size: u64,
-    /// The most queries at one time on the source.
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8.8).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for PromSourceConfig {
@@ -702,15 +640,9 @@ impl fmt::Debug for PromSourceConfig {
             .field("header", &self.header)
             .field("scrape_interval", &self.scrape_interval)
             .field("flags_check", &self.flags_check)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_series", &self.max_series)
             .field("max_query_size", &self.max_query_size)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -720,7 +652,7 @@ impl fmt::Debug for PromSourceConfig {
 pub enum RedisTlsMode {
     /// TLS 1.2 or 1.3, with the check of the certificate and of the host name.
     VerifyFull,
-    /// No TLS: the password and the values cross the network in clear text (W19).
+    /// No TLS: the password and the values cross the network in clear text (W8).
     Disable,
 }
 
@@ -739,7 +671,7 @@ impl RedisTlsMode {
 pub enum RedisAccountCheck {
     /// The probe reads the rules of the user with ACL GETUSER (checks R1 and A1).
     Acl,
-    /// The probe does not read the rules (W18).
+    /// The probe does not read the rules (W15).
     None,
 }
 
@@ -778,26 +710,14 @@ pub struct RedisSourceConfig {
     pub account_check: RedisAccountCheck,
     /// The lists `keys` (1 to 256 patterns) and `redact` (0 to 256 patterns) of 7.83.
     pub key_lists: hune_core::redis::KeyLists,
-    /// The time for the connection, TLS and the login (8f.4).
-    pub connect_timeout: Duration,
-    /// The deadline of a query, in whole seconds (8f.8).
-    pub max_execution_time: Duration,
-    /// The row limit of a result.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
-    /// The largest value, field, item or member that Hune reads (8f.7). At most `max_result_bytes` (C84).
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
+    /// The largest value, field, item or member that Hune reads (8f.7). At most `max_result_bytes` (C31).
     pub max_value_bytes: u64,
     /// The most calls of SCAN, HSCAN or SSCAN in one query (7.85).
     pub max_scan_steps: u32,
     /// The value of COUNT of each call of SCAN, HSCAN or SSCAN (8f.5).
     pub scan_count: u32,
-    /// The most queries at one time on the source.
-    pub max_concurrent: u32,
-    /// The longest wait for a place (8f.11).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for RedisSourceConfig {
@@ -813,16 +733,10 @@ impl fmt::Debug for RedisSourceConfig {
             .field("password", &"(hidden)")
             .field("account_check", &self.account_check)
             .field("key_lists", &self.key_lists)
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_value_bytes", &self.max_value_bytes)
             .field("max_scan_steps", &self.max_scan_steps)
             .field("scan_count", &self.scan_count)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -830,7 +744,7 @@ impl fmt::Debug for RedisSourceConfig {
 /// The key `auth_plugin` of a `mysql "<id>"` block (13.12e, 8e.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MySqlAuthPlugin {
-    /// `caching_sha2_password`. Its full login sends the password as it is, so it needs TLS (C74).
+    /// `caching_sha2_password`. Its full login sends the password as it is, so it needs TLS (C30).
     CachingSha2Password,
     /// `mysql_native_password`.
     MysqlNativePassword,
@@ -868,7 +782,7 @@ impl MySqlTlsMode {
 /// The settings of one `mysql "<id>"` block (8e.2, 13.12e).
 ///
 /// The binary builds this value from its own configuration types. The crate does not read the file.
-/// The binary has checked each range of 13.12e and the contradictions C70 to C74 before it builds the value.
+/// The binary has checked each range of 13.12e and the contradictions C4 and C30 before it builds the value.
 #[derive(Clone)]
 pub struct MySqlSourceConfig {
     /// The id of the block.
@@ -889,24 +803,12 @@ pub struct MySqlSourceConfig {
     pub auth_plugin: MySqlAuthPlugin,
     /// The mode of TLS.
     pub tls_mode: MySqlTlsMode,
-    /// The PEM bytes of the CA certificates: `Some` exactly when the mode is `verify-full` (C70).
+    /// The PEM bytes of the CA certificates: `Some` exactly when the mode is `verify-full` (C4).
     pub tls_ca_pem: Option<Vec<u8>>,
-    /// The time for the connection, TLS, login and session setup (8e.4, 8e.5).
-    pub connect_timeout: Duration,
-    /// The time limit of a query, in whole seconds (8e.8).
-    pub max_execution_time: Duration,
-    /// The row limit of a result.
-    pub max_result_rows: u64,
-    /// The byte limit of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (8.8, 13.12).
+    pub limits: SourceLimits,
     /// The size limit of the expanded SQL.
     pub max_query_size: u64,
-    /// The most queries at one time on the source, and the size of its pool (8e.10).
-    pub max_concurrent: u32,
-    /// The longest wait for a place (12.16).
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject. `None` in mode `open`.
-    pub max_concurrent_per_subject: Option<u32>,
 }
 
 impl fmt::Debug for MySqlSourceConfig {
@@ -922,14 +824,8 @@ impl fmt::Debug for MySqlSourceConfig {
             .field("auth_plugin", &self.auth_plugin)
             .field("tls_mode", &self.tls_mode)
             .field("tls_ca_pem_bytes", &self.tls_ca_pem.as_ref().map(Vec::len))
-            .field("connect_timeout", &self.connect_timeout)
-            .field("max_execution_time", &self.max_execution_time)
-            .field("max_result_rows", &self.max_result_rows)
-            .field("max_result_bytes", &self.max_result_bytes)
+            .field("limits", &self.limits)
             .field("max_query_size", &self.max_query_size)
-            .field("max_concurrent", &self.max_concurrent)
-            .field("queue_wait", &self.queue_wait)
-            .field("max_concurrent_per_subject", &self.max_concurrent_per_subject)
             .finish()
     }
 }
@@ -959,14 +855,16 @@ mod tests {
             auth_plugin: MySqlAuthPlugin::CachingSha2Password,
             tls_mode: MySqlTlsMode::VerifyFull,
             tls_ca_pem: Some(b"-----BEGIN CERTIFICATE-----".to_vec()),
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100_000,
-            max_result_bytes: 33_554_432,
+            limits: SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100_000,
+                max_result_bytes: 33_554_432,
+                max_concurrent: 16,
+                queue_wait: Duration::from_secs(5),
+                max_concurrent_per_subject: None,
+            },
             max_query_size: 1_048_576,
-            max_concurrent: 16,
-            queue_wait: Duration::from_secs(5),
-            max_concurrent_per_subject: None,
         };
         let shown = format!("{config:?}");
         assert!(!shown.contains("s3cret-value") && !shown.contains("BEGIN CERTIFICATE"), "{shown}");
@@ -989,14 +887,16 @@ mod tests {
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100,
-            max_result_bytes: 1 << 20,
+            limits: SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100,
+                max_result_bytes: 1 << 20,
+                max_concurrent: 4,
+                queue_wait: Duration::from_secs(1),
+                max_concurrent_per_subject: None,
+            },
             max_query_size: 1 << 20,
-            max_concurrent: 4,
-            queue_wait: Duration::from_secs(1),
-            max_concurrent_per_subject: None,
         };
         let shown = format!("{config:?}");
         for secret in ["s3cret-value", "k3y-pass", "BEGIN PRIVATE KEY", "BEGIN CERTIFICATE"] {

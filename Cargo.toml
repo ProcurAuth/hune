@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.10"
+version = "0.10.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ProcurAuth/hune"
@@ -35,7 +35,7 @@ hune-grafana = { path = "crates/hune-grafana" }
 # Serialisation of API bodies and frames.
 serde = { version = "=1.0.229", default-features = false, features = ["std", "derive"] }
 # JSON values for API bodies, the importer input and the tests.
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 # SHA-256 for the etag (4.39) and the static file hashes (9.3).
 sha2 = { version = "=0.11.1", default-features = false }
 # HMAC for the SCRAM login of the Kafka source (8c.4). The same version as the MongoDB driver uses.
@@ -99,13 +99,22 @@ bson = { version = "=3.1.0", default-features = false }
 procurauth-pep = { git = "https://github.com/ProcurAuth/procurauth", rev = "f318e259013fdaa7e841936c2b8a172dc1b7699e", default-features = false }
 # ProcurAuth core: identity token, keys, strict JSON (D28, 11.10).
 procurauth-core = { git = "https://github.com/ProcurAuth/procurauth", rev = "f318e259013fdaa7e841936c2b8a172dc1b7699e", default-features = false }
+# The alert state of a volume instance, in one SQLite file (26.1b). Only `hune-store/src/sqlite/` uses it. The feature `bundled` takes the
+# SQLite source of the local copy `vendor/libsqlite3-sys` (static, no system library). `cache` keeps the prepared statements, and
+# `limits` sets the bounds of the library. No `load_extension`, no `functions`, no `hooks`, no `serde_json`, no `chrono` and no `time`.
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "cache", "limits"] }
 # Test only: temporary directories for the volume tests.
 tempfile = { version = "=3.27.0", default-features = false }
 
 # The MongoDB driver is a local copy with no environment read (8b.15). `vendor/mongodb.lock` holds the
 # hash of each file, `vendor/mongodb.patch` holds the edits and `tools/check-vendor-lock.sh --mongodb` checks both.
+#
+# The SQLite binding `libsqlite3-sys` is a local copy too: it holds the SQLite source (the amalgamation), a build script with one fixed
+# list of compile options and no feature that pulls bindgen, pkg-config or vcpkg. `vendor/libsqlite3-sys.lock.json` holds the hash of
+# each file, `vendor/libsqlite3-sys.patch` holds the edits and `tools/check-vendor-lock.sh --sqlite` checks both.
 [patch.crates-io]
 mongodb = { path = "vendor/mongodb" }
+libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
 
 [profile.release]
 opt-level = 3

@@ -327,14 +327,16 @@ pub fn config(addr: SocketAddr) -> ClickHouseSourceConfig {
         auth: hune_source::ClickHouseAuth::Password("p4ss-secret".into()),
         database: "analytics".into(),
         tls: None,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 100_000,
-        max_result_bytes: 1 << 20,
         max_query_size: 1 << 20,
-        max_concurrent: 4,
-        queue_wait: Duration::from_millis(200),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_millis(200),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

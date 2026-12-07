@@ -54,14 +54,16 @@ fn cfg(user: &str) -> ClickHouseSourceConfig {
         auth: hune_source::ClickHouseAuth::Password(PASSWORD.into()),
         database: "analytics".into(),
         tls: None,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 100_000,
-        max_result_bytes: 33_554_432,
         max_query_size: 1_048_576,
-        max_concurrent: 8,
-        queue_wait: Duration::from_secs(2),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 100_000,
+            max_result_bytes: 33_554_432,
+            max_concurrent: 8,
+            queue_wait: Duration::from_secs(2),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

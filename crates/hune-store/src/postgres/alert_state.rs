@@ -44,65 +44,6 @@ const LOCK_SESSION_SETTINGS: &str = "SET tcp_keepalives_idle = 10; SET tcp_keepa
 
 // ------------------------------------------------------------------ the block of the state database (26.1a)
 
-/// The block of the configuration that names the state database (26.1a rules 1 and 2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StateBlock {
-    /// The database of the store `storage.postgres`.
-    Storage,
-    /// The database of the block `alerting.postgres`: not a store.
-    Alerting,
-}
-
-impl StateBlock {
-    /// The name of the block: the value of the field `block` of the events `store.schema.*` (26.19).
-    pub fn name(self) -> &'static str {
-        match self {
-            StateBlock::Storage => "storage.postgres",
-            StateBlock::Alerting => "alerting.postgres",
-        }
-    }
-
-    /// The text of a check of the schema work or of the start checks, for this block. These texts name the keys of
-    /// `storage.postgres`. The block `alerting.postgres` has the same keys (29.4a), and each text names only keys of
-    /// the block that the check reads, so the name of the block changes and nothing else.
-    pub fn text(self, text: &str) -> String {
-        match self {
-            StateBlock::Storage => text.to_owned(),
-            StateBlock::Alerting => text.replace("storage.postgres", "alerting.postgres"),
-        }
-    }
-
-    /// The configuration key of an error of the schema work, for this block. A key that the table does not hold
-    /// gives the name of the block.
-    pub fn key(self, key: &'static str) -> &'static str {
-        if self == StateBlock::Storage {
-            return key;
-        }
-        match key {
-            "storage.postgres.host" => "alerting.postgres.host",
-            "storage.postgres.user" => "alerting.postgres.user",
-            "storage.postgres.database" => "alerting.postgres.database",
-            "storage.postgres.statement_timeout" => "alerting.postgres.statement_timeout",
-            "storage.postgres.schema_lock_timeout" => "alerting.postgres.schema_lock_timeout",
-            "storage.postgres.tls.ca_file" => "alerting.postgres.tls.ca_file",
-            "storage.postgres.owner.host" => "alerting.postgres.owner.host",
-            "storage.postgres.owner.user" => "alerting.postgres.owner.user",
-            "storage.postgres.owner.statement_timeout" => "alerting.postgres.owner.statement_timeout",
-            _ => "alerting.postgres",
-        }
-    }
-
-    /// A schema error with the key and the text of this block.
-    pub fn schema_error(self, e: SchemaError) -> SchemaError {
-        SchemaError { key: self.key(e.key), message: self.text(&e.message), ..e }
-    }
-
-    /// A start error with the text of this block.
-    pub fn open_error(self, e: PgOpenError) -> PgOpenError {
-        PgOpenError { message: self.text(&e.message), ..e }
-    }
-}
-
 /// The schema work of 5.28 on the state database of the block `alerting.postgres` (26.1a rule 6), with one attempt.
 /// The errors name the keys of that block.
 pub async fn prepare_state_schema(
@@ -122,26 +63,10 @@ pub async fn open_state_pool(opts: PgOptions) -> Result<PgStore, PgOpenError> {
 
 // ------------------------------------------------------------------ errors
 
-/// An error of a statement of the lock session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StateError {
-    /// The fence statement found that this session does not hold the lock (26.10 rule 11).
-    Fence,
-    /// A database error, or a failure of the connection.
-    Db {
-        /// The SQLSTATE, or `None` for a failure of the network or of the client.
-        sqlstate: Option<String>,
-        /// The text for the log. It never holds a value of a row.
-        message: String,
-        /// `true` when the session cannot go on (5.23): the leadership ends.
-        broken: bool,
-    },
-    /// A row that breaks the form of 26.3, or a row that the transaction expected and did not find: a change
-    /// outside the leader.
-    Corrupt(String),
-    /// A write that the lock session of the leader does not send.
-    Unsupported(&'static str),
-}
+pub use crate::state::error::{StateBlock, StateError};
+pub use crate::state::types::{
+    DueRow, Gauges, MAX_PAIR_REPEAT_ROWS, RenderRows, RetentionRule, RowWaits, RunRow, id_text, parse_id,
+};
 
 impl StateError {
     fn db(e: &tokio_postgres::Error) -> StateError {
@@ -151,44 +76,7 @@ impl StateError {
             broken: conn::is_broken(e),
         }
     }
-
-    /// The SQLSTATE of a database error.
-    pub fn sqlstate(&self) -> Option<&str> {
-        match self {
-            StateError::Db { sqlstate, .. } => sqlstate.as_deref(),
-            _ => None,
-        }
-    }
-
-    /// An error that leaves the session usable and that a repeat can pass (26.12 rule 1): `40001`, `40P01`, `57014`.
-    pub fn is_retryable(&self) -> bool {
-        matches!(self, StateError::Db { broken: false, .. })
-            && matches!(self.sqlstate(), Some("40001" | "40P01" | "57014"))
-    }
-
-    /// An error of the SQLSTATE class `23` (26.12 rule 4): the same input gives the same error.
-    pub fn is_integrity(&self) -> bool {
-        self.sqlstate().is_some_and(|s| s.starts_with("23"))
-    }
-
-    /// An error that ends the session (5.23) or the fence (26.10 rule 11): the leadership ends.
-    pub fn ends_session(&self) -> bool {
-        matches!(self, StateError::Fence | StateError::Db { broken: true, .. })
-    }
 }
-
-impl std::fmt::Display for StateError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            StateError::Fence => f.write_str("the lock session does not hold the lock of the leader"),
-            StateError::Db { message, .. } => f.write_str(message),
-            StateError::Corrupt(m) => write!(f, "a state row is not as the leader expects: {m}"),
-            StateError::Unsupported(m) => write!(f, "the lock session does not send this write: {m}"),
-        }
-    }
-}
-
-impl std::error::Error for StateError {}
 
 type R<T> = Result<T, StateError>;
 
@@ -764,70 +652,6 @@ pub struct StateTx<'a> {
     statements: &'a mut HashMap<&'static str, Statement>,
 }
 
-/// The counts of the gauges of 26.20 that the state gives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Gauges {
-    /// The open incidents of the kind `firing`.
-    pub firing: u64,
-    /// The open incidents of the kind `error`.
-    pub error: u64,
-    /// The members of the open incidents that did not leave.
-    pub members: u64,
-    /// The rows in the status `pending`.
-    pub pending: u64,
-    /// The oldest due time of a `pending` row that is due.
-    pub oldest_due: Option<UtcMillis>,
-}
-
-/// One run row at the start of a leader (26.11 rule 1).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunRow {
-    /// The uid of the alert.
-    pub uid: String,
-    /// The etag of the version of the last run or check.
-    pub etag: Etag,
-    /// The next due time.
-    pub next_run_at: UtcMillis,
-}
-
-/// A row of the outbox that the dispatcher reads (26.13): the row, the uid of the alert of its incident, and its frozen
-/// text after its first attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DueRow {
-    /// The row.
-    pub row: OutboxRow,
-    /// The uid of the alert of the incident.
-    pub uid: String,
-    /// The column `body`.
-    pub body: Option<String>,
-}
-
-/// The waits that give the longest wait of a `pending` row (25.10, 28.9): the bound of 26.13 rule 10.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowWaits {
-    /// `alerting.group_window`: the wait of a `raised` row, of a `recovered` row and of an `opened` row of step 1.
-    pub group_window_ms: u64,
-    /// The longest `after` of an escalation step after the first (22.2).
-    pub max_after_ms: u64,
-    /// The waits of `NOTIFY_BACKOFF` after the attempts 1 to 5.
-    pub backoff_ms: [u64; 5],
-}
-
-/// What the checks at render of 26.13 read for one row.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RenderRows {
-    /// The incident of the row, open or closed.
-    pub incident: Incident,
-    /// Its members, open and left.
-    pub members: Vec<Member>,
-    /// The series rows of the alert.
-    pub series: Vec<SeriesRow>,
-    /// The pairs of the incident, with their `opened`, `pending` and `sent` rows.
-    pub pairs: Vec<PairRows>,
-    /// The silences of the alert and of its folder that are active at the render.
-    pub silences: Vec<Silence>,
-}
-
 impl StateTx<'_> {
     async fn statement(&mut self, sql: &'static str) -> R<Statement> {
         if let Some(s) = self.statements.get(sql) {
@@ -1357,50 +1181,6 @@ impl StateTx<'_> {
 
 // ------------------------------------------------------------------ retention (26.9)
 
-/// The ended `repeat` rows that a pair of an open incident keeps (26.2).
-pub const MAX_PAIR_REPEAT_ROWS: i64 = 10;
-
-/// A rule of the table of 26.9.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RetentionRule {
-    /// `hune_alert_values`, on `run_at`.
-    Values,
-    /// `hune_alert_run_log`, on `run_at`.
-    RunLog,
-    /// `hune_alert_transitions`, on `happened_at`.
-    Transitions,
-    /// The closed incidents with no `pending` row, on `closed_at`, with their child rows.
-    Incidents,
-    /// The ended `raised` and `repeat` rows of the pairs of the open incidents: a count, no key.
-    PairRows,
-    /// `hune_alert_silences`, on the end or the cancel time.
-    Silences,
-}
-
-impl RetentionRule {
-    /// The rules, in the order of the table of 26.9.
-    pub const ALL: [RetentionRule; 6] = [
-        RetentionRule::Values,
-        RetentionRule::RunLog,
-        RetentionRule::Transitions,
-        RetentionRule::Incidents,
-        RetentionRule::PairRows,
-        RetentionRule::Silences,
-    ];
-
-    /// The value of the label `table` (26.20) and of the field `table` of `alerting.retention` (26.19).
-    pub fn table(self) -> &'static str {
-        match self {
-            RetentionRule::Values => "values",
-            RetentionRule::RunLog => "run_log",
-            RetentionRule::Transitions => "transitions",
-            RetentionRule::Incidents => "incidents",
-            RetentionRule::PairRows => "outbox",
-            RetentionRule::Silences => "silences",
-        }
-    }
-}
-
 const D_VALUES: &str = "DELETE FROM hune_alert_values WHERE (uid, run_at, series_key) IN (
   SELECT uid, run_at, series_key FROM hune_alert_values WHERE run_at < $1 ORDER BY run_at LIMIT $2)";
 const D_RUN_LOG: &str = "DELETE FROM hune_alert_run_log WHERE (uid, run_at) IN (
@@ -1488,32 +1268,6 @@ fn int(n: u32) -> R<i32> {
 
 fn etag(s: &str) -> R<Etag> {
     Etag::parse_hex(s).map_err(|_| StateError::Corrupt("an etag is not 64 hex characters".to_owned()))
-}
-
-/// The canonical text of a row id: a UUID in lower-case hexadecimal.
-pub fn id_text(id: RowId) -> String {
-    let b = id.0;
-    let mut s = String::with_capacity(36);
-    for (i, byte) in b.iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            s.push('-');
-        }
-        s.push_str(&format!("{byte:02x}"));
-    }
-    s
-}
-
-/// Reads the text of a UUID of the column `id::text`.
-pub fn parse_id(s: &str) -> Option<RowId> {
-    let hex: String = s.chars().filter(|c| *c != '-').collect();
-    if hex.len() != 32 || s.len() != 36 {
-        return None;
-    }
-    let mut out = [0u8; 16];
-    for (i, item) in out.iter_mut().enumerate() {
-        *item = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
-    }
-    Some(RowId(out))
 }
 
 fn row_id(row: &Row, i: usize) -> R<RowId> {
@@ -1673,7 +1427,7 @@ mod tests {
         let b = StateBlock::Alerting;
         assert_eq!(b.key("storage.postgres.owner.user"), "alerting.postgres.owner.user");
         assert_eq!(b.key("storage.postgres.database"), "alerting.postgres.database");
-        assert_eq!(b.key("storage.postgres.tls.ca_file"), "alerting.postgres.tls.ca_file");
+        assert_eq!(b.key("storage.postgres.ca_file"), "alerting.postgres.ca_file");
         assert_eq!(b.key("anything else"), "alerting.postgres");
         assert_eq!(
             b.text("storage.postgres.database = db: the database encoding is LATIN1; Hune needs UTF8"),

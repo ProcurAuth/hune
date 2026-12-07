@@ -22,27 +22,27 @@ telemetry {
 }
 
 storage {
+  read_only = false
+
   postgres {
     host              = "postgres"
     port              = 5432
     database          = "hune"
     user              = "hune_app"
     password_file     = "/run/secrets/pg_app_password"
-    sslmode           = "disable"
+    tls_mode          = "disable"
     max_connections   = 8
     connect_timeout   = "5s"
     statement_timeout = "10s"
     poll_interval     = "5s"
-    primary           = true
     history_keep      = 100
 
     # The schema work at start. The wait for the schema lock is at most "schema_lock_timeout".
     schema_lock_timeout = "60s"
 
     # The owner role makes and upgrades the schema at each start. The connection goes direct to the primary.
+    # The block is optional. The host and the port of the owner are those of this block unless the block gives them.
     owner {
-      host              = "postgres"
-      port              = 5432
       user              = "hune_owner"
       password_file     = "/run/secrets/pg_owner_password"
       statement_timeout = "120s"
@@ -68,11 +68,7 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "10s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse_ca.pem"
-    server_name = "clickhouse.example.internal"
-  }
+  ca_file            = "/run/secrets/clickhouse_ca.pem"
 }
 
 alerting {
@@ -95,7 +91,8 @@ alerting {
 #   user_file                  = "/run/secrets/postgres_metrics_username"
 #   password_file              = "/run/secrets/postgres_metrics_password"
 #   search_path                = "metrics"
-#   sslmode                    = "verify-full"
+#   tls_mode                   = "verify-full"
+#   ca_file                    = "/run/secrets/postgres_metrics_ca.pem"
 #   connect_timeout            = "5s"
 #   max_execution_time         = "1m"
 #   max_result_rows            = 100000
@@ -104,9 +101,4 @@ alerting {
 #   max_concurrent             = 16
 #   queue_wait                 = "5s"
 #   # The key max_concurrent_per_subject needs access.mode = "authzen". It is forbidden in the mode "open".
-#
-#   tls {
-#     ca_file     = "/run/secrets/postgres_metrics_ca.pem"
-#     server_name = "hune-pg-ro.example.internal"
-#   }
 # }

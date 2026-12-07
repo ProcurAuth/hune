@@ -22,7 +22,7 @@ hune-source = { path = "../crates/hune-source", features = ["mongo-driver", "kaf
 # Serde, for the grammar check of the frame JSON (IgnoredAny).
 serde = { version = "=1.0.229", default-features = false, features = ["std"] }
 # JSON values for the importer target and the checks of the frame JSON.
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 
 # This crate is its own workspace: the workspace of the repository does not hold it.
 [workspace]

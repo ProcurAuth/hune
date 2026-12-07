@@ -53,14 +53,16 @@ pub fn config_for(user: &str, password: &str, host_port: (&str, u16)) -> Postgre
         search_path: vec![env("HUNE_TEST_PGS_SCHEMA")],
         sslmode: PostgresSslMode::Disable,
         tls: None,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1_000_000,
-        max_result_bytes: 1_000_000,
         max_query_size: 1_000_000,
-        max_concurrent: 2,
-        queue_wait: Duration::from_secs(15),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1_000_000,
+            max_result_bytes: 1_000_000,
+            max_concurrent: 2,
+            queue_wait: Duration::from_secs(15),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

@@ -7,9 +7,9 @@ use std::ops::Bound;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::open_store::OpenStore;
 use crate::store::AnyStore;
 use crate::store::{Delta, EntryKey, FolderState, Marks, Snapshot, Store, StoreEvent};
-use crate::stores::Stores;
 use crate::types::{
     AlertEntry, AnyEntry, CanonicalAlert, CanonicalDocument, CatalogEntry, DocKind, FolderId, FolderRecord,
     StoreDocument, StoreError, Uid, ValidationError,
@@ -181,9 +181,9 @@ impl Source for AnyStore {
     }
 }
 
-impl Source for Stores {
+impl Source for OpenStore {
     fn drain_events(&self) -> Vec<StoreEvent> {
-        Stores::drain_events(self)
+        OpenStore::drain_events(self)
     }
 }
 

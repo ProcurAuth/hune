@@ -38,18 +38,90 @@ A secret (a password, a token or a private key) accepts only `_env` and `_file`.
 | --- | --- |
 | `server` | The two listeners and the limits of the server. The file has no path prefix: the proxy removes it ([Operations](OPERATIONS.md#path-prefixes)). |
 | `log` and `telemetry` | The log level and the OTLP exporter of traces. |
-| `storage` | The stores: the blocks `volume "<id>"` and `postgres`. Exactly one store has `primary = true`, or the key `read_only = true` says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history. |
-| `storage.postgres.owner` | The owner role of the database. The block is necessary when the block `postgres` of `storage` exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
+| `storage` | The one store of the instance: the block `volume` or the block `postgres`. The key `read_only` says if the store accepts writes. |
+| `storage.postgres.owner` | The owner role of the database. The block is optional. Without it, the role of the application is the owner. Hune uses the owner role at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler. |
 | `access` | The mode `open` or `authzen`, with the blocks `identity` and `pdp` for `authzen`. |
 | `clickhouse "<id>"`, `postgres "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"`, `redis "<id>"` | One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the kinds. |
 | `geomap` | An optional tile source for the map panel. The map is off without it. |
 | `alerting` | The alert module: on or off, the budgets of a run, the retention, the silences and the link of the messages. Always in the file. |
 | `channel "<name>"` | One destination of messages: `portal`, `webhook`, `telegram`, `discord` or `email`. 0 to 64 blocks, only with the alert module on. Secrets only by `_env` or `_file`. |
 
+## The store
+
+An instance serves one store: the block `storage.volume` or the block `storage.postgres`. The key `storage.read_only` is necessary and has no default. A store holds dashboards and alerts.
+
+- With `read_only = false`, people create, save, move and delete dashboards, alerts and folders. The key `server.history` is necessary, and `history_keep` is necessary when `history` is `true`.
+- With `read_only = true`, Hune accepts no write of a dashboard, an alert or a folder. The keys `server.history`, `server.query_inspect` and `history_keep` are not permitted. A write route answers `403 read_only_store`.
+- The state of the alerts (silences, the choice of a channel, the run state) stays writable with `read_only = true`. It lives in a SQLite file, or in a PostgreSQL database (see the section on the alert module).
+- One Hune instance serves one volume. A second `serve` on the same directory stops at start. This rule holds for a read-only volume too. Several replicas need a PostgreSQL store.
+
+A writable volume:
+
+```hcl
+storage {
+  read_only = false
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}
+```
+
+A read-only volume, with a SQLite file for the state of the alerts outside the volume:
+
+```hcl
+storage {
+  read_only = true
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+  }
+}
+
+alerting {
+  enabled    = true
+  state_path = "/var/lib/hune/state/state.sqlite3"
+  # ... the other keys of the block ...
+}
+```
+
+A read-only volume can keep the state of the alerts in PostgreSQL. Give the block `alerting.postgres` in place of `state_path`.
+
+A PostgreSQL store, writable. The block `owner` is optional. Without it, the application role is the owner:
+
+```hcl
+storage {
+  read_only = false
+
+  postgres {
+    host                = "hune-pg-rw"
+    port                = 5432
+    database            = "hune"
+    user_file           = "/run/secrets/pg/username"
+    password_file       = "/run/secrets/pg/password"
+    tls_mode            = "verify-full"
+    ca_file             = "/run/secrets/pg-ca/ca.crt"
+    max_connections     = 8
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    poll_interval       = "5s"
+    schema_lock_timeout = "60s"
+    history_keep        = 100
+  }
+}
+```
+
+A read-only PostgreSQL store has the same block with `read_only = true`. It has no `history_keep` and no `server.history`. Hune then writes only the state of the alerts.
+
+The key `server_name` is optional. When it is absent, the certificate must hold the host. With an IP address as host, give `server_name`.
+
 ## A small example
 
-This file runs Hune with a volume store, no access control and one ClickHouse source.
-The keys `history` and `export` have no default. Each file MUST set both. The value `false` removes the right for each user.
+This file runs Hune with a writable volume store, no access control and one ClickHouse source.
+The keys `read_only`, `history` and `export` have no default. Each file MUST set them. The value `false` of `history` or `export` removes the right for each user.
 
 ```hcl
 server {
@@ -69,9 +141,10 @@ log { level = "info" }
 telemetry { enabled = false }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -102,7 +175,9 @@ The block `alerting` is always in the file. Run `hune print-reference --format h
 
 ## A ClickHouse source with a client certificate
 
-The key `auth` of a `clickhouse` block has no default. The value `password` sends the user and the password in each request. The value `client_certificate` sends a client certificate in the TLS handshake and no password. It needs an `https` URL. 
+The key `auth` of a `clickhouse` block has no default. The value `password` sends the user and the password in each request. The value `client_certificate` sends a client certificate in the TLS handshake and no password. It needs an `https` URL.
+
+An `https` URL needs `ca_file`. The key `server_name` is optional: without it, the certificate must hold the host of the URL. An `http` URL forbids both keys.
 
 The value `user_only` sends the user and no secret. The account has no password, and the networks of the ClickHouse user are the only guard. The key `user` is necessary with each value: it names the ClickHouse user.
 
@@ -115,6 +190,8 @@ clickhouse "prod" {
   client_cert_file   = "/run/secrets/clickhouse-client/tls.crt"
   client_key_file    = "/run/secrets/clickhouse-client/tls.key"
   database           = "analytics"
+  ca_file            = "/run/secrets/clickhouse/ca.pem"
+  server_name        = "clickhouse"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000
@@ -122,11 +199,6 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }
 ```
 
@@ -188,6 +260,7 @@ kafka "events" {
   label                      = "Events"
   brokers                    = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/kafka-events-ca/ca.crt"
   sasl_mechanism             = "scram-sha-512"
   user_file                  = "/run/secrets/kafka-events/username"
   password_file              = "/run/secrets/kafka-events/password"
@@ -206,17 +279,13 @@ kafka "events" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
-  }
 }
 ```
 
 These rules apply to the block:
 
 - `brokers` lists each broker of the cluster. Hune connects to no other host. An address in an answer of a broker that the list does not hold gives the state `misconfigured`.
-- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The value `"disable"` gives a warning for a broker that is not a loopback address.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs `ca_file`. The value `"disable"` gives a warning for a broker that is not a loopback address.
 - `sasl_mechanism` is `"none"`, `"plain"`, `"scram-sha-256"` or `"scram-sha-512"`. The mechanism `"plain"` needs `tls_mode = "verify-full"`. With `"none"`, the keys `user` and `password` are not permitted.
 - `user` has the forms `user`, `user_env` and `user_file`. `password` has the forms `password_env` and `password_file` only.
 - `topics` and `groups` are the only names that a query can read. A topic that starts with `__` is refused. The key `groups` is optional. Without it, no query `lag` runs.
@@ -234,6 +303,8 @@ A block `prometheus "<id>"` declares one server of the Prometheus HTTP API. The 
 prometheus "metrics" {
   label                      = "Metrics"
   url                        = "https://prometheus:9090"
+  ca_file                    = "/run/secrets/prometheus-ca/ca.crt"
+  server_name                = "prometheus"
   auth                       = "basic"
   user_file                  = "/run/secrets/prometheus/username"
   password_file              = "/run/secrets/prometheus/password"
@@ -248,18 +319,13 @@ prometheus "metrics" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
-    server_name = "prometheus"
-  }
 }
 ```
 
 These rules apply to the block:
 
 - `url` has the scheme `http` or `https`, a host, an optional port and an optional path prefix. It has no query, no fragment and no user info. Hune connects only to this host and port, and it follows no redirect.
-- An `https` URL needs the block `tls` with `ca_file` and `server_name`. An `http` URL forbids the block. A URL with `http` and a host that is not a loopback address gives a warning.
+- An `https` URL needs `ca_file`. The key `server_name` is optional: without it, the certificate must hold the host of the URL. An `http` URL forbids both keys. A URL with `http` and a host that is not a loopback address gives a warning.
 - `auth` is `"none"`, `"basic"` or `"bearer"`. The values `"basic"` and `"bearer"` need an `https` URL. With `"basic"`, the keys `user` and `password` are necessary. With `"bearer"`, the key `token` is necessary.
 - `password`, `token` and `header_value` are secrets. They have the forms `_env` and `_file` only. `user` has the forms `user`, `user_env` and `user_file`.
 - `auth = "none"` on a host that is not a loopback address gives a warning.
@@ -297,6 +363,7 @@ mysql "shop" {
   password_file              = "/run/secrets/mysql-shop/password"
   auth_plugin                = "caching_sha2_password"
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/mysql-shop-ca/ca.crt"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -305,10 +372,6 @@ mysql "shop" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
-  }
 }
 ```
 
@@ -317,7 +380,7 @@ These rules apply to the block:
 - `host` and `port` name the one server of the block. Hune connects to no other host. No key sets a Unix socket, a connection string or an option file.
 - No key sets a character set, a time zone or a SQL mode. The session values are constants of Hune, and Hune reads them back on each connection.
 - `database` is the default database of the connection. A query can name each database that the account can read.
-- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The certificate of the server MUST hold the name of `host`.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs `ca_file`. The certificate of the server MUST hold the name of `host`.
 - The value `"disable"` of `tls_mode` gives a warning for a host that is not a loopback address.
 - `auth_plugin` is `"caching_sha2_password"` or `"mysql_native_password"`. The login uses this plugin only.
 - The plugin `"caching_sha2_password"` needs `tls_mode = "verify-full"`, because its full login sends the password in clear text.
@@ -347,6 +410,7 @@ redis "cache" {
   host                       = "keydb"
   port                       = 6379
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/redis-cache-ca/ca.crt"
   user_file                  = "/run/secrets/redis-cache/username"
   password_file              = "/run/secrets/redis-cache/password"
   account_check              = "acl"
@@ -362,17 +426,13 @@ redis "cache" {
   max_concurrent             = 4
   queue_wait                 = "5s"
   max_concurrent_per_subject = 2
-
-  tls {
-    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
-  }
 }
 ```
 
 These rules apply to the block:
 
 - `host` and `port` name the one server. Hune connects to no other address. A reply `MOVED` or `ASK` gives the state `misconfigured`.
-- `tls_mode = "verify-full"` checks the certificate and the host name. It needs the block `tls` with `ca_file`. The value `"disable"` gives a warning for a host that is not a loopback address.
+- `tls_mode = "verify-full"` checks the certificate and the host name. It needs `ca_file`. The value `"disable"` gives a warning for a host that is not a loopback address.
 - `user` has the forms `user`, `user_env` and `user_file`, and it is not `default`. `password` has the forms `password_env` and `password_file` only.
 - `keys` lists the patterns of the keys that a query can read. `redact` lists the patterns whose values Hune never reads. A pattern is one key, or a prefix with a final `*`.
 - `account_check = "acl"` makes the probe read the rules of the account. The value `"none"` gives a warning.
@@ -395,9 +455,18 @@ The member `lookup` of a query adds the fields of a second source to its rows (4
 
 The block `alerting` turns the alert module on or off. It is always in the file. With `enabled = false`, the block is `alerting { enabled = false }`, with no other key.
 
-With `enabled = true`, the module needs the PostgreSQL store as the primary store, or `storage.read_only = true`. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.
+With `enabled = true`, the module works with both stores. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.
 
-With `storage.read_only = true`, the alerts are read-only files `<uid>.alert.json` in the folders of a volume. The state of the alerts then needs a PostgreSQL database that is not a store. The block `alerting.postgres` names it, with the keys of `storage.postgres` that make a connection. A file with the block `storage.postgres` keeps the state in that database and has no block `alerting.postgres`. Section 26.1a of the specification gives the rules.
+An alert is a file `<uid>.alert.json` in a folder of a volume, or a row of the PostgreSQL store. With `storage.read_only = false`, people create, save and delete alerts in the page. With `storage.read_only = true`, the alerts are read-only.
+
+The state of the alerts is in one place:
+
+- A PostgreSQL store keeps the state in its own database. The file has no key `alerting.state_path` and no block `alerting.postgres`.
+- A writable volume keeps the state in the SQLite file `<storage.volume.path>/.hune/state.sqlite3`. The key `alerting.state_path` names another file. `print-config` shows the file that applies.
+- A read-only volume needs a place for the state. Give `alerting.state_path`, with a path outside the volume, or give the block `alerting.postgres`.
+- The block `alerting.postgres` names a PostgreSQL database for the state of a volume store. It has the keys of `storage.postgres` that make a connection. It is exclusive with `alerting.state_path`.
+
+Section 26.1a and section 26.1b of the specification give the rules. Hune holds a lock on the SQLite file, so a second process on it stops at start. The file mode is 0600.
 
 ```hcl
 alerting {
@@ -410,16 +479,12 @@ alerting {
     database            = "hune_alerting"
     user_file           = "/run/secrets/alerting-pg/username"
     password_file       = "/run/secrets/alerting-pg/password"
-    sslmode             = "verify-full"
+    tls_mode            = "verify-full"
+    ca_file             = "/run/secrets/alerting-pg-ca/ca.crt"
     max_connections     = 4
     connect_timeout     = "5s"
     statement_timeout   = "10s"
     schema_lock_timeout = "60s"
-
-    tls {
-      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
-      server_name = "hune-alerting-rw"
-    }
 
     owner {
       host              = "hune-alerting-rw"
@@ -431,6 +496,8 @@ alerting {
   }
 }
 ```
+
+The block `owner` is optional here too. Without it, the application role is the owner.
 
 A block `channel "<name>"` declares one destination of messages. Its type is `portal`, `webhook`, `telegram`, `discord` or `email`. An alert names the channel in its escalation steps. The file has 0 to 64 such blocks, and only with `enabled = true`.
 
@@ -449,17 +516,99 @@ channel "ops-telegram" {
 - A `discord` channel has the webhook form (`webhook_url`) or the bot form (`base_url`, `bot_token` and, if the file fixes the channel, `channel_id`). The two forms never come together. With the bot form and no `channel_id`, a person with the right `alert.channel.write` chooses the Discord channel in the page. Hune keeps the choice in the state database. With `channel_id`, the file wins and the page cannot choose.
 - The key `url` of a `webhook` channel is not a secret. It accepts `url`, `url_env` and `url_file`. Use `url_env` or `url_file` when the URL holds a token. Hune then hides the value in `print-config` and in the start log.
 - `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
-- Each channel uses TLS, except a `portal` or `webhook` channel with `plain_http = true`. The key `plain_http` is necessary for these two types. The value `true` needs an `http` URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.
+- Each channel uses TLS, except a `portal` or `webhook` channel whose URL has the scheme `http`. The scheme is the choice. An `http` URL sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.
 - `alerting.public_url` is the address of Hune in the link of each message, with the path prefix of the proxy, for example `https://hune.example.org/hune`. It is the one place in the file that knows the prefix. With two prefixes, give the prefix that people use.
-- `storage.postgres.host` goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.
-- With `access.mode = "open"`, the start gives a warning: each request can save an alert and send messages through each channel.
+- The host of a PostgreSQL state (`storage.postgres.host`, or `alerting.postgres.host`) goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.
+- With `access.mode = "open"`, the start gives a warning: each request can save an alert and send messages through each channel. With a read-only store, the warning says that each request can read each alert, silence it and send a test.
+
+## The seed of a PostgreSQL store
+
+The key `storage.postgres.seed_path` names a directory of dashboards, alerts and folders in the layout of a volume. At each start, after the schema work, `serve` creates in the store each document that the store never held. It never changes, moves or deletes a document. The key is not permitted with `read_only = true`.
+
+```hcl
+storage {
+  read_only = false
+
+  postgres {
+    # ... the keys of the connection ...
+    seed_path = "/var/lib/hune/seed"
+  }
+}
+```
+
+Section 5 of the specification gives the rules. [Operations](OPERATIONS.md#seed-a-postgresql-store-from-the-image) gives the recipe.
+
+## Rewrite a 0.9 file
+
+Hune 0.10.0 changes the format of the file. An old key is an unknown key, and it stops the start with an error that names the key. Rewrite the file with this table. Then run `hune check-config`.
+
+| Form in 0.9 | Form in 0.10 |
+| --- | --- |
+| `volume "main" { ... }` | `volume { ... }`. The block has no label. |
+| `primary = true` in a store | Remove it. Add `read_only = false` to the block `storage`. |
+| `read_only = true` with no `primary` | Keep `read_only = true`. Remove `server.history`, `server.query_inspect` and `history_keep`. |
+| `title = "..."` in a store | Remove it. |
+| Two or more stores in one file | Not possible. One instance serves one store. Use one file for each instance. |
+| No `read_only` in `storage` | Add `read_only = false`. The key has no default. |
+| `sslmode = "verify-full"` or `"disable"` | `tls_mode = "verify-full"` or `"disable"`. |
+| `tls = "implicit"` or `"starttls"` in an `email` channel | `tls_mode = "implicit"` or `"starttls"`. |
+| `tls { ca_file = "..." server_name = "..." }` | The keys `ca_file` and `server_name` in the parent block. `server_name` is optional. |
+| `plain_http = true` or `false` | Remove it. The scheme of the URL (`http` or `https`) is the choice. |
+| `owner { ... }` | Optional. Without it, the application role is the owner. |
+| A read-only volume with `alerting.postgres` | No change. You can give `alerting.state_path` instead. |
+
+An example. A 0.9 file with a writable volume:
+
+```hcl
+storage {
+  volume "main" {
+    path            = "/var/lib/hune/dashboards"
+    primary         = true
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}
+
+clickhouse "prod" {
+  url = "https://clickhouse:8443"
+  # ... other keys ...
+
+  tls {
+    ca_file     = "/run/secrets/clickhouse/ca.pem"
+    server_name = "clickhouse"
+  }
+}
+```
+
+The same file in 0.10:
+
+```hcl
+storage {
+  read_only = false
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}
+
+clickhouse "prod" {
+  url         = "https://clickhouse:8443"
+  ca_file     = "/run/secrets/clickhouse/ca.pem"
+  server_name = "clickhouse"
+  # ... other keys ...
+}
+```
+
+The files `tests/fixtures/config/local.hcl`, `distributed.hcl` and `read-only.hcl`, and the files `deploy/compose/volume/config.hcl` and `deploy/compose/postgres/config.hcl`, are complete files in the new form.
 
 ## The commands
 
 | Command | Function |
 | --- | --- |
 | `hune check-config -c <file>` | Check the file, print each error and exit. It sends nothing on the network. |
-| `hune check-files -c <file>` | Read the files of each volume of the file with the checks of the start, print each fault and exit. It reads no secret and sends nothing on the network. |
+| `hune check-files -c <file>` | Read the files of the volume, or the seed directory of a PostgreSQL store, with the checks of the start. Print each fault and exit. It reads no secret and sends nothing on the network. |
 | `hune print-config -c <file>` | Check the file and print the value and the source of each key. |
 | `hune print-reference --format markdown` | Print the configuration reference from the table of keys. |
 | `hune print-reference --format hcl --profile local` | Print a complete file for the topology local or distributed. |

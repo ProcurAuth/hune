@@ -42,7 +42,7 @@ pub use transport::PdpLink;
 pub use tree::Tree;
 
 /// The reserved texts of the history that `sub` cannot be (11.8, section 5).
-const RESERVED_SUBJECTS: [&str; 3] = ["-", "external", "import-grafana"];
+const RESERVED_SUBJECTS: [&str; 4] = ["-", "external", "import-grafana", "seed"];
 /// The largest identity token, in bytes (11.8).
 pub const MAX_TOKEN_BYTES: usize = 16_384;
 
@@ -205,7 +205,7 @@ impl Access {
             inputs::IDLE_CLOSE_AFTER,
             metrics.clone(),
         )?);
-        let config = inputs.build_pep_config(false)?;
+        let config = inputs.build_pep_config()?;
         let document = inputs.build_document().map_err(|f| {
             format!("the action document is not valid: {}", f.first().map_or_else(String::new, ToString::to_string))
         })?;
@@ -219,7 +219,7 @@ impl Access {
         let fresh = if inputs.cache_ttl.is_zero() {
             pep.clone()
         } else {
-            let mut config = inputs.build_pep_config(false)?;
+            let mut config = inputs.build_pep_config()?;
             config.cache_ttl = Duration::ZERO;
             build(config, document)?
         };

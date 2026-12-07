@@ -62,7 +62,7 @@ pub struct PepInputs {
     pub pdp_url: String,
     /// The PDP token.
     pub pdp_token: Secret,
-    /// `access.pdp.plain_http`.
+    /// True when `access.pdp.url` has the scheme `http` (B3).
     pub plain_http: bool,
     /// `access.pdp.timeout`.
     pub timeout: Duration,
@@ -74,8 +74,9 @@ pub struct PepInputs {
     pub history: bool,
     /// `server.export`: the action `dashboard.export` is published when it is true.
     pub export: bool,
-    /// True when a store is the primary store. The actions `dashboard.write` and `source.query` are published
-    /// only then: with `storage.read_only = true` no store accepts a write and the editor is off.
+    /// True when the store accepts writes: `storage.read_only = false`. The actions `dashboard.write` and
+    /// `source.query` are published only then: with `storage.read_only = true` the store accepts no write and the
+    /// editor is off.
     pub writable: bool,
     /// The `clickhouse` blocks, the `postgres` blocks, the `mongodb` blocks, the `kafka` blocks, the `prometheus` blocks,
     /// the `mysql` blocks and then the `redis` blocks, each in the order of the file.
@@ -88,7 +89,8 @@ pub struct PepInputs {
 /// What the action document needs of the alert module (27.2, 27.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlertingInputs {
-    /// True when the PostgreSQL store is the primary store: the action `alert.write` is published only then (27.2).
+    /// True when the store accepts writes (`storage.read_only = false`), a volume or PostgreSQL: the action
+    /// `alert.write` is published only then (27.2).
     pub alert_writable: bool,
     /// The `channel` blocks, in the order of the file.
     pub channels: Vec<ChannelInfo>,
@@ -142,11 +144,11 @@ impl PepInputs {
             max_connections: a.pdp.max_connections as usize,
             history: config.server.history,
             export: config.server.export,
-            writable: config.storage.primary().is_some(),
+            writable: !config.storage.read_only,
             alerting: match &config.alerting {
                 crate::config::AlertingConfig::Disabled => None,
                 crate::config::AlertingConfig::Enabled(a) => Some(AlertingInputs {
-                    alert_writable: matches!(config.storage.primary(), Some(crate::config::PrimaryRef::Postgres(_))),
+                    alert_writable: !config.storage.read_only,
                     channels: a
                         .channels
                         .iter()
@@ -178,21 +180,11 @@ impl PepInputs {
         Ok(KeySet::from_keys(keys))
     }
 
-    /// The `PepConfig` of 11.10. `lenient_scheme` lets an `http` URL pass with `plain_http = false`, and an `https` URL with `plain_http = true`:
-    /// stage 2 uses it, because the contradiction check C5 (13.14) owns this error.
-    pub fn build_pep_config(&self, lenient_scheme: bool) -> Result<PepConfig, String> {
+    /// The `PepConfig` of 11.10. The scheme of `access.pdp.url` is the choice of a link with no TLS (B3): the PEP
+    /// accepts an `http` URL exactly when the URL has that scheme.
+    pub fn build_pep_config(&self) -> Result<PepConfig, String> {
         let mut pdp = PdpConfig::new(self.pdp_url.clone(), self.pdp_token.clone());
-        // Stage 2 (`lenient_scheme`) lets both contradictions of the scheme pass, `http` with `plain_http = false`
-        // and `https` with `plain_http = true`. The PEP refuses both since v1.1, and C5 owns these errors.
-        pdp.allow_plain_http = if lenient_scheme {
-            if self.pdp_url.starts_with("https://") {
-                false
-            } else {
-                self.plain_http || self.pdp_url.starts_with("http://")
-            }
-        } else {
-            self.plain_http
-        };
+        pdp.allow_plain_http = self.plain_http;
         pdp.request_timeout = self.timeout;
         pdp.usage_wait_margin = Duration::from_secs(1);
         pdp.idle_close_after = IDLE_CLOSE_AFTER;
@@ -242,7 +234,7 @@ impl PepInputs {
             builder = builder.action(
                 "dashboard.history",
                 &["service", "folder", "dashboard"],
-                "List the versions of a dashboard of the primary store, read one version and compare two versions. With dashboard.write, restore a version.",
+                "List the versions of a dashboard, read one version and compare two versions. With dashboard.write, restore a version.",
                 &[],
             );
         }
@@ -280,7 +272,7 @@ impl PepInputs {
                 );
         }
         // 27.5: the alert actions after the last action of 11.18, in this order. They declare no limit. `alert.write`
-        // only with a PostgreSQL primary store (27.2).
+        // only with a writable store (27.2).
         if let Some(alerting) = &self.alerting {
             let alert_types: &[&str] = &["service", "folder", "alert"];
             builder = builder.action("alert.read", alert_types, alert_texts::READ, &[]);
@@ -340,7 +332,7 @@ impl PepInputs {
     /// `expected <rule>, found <value>`.
     pub fn check(&self) -> Vec<(String, String)> {
         let mut errors = Vec::new();
-        match self.build_pep_config(true) {
+        match self.build_pep_config() {
             Ok(config) => {
                 if let Err(list) = config.check() {
                     for e in list {
@@ -403,7 +395,7 @@ pub(super) fn config_key_of(field: &str) -> Option<&'static str> {
         "cache_ttl" => "access.pdp.cache_ttl",
         "pdp.url" => "access.pdp.url",
         "pdp.credential" => "access.pdp.token",
-        "pdp.allow_plain_http" => "access.pdp.plain_http",
+        "pdp.allow_plain_http" => "access.pdp.url",
         "pdp.request_timeout" => "access.pdp.timeout",
         "pdp.max_connections" => "access.pdp.max_connections",
         // `cache_max_entries`, `display_max_questions` and the other `pdp.*` fields.

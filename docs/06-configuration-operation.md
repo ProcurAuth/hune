@@ -107,6 +107,10 @@ These keys accept the indirection:
 | `storage.postgres.password` | E, F | yes |
 | `storage.postgres.owner.user` | V, E, F | no |
 | `storage.postgres.owner.password` | E, F | yes |
+| `alerting.postgres.user` | V, E, F | no |
+| `alerting.postgres.password` | E, F | yes |
+| `alerting.postgres.owner.user` | V, E, F | no |
+| `alerting.postgres.owner.password` | E, F | yes |
 | `access.identity.public_keys` | V, E, F | no |
 | `access.pdp.url` | V, E, F | no |
 | `access.pdp.token` | E, F | yes |
@@ -142,13 +146,13 @@ The key `mongodb "<id>".uri` is not a secret, but its value can hold one: a pass
 ### 13.6 Paths
 
 - Each path is absolute: the value of a `_file` attribute, each key whose name ends in `ca_file`,
-  `clickhouse "<id>".client_cert_file`, and `path` of a block `storage.volume`. A relative path stops the start.
+  `clickhouse "<id>".client_cert_file`, `storage.volume.path`, `storage.postgres.seed_path` and `alerting.state_path`. A relative path stops the start.
 - A key whose name ends in `ca_file` is a path key, not an indirection. So is the key `client_cert_file`. Hune reads
   each such file as a PEM file (13.13).
 - A path has 1 to 4096 bytes and no NUL byte.
 - `_file` values, CA files and the files of `client_cert_file` are regular files. Hune opens their last part with
   `O_NOFOLLOW`.
-- Section 5 gives the rules of `path` of a volume (absolute, canonical, no symbolic link).
+- Section 5 gives the rules of `storage.volume.path` (absolute, canonical, no symbolic link). `storage.postgres.seed_path` follows the same rules. `alerting.state_path` is absolute and canonical, and its parent directory exists (C48).
 
 ### 13.7 Blocks
 
@@ -158,31 +162,23 @@ The key `mongodb "<id>".uri` is not a secret, but its value can hold one: a pass
 | `log` | 1 | always | never |
 | `telemetry` | 1 | always | never |
 | `storage` | 1 | always | never |
-| `storage.volume "<id>"` | 0 to 16 | always | never |
-| `storage.postgres` | 0 or 1 | no `storage.volume` block exists | never |
-| `storage.postgres.tls` | 0 or 1 | `storage.postgres.sslmode = "verify-full"` | `storage.postgres.sslmode = "disable"` |
-| `storage.postgres.owner` | 1 | the block `storage.postgres` exists | never |
+| `storage.volume` | 0 or 1 | the block `storage.postgres` does not exist (C2) | the block `storage.postgres` exists (C2) |
+| `storage.postgres` | 0 or 1 | the block `storage.volume` does not exist (C2) | the block `storage.volume` exists (C2) |
+| `storage.postgres.owner` | 0 or 1 | never (the block is optional) | never |
 | `access` | 1 | always | never |
 | `access.identity` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
 | `access.pdp` | 0 or 1 | `access.mode = "authzen"` | `access.mode = "open"` |
-| `clickhouse "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `postgres "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `mongodb "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `kafka "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `prometheus "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `mysql "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `redis "<id>"` | 0 to 64 (1 to 64 source blocks in all, C14) | no condition | never |
-| `clickhouse "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
-| `postgres "<id>".tls` | 0 or 1 | `sslmode = "verify-full"` of the block | `sslmode = "disable"` of the block |
-| `kafka "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
-| `prometheus "<id>".tls` | 0 or 1 | the `url` of the block has the scheme `https` | the `url` of the block has the scheme `http` |
-| `mysql "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
-| `redis "<id>".tls` | 0 or 1 | `tls_mode = "verify-full"` of the block | `tls_mode = "disable"` of the block |
+| `clickhouse "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `postgres "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `mongodb "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `kafka "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `prometheus "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `mysql "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
+| `redis "<id>"` | 0 to 64 (1 to 64 source blocks in all, C10) | no condition | never |
 | `geomap` | 0 or 1 | never (the block is optional) | never |
 | `alerting` | 1 | always | never |
-| `alerting.postgres` | 0 or 1 | `alerting.enabled = true` and the file has no block `storage.postgres` (C101) | `alerting.enabled = false` (C97), or the file has the block `storage.postgres` (C101) |
-| `alerting.postgres.tls` | 0 or 1 | `alerting.postgres.sslmode = "verify-full"` | `alerting.postgres.sslmode = "disable"` |
-| `alerting.postgres.owner` | 1 | the block `alerting.postgres` exists | never |
+| `alerting.postgres` | 0 or 1 | never (the block is optional); a read-only volume needs this block or `alerting.state_path` (C46) | `alerting.enabled = false` (C37), the block `storage.postgres` exists (C41), or the key `alerting.state_path` exists (C44) |
+| `alerting.postgres.owner` | 0 or 1 | never (the block is optional) | never |
 | `channel "<name>"` | 0 to 64 | no condition | `alerting.enabled = false` |
 
 The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4, 29.4a and 29.5 are the complete key table. These rules apply to each row:
@@ -199,12 +195,12 @@ The tables of 13.8 to 13.12e, 13.12p, 13.12r, 29.4, 29.4a and 29.5 are the compl
 |---|---|---|---|---|---|---|
 | `server.listen` | IP address and port, canonical form, such as `"0.0.0.0:8080"`. The main listener (14.2). | no | V | always | never | `"0.0.0.0:8080"` |
 | `server.ops_listen` | IP address and port, canonical form. The listener of the probes and the metrics (14.2). | no | V | always | never | `"0.0.0.0:9090"` |
-| `server.history` | Boolean. The value `true` gives the history of a dashboard of the primary store: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.history` (11.18). A dashboard of a store that is not the primary store has no history, whatever the value (5.18). | no | V | always | never | `true` |
+| `server.history` | Boolean. The value `true` gives the history of a dashboard and of an alert: the list of versions, one version, the diff of two versions and the restore (6.17, 6.18). The value `false` refuses these routes with `403 history_disabled`, and the page shows no History entry. The key has no default: the file always says it when `storage.read_only = false`. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.history` (11.18). | no | V | `storage.read_only = false` (C17) | `storage.read_only = true` (C17) | `true` |
 | `server.export` | Boolean. The value `true` gives the file of the current document of a dashboard: `download=true` on the read of a dashboard (6.14). The value `false` refuses these requests with `403 export_disabled`, and the page shows no Export or Download entry. The key has no default: the file always says it. In the mode `authzen`, the value `true` is the ceiling: the PDP can only restrict it with the action `dashboard.export` (11.18). The download of one version of the history is part of the history (6.17), and the commands of the command line are not concerned. | no | V | always | never | `true` |
-| `server.query_inspect` | Boolean. The value `true` adds the expanded SQL to the answer of a panel query. The page shows the menu item Inspect. In the mode `authzen`, only a subject with `source.query`, and with `dashboard.write` or `dashboard.view_query`, gets the SQL (11.21). Make sure that you accept this exposure: the SQL holds the values of the variables. | no | V | optional, default `false` | never | `false` |
+| `server.query_inspect` | Boolean. The value `true` adds the expanded SQL to the answer of a panel query. The page shows the menu item Inspect. In the mode `authzen`, only a subject with `source.query`, and with `dashboard.write` or `dashboard.view_query`, gets the SQL (11.21). Make sure that you accept this exposure: the SQL holds the values of the variables. | no | V | optional, default `false` | `storage.read_only = true` (C18) | `false` |
 | `server.repeat_max_per_panel` | Integer, 1 to 200. The most copies of one panel that repeats by a variable (4.13a, 9.8c). Above it, the page shows a message and no copy. The upper bound is `MAX_PANELS` (4.35). | no | V | optional, default `24` | never | `24` |
 | `server.repeat_max_per_section` | Integer, 1 to 50. The most copies of one section that repeats by a variable. The upper bound is `MAX_SECTIONS` (4.35). | no | V | optional, default `12` | never | `12` |
-| `server.repeat_max_per_dashboard` | Integer, 1 to 200. The most copies of panels that repeat in one dashboard. The upper bound is `MAX_PANELS` (4.35). Contradictions C28 and C29 compare it with the two keys above. | no | V | optional, default `120` | never | `120` |
+| `server.repeat_max_per_dashboard` | Integer, 1 to 200. The most copies of panels that repeat in one dashboard. The upper bound is `MAX_PANELS` (4.35). Contradictions C14 and C15 compare it with the two keys above. | no | V | optional, default `120` | never | `120` |
 | `server.compress_static` | Boolean. The value `true` sends the gzip copy of a static file of a text type to a request that accepts gzip (9.3). Hune makes the copies one time at start (14.12). An API answer, the shell and an error are never compressed (12.8a). | no | V | optional, default `true` | never | `true` |
 | `server.transform_max_cells` | Integer, 1 to 100000000. The most cells (fields times rows) of the frame that one step of a transform makes in the page (4.35, 9.21a, rule 13). Above it, the panel shows an error and no frame. The session gives the value to the page (6.10), and the page keeps no copy of it. The upper bound is fixed. One cell takes 9 bytes or more: a double and a null flag. Thus 100000000 cells take 900 MB or more, near the memory of one browser tab. | no | V | optional, default `10000000` | never | `10000000` |
 | `server.list_filters_min_dashboards` | Integer, 0 to 1000. The list page shows the sort control and the tag filter only when the user sees more dashboards than this number (9.7). With this number or fewer, the page hides them. The value 0 shows them for any list that is not empty. The session gives the value to the page (6.10), and the page keeps no copy of it. The upper bound is fixed at 1000. | no | V | optional, default `6` | never | `6` |
@@ -236,49 +232,54 @@ values of the example of 14.9.
 
 ### 13.10 Key table: storage
 
-The block `storage` holds the stores. A volume store is a block `storage.volume "<id>"`: the label is the id of the store. The PostgreSQL store is the block `storage.postgres`, and its id is `postgres`. The file has one store at least (C2).
+The block `storage` holds the one store of the instance. The store is the block `storage.volume` or the block `storage.postgres`. The file has exactly one of them (C2). The block `storage.volume` has no label. One instance serves one store.
 
-The primary store is the store with `primary = true`. Exactly one store has it, or the block `storage` has `read_only = true` and no store has it (C10). A file with neither, and a file with two primary stores, stop the start. The primary store is the only store that accepts a write (section 5), and the only store that has history (5.18). It can hold no dashboard.
+The key `storage.read_only` is a boolean. It has no default: the file always says it. The value `false` makes the store writable. Hune then accepts the write of a dashboard, an alert and a folder (section 5).
 
-With `storage.read_only = true`, each store is read-only. Hune accepts no write and has no history, so the file needs `server.history = false` (C35). Hune does not publish `dashboard.write` and `source.query`, but it publishes `dashboard.view_query`. The key `server.query_inspect` cannot be `true` (C36). A write route answers `403 read_only_store`. The session member `editing` is `false`, and it is `true` when a primary store exists.
+The value `true` makes the store read-only. Hune then accepts no write of a dashboard, an alert or a folder, and it keeps no history. A write route answers `403 read_only_store`.
 
-Each other store is read-only, and its `title` is the name of its root folder in the page. The primary store has no `title` (C30) and it is the only store with `history_keep` (C31). The key `history_keep` is necessary only when `server.history` is `true`. With `server.history = false`, the primary store keeps no earlier version and the key is not permitted.
+A read-only store changes three keys. With `storage.read_only = true`, the keys `server.history`, `server.query_inspect` and `history_keep` are not permitted (C17, C18, C16). The key `storage.postgres.seed_path` is not permitted either. With `storage.read_only = false`, `server.history` is necessary, and `history_keep` is necessary when `server.history` is `true`. With `server.history = false`, the store keeps no earlier version and `history_keep` is not permitted.
+
+A read-only store gives these results. Hune does not publish `dashboard.write`, `alert.write` and `source.query`, and it publishes `dashboard.view_query`. The session members are `editing = false` and `read_only = true`. The write of the alert state stays possible. A silence, the choice of a channel and the run state go to the state backend (26.1a, 26.1b). A read-only store with no dashboard and no alert stops the start (5.43).
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
-| `storage.read_only` | Boolean. The value `true` says that no store is the primary store (C10). The value `false` is not valid. | no | V | no store has `primary = true` | a store has `primary = true` | absent (the reference files have a primary store) |
-| `storage.volume "<id>".path` | Absolute and canonical path of a directory, 1 to 4096 bytes (section 5). The paths of two volumes are different, and no path holds another one (C32). | no | V | always | never | `"/var/lib/hune/dashboards"` (local), absent (distributed) |
-| `storage.volume "<id>".title` | Text of 1 to 128 bytes, no control character. The name of the root folder of the store in the page (C30, C34). | no | V | the store is not the primary store | the store is the primary store | `"Lab"` (shown in the reference document only) |
-| `storage.volume "<id>".primary` | Boolean. `true` makes this store the primary store. Exactly one store has it (C10). | no | V | never (the key is optional) | another store has `primary = true` | `true` (local), absent (distributed) |
-| `storage.volume "<id>".rescan_interval` | Duration, 1s to 1h. The period of the scan for changes made outside Hune. | no | V | always | never | `"5s"` (local), absent (distributed) |
-| `storage.volume "<id>".history_keep` | Integer, 1 to 10000. The versions kept for each dashboard and each alert (C31, 22.19). | no | V | the store is the primary store and `server.history` is `true` | the store is not the primary store, or `server.history` is `false` | `100` (local), absent (distributed) |
+| `storage.read_only` | Boolean. The value `true` makes the store read-only. The value `false` makes it writable. | no | V | always | never | `false` |
+| `storage.volume.path` | Absolute and canonical path of a directory, 1 to 4096 bytes (section 5). One Hune process holds a lock on the directory. | no | V | always | never | `"/var/lib/hune/dashboards"` (local), absent (distributed) |
+| `storage.volume.rescan_interval` | Duration, 1s to 1h. The period of the scan for changes made outside Hune. | no | V | always | never | `"5s"` (local), absent (distributed) |
+| `storage.volume.history_keep` | Integer, 1 to 10000. The versions kept for each dashboard and each alert (C16, 22.19). | no | V | `storage.read_only = false` and `server.history = true` | `storage.read_only = true`, or `server.history = false` | `100` (local), absent (distributed) |
 | `storage.postgres.host` | A DNS name of 1 to 253 bytes, or an IP address. | no | V | always | never | `"hune-pg-rw"` |
 | `storage.postgres.port` | Integer, 1 to 65535. | no | V | always | never | `5432` |
 | `storage.postgres.database` | Text of 1 to 63 bytes, no control character. | no | V | always | never | `"hune"` |
-| `storage.postgres.user` | Text of 1 to 63 bytes, no control character. | no | V, E, F | always | never | `user_file = "/run/secrets/pg/username"` |
+| `storage.postgres.user` | Text of 1 to 63 bytes, no control character. The role of `serve`. | no | V, E, F | always | never | `user_file = "/run/secrets/pg/username"` |
 | `storage.postgres.password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/pg/password"` |
-| `storage.postgres.sslmode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the name (12.14). | no | V | always | never | `"verify-full"` |
-| `storage.postgres.tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `sslmode = "verify-full"` | `sslmode = "disable"` | `"/run/secrets/pg-ca/ca.crt"` |
-| `storage.postgres.tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | `sslmode = "verify-full"` | `sslmode = "disable"` | `"hune-pg-rw"` |
+| `storage.postgres.tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the name (12.14). It needs `ca_file`. `disable` uses no TLS. | no | V | always | never | `"verify-full"` |
+| `storage.postgres.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/pg-ca/ca.crt"` |
+| `storage.postgres.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. The key is optional: absent, the name is `host`. It is necessary when `host` is an IP address (C49). | no | V | never (the key is optional) | `tls_mode = "disable"` | `"hune-pg-rw"` |
 | `storage.postgres.max_connections` | Integer, 2 to 64. The size of the connection pool. | no | V | always | never | `8` |
 | `storage.postgres.connect_timeout` | Duration, 1s to 60s. | no | V | always | never | `"5s"` |
 | `storage.postgres.statement_timeout` | Duration, 100ms to 60s. Also `idle_in_transaction_session_timeout` (section 5). | no | V | always | never | `"10s"` |
 | `storage.postgres.poll_interval` | Duration, 1s to 5m. The period of the poll of the catalog (section 5). | no | V | always | never | `"5s"` |
 | `storage.postgres.schema_lock_timeout` | Duration, 1s to 10m. The longest wait for the schema lock, and for each lock of the schema work, at start. No default. | no | V | always | never | `"60s"` |
-| `storage.postgres.title` | Text of 1 to 128 bytes, no control character. The name of the root folder of the store in the page (C30, C34). | no | V | the store is not the primary store | the store is the primary store | `"Archive"` (shown in the reference document only) |
-| `storage.postgres.primary` | Boolean. `true` makes this store the primary store. Exactly one store has it (C10). | no | V | never (the key is optional) | another store has `primary = true` | `true` (distributed), absent (local) |
-| `storage.postgres.history_keep` | Integer, 1 to 10000. The versions kept for each dashboard and each alert (C31, 22.19). | no | V | the store is the primary store and `server.history` is `true` | the store is not the primary store, or `server.history` is `false` | `100` (distributed), absent (local) |
-| `storage.postgres.owner.host` | A DNS name of 1 to 253 bytes, or an IP address. The primary server itself, never a pooler. | no | V | always | never | `"hune-pg-rw"` |
-| `storage.postgres.owner.port` | Integer, 1 to 65535. | no | V | always | never | `5432` |
-| `storage.postgres.owner.user` | Text of 1 to 63 bytes, no control character. The owner role, the role that owns the database. It can be the same role as `storage.postgres.user` (5.25, item 2). | no | V, E, F | always | never | `user_file = "/run/secrets/pg-owner/username"` |
-| `storage.postgres.owner.password` | Text of 1 to 1024 bytes. The password of the owner role. | yes | E, F | always | never | `password_file = "/run/secrets/pg-owner/password"` |
-| `storage.postgres.owner.statement_timeout` | Duration, 1s to 1h. The longest statement of the schema work. It is more than `storage.postgres.schema_lock_timeout` (C38). | no | V | always | never | `"120s"` |
+| `storage.postgres.history_keep` | Integer, 1 to 10000. The versions kept for each dashboard and each alert (C16, 22.19). | no | V | `storage.read_only = false` and `server.history = true` | `storage.read_only = true`, or `server.history = false` | `100` (distributed), absent (local) |
+| `storage.postgres.seed_path` | Absolute and canonical path of a directory, 1 to 4096 bytes. The directory has dashboards, alerts and folders in the volume layout. | no | V | never (the key is optional) | `storage.read_only = true` | `"/var/lib/hune/seed"` (shown in the reference document only) |
+| `storage.postgres.owner.host` | A DNS name of 1 to 253 bytes, or an IP address. The primary server itself, never a pooler. The key is optional: absent, the host is `storage.postgres.host`. | no | V | never (the key is optional) | never | `"hune-pg-primary"` (shown in the reference document only) |
+| `storage.postgres.owner.port` | Integer, 1 to 65535. The key is optional: absent, the port is `storage.postgres.port`. | no | V | never (the key is optional) | never | `5432` (shown in the reference document only) |
+| `storage.postgres.owner.user` | Text of 1 to 63 bytes, no control character. The owner role, the role that owns the database. It can be the same role as `storage.postgres.user` (5.25, item 2). | no | V, E, F | the block `storage.postgres.owner` exists | never | `user_file = "/run/secrets/pg-owner/username"` (shown in the reference document only) |
+| `storage.postgres.owner.password` | Text of 1 to 1024 bytes. The password of the owner role. | yes | E, F | the block `storage.postgres.owner` exists | never | `password_file = "/run/secrets/pg-owner/password"` (shown in the reference document only) |
+| `storage.postgres.owner.statement_timeout` | Duration, 1s to 1h. The longest statement of the schema work. It is more than `storage.postgres.schema_lock_timeout` (C19). | no | V | the block `storage.postgres.owner` exists | never | `"120s"` (shown in the reference document only) |
 
-The block `storage.postgres.owner` is necessary when the block `storage.postgres` exists. Without it, the start stops with the error `storage.postgres.owner: missing block`. Hune uses the owner role at start to create or upgrade the schema (section 5). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings of this connection are those of `storage.postgres`. With `sslmode = "verify-full"`, this connection requires channel binding, and the pool prefers it (5.23, item 6).
+The block `storage.postgres.owner` is optional. Without it, the role of `serve` is the owner role. The owner connection then uses the host and the port of `storage.postgres`.
 
-The key `storage.postgres.schema_lock_timeout` has no default. It is the longest wait for the schema lock and for each lock of the schema work. Give `60s`, and give the pod a startupProbe budget of 180 seconds. The owner role is not the role of `serve` (C37). The owner statement timeout is more than the lock timeout (C38): the wait for the schema lock is one statement.
+Hune uses the owner role at start to create or upgrade the schema (section 5). The owner connection goes direct to the primary server, never through a pooler. The database name and the TLS settings of this connection are those of `storage.postgres`. With `tls_mode = "verify-full"`, this connection requires channel binding, and the pool prefers it (5.23, item 6).
 
-The label of a volume matches `^[a-z0-9][a-z0-9-]{0,39}$`, and it is not `postgres` (C33). A file has 16 volumes at most. Each value of a store that is not a key of 13.2, rule 7 has no default.
+With the block `owner`, the keys `user`, `password` and `statement_timeout` are necessary. A key that is absent stops the start with an error such as `storage.postgres.owner.user: missing attribute`. The owner statement timeout is more than the lock timeout (C19): the wait for the schema lock is one statement. Without the block, the longest statement is twice `storage.postgres.schema_lock_timeout`.
+
+The key `storage.postgres.schema_lock_timeout` has no default. It is the longest wait for the schema lock and for each lock of the schema work. Give `60s`, and give the pod a startupProbe budget of 180 seconds.
+
+The key `storage.postgres.seed_path` is optional. Without it, the store has no seed. With it, `serve` creates in the store each document of the directory that the store never held (section 5). It never changes, moves or deletes a document. The path rules are those of `storage.volume.path`.
+
+Each value of the store that is not a key of 13.2, rule 7 has no default.
 
 ### 13.11 Key table: access
 
@@ -291,10 +292,9 @@ The label of a volume matches `^[a-z0-9][a-z0-9-]{0,39}$`, and it is not `postgr
 | `access.identity.public_keys` | PEM or JWK Set with 1 to 16 keys (11.9). | no | V, E, F | `access.mode = "authzen"` | `access.mode = "open"` | `public_keys_file = "/run/secrets/edge/jwks.json"` |
 | `access.identity.max_age` | Duration, 1s to 24h, whole seconds. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `"5m"` |
 | `access.identity.clock_skew` | Duration, 0s to 5m, whole seconds. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `"1m"` |
-| `access.pdp.url` | URL with the scheme `http` or `https`, a host, an optional port and an optional path. No user info, query or fragment. | no | V, E, F | `access.mode = "authzen"` | `access.mode = "open"` | `"https://pdp.example:4182"` |
+| `access.pdp.url` | URL with the scheme `http` or `https`, a host, an optional port and an optional path. No user info, query or fragment. The scheme is the choice of TLS: `http` sends the token and the questions in clear text (W3). | no | V, E, F | `access.mode = "authzen"` | `access.mode = "open"` | `"https://pdp.example:4182"` |
 | `access.pdp.token` | Text of 1 to 4096 bytes, no space and no control character. | yes | E, F | `access.mode = "authzen"` | `access.mode = "open"` | `token_file = "/run/secrets/pdp/token"` |
-| `access.pdp.plain_http` | Boolean. Must agree with the scheme of `access.pdp.url`. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `false` |
-| `access.pdp.ca_file` | Absolute path of a PEM file (13.13). | no | V | `access.pdp.plain_http = false` | `access.pdp.plain_http = true`, or `access.mode = "open"` | `"/run/secrets/pdp/ca.pem"` |
+| `access.pdp.ca_file` | Absolute path of a PEM file (13.13). | no | V | `access.pdp.url` has the scheme `https` (C5) | `access.pdp.url` has the scheme `http` (C5), or `access.mode = "open"` | `"/run/secrets/pdp/ca.pem"` |
 | `access.pdp.timeout` | Duration, 10ms to 60s. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `"500ms"` |
 | `access.pdp.cache_ttl` | Duration, 0s to 1h. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `"30s"` |
 | `access.pdp.max_connections` | Integer, 1 to 32. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `4` |
@@ -315,8 +315,8 @@ node `source:<id>` (11.15). In this table, `<id>` stands for the label.
 | `clickhouse "<id>".client_cert_file` | Absolute path of a PEM file: the client certificate first, then the certificates of its chain (13.13). | no | V | `auth = "client_certificate"` | `auth` is not `"client_certificate"` | `"/run/secrets/clickhouse-client/tls.crt"` |
 | `clickhouse "<id>".client_key` | The private key of the client certificate: one PEM block `PRIVATE KEY` (PKCS #8), 65536 bytes at most (13.13). | yes | E, F | `auth = "client_certificate"` | `auth` is not `"client_certificate"` | `client_key_file = "/run/secrets/clickhouse-client/tls.key"` |
 | `clickhouse "<id>".database` | A ClickHouse identifier: `^[A-Za-z_][A-Za-z0-9_]{0,63}$`. The default database of the queries. | no | V | always | never | `"analytics"` |
-| `clickhouse "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | an `https` URL | an `http` URL | `"/run/secrets/clickhouse/ca.pem"` |
-| `clickhouse "<id>".tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | an `https` URL | an `http` URL | `"clickhouse"` |
+| `clickhouse "<id>".ca_file` | Absolute path of a PEM file (13.13). | no | V | the URL has the scheme `https` (C5) | the URL has the scheme `http` (C5) | `"/run/secrets/clickhouse/ca.pem"` |
+| `clickhouse "<id>".server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. The key is optional: absent, the name is the host of `url`. It is necessary when the host of `url` is an IP address (C49). | no | V | never (the key is optional) | the URL has the scheme `http` (C5) | `"clickhouse"` |
 | `clickhouse "<id>".connect_timeout` | Duration, 100ms to 60s. | no | V | always | never | `"5s"` |
 | `clickhouse "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8). | no | V | always | never | `"1m"` |
 | `clickhouse "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
@@ -328,11 +328,11 @@ node `source:<id>` (11.15). In this table, `<id>` stands for the label.
 | `clickhouse "<id>".adhoc_columns` | List of 1 to 256 texts. Each item matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, and no item is repeated. The columns that an ad hoc filter of this source can name (4.10c, 7.7a, 7.10a). The key is optional and has no default: absent, no ad hoc filter applies on this source. Read the exposure note of 12.9 before you list a column. | no | V | never (the key is optional) | never | `["service", "host", "env"]` |
 
 The key `auth` has no default. A wrong default would hide the credential that the account needs. The key `auth` is
-the local mode key of the block, as `type` of a `channel` block (C98). Thus a key of the other value stops the start
-with the mode error of the engine (C46). The value `client_certificate` needs an `https` URL (C47), and the key of
-`client_key` must match the first certificate of `client_cert_file` (C48).
+the local mode key of the block, as `type` of a `channel` block (C38). Thus a key of the other value stops the start
+with the mode error of the engine (C23). The value `client_certificate` needs an `https` URL (C24), and the key of
+`client_key` must match the first certificate of `client_cert_file` (C25).
 
-The value `user_only` sends no secret, so it has no rule for the URL. A host that is not a loopback address gives the warning W37.
+The value `user_only` sends no secret, so it has no rule for the URL. A host that is not a loopback address gives the warning W21.
 
 A block with a client certificate, in the order of the table:
 
@@ -345,6 +345,8 @@ clickhouse "prod" {
   client_cert_file   = "/run/secrets/clickhouse-client/tls.crt"
   client_key_file    = "/run/secrets/clickhouse-client/tls.key"
   database           = "analytics"
+  ca_file            = "/run/secrets/clickhouse/ca.pem"
+  server_name        = "clickhouse"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000
@@ -352,11 +354,6 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }
 ```
 
@@ -369,12 +366,12 @@ clickhouse "prod".client_cert_file = "/run/secrets/clickhouse-client/tls.crt"  #
 clickhouse "prod".client_key = <hidden>  # file:/run/secrets/clickhouse-client/tls.key
 ```
 
-8.12 gives the account in ClickHouse. The server certificate MUST hold the name of `tls.server_name` in
+8.12 gives the account in ClickHouse. The server certificate MUST hold the name of `server_name` (or the host of `url`, when the file has no `server_name`) in
 subjectAltName (8.6).
 
 ### 13.12a Key table: postgres
 
-The block `postgres "<id>"` declares one PostgreSQL server for panel queries (section 8a). It is not the storage backend of 13.10. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label.
+The block `postgres "<id>"` declares one PostgreSQL server for panel queries (section 8a). It is not the storage backend of 13.10. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -385,9 +382,9 @@ The block `postgres "<id>"` declares one PostgreSQL server for panel queries (se
 | `postgres "<id>".user` | Text of 1 to 63 bytes, no control character. The read-only role of 8a.13. | no | V, E, F | always | never | `user_file = "/run/secrets/postgres-metrics/username"` |
 | `postgres "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/postgres-metrics/password"` |
 | `postgres "<id>".search_path` | Text of 1 to 256 bytes: 1 to 8 names separated by `,`, with no blank. A name matches `^[a-z_][a-z0-9_]{0,62}$` and does not start with `pg_temp`. Hune sends it as the session value (8a.4). | no | V | always | never | `"metrics"` |
-| `postgres "<id>".sslmode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the name (12.14). | no | V | always | never | `"verify-full"` |
-| `postgres "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `sslmode = "verify-full"` | `sslmode = "disable"` | `"/run/secrets/postgres-metrics-ca/ca.crt"` |
-| `postgres "<id>".tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | `sslmode = "verify-full"` | `sslmode = "disable"` | `"hune-pg-ro"` |
+| `postgres "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the name (12.14). It needs `ca_file`. `disable` uses no TLS. | no | V | always | never | `"verify-full"` |
+| `postgres "<id>".ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/postgres-metrics-ca/ca.crt"` |
+| `postgres "<id>".server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. The key is optional: absent, the name is `host`. It is necessary when `host` is an IP address (C49). | no | V | never (the key is optional) | `tls_mode = "disable"` | `"hune-pg-ro"` |
 | `postgres "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and setup check (8a.4). | no | V | always | never | `"5s"` |
 | `postgres "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8a). | no | V | always | never | `"1m"` |
 | `postgres "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
@@ -397,7 +394,7 @@ The block `postgres "<id>"` declares one PostgreSQL server for panel queries (se
 | `postgres "<id>".queue_wait` | Duration, 0s to 60s. The longest wait for a place (12.16). | no | V | always | never | `"5s"` |
 | `postgres "<id>".max_concurrent_per_subject` | Integer, 1 to 256, at most `max_concurrent`. The most queries at one time for one subject on this source. | no | V | `access.mode = "authzen"` | `access.mode = "open"` | `6` |
 
-Only the eight keys of 13.2, rule 7, have a default value. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `postgres` block, so `print-reference` writes none. The keys `user` and `password` name a read-only role (8a.13). Contradiction C20 stops a source that uses the role of the store on the same server.
+Only the eight keys of 13.2, rule 7, have a default value. The reference values appear in `docs/configuration-reference.md` only. The reference files of 13.16 and 13.17 hold no `postgres` block, so `print-reference` writes none. The keys `user` and `password` name a read-only role (8a.13). Contradiction C12 stops a source that uses the role of the store on the same server.
 
 An example block, with the keys in the order of the table:
 
@@ -410,7 +407,9 @@ postgres "metrics" {
   user_file                  = "/run/secrets/postgres-metrics/username"
   password_file              = "/run/secrets/postgres-metrics/password"
   search_path                = "metrics"
-  sslmode                    = "verify-full"
+  tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/postgres-metrics-ca/ca.crt"
+  server_name                = "hune-pg-ro"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -419,11 +418,6 @@ postgres "metrics" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/postgres-metrics-ca/ca.crt"
-    server_name = "hune-pg-ro"
-  }
 }
 ```
 
@@ -431,7 +425,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12b Key table: mongodb
 
-The block `mongodb "<id>"` declares one MongoDB deployment for panel queries (section 8b): a server, a replica set, `mongos` hosts or a load balancer. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. The key `uri` is the only key of the connection: it gives the hosts, TLS and the login (8b.4). No other key sets a host, a mechanism, a read concern or a write concern.
+The block `mongodb "<id>"` declares one MongoDB deployment for panel queries (section 8b): a server, a replica set, `mongos` hosts or a load balancer. The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label. The key `uri` is the only key of the connection: it gives the hosts, TLS and the login (8b.4). No other key sets a host, a mechanism, a read concern or a write concern.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -440,7 +434,7 @@ The block `mongodb "<id>"` declares one MongoDB deployment for panel queries (se
 | `mongodb "<id>".databases` | List of 1 to 8 texts. Each text matches `^[A-Za-z0-9_-]{1,63}$`, and is not `admin`, `local` or `config`. The databases that a query can read (7.33). | no | V | always | never | `["analytics"]` |
 | `mongodb "<id>".collections` | List of 1 to 64 texts. Each text matches `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$` and does not start with `system.`. The collections that a query can name (7.33). | no | V | always | never | `["node_load", "node_events"]` |
 | `mongodb "<id>".read_preference` | `"primary"`, `"primaryPreferred"`, `"secondary"`, `"secondaryPreferred"` or `"nearest"`. The read preference of each command (8b.5). The URI cannot set it (8b.4). | no | V | always | never | `"secondaryPreferred"` |
-| `mongodb "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI have this value or are absent (C49). | no | V | always | never | `"5s"` |
+| `mongodb "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and server selection (8b.4). The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI have this value or are absent (C26). | no | V | always | never | `"5s"` |
 | `mongodb "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8b). | no | V | always | never | `"1m"` |
 | `mongodb "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
 | `mongodb "<id>".max_result_bytes` | Size, 1048576 to 1073741824. | no | V | always | never | `33554432` |
@@ -479,13 +473,13 @@ mongodb://hune_ro:<password>@hune-mongo-ro:27017/?authSource=admin&tls=true&tlsC
 
 This block gives no warning. It needs `access.mode = "authzen"` for the key `max_concurrent_per_subject`. The certificate of the server MUST hold the name `hune-mongo-ro` in its subjectAltName (8b.4).
 
-A second example has a client certificate and the login MONGODB-X509. The URI holds no password, so the file can hold it as a value. With `connect_timeout = "5s"`, the option `serverSelectionTimeoutMS=5000` passes the check C49:
+A second example has a client certificate and the login MONGODB-X509. The URI holds no password, so the file can hold it as a value. With `connect_timeout = "5s"`, the option `serverSelectionTimeoutMS=5000` passes the check C26:
 
 ```hcl
   uri = "mongodb://mongo-1.example.org:27017/analytics?authMechanism=MONGODB-X509&authSource=%24external&tls=true&tlsCAFile=/run/secrets/mongodb-events-ca/ca.crt&tlsCertificateKeyFile=/run/secrets/mongodb-events/client.pem&directConnection=true&serverSelectionTimeoutMS=5000"
 ```
 
-When the certificate of the server has its name only in the Common Name, the name check fails (8b.4). The option `tlsInsecure=true` then lets the link start, with no check of the certificate. The block then gives the warning W16 at each start.
+When the certificate of the server has its name only in the Common Name, the name check fails (8b.4). The option `tlsInsecure=true` then lets the link start, with no check of the certificate. The block then gives the warning W14 at each start.
 
 ### 13.12c Key table: geomap
 
@@ -519,7 +513,7 @@ geomap {
 }
 ```
 
-This block gives the warning W9 (13.15). The policy of 12.8 gets the source `https://tiles.example.org/osm/` in `img-src` only. `print-config` and the start log show it on the line `geomap.img_src` (13.20, 13.22).
+This block gives the warning W10 (13.15). The policy of 12.8 gets the source `https://tiles.example.org/osm/` in `img-src` only. `print-config` and the start log show it on the line `geomap.img_src` (13.20, 13.22).
 
 Privacy note. With the block, the browser of each viewer contacts the tile host. The host gets the address of the viewer, the `User-Agent`, the `Accept-Language`, the time and the rate of the requests. It also gets the origin of Hune and the coordinates of the tiles, which tell the area of the map. Hune sends no cookie, no `Referer`, no token and no value of the data.
 
@@ -529,14 +523,14 @@ The reference files of 13.16 and 13.17 hold no block `geomap`, so `print-referen
 
 ### 13.12d Key table: kafka
 
-The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
+The block `kafka "<id>"` declares one Kafka cluster for panel queries (section 8c). The cluster is an Apache Kafka cluster or a Redpanda cluster: one kind serves both (8c.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label. No key sets a client property, a JAAS text, a group id or a property file.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
 | `kafka "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Events"` |
 | `kafka "<id>".brokers` | List of 1 to 64 texts. Each text has 1 to 262 bytes, with no blank and no control character, and has the form `host:port`. The brokers of the cluster, all of them: Hune connects to no other host (8c.4). | no | V | always | never | `["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]` |
 | `kafka "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
-| `kafka "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` |
+| `kafka "<id>".ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/kafka-events-ca/ca.crt"` |
 | `kafka "<id>".sasl_mechanism` | `"none"`, `"plain"`, `"scram-sha-256"` or `"scram-sha-512"`. The SASL mechanism of the login (8c.4). `none` sends no login. | no | V | always | never | `"scram-sha-512"` |
 | `kafka "<id>".user` | Text of 1 to 255 bytes, no control character. The read-only user of 8c.14. | no | V, E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `user_file = "/run/secrets/kafka-events/username"` |
 | `kafka "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | `sasl_mechanism` is not `"none"` | `sasl_mechanism = "none"` | `password_file = "/run/secrets/kafka-events/password"` |
@@ -565,6 +559,7 @@ kafka "events" {
   label                      = "Events"
   brokers                    = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/kafka-events-ca/ca.crt"
   sasl_mechanism             = "scram-sha-512"
   user_file                  = "/run/secrets/kafka-events/username"
   password_file              = "/run/secrets/kafka-events/password"
@@ -583,10 +578,6 @@ kafka "events" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
-  }
 }
 ```
 
@@ -594,7 +585,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12e Key table: mysql
 
-The block `mysql "<id>"` declares one MySQL or MariaDB server for panel queries (section 8e). One kind serves both products (8e.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label.
+The block `mysql "<id>"` declares one MySQL or MariaDB server for panel queries (section 8e). One kind serves both products (8e.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label.
 
 No key sets a connection string, an option file, a Unix socket, a character set, a time zone or a SQL mode. The session values are constants of Hune (8e.5).
 
@@ -608,7 +599,7 @@ No key sets a connection string, an option file, a Unix socket, a character set,
 | `mysql "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/mysql-shop/password"` |
 | `mysql "<id>".auth_plugin` | `"caching_sha2_password"` or `"mysql_native_password"`. The only plugin of the login (8e.4). | no | V | always | never | `"caching_sha2_password"` |
 | `mysql "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
-| `mysql "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mysql-shop-ca/ca.crt"` |
+| `mysql "<id>".ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/mysql-shop-ca/ca.crt"` |
 | `mysql "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS, login and session of 8e.4 and 8e.5. | no | V | always | never | `"5s"` |
 | `mysql "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8e). The time limit of the session and the base of the deadline (8e.8). | no | V | always | never | `"1m"` |
 | `mysql "<id>".max_result_rows` | Integer, 1 to 1000000000. | no | V | always | never | `100000` |
@@ -632,6 +623,7 @@ mysql "shop" {
   password_file              = "/run/secrets/mysql-shop/password"
   auth_plugin                = "caching_sha2_password"
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/mysql-shop-ca/ca.crt"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -640,10 +632,6 @@ mysql "shop" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
-  }
 }
 ```
 
@@ -651,14 +639,12 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12p Key table: prometheus
 
-The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for panel queries (section 8d). The server is Prometheus or a server that copies its API: one kind serves them (8d.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label.
+The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for panel queries (section 8d). The server is Prometheus or a server that copies its API: one kind serves them (8d.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
 | `prometheus "<id>".label` | Text of 1 to 60 characters, no control character. The label in the page and in the action document. | no | V | always | never | `"Metrics"` |
 | `prometheus "<id>".url` | URL with the scheme `http` or `https`, a host, an optional port and an optional path prefix (13.13). No query, fragment or user info. | no | V | always | never | `"https://prometheus:9090"` |
-| `prometheus "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | an `https` URL | an `http` URL | `"/run/secrets/prometheus-ca/ca.crt"` |
-| `prometheus "<id>".tls.server_name` | A DNS name of 1 to 253 bytes. The name that the certificate must hold. | no | V | an `https` URL | an `http` URL | `"prometheus"` |
 | `prometheus "<id>".auth` | `"none"`, `"basic"` or `"bearer"`. The credential of each request (8d.4). `none` sends no credential. | no | V | always | never | `"basic"` |
 | `prometheus "<id>".user` | Text of 1 to 255 bytes, no control character and no `:`. The user of `basic`. | no | V, E, F | `auth = "basic"` | `auth` is not `"basic"` | `user_file = "/run/secrets/prometheus/username"` |
 | `prometheus "<id>".password` | Text of 1 to 1024 bytes. The password of `basic`. | yes | E, F | `auth = "basic"` | `auth` is not `"basic"` | `password_file = "/run/secrets/prometheus/password"` |
@@ -666,7 +652,7 @@ The block `prometheus "<id>"` declares one server of the Prometheus HTTP API for
 | `prometheus "<id>".header_name` | A header name of 1 to 64 bytes (13.13). One more header of each request, for example a tenant header. The key is optional and has no default: absent, Hune sends no such header. | no | V | `header_value` exists | never | `"X-Scope-OrgID"` |
 | `prometheus "<id>".header_value` | Text of 1 to 1024 bytes of visible ASCII characters and spaces, with no space at either end. The value of the header. | yes | E, F | `header_name` exists | never | `header_value_file = "/run/secrets/prometheus/tenant"` |
 | `prometheus "<id>".scrape_interval` | Duration, 1s to 1h. The scrape interval of the server. It is the floor of the interval and the base of `$__rate_interval` (7.51, 7.54). | no | V | always | never | `"15s"` |
-| `prometheus "<id>".flags_check` | `"required"` or `"none"`. `required`: the probe reads the start flags and refuses a write route (8d.11, P2). `none`: the server shows no flags, and the start gives W13. | no | V | always | never | `"required"` |
+| `prometheus "<id>".flags_check` | `"required"` or `"none"`. `required`: the probe reads the start flags and refuses a write route (8d.11, P2). `none`: the server shows no flags, and the start gives W12. | no | V | always | never | `"required"` |
 | `prometheus "<id>".connect_timeout` | Duration, 100ms to 60s. The connection and TLS. | no | V | always | never | `"5s"` |
 | `prometheus "<id>".max_execution_time` | Duration, 1s to 1h, whole seconds (11.24, section 8d). The member `timeout` of each query. | no | V | always | never | `"1m"` |
 | `prometheus "<id>".max_result_rows` | Integer, 1 to 1000000000. The most samples of a range query, series of an instant query, or names of a variable query. | no | V | always | never | `100000` |
@@ -687,6 +673,8 @@ An example block, with the keys in the order of the table:
 prometheus "metrics" {
   label                      = "Metrics"
   url                        = "https://prometheus:9090"
+  ca_file                    = "/run/secrets/prometheus-ca/ca.crt"
+  server_name                = "prometheus"
   auth                       = "basic"
   user_file                  = "/run/secrets/prometheus/username"
   password_file              = "/run/secrets/prometheus/password"
@@ -701,11 +689,6 @@ prometheus "metrics" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
-    server_name = "prometheus"
-  }
 }
 ```
 
@@ -720,7 +703,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 ### 13.12r Key table: redis
 
-The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). One kind serves the three products (8f.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C15). In this table, `<id>` stands for the label. No key sets a URL, a database number, a client name or a cluster.
+The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valkey for panel queries (section 8f). One kind serves the three products (8f.1). The file has 0 to 64 such blocks. The label `<id>` follows the rule of 13.12, and it is unique across the kinds of source (C11). In this table, `<id>` stands for the label. No key sets a URL, a database number, a client name or a cluster.
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -728,10 +711,10 @@ The block `redis "<id>"` declares one standalone server of Redis, KeyDB or Valke
 | `redis "<id>".host` | A DNS name of 1 to 253 bytes, or an IP address. No Unix socket path. The one host that Hune connects to (8f.4). | no | V | always | never | `"keydb"` |
 | `redis "<id>".port` | Integer, 1 to 65535. | no | V | always | never | `6379` |
 | `redis "<id>".tls_mode` | `"verify-full"` or `"disable"`. `verify-full` checks the certificate and the host name (12.14). | no | V | always | never | `"verify-full"` |
-| `redis "<id>".tls.ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/redis-cache-ca/ca.crt"` |
+| `redis "<id>".ca_file` | Absolute path of a PEM file (13.13). | no | V | `tls_mode = "verify-full"` | `tls_mode = "disable"` | `"/run/secrets/redis-cache-ca/ca.crt"` |
 | `redis "<id>".user` | Text of 1 to 128 bytes of printable ASCII with no blank, and not `default`. The ACL user of 8f.14. | no | V, E, F | always | never | `user_file = "/run/secrets/redis-cache/username"` |
 | `redis "<id>".password` | Text of 1 to 1024 bytes. | yes | E, F | always | never | `password_file = "/run/secrets/redis-cache/password"` |
-| `redis "<id>".account_check` | `"acl"` or `"none"`. `acl`: the probe reads the rules of the account with ACL GETUSER and refuses an account that can do more than read (8f.13). `none`: the probe does not read the rules (W18). | no | V | always | never | `"acl"` |
+| `redis "<id>".account_check` | `"acl"` or `"none"`. `acl`: the probe reads the rules of the account with ACL GETUSER and refuses an account that can do more than read (8f.13). `none`: the probe does not read the rules (W15). | no | V | always | never | `"acl"` |
 | `redis "<id>".keys` | List of 1 to 256 key patterns of 7.83. A pattern has a prefix of 1 byte or more. The keys that a query can read. | no | V | always | never | `["rpc:ban:*", "hb:*"]` |
 | `redis "<id>".redact` | List of 0 to 256 key patterns of 7.83. The keys whose values Hune never reads. The key has no default: `[]` redacts no value. | no | V | always | never | `["rpc:token:*"]` |
 | `redis "<id>".connect_timeout` | Duration, 100ms to 60s. The connection, TLS and the login (8f.4). | no | V | always | never | `"5s"` |
@@ -755,6 +738,7 @@ redis "cache" {
   host                       = "keydb"
   port                       = 6379
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/redis-cache-ca/ca.crt"
   user_file                  = "/run/secrets/redis-cache/username"
   password_file              = "/run/secrets/redis-cache/password"
   account_check              = "acl"
@@ -770,10 +754,6 @@ redis "cache" {
   max_concurrent             = 4
   queue_wait                 = "5s"
   max_concurrent_per_subject = 2
-
-  tls {
-    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
-  }
 }
 ```
 
@@ -785,8 +765,9 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 
 | Value | Check |
 |---|---|
-| A CA file (`access.pdp.ca_file`, `storage.postgres.tls.ca_file`, `clickhouse "<id>".tls.ca_file`, `postgres "<id>".tls.ca_file`, the file of the option `tlsCAFile` of `mongodb "<id>".uri`, `kafka "<id>".tls.ca_file`, `prometheus "<id>".tls.ca_file`, `mysql "<id>".tls.ca_file`, `redis "<id>".tls.ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
+| A CA file (`access.pdp.ca_file`, `storage.postgres.ca_file`, `clickhouse "<id>".ca_file`, `postgres "<id>".ca_file`, the file of the option `tlsCAFile` of `mongodb "<id>".uri`, `kafka "<id>".ca_file`, `prometheus "<id>".ca_file`, `mysql "<id>".ca_file`, `redis "<id>".ca_file`, `telemetry.ca_file`) | A regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. Each block parses as an X.509 certificate. Other text outside the blocks stops the start. |
 | `access.identity.public_keys` | The rules of 11.9. |
+| `storage.volume.path`, `storage.postgres.seed_path`, `alerting.state_path` | An absolute and canonical path: no `.` segment, no `..` segment, no empty segment and no `/` at the end. The error is ``expected an absolute canonical path with no ".", ".." or empty segment and no last "/", found "<value>"``. For `alerting.state_path`, the parent directory also exists and the path is not a directory (C48). Only the modes of `serve`, `check-config` and `print-config` read the file system for this check (13.18). |
 | `clickhouse "<id>".client_cert_file` | The check of a CA file of this table: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE` and no other text. The first block is the certificate of Hune. The error is `the certificate file <path> is not valid: <detail>`. |
 | The effective `clickhouse "<id>".client_key` | Exactly one PEM block `PRIVATE KEY` (PKCS #8), and no other text outside it. The key is an ECDSA key on P-256 or P-384, an Ed25519 key or an RSA key of 2048 to 4096 bits. Another block gives `expected one PEM block "PRIVATE KEY" (PKCS #8), found the block "<label>" (value hidden)`, for example the label `RSA PRIVATE KEY`, `EC PRIVATE KEY` or `ENCRYPTED PRIVATE KEY`. Convert a key in the form PKCS #1 or SEC1 with `openssl pkcs8 -topk8 -nocrypt`. Hune reads no passphrase, so the key is not encrypted. Another type gives `expected an ECDSA P-256 or P-384 key, an Ed25519 key or an RSA key of 2048 to 4096 bits, found another key (value hidden)`. No message shows a byte of the key. |
 | `access.identity.audience` | 1 to 256 bytes of UTF-8, no control character. |
@@ -818,7 +799,7 @@ This block gives no warning. It needs `access.mode = "authzen"` for the key `max
 | `alerting.ca_file` | The check of a CA file of 13.13: a regular file of 1 MiB at most, with 1 to 64 PEM blocks `CERTIFICATE`. |
 | `alerting.public_url` | An absolute URL in canonical form: the scheme `https` or `http` in lower case, a host (a DNS name or an IP address), an optional port, and a path of 0 to 8 segments. A segment is `/` and 1 to 64 characters of `A-Z a-z 0-9 . _ ~ -`, not `.` or `..`. No `/` at the end, no query, no fragment and no user info. The error is `expected an absolute URL with the scheme https or http, a host, an optional port and a path with no "/" at its end, found "<value>"`. |
 | The label of a `channel` block | `^[a-z0-9][a-z0-9-]{0,39}$`. The error is `expected a label that matches ^[a-z0-9][a-z0-9-]{0,39}$, found "<value>"`. |
-| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook` (C104 checks it against `plain_http`). The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). The error of a `url` that Hune reads from `url_env` or `url_file` shows `(value hidden)` and the source, for example `found (value hidden) from env:HOOK_URL`. |
+| The URLs of a channel: `base_url`, `url` and the effective `webhook_url` | An absolute URL in canonical form, with the scheme of its row and the parts that its row permits. The scheme is `https`, or `https` or `http` for `base_url` of the type `portal` and `url` of the type `webhook`. The host is a DNS name or an IP address. The error of a secret URL shows `(value hidden)` (13.14). The error of a `url` that Hune reads from `url_env` or `url_file` shows `(value hidden)` and the source, for example `found (value hidden) from env:HOOK_URL`. |
 | `channel "<name>".chat_id` | The two patterns of its row. |
 | The effective `channel "<name>".api_key` | Starts with `api_`, the prefix of the keys of the senders of the Inbox. |
 | `channel "<name>".header_name` | A token of RFC 9110: 1 to 64 bytes of ``[A-Za-z0-9!#$%&'*+.^_`\|~-]``. It is not a name of the list of `prometheus "<id>".header_name` (13.13), except `Authorization`, and not `Idempotency-Key`, with no regard to case. The error is `expected a header name that Hune does not set, found "Host"`. Section 28 uses this one list. |
@@ -872,91 +853,62 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | # | Keys | Rule | Message |
 |---|---|---|---|
 | C1 | `access.mode`, `access.identity`, `access.pdp` | The two blocks exist only in the mode `authzen`. | The mode errors of the engine (two last rows of the table above). |
-| C2 | `storage.volume`, `storage.postgres` | The file has at least one store. This check is in stage 3 of 13.19. | ``storage.volume, storage.postgres: the file has no store; give at least one block `storage.volume "<id>"` or the block `storage.postgres` `` |
+| C2 | `storage.volume`, `storage.postgres` | The file has exactly one of the two blocks. This check is in stage 3 of 13.19. | ``storage.volume, storage.postgres: expected exactly one of the blocks `storage.volume` and `storage.postgres`, found none`` and the same message with `found both` |
 | C3 | `telemetry.enabled` and its three other keys | The keys exist only with `enabled = true`. | The mode errors of the engine. |
-| C4 | `storage.postgres.sslmode`, `storage.postgres.tls` | The block exists only with `verify-full`. | The mode errors of the engine. |
-| C5 | `access.pdp.plain_http`, `access.pdp.url` | `false` needs an `https` URL, and `true` needs an `http` URL. | ``access.pdp.plain_http, access.pdp.url: `access.pdp.plain_http` (false) needs the scheme https, but `access.pdp.url` has the scheme "http"``; and ``access.pdp.plain_http, access.pdp.url: `access.pdp.plain_http` (true) needs the scheme http, but `access.pdp.url` has the scheme "https"`` |
-| C6 | `access.pdp.plain_http`, `access.pdp.ca_file` | `ca_file` exists only with `plain_http = false`. | The mode errors of the engine, with the mode key `access.pdp.plain_http`. |
-| C7 | `clickhouse "<id>".url`, `clickhouse "<id>".tls` | An `https` URL needs the block `tls`, and an `http` URL forbids it. | ``clickhouse "prod".url, clickhouse "prod".tls: `clickhouse "prod".url` ("https://clickhouse:8443") needs the block tls`` |
-| C8 | `telemetry.otlp_endpoint`, `telemetry.ca_file` | An `https` endpoint needs `ca_file`, and an `http` endpoint forbids it. | ``telemetry.otlp_endpoint, telemetry.ca_file: `telemetry.otlp_endpoint` ("http://otel-collector:4318") has the scheme http and forbids `telemetry.ca_file` ("/run/ca.pem")`` |
-| C9 | `server.listen`, `server.ops_listen` | The two addresses have different ports, or two different hosts that are not wildcards. | ``server.listen, server.ops_listen: `server.listen` ("0.0.0.0:8080") and `server.ops_listen` ("127.0.0.1:8080") use the same port on overlapping hosts`` |
-| C10 | `storage.read_only`, `storage.volume "<id>".primary`, `storage.postgres.primary` | Exactly one store has `primary = true`, or `storage.read_only` is `true` and no store has it. The value `false` of `storage.read_only` is not valid, and the key with a primary store is a contradiction. With neither, the error names `storage` and lists the store blocks: one block gives `give `primary = true` to <block>`, and two or more give `exactly one of <block>, <block> and <block>`. With two or more, the error names the first store and each later store. | ``storage: the file has no primary store; give `primary = true` to exactly one of `storage.volume "lab"` and `storage.volume "main"`, or give `storage.read_only = true` `` and ``storage.volume "lab".primary, storage.volume "main".primary: `storage.volume "lab".primary` (true) and `storage.volume "main".primary` (true): exactly one store has `primary = true` `` |
-| C11 | `server.max_result_memory_bytes`, `clickhouse "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, clickhouse "prod".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse "prod".max_result_bytes` (33554432)`` |
-| C12 | `clickhouse "<id>".max_concurrent_per_subject`, `clickhouse "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``clickhouse "prod".max_concurrent_per_subject, clickhouse "prod".max_concurrent: `clickhouse "prod".max_concurrent_per_subject` (20) is more than `clickhouse "prod".max_concurrent` (16)`` |
-| C13 | `access.mode`, `clickhouse "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C14 | `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql`, `redis` | The file has 1 to 64 source blocks in all, of the kinds of 8.2. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"`, `kafka "<label>"`, `prometheus "<label>"`, `mysql "<label>"` or `redis "<label>"` in all, found <n>`` |
-| C15 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"`, `redis "<id>"` | A label is unique across the kinds of source. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
-| C16 | `postgres "<id>".sslmode`, `postgres "<id>".tls` | The block `tls` exists only with `verify-full`. | ``postgres "x".tls: missing block; expected when `postgres "x".sslmode` is "verify-full"`` and ``postgres "x".tls: not permitted when `postgres "x".sslmode` is "disable"; the key is only for `postgres "x".sslmode` = "verify-full"``. |
-| C17 | `server.max_result_memory_bytes`, `postgres "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, postgres "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `postgres "metrics".max_result_bytes` (33554432)`` |
-| C18 | `postgres "<id>".max_concurrent_per_subject`, `postgres "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``postgres "metrics".max_concurrent_per_subject, postgres "metrics".max_concurrent: `postgres "metrics".max_concurrent_per_subject` (20) is more than `postgres "metrics".max_concurrent` (16)`` |
-| C19 | `access.mode`, `postgres "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C20 | `postgres "<id>".user`, `storage.postgres.user` | When the block `storage.postgres` exists and the host and the port of the source equal those of `storage.postgres`, the two users differ. | ``postgres "metrics".user, storage.postgres.user: `postgres "metrics".user` ("app") equals `storage.postgres.user` on the same host and port; a source needs its own read-only role`` |
-| C21 | none | The check is removed. The number C21 is not used again. C36 holds the rule for a file with no primary store. | none |
-| C23 | `server.max_result_memory_bytes`, `mongodb "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, mongodb "events".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `mongodb "events".max_result_bytes` (33554432)`` |
-| C24 | `mongodb "<id>".max_concurrent_per_subject`, `mongodb "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``mongodb "events".max_concurrent_per_subject, mongodb "events".max_concurrent: `mongodb "events".max_concurrent_per_subject` (20) is more than `mongodb "events".max_concurrent` (16)`` |
-| C25 | `access.mode`, `mongodb "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C27 | `mongodb "<id>".databases` | The list `databases` holds none of `admin`, `local` and `config`. | ``mongodb "events".databases: expected a name that is not "admin", "local" or "config", found "admin" (line <n>)`` |
-| C28 | `server.repeat_max_per_panel`, `server.repeat_max_per_dashboard` | The limit of a panel is at most the limit of the dashboard. An absent key counts with its default. | ``server.repeat_max_per_panel, server.repeat_max_per_dashboard: `server.repeat_max_per_panel` (30) is more than `server.repeat_max_per_dashboard` (20): a repeat of one panel or one section cannot have more copies than the dashboard`` |
-| C29 | `server.repeat_max_per_section`, `server.repeat_max_per_dashboard` | The limit of a section is at most the limit of the dashboard. An absent key counts with its default. | The message of C28 with `server.repeat_max_per_section`. |
-| C30 | `storage.volume "<id>".title`, `storage.postgres.title`, `primary` | A store that is not the primary store has a `title`. The primary store has none. | ``storage.volume "main".title, storage.volume "main".primary: `storage.volume "main".title` is necessary: the store is read-only and the title is the name of its root folder`` and ``... `storage.volume "main".title` ("Main") is not permitted on the primary store; the primary store shows at the root of the page`` |
-| C31 | `history_keep`, `primary`, `server.history` | The primary store has `history_keep` when `server.history` is `true`, and has none when it is `false`. A store that is not the primary store has none. | ``storage.volume "lab".history_keep, storage.volume "lab".primary: `storage.volume "lab".history_keep` (7) is not permitted: only the primary store has history`` and ``... `storage.volume "main".history_keep` is necessary: the store is the primary store and `server.history` is true`` |
-| C32 | `storage.volume "<id>".path` | The paths of two volumes are different, and no path holds another one. A path that only starts with the text of another path is a different path. | ``storage.volume "lab".path, storage.volume "main".path: `storage.volume "lab".path` ("/var/lib/hune/dashboards") and `storage.volume "main".path` ("/var/lib/hune/dashboards"): the second is the same path``; the other texts end with `the second holds the first path` and `the second is inside the first path` |
-| C33 | `storage.volume "<id>"` | The label is not `postgres`: this id is the id of the PostgreSQL store. | ``storage.volume "postgres": the label "postgres" is the id of the PostgreSQL store; give another label`` |
-| C34 | `storage.volume "<id>".title`, `storage.postgres.title` | The titles of two stores that are not the primary store are different. | ``storage.volume "a".title, storage.volume "b".title: `storage.volume "a".title` ("Lab") and `storage.volume "b".title` ("Lab") name the same root folder`` |
-| C35 | `storage.read_only`, `server.history` | With `storage.read_only = true`, `server.history` is `false`: only the primary store has history. | ``storage.read_only, server.history: `server.history` (true) and `storage.read_only` (true): only the primary store has history; give `server.history = false` `` |
-| C36 | `storage.read_only`, `server.query_inspect` | With `storage.read_only = true`, `server.query_inspect` is not `true`: the SQL needs `source.query`, and Hune does not publish it. | ``storage.read_only, server.query_inspect: `server.query_inspect` (true) and `storage.read_only` (true): the SQL needs `source.query`, and Hune does not publish it when no store is the primary store; remove the key or give `false` `` |
-| C37 | none | Unused. The owner role can be the role of `serve` (5.25, item 2). | none |
-| C38 | `storage.postgres.owner.statement_timeout`, `storage.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout: the wait for the schema lock is one statement. | ``storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout: `storage.postgres.owner.statement_timeout` ("30s") is not more than `storage.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
-| C39 | `kafka "<id>".tls_mode`, `kafka "<id>".tls` | The block `tls` exists only with `verify-full`. | ``kafka "x".tls: missing block; expected when `kafka "x".tls_mode` is "verify-full"`` and ``kafka "x".tls: not permitted when `kafka "x".tls_mode` is "disable"; the key is only for `kafka "x".tls_mode` = "verify-full"``. |
-| C40 | `server.max_result_memory_bytes`, `kafka "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, kafka "events".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `kafka "events".max_result_bytes` (33554432)`` |
-| C41 | `kafka "<id>".max_concurrent_per_subject`, `kafka "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``kafka "events".max_concurrent_per_subject, kafka "events".max_concurrent: `kafka "events".max_concurrent_per_subject` (20) is more than `kafka "events".max_concurrent` (16)`` |
-| C42 | `access.mode`, `kafka "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C43 | `kafka "<id>".sasl_mechanism`, `user`, `password` | The keys `user` and `password` exist only when `sasl_mechanism` is not `none`, and then both are necessary. | ``kafka "x".user: not permitted when `kafka "x".sasl_mechanism` is "none"; the key is only for `kafka "x".sasl_mechanism` = "plain", "scram-sha-256" or "scram-sha-512"``, and the texts of the engine for a necessary key: ``missing attribute; give `user`, `user_env` or `user_file` (<type and range>)`` and ``missing secret; give `password_env` or `password_file` ``. |
-| C44 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
-| C45 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
-| C46 | `clickhouse "<id>".auth`, `password`, `client_cert_file`, `client_key` | The key `password` exists only with `auth = "password"`. The keys `client_cert_file` and `client_key` exist only with `auth = "client_certificate"`. Each key of the value of `auth` is necessary. The value `user_only` has no key of a secret. | The mode errors of the engine, with the mode key `clickhouse "<id>".auth`: ``clickhouse "prod".password: not permitted when `clickhouse "prod".auth` is "client_certificate"; the key is only for `clickhouse "prod".auth` = "password"`` and ``clickhouse "prod".client_key: missing secret; give `client_key_env` or `client_key_file` ``. |
-| C47 | `clickhouse "<id>".auth`, `clickhouse "<id>".url` | The value `client_certificate` needs an `https` URL: the certificate goes in the TLS handshake. | ``clickhouse "prod".auth, clickhouse "prod".url: `clickhouse "prod".auth` ("client_certificate") sends the certificate in the TLS handshake, and `clickhouse "prod".url` has the scheme "http"; give an https URL`` |
-| C48 | `clickhouse "<id>".client_key`, `clickhouse "<id>".client_cert_file` | The key of `client_key` is the private key of the first certificate of `client_cert_file`. Hune compares the public key of the two. | ``clickhouse "prod".client_key, clickhouse "prod".client_cert_file: the key of `clickhouse "prod".client_key` (value hidden) is not the key of the first certificate of `clickhouse "prod".client_cert_file` ("/run/secrets/clickhouse-client/tls.crt")`` |
-| C49 | `mongodb "<id>".uri`, `mongodb "<id>".connect_timeout` | The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have the value of `connect_timeout` in milliseconds. Hune sets both options to `connect_timeout` (8b.4), so another value contradicts the key. | ``mongodb "events".uri, mongodb "events".connect_timeout: the option `serverSelectionTimeoutMS` of `mongodb "events".uri` (30000) differs from `mongodb "events".connect_timeout` ("5s"); give the same time or remove the option`` |
-| C60 | `prometheus "<id>".url`, `prometheus "<id>".tls` | An `https` URL needs the block `tls`, and an `http` URL forbids it. | ``prometheus "metrics".url, prometheus "metrics".tls: `prometheus "metrics".url` ("https://prometheus:9090") needs the block tls``, and for an `http` URL: ``... `prometheus "metrics".url` ("http://prometheus:9090") has the scheme http and forbids the block tls`` |
-| C61 | `prometheus "<id>".auth`, `user`, `password`, `token` | The keys `user` and `password` exist only with `auth = "basic"`, and then both are necessary. The key `token` exists only with `auth = "bearer"`, and then it is necessary. | ``prometheus "x".token: not permitted when `prometheus "x".auth` is "basic"; the key is only for `prometheus "x".auth` = "bearer"``, and the texts of the engine for a necessary key. |
-| C62 | `prometheus "<id>".auth`, `prometheus "<id>".header_name`, `prometheus "<id>".header_value`, `prometheus "<id>".url` | The values `basic` and `bearer` need an `https` URL: they send a secret in each request. The custom header needs an `https` URL too, because its value is a secret. | ``prometheus "metrics".auth, prometheus "metrics".url: `prometheus "metrics".auth` ("basic") sends a secret in each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or auth = "none"``, and for the header: ``prometheus "metrics".header_value, prometheus "metrics".url: `prometheus "metrics".header_value` is a secret of each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or remove the header`` |
-| C63 | `prometheus "<id>".header_name`, `prometheus "<id>".header_value` | The two keys exist together or not at all. | ``prometheus "x".header_value: missing secret; give `header_value_env` or `header_value_file` `` and ``prometheus "x".header_name: missing attribute; expected a header name of 1 to 64 bytes`` |
-| C64 | `server.max_result_memory_bytes`, `prometheus "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, prometheus "metrics".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `prometheus "metrics".max_result_bytes` (33554432)`` |
-| C65 | `prometheus "<id>".max_concurrent_per_subject`, `prometheus "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``prometheus "metrics".max_concurrent_per_subject, prometheus "metrics".max_concurrent: `prometheus "metrics".max_concurrent_per_subject` (20) is more than `prometheus "metrics".max_concurrent` (16)`` |
-| C66 | `access.mode`, `prometheus "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C70 | `mysql "<id>".tls_mode`, `mysql "<id>".tls` | The block `tls` exists only with `verify-full`. | ``mysql "x".tls: missing block; expected when `mysql "x".tls_mode` is "verify-full"`` and ``mysql "x".tls: not permitted when `mysql "x".tls_mode` is "disable"; the key is only for `mysql "x".tls_mode` = "verify-full"``. |
-| C71 | `server.max_result_memory_bytes`, `mysql "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, mysql "shop".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `mysql "shop".max_result_bytes` (33554432)`` |
-| C72 | `mysql "<id>".max_concurrent_per_subject`, `mysql "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``mysql "shop".max_concurrent_per_subject, mysql "shop".max_concurrent: `mysql "shop".max_concurrent_per_subject` (20) is more than `mysql "shop".max_concurrent` (16)`` |
-| C73 | `access.mode`, `mysql "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C74 | `mysql "<id>".auth_plugin`, `mysql "<id>".tls_mode` | The plugin `caching_sha2_password` needs `tls_mode = "verify-full"`: its full login sends the password as it is, and Hune has no RSA path (8e.4). | ``mysql "shop".auth_plugin, mysql "shop".tls_mode: `mysql "shop".auth_plugin` ("caching_sha2_password") sends the password in clear text on its full login, and `mysql "shop".tls_mode` is "disable"; give tls_mode = "verify-full" or the plugin "mysql_native_password"`` |
-| C80 | `redis "<id>".tls_mode`, `redis "<id>".tls` | The block `tls` exists only with `verify-full`. | ``redis "x".tls: missing block; expected when `redis "x".tls_mode` is "verify-full"`` and ``redis "x".tls: not permitted when `redis "x".tls_mode` is "disable"; the key is only for `redis "x".tls_mode` = "verify-full"``. |
-| C81 | `server.max_result_memory_bytes`, `redis "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source. | ``server.max_result_memory_bytes, redis "cache".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `redis "cache".max_result_bytes` (33554432)`` |
-| C82 | `redis "<id>".max_concurrent_per_subject`, `redis "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`. | ``redis "cache".max_concurrent_per_subject, redis "cache".max_concurrent: `redis "cache".max_concurrent_per_subject` (20) is more than `redis "cache".max_concurrent` (16)`` |
-| C83 | `access.mode`, `redis "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`. | The mode errors of the engine. |
-| C84 | `redis "<id>".max_value_bytes`, `redis "<id>".max_result_bytes` | One value fits in the bytes of one result: `max_value_bytes` is at most `max_result_bytes`. | ``redis "cache".max_value_bytes, redis "cache".max_result_bytes: `redis "cache".max_value_bytes` (67108864) is more than `redis "cache".max_result_bytes` (33554432)`` |
-| C90 | `alerting.enabled`, `storage.volume "<id>".primary` | `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert (22.11). The PostgreSQL primary store and `storage.read_only = true` are valid. | ``alerting.enabled, storage.volume "main".primary: `alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `storage.volume "main"`; a volume never writes an alert`` |
-| C91 | `alerting.min_interval`, `alerting.max_evaluation_time` | The lowest interval is at least the longest run. | ``alerting.min_interval, alerting.max_evaluation_time: `alerting.min_interval` ("10s") is less than `alerting.max_evaluation_time` ("30s"): a run must end before the next run of the fastest alert`` |
-| C92 | `alerting.group_window`, `alerting.repeat_interval` | The grouping window is less than the repeat interval. | ``alerting.group_window, alerting.repeat_interval: `alerting.group_window` ("1h") is not less than `alerting.repeat_interval` ("30m"): a repeat message must come after the window of its row`` |
-| C93 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
-| C94 | `alerting.quick_silence`, `alerting.max_silence` | The silence of a card is at most the longest silence. | ``alerting.quick_silence, alerting.max_silence: `alerting.quick_silence` ("336h") is more than `alerting.max_silence` ("168h"): the Silence button of a card would make a silence that the route refuses`` |
-| C95 | `alerting.max_series`, `alerting.max_cells` | A series or an item holds one cell at least, so the series are at most the cells. | ``alerting.max_series, alerting.max_cells: `alerting.max_series` (5000) is more than `alerting.max_cells` (1000): a series holds one cell at least`` |
-| C97 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
-| C98 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
-| C99 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
-| C100 | `alerting.ca_file`, the `channel` blocks and their key `plain_http` | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C6 and C8 do. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has `plain_http = true`, so no link needs it`` |
-| C101 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` exists when the file has no block `storage.postgres`, and only then. A file names one Hune database (26.1a). | ``alerting.postgres: missing block; expected the state database of the alerts, because the file has no block `storage.postgres` `` and ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
-| C102 | none | Unused. The owner role can be the role of `serve`, as for C37. | none |
-| C103 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C38. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
-| C104 | `channel "<name>".plain_http`, and `channel "<name>".base_url` (type `portal`) or `channel "<name>".url` (type `webhook`) | `false` needs an `https` URL, and `true` needs an `http` URL, as C5. | ``channel "portal-oncall".plain_http, channel "portal-oncall".base_url: `channel "portal-oncall".plain_http` (false) needs the scheme https, but `channel "portal-oncall".base_url` has the scheme "http"``; and ``channel "billing-webhook".plain_http, channel "billing-webhook".url: `channel "billing-webhook".plain_http` (true) needs the scheme http, but `channel "billing-webhook".url` has the scheme "https"`` |
+| C4 | `tls_mode`, `ca_file` and `server_name` of `storage.postgres`, `alerting.postgres` and the blocks `postgres`, `kafka`, `mysql` and `redis` | The keys `ca_file` and `server_name` exist only with `tls_mode = "verify-full"`. A block that has no key `server_name` has no such rule for it. | The mode errors of the engine. |
+| C5 | `telemetry.otlp_endpoint`, `access.pdp.url`, `clickhouse "<id>".url`, `prometheus "<id>".url` and the `ca_file` of each | An `https` URL needs `ca_file`, and an `http` URL forbids `ca_file` and `server_name`. The scheme of the URL is the one choice of TLS. | ``telemetry.otlp_endpoint, telemetry.ca_file: `telemetry.otlp_endpoint` ("http://otel-collector:4318") has the scheme http and forbids `telemetry.ca_file` ("/run/ca.pem")`` |
+| C6 | `server.listen`, `server.ops_listen` | The two addresses have different ports, or two different hosts that are not wildcards. | ``server.listen, server.ops_listen: `server.listen` ("0.0.0.0:8080") and `server.ops_listen` ("127.0.0.1:8080") use the same port on overlapping hosts`` |
+| C7 | `server.max_result_memory_bytes`, `<kind> "<id>".max_result_bytes` | The budget is at least 2 times the `max_result_bytes` of each source, of each of the seven kinds. | ``server.max_result_memory_bytes, clickhouse "prod".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse "prod".max_result_bytes` (33554432)`` |
+| C8 | `<kind> "<id>".max_concurrent_per_subject`, `<kind> "<id>".max_concurrent` | The value for each subject is at most `max_concurrent`, for each of the seven kinds. | ``clickhouse "prod".max_concurrent_per_subject, clickhouse "prod".max_concurrent: `clickhouse "prod".max_concurrent_per_subject` (20) is more than `clickhouse "prod".max_concurrent` (16)`` |
+| C9 | `access.mode`, `<kind> "<id>".max_concurrent_per_subject` | The key exists only in the mode `authzen`, for each of the seven kinds. | The mode errors of the engine. |
+| C10 | `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql`, `redis` | The file has 1 to 64 source blocks in all, of the kinds of 8.2. This check is in stage 3 of 13.19. | ``clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: expected 1 to 64 blocks `clickhouse "<label>"`, `postgres "<label>"`, `mongodb "<label>"`, `kafka "<label>"`, `prometheus "<label>"`, `mysql "<label>"` or `redis "<label>"` in all, found <n>`` |
+| C11 | `postgres "<id>"`, `clickhouse "<id>"`, `mongodb "<id>"`, `kafka "<id>"`, `prometheus "<id>"`, `mysql "<id>"`, `redis "<id>"` | A label is unique across the kinds of source. The first block in the file owns the label, and the error names the later block. This check is in stage 3 of 13.19. | ``postgres "prod": duplicate label; the first block with this label is `clickhouse "prod"` at line <n> (line <m>)`` |
+| C12 | `postgres "<id>".user`, `storage.postgres.user` | When the block `storage.postgres` exists and the host and the port of the source equal those of `storage.postgres`, the two users differ. | ``postgres "metrics".user, storage.postgres.user: `postgres "metrics".user` ("app") equals `storage.postgres.user` on the same host and port; a source needs its own read-only role`` |
+| C13 | `mongodb "<id>".databases` | The list `databases` holds none of `admin`, `local` and `config`. | ``mongodb "events".databases: expected a name that is not "admin", "local" or "config", found "admin" (line <n>)`` |
+| C14 | `server.repeat_max_per_panel`, `server.repeat_max_per_dashboard` | The limit of a panel is at most the limit of the dashboard. An absent key counts with its default. | ``server.repeat_max_per_panel, server.repeat_max_per_dashboard: `server.repeat_max_per_panel` (30) is more than `server.repeat_max_per_dashboard` (20): a repeat of one panel or one section cannot have more copies than the dashboard`` |
+| C15 | `server.repeat_max_per_section`, `server.repeat_max_per_dashboard` | The limit of a section is at most the limit of the dashboard. An absent key counts with its default. | The message of C14 with `server.repeat_max_per_section`. |
+| C16 | `storage.read_only`, `server.history`, `history_keep` | The key `history_keep` exists with `storage.read_only = false` and `server.history = true`, and only then. | The mode errors of the engine: ``storage.volume.history_keep: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false`` |
+| C17 | `storage.read_only`, `server.history` | The key `server.history` exists with `storage.read_only = false`, and only then. A read-only store keeps no history. | The mode errors of the engine: ``server.history: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false`` |
+| C18 | `storage.read_only`, `server.query_inspect`, `storage.postgres.seed_path` | The keys `server.query_inspect` and `storage.postgres.seed_path` do not exist with `storage.read_only = true`. A read-only store publishes no `source.query`, and it creates no document. | The mode errors of the engine: ``server.query_inspect: not permitted when `storage.read_only` is true; the key is only for `storage.read_only` = false`` |
+| C19 | `storage.postgres.owner.statement_timeout`, `storage.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout: the wait for the schema lock is one statement. | ``storage.postgres.owner.statement_timeout, storage.postgres.schema_lock_timeout: `storage.postgres.owner.statement_timeout` ("30s") is not more than `storage.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C20 | `kafka "<id>".sasl_mechanism`, `user`, `password` | The keys `user` and `password` exist only when `sasl_mechanism` is not `none`, and then both are necessary. | ``kafka "x".user: not permitted when `kafka "x".sasl_mechanism` is "none"; the key is only for `kafka "x".sasl_mechanism` = "plain", "scram-sha-256" or "scram-sha-512"``, and the texts of the engine for a necessary key: ``missing attribute; give `user`, `user_env` or `user_file` (<type and range>)`` and ``missing secret; give `password_env` or `password_file` ``. |
+| C21 | `kafka "<id>".sasl_mechanism`, `kafka "<id>".tls_mode` | The mechanism `plain` needs `tls_mode = "verify-full"`: PLAIN sends the password as it is. | ``kafka "events".sasl_mechanism, kafka "events".tls_mode: `kafka "events".sasl_mechanism` ("plain") sends the password in clear text, and `kafka "events".tls_mode` is "disable"; give tls_mode = "verify-full" or a SCRAM mechanism`` |
+| C22 | `kafka "<id>".max_batch_bytes`, `kafka "<id>".max_fetch_bytes` | One batch fits in the bytes of one query: `max_batch_bytes` is at most `max_fetch_bytes`. | ``kafka "events".max_batch_bytes, kafka "events".max_fetch_bytes: `kafka "events".max_batch_bytes` (67108864) is more than `kafka "events".max_fetch_bytes` (33554432)`` |
+| C23 | `clickhouse "<id>".auth`, `password`, `client_cert_file`, `client_key` | The key `password` exists only with `auth = "password"`. The keys `client_cert_file` and `client_key` exist only with `auth = "client_certificate"`. Each key of the value of `auth` is necessary. The value `user_only` has no key of a secret. | The mode errors of the engine, with the mode key `clickhouse "<id>".auth`: ``clickhouse "prod".password: not permitted when `clickhouse "prod".auth` is "client_certificate"; the key is only for `clickhouse "prod".auth` = "password"`` and ``clickhouse "prod".client_key: missing secret; give `client_key_env` or `client_key_file` ``. |
+| C24 | `clickhouse "<id>".auth`, `clickhouse "<id>".url` | The value `client_certificate` needs an `https` URL: the certificate goes in the TLS handshake. | ``clickhouse "prod".auth, clickhouse "prod".url: `clickhouse "prod".auth` ("client_certificate") sends the certificate in the TLS handshake, and `clickhouse "prod".url` has the scheme "http"; give an https URL`` |
+| C25 | `clickhouse "<id>".client_key`, `clickhouse "<id>".client_cert_file` | The key of `client_key` is the private key of the first certificate of `client_cert_file`. Hune compares the public key of the two. | ``clickhouse "prod".client_key, clickhouse "prod".client_cert_file: the key of `clickhouse "prod".client_key` (value hidden) is not the key of the first certificate of `clickhouse "prod".client_cert_file` ("/run/secrets/clickhouse-client/tls.crt")`` |
+| C26 | `mongodb "<id>".uri`, `mongodb "<id>".connect_timeout` | The options `connectTimeoutMS` and `serverSelectionTimeoutMS` of the URI are absent or have the value of `connect_timeout` in milliseconds. Hune sets both options to `connect_timeout` (8b.4), so another value contradicts the key. | ``mongodb "events".uri, mongodb "events".connect_timeout: the option `serverSelectionTimeoutMS` of `mongodb "events".uri` (30000) differs from `mongodb "events".connect_timeout` ("5s"); give the same time or remove the option`` |
+| C27 | `prometheus "<id>".auth`, `user`, `password`, `token` | The keys `user` and `password` exist only with `auth = "basic"`, and then both are necessary. The key `token` exists only with `auth = "bearer"`, and then it is necessary. | ``prometheus "x".token: not permitted when `prometheus "x".auth` is "basic"; the key is only for `prometheus "x".auth` = "bearer"``, and the texts of the engine for a necessary key. |
+| C28 | `prometheus "<id>".auth`, `prometheus "<id>".header_name`, `prometheus "<id>".header_value`, `prometheus "<id>".url` | The values `basic` and `bearer` need an `https` URL: they send a secret in each request. The custom header needs an `https` URL too, because its value is a secret. | ``prometheus "metrics".auth, prometheus "metrics".url: `prometheus "metrics".auth` ("basic") sends a secret in each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or auth = "none"``, and for the header: ``prometheus "metrics".header_value, prometheus "metrics".url: `prometheus "metrics".header_value` is a secret of each request, and `prometheus "metrics".url` has the scheme "http"; give an https URL or remove the header`` |
+| C29 | `prometheus "<id>".header_name`, `prometheus "<id>".header_value` | The two keys exist together or not at all. | ``prometheus "x".header_value: missing secret; give `header_value_env` or `header_value_file` `` and ``prometheus "x".header_name: missing attribute; expected a header name of 1 to 64 bytes`` |
+| C30 | `mysql "<id>".auth_plugin`, `mysql "<id>".tls_mode` | The plugin `caching_sha2_password` needs `tls_mode = "verify-full"`: its full login sends the password as it is, and Hune has no RSA path (8e.4). | ``mysql "shop".auth_plugin, mysql "shop".tls_mode: `mysql "shop".auth_plugin` ("caching_sha2_password") sends the password in clear text on its full login, and `mysql "shop".tls_mode` is "disable"; give tls_mode = "verify-full" or the plugin "mysql_native_password"`` |
+| C31 | `redis "<id>".max_value_bytes`, `redis "<id>".max_result_bytes` | One value fits in the bytes of one result: `max_value_bytes` is at most `max_result_bytes`. | ``redis "cache".max_value_bytes, redis "cache".max_result_bytes: `redis "cache".max_value_bytes` (67108864) is more than `redis "cache".max_result_bytes` (33554432)`` |
+| C32 | `alerting.min_interval`, `alerting.max_evaluation_time` | The lowest interval is at least the longest run. | ``alerting.min_interval, alerting.max_evaluation_time: `alerting.min_interval` ("10s") is less than `alerting.max_evaluation_time` ("30s"): a run must end before the next run of the fastest alert`` |
+| C33 | `alerting.group_window`, `alerting.repeat_interval` | The grouping window is less than the repeat interval. | ``alerting.group_window, alerting.repeat_interval: `alerting.group_window` ("1h") is not less than `alerting.repeat_interval` ("30m"): a repeat message must come after the window of its row`` |
+| C34 | `alerting.transition_retention`, `alerting.incident_retention` | The transitions stay at most as long as the incidents. | ``alerting.transition_retention, alerting.incident_retention: `alerting.transition_retention` ("2160h") is more than `alerting.incident_retention` ("720h"): a transition has no meaning without its incident`` |
+| C35 | `alerting.quick_silence`, `alerting.max_silence` | The silence of a card is at most the longest silence. | ``alerting.quick_silence, alerting.max_silence: `alerting.quick_silence` ("336h") is more than `alerting.max_silence` ("168h"): the Silence button of a card would make a silence that the route refuses`` |
+| C36 | `alerting.max_series`, `alerting.max_cells` | A series or an item holds one cell at least, so the series are at most the cells. | ``alerting.max_series, alerting.max_cells: `alerting.max_series` (5000) is more than `alerting.max_cells` (1000): a series holds one cell at least`` |
+| C37 | `alerting.enabled`, the other keys of `alerting`, the `channel` blocks | The other keys of the block and the `channel` blocks exist only with `alerting.enabled = true`. | The mode errors of the engine, with the mode key `alerting.enabled`. |
+| C38 | `channel "<name>".type` and the keys of the types | The keys of a type exist only with that type. | The mode errors of the engine, with the mode key `channel "<name>".type`. |
+| C39 | `channel "<name>".group`, `channel "<name>".user` | A channel of the type `portal` has exactly one of `group` and `user`. | ``channel "portal-oncall".group, channel "portal-oncall".user: `channel "portal-oncall".group` ("oncall") and `channel "portal-oncall".user` ("oncall-lead"): give exactly one of group and user`` and ``channel "portal-oncall": missing attribute; give exactly one of `group` and `user` `` |
+| C40 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C5 does. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has an `http` URL, so no link needs it`` |
+| C41 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` is not permitted when the file has the block `storage.postgres`. The state of the alerts is then in the database of the store. A file names one Hune database (26.1a). | ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
+| C42 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C19. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
+| C43 | `channel "<name>".webhook_url`, `channel "<name>".base_url`, `channel "<name>".bot_token` | A channel of the type `discord` has `webhook_url`, or the bot form: `base_url` and `bot_token`. It never has both forms (28.2). | ``channel "chat".webhook_url, channel "chat".base_url: `channel "chat".webhook_url` and the bot keys `channel "chat".base_url`: give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both`` and ``channel "chat": missing attribute; give `webhook_url`, or `base_url` and `bot_token` `` |
+| C44 | `alerting.state_path`, `alerting.postgres` | The two exist not together: the state of the alerts is in one place. | ``alerting.state_path, alerting.postgres: `alerting.state_path` ("/var/lib/hune/state.sqlite3") and the block `alerting.postgres`: the state of the alerts is in one place; remove one of them`` |
+| C45 | `alerting.state_path`, `storage.postgres` | With the block `storage.postgres`, the state of the alerts is in the database of the store, so the key is not permitted. | ``alerting.state_path, storage.postgres: `alerting.state_path` ("/var/lib/hune/state.sqlite3") is not permitted with the block `storage.postgres`: the state of the alerts is in the database of the store`` |
+| C46 | `alerting.state_path`, `alerting.postgres`, `storage.read_only` | A read-only volume needs a place for the state: the key `alerting.state_path` or the block `alerting.postgres`. The volume can be a read-only mount. | ``alerting.state_path, alerting.postgres: expected `alerting.state_path` or the block `alerting.postgres`: the volume is read-only, so Hune cannot keep the state of the alerts in it`` |
+| C47 | `alerting.state_path`, `storage.volume.path` | With `storage.read_only = true`, the state file is not inside the volume. | ``alerting.state_path, storage.volume.path: `alerting.state_path` ("/data/hune/state.sqlite3") is inside `storage.volume.path` ("/data/hune") and `storage.read_only` is true: the volume can be a read-only mount; give a path outside the volume`` |
+| C48 | `alerting.state_path` | The parent directory of the file exists, and the path is not a directory. This check is in stage 2 of 13.19, and it reads the file system. | ``alerting.state_path: expected a file path whose parent directory exists, found "/missing/state.sqlite3" (cannot read the directory "/missing": NotFound) (line <n>)`` |
+| C49 | `server_name` of `storage.postgres`, `alerting.postgres`, `clickhouse "<id>"`, `postgres "<id>"` and `prometheus "<id>"` | A link with TLS and an IP address as host needs `server_name`: the key is a DNS name that the certificate holds. This check is in stage 3 of 13.19. | ``storage.postgres.server_name: missing attribute; expected a DNS name that the certificate holds, because the host of `storage.postgres.host` ("10.0.0.5") is an IP address`` |
 
-The checks C27 and C47 to C49 are in stage 3 of 13.19, and C46 is a mode error of stage 1. The checks C90 to C95 and C99 to C104 are in stage 3 too, and C97 and C98 are mode errors of stage 1 (29.8). The checks C2, C10 and C30 to C38 are in stage 3 too. Each of them uses the values of the file only, and no read mode skips it. C49 is an exception: it uses the effective value of `uri`, and a read mode that does not read it skips the check.
+Stage 3 of 13.19 does the checks C2, C5 to C8, C10 to C15, C19 to C22, C24 to C36, C39 to C47 and C49. Stage 2 does C48. The checks C1, C3, C4, C9, C16 to C18, C23, C37 and C38 are mode errors of stage 1 (29.8). Each of them uses the values of the file only, and no read mode skips it. C26 is an exception: it uses the effective value of `uri`, and a read mode that does not read it skips the check.
 
-C27 gives one error for each refused name, with the line of the key `databases`.
+C13 gives one error for each refused name, with the line of the key `databases`.
 
-The checks C17, C20 and C23 need the values of `user`, `password` and the memory budget. C20 skips a read mode that does not read the values of `user` (13.18). C48 needs the value of `client_key` and the file of `client_cert_file`, so it skips a read mode that does not read them. The check C38 uses the values of the file only, and no read mode skips it.
+The checks C7 and C12 need the values of `user`, `password` and the memory budget. C12 skips a read mode that does not read the values of `user` (13.18). C25 needs the value of `client_key` and the file of `client_cert_file`, so it skips a read mode that does not read them. The check C19 uses the values of the file only, and no read mode skips it.
 
-In C15, `<n>` is the line of the first block, and `<m>` is the line of the later block that has the error. In C20, two hosts are the same when they are equal without regard to case, or when both are IP addresses with the same value. The check never resolves a name.
+In C11, `<n>` is the line of the first block, and `<m>` is the line of the later block that has the error. In C12, two hosts are the same when they are equal without regard to case, or when both are IP addresses with the same value. The check never resolves a name.
 
 An error of `PepConfig::check` (13.13) has the form `<key path>: expected <expected>, found <value>`. Its key path is
 the key of 13.11 that gives the field of 11.10, for example `access.identity.header` for `token_header`. An error of
@@ -976,33 +928,27 @@ A warning never stops the start. `serve` writes each warning as a log line `conf
 |---|---|---|---|
 | W1 | `access.mode = "open"` | `access.mode` | `access.mode is open: Hune checks no identity and asks no PDP. A proxy that authenticates the users must guard each route of server.listen.` |
 | W2 | `access.mode = "authzen"` and the host of `server.listen` is a wildcard | `server.listen` | `server.listen has a wildcard host: make sure that only the edge reaches this port (ProcurAuth 9.4).` |
-| W3 | `access.pdp.plain_http = true` | `access.pdp.plain_http` | `access.pdp.plain_http is true: the PDP token and the questions go without TLS.` |
-| W4 | A `clickhouse` URL with the scheme `http` and a host that is not a loopback address | `clickhouse "<id>".url` | `clickhouse "<id>".url has no TLS to a host that is not a loopback address.` |
-| W5 | `storage.postgres.sslmode = "disable"` and a host that is not a loopback address | `storage.postgres.sslmode` | `storage.postgres.sslmode is disable for a host that is not a loopback address.` |
-| W5a | `storage.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `storage.postgres.owner.host` | `storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address.` |
-| W6 | `telemetry.otlp_endpoint` with the scheme `http` and a host that is not a loopback address | `telemetry.otlp_endpoint` | `telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.` |
-| W7 | `postgres "<id>".sslmode = "disable"` and a host that is not a loopback address | `postgres "<id>".sslmode` | `postgres "<id>".sslmode is disable for a host that is not a loopback address.` |
-| W8 | The URI of a `mongodb` block has no TLS, and a host of the URI is not a loopback address or a Unix socket. A URI has no TLS when it has no option of TLS, or when it has `tls=false` or `ssl=false`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has no TLS for a host that is not a loopback address.` |
-| W9 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
-| W10 | `kafka "<id>".tls_mode = "disable"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".tls_mode` | `kafka "<id>".tls_mode is disable for a host that is not a loopback address.` |
+| W3 | `access.pdp.url` has the scheme `http` | `access.pdp.url` | `access.pdp.url has the scheme http: the PDP token and the questions go without TLS.` |
+| W4 | A `clickhouse` or `prometheus` URL with the scheme `http` and a host that is not a loopback address | `<kind> "<id>".url` | `<kind> "<id>".url has no TLS to a host that is not a loopback address.` |
+| W5 | `tls_mode = "disable"` in `storage.postgres` or `alerting.postgres`, and a host that is not a loopback address | `<block>.tls_mode` | `<block>.tls_mode is disable for a host that is not a loopback address.` |
+| W6 | `tls_mode = "disable"` in `storage.postgres` or `alerting.postgres`, and an owner host that is not a loopback address | `<block>.owner.host` | `<block>.tls_mode is disable for <block>.owner.host, which is not a loopback address.` |
+| W7 | `telemetry.otlp_endpoint` with the scheme `http` and a host that is not a loopback address | `telemetry.otlp_endpoint` | `telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.` |
+| W8 | `tls_mode = "disable"` in a block `postgres`, `kafka`, `mysql` or `redis`, and a host that is not a loopback address (for `kafka`, an item of `brokers`) | `<kind> "<id>".tls_mode` | `<kind> "<id>".tls_mode is disable for a host that is not a loopback address.` The message of `redis` ends with `: the password and the values cross the network in clear text.` |
+| W9 | The URI of a `mongodb` block has no TLS, and a host of the URI is not a loopback address or a Unix socket. A URI has no TLS when it has no option of TLS, or when it has `tls=false` or `ssl=false`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has no TLS for a host that is not a loopback address.` |
+| W10 | The block `geomap` exists | `geomap.tile_url` | `geomap.tile_url is set: the browser of each viewer contacts <origin>. That host sees the address of the viewer and the area of the map.` The origin is `https://`, the host and the port. |
 | W11 | `kafka "<id>".sasl_mechanism = "none"` and an item of `brokers` whose host is not a loopback address | `kafka "<id>".sasl_mechanism` | `kafka "<id>".sasl_mechanism is none for a host that is not a loopback address: the broker sees no user.` |
-| W12 | A `prometheus` URL with the scheme `http` and a host that is not a loopback address | `prometheus "<id>".url` | `prometheus "<id>".url has no TLS to a host that is not a loopback address.` |
-| W13 | `prometheus "<id>".flags_check = "none"` | `prometheus "<id>".flags_check` | `prometheus "<id>".flags_check is none: the probe does not check the write routes of the server; the network must guard them (8d.12).` |
-| W14 | `prometheus "<id>".auth = "none"` and a host that is not a loopback address | `prometheus "<id>".auth` | `prometheus "<id>".auth is none for a host that is not a loopback address: the server sees no credential.` |
-| W15 | `mysql "<id>".tls_mode = "disable"` and a `host` that is not a loopback address | `mysql "<id>".tls_mode` | `mysql "<id>".tls_mode is disable for a host that is not a loopback address.` |
-| W16 | The URI of a `mongodb` block has `tlsInsecure=true` or `tlsAllowInvalidCertificates=true`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has tlsInsecure=true: Hune does not check the certificate and the host name of the server, so a person in the middle can read and change the link.` The message names the option of the URI. |
-| W18 | `redis "<id>".account_check = "none"` | `redis "<id>".account_check` | `redis "<id>".account_check is none: the probe does not check that the account only reads.` |
-| W19 | `redis "<id>".tls_mode = "disable"` and a host that is not a loopback address | `redis "<id>".tls_mode` | `redis "<id>".tls_mode is disable for a host that is not a loopback address: the password and the values cross the network in clear text.` |
-| W30 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | With a primary store: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` With `storage.read_only = true`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel.` |
-| W31 | `alerting.max_concurrent_evaluations` x `alerting.max_cells` x 16 is more than `server.max_result_memory_bytes` | `alerting.max_cells` | `alerting.max_cells: the cells of alerting.max_concurrent_evaluations runs can take <n> bytes, more than server.max_result_memory_bytes (<m>). Make sure that the pod has this memory.` |
-| W32 | `alerting.public_url` has the scheme `http` and a host that is not a loopback address | `alerting.public_url` | `alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.` |
-| W33 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
-| W34 | `alerting.postgres.sslmode = "disable"` and a host that is not a loopback address | `alerting.postgres.sslmode` | `alerting.postgres.sslmode is disable for a host that is not a loopback address.` |
-| W35 | `alerting.postgres.sslmode = "disable"` and an owner host that is not a loopback address | `alerting.postgres.owner.host` | `alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address.` |
-| W36 | `channel "<name>".plain_http = true` and the host of the URL of the channel is not a loopback address | `channel "<name>".plain_http` | `channel "<name>".plain_http is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
-| W37 | `clickhouse "<id>".auth = "user_only"` and the host of the URL is not a loopback address | `clickhouse "<id>".auth` | `clickhouse "<id>".auth is user_only for a host that is not a loopback address: the server sees a user and no secret.` |
+| W12 | `prometheus "<id>".flags_check = "none"` | `prometheus "<id>".flags_check` | `prometheus "<id>".flags_check is none: the probe does not check the write routes of the server; the network must guard them (8d.12).` |
+| W13 | `prometheus "<id>".auth = "none"` and a host that is not a loopback address | `prometheus "<id>".auth` | `prometheus "<id>".auth is none for a host that is not a loopback address: the server sees no credential.` |
+| W14 | The URI of a `mongodb` block has `tlsInsecure=true` or `tlsAllowInvalidCertificates=true`. | `mongodb "<id>".uri` | `mongodb "<id>".uri has tlsInsecure=true: Hune does not check the certificate and the host name of the server, so a person in the middle can read and change the link.` The message names the option of the URI. |
+| W15 | `redis "<id>".account_check = "none"` | `redis "<id>".account_check` | `redis "<id>".account_check is none: the probe does not check that the account only reads.` |
+| W16 | `alerting.enabled = true` and `access.mode = "open"` | `alerting.enabled` | With `storage.read_only = false`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can save an alert. The alert runs its queries on each source with the account of Hune, and sends messages through each channel.` With `storage.read_only = true`: `alerting.enabled is true and access.mode is open: each request that reaches server.listen can read each alert, silence it and send a test through each channel.` |
+| W17 | `alerting.max_concurrent_evaluations` x `alerting.max_cells` x 16 is more than `server.max_result_memory_bytes` | `alerting.max_cells` | `alerting.max_cells: the cells of alerting.max_concurrent_evaluations runs can take <n> bytes, more than server.max_result_memory_bytes (<m>). Make sure that the pod has this memory.` |
+| W18 | `alerting.public_url` has the scheme `http` and a host that is not a loopback address | `alerting.public_url` | `alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.` |
+| W19 | `alerting.enabled = true` and the file has no `channel` block | `alerting.enabled` | `alerting.enabled is true and the file has no channel block: Hune records the incidents and sends no message.` |
+| W20 | A `channel` of the type `portal` or `webhook` has an `http` URL and a host that is not a loopback address | `channel "<name>".base_url` or `channel "<name>".url` | `<key> has the scheme http for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text.` |
+| W21 | `clickhouse "<id>".auth = "user_only"` and the host of the URL is not a loopback address | `clickhouse "<id>".auth` | `clickhouse "<id>".auth is user_only for a host that is not a loopback address: the server sees a user and no secret.` |
 
-A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. The checks read the name `localhost` as text: a start check makes no DNS lookup, so it cannot see what the name gives. Make sure that the file `/etc/hosts` of the pod gives a loopback address for `localhost`. W30 comes after W1 in the log (29.9). W37 comes after W4.
+A loopback address is `localhost`, an address of `127.0.0.0/8`, or `::1`. The checks read the name `localhost` as text: a start check makes no DNS lookup, so it cannot see what the name gives. Make sure that the file `/etc/hosts` of the pod gives a loopback address for `localhost`. W16 comes after W1 in the log (29.9). W21 comes after W4.
 
 ### 13.16 Example file LOCAL
 
@@ -1034,9 +980,10 @@ telemetry {
 }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -1053,6 +1000,7 @@ clickhouse "prod" {
   user               = "hune"
   password_file      = "/run/secrets/clickhouse/password"
   database           = "analytics"
+  ca_file            = "/run/secrets/clickhouse/ca.pem"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000
@@ -1060,11 +1008,6 @@ clickhouse "prod" {
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }
 
 alerting {
@@ -1077,7 +1020,7 @@ This file gives one warning: W1.
 ### 13.17 Example file DISTRIBUTED
 
 This is the output of `hune print-reference --format hcl --profile distributed`: the PostgreSQL backend, the mode
-`authzen` and no telemetry. The block `telemetry` of 14.9 can replace the block of this file. The PostgreSQL names are those of a CloudNativePG cluster `hune-pg` (section 5). The block `owner` names the owner role of the database, with its own secret files. Both connections go to the primary server `hune-pg-rw`.
+`authzen` and no telemetry. The block `telemetry` of 14.9 can replace the block of this file. The PostgreSQL names are those of a CloudNativePG cluster `hune-pg` (section 5). The file has no block `owner`, so the role of `serve` is the owner role. Both connections go to the server `hune-pg-rw`, which is the primary server.
 
 ```hcl
 # Hune configuration, profile distributed: PostgreSQL storage, access mode authzen, no telemetry.
@@ -1104,33 +1047,22 @@ telemetry {
 }
 
 storage {
+  read_only = false
+
   postgres {
     host                = "hune-pg-rw"
     port                = 5432
     database            = "hune"
     user_file           = "/run/secrets/pg/username"
     password_file       = "/run/secrets/pg/password"
-    sslmode             = "verify-full"
+    tls_mode            = "verify-full"
+    ca_file             = "/run/secrets/pg-ca/ca.crt"
     max_connections     = 8
     connect_timeout     = "5s"
     statement_timeout   = "10s"
     poll_interval       = "5s"
     schema_lock_timeout = "60s"
-    primary             = true
     history_keep        = 100
-
-    tls {
-      ca_file     = "/run/secrets/pg-ca/ca.crt"
-      server_name = "hune-pg-rw"
-    }
-
-    owner {
-      host              = "hune-pg-rw"
-      port              = 5432
-      user_file         = "/run/secrets/pg-owner/username"
-      password_file     = "/run/secrets/pg-owner/password"
-      statement_timeout = "120s"
-    }
   }
 }
 
@@ -1150,7 +1082,6 @@ access {
     url             = "https://pdp.example:4182"
     token_file      = "/run/secrets/pdp/token"
     ca_file         = "/run/secrets/pdp/ca.pem"
-    plain_http      = false
     timeout         = "500ms"
     cache_ttl       = "30s"
     max_connections = 4
@@ -1164,6 +1095,7 @@ clickhouse "prod" {
   user                       = "hune"
   password_file              = "/run/secrets/clickhouse/password"
   database                   = "analytics"
+  ca_file                    = "/run/secrets/clickhouse/ca.pem"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -1172,11 +1104,6 @@ clickhouse "prod" {
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }
 
 alerting {
@@ -1212,7 +1139,6 @@ channel "portal-oncall" {
   label        = "Portal on-call"
   timeout      = "10s"
   base_url     = "https://portal.example.org"
-  plain_http   = false
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
 }
@@ -1222,14 +1148,13 @@ channel "billing-webhook" {
   label             = "Billing webhook"
   timeout           = "10s"
   url               = "https://hooks.example.org/v1/alerts"
-  plain_http        = false
   header_name       = "X-Api-Key"
   header_value_file = "/run/secrets/billing-webhook/api-key"
 }
 ```
 
 This file gives one warning: W2, because `server.listen` has a wildcard host. In a Kubernetes pod, the wildcard host is
-necessary. The operator applies the network rule with a NetworkPolicy of the cluster (section 17 gives none). The file needs the schema step 4 (26.3).
+necessary. The operator applies the network rule with a NetworkPolicy of the cluster (section 17 gives none). The file needs the schema step 5 (26.3).
 
 ### 13.18 The subcommands that read a configuration
 
@@ -1237,21 +1162,21 @@ necessary. The operator applies the network rule with a NetworkPolicy of the clu
 |---|---|---|---|
 | `serve` | yes | all | Start checks of the store and of the listeners, and the role check of 12.13 (14.12). |
 | `check-config` | yes | all | None (13.19). |
-| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read, the check of each CA file and the check of the files of a `mongodb` URI | Reads each volume read-only and runs the start checks of its files (13.19a). |
+| `check-files` | no; each such value is `<not read>` | all, except the checks of the values that it does not read, the check of each CA file and the check of the files of a `mongodb` URI | Reads the directory `storage.volume.path`, or the directory `storage.postgres.seed_path`, read-only and with no lock, and runs the start checks of its files (13.19a). |
 | `print-config` | yes | all | Prints the effective configuration (13.20). |
 | `health` | no; each such value is `<not read>` | all, except the checks of the values that it does not read | `GET /livez` on `server.ops_listen` (14.5). |
-| `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files. |
-| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. |
+| `copy-store`, `export`, `import`, `restore` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` only | Section 4 and section 5. `copy-store` reads two files, and each file has one store. A command that writes to the store needs `storage.read_only = false`. `export` and the source of `copy-store` work on a read-only store. |
+| `import-grafana` with `--write` | only the values of the block `storage`, the owner block included; each other such value is `<not read>` | the key table and 13.14, except the checks of the values that it does not read; the checks of 13.13 for the block `storage` and for the labels of the `clickhouse`, `postgres`, `mongodb`, `kafka`, `prometheus`, `mysql` and `redis` blocks only | Section 15. It uses the labels and the kinds of the source blocks. A label and a kind are in the file, so it reads no `_env` or `_file` value of these blocks. A write needs `storage.read_only = false`: with `true`, the command stops with the exit code 3 before it reads the input. |
 | `print-reference`, `version` | no file | none | 13.21; `version` prints the version and the commit. |
 
 These subcommands skip each check of 13.13 for the blocks that they do not use, for example the CA file of a
 `clickhouse` block. Thus a store command needs only the files of the block `storage`, the owner files included. No subcommand of this table
 contacts a network before its checks of section 13 pass. `check-config` and `print-config`
-never contact a network, never bind a port and never open the volume. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
+never contact a network, never bind a port and never open the volume. They read the parent directory of `alerting.state_path` (C48), and no other directory of the store. 29.12 applies these rules to the blocks `alerting`, `alerting.postgres` and `channel`.
 
 The files of the options `tlsCAFile` and `tlsCertificateKeyFile` of a `mongodb` URI follow the rule of a CA file. Each subcommand that reads the URI and checks its block reads them, except `check-files`.
 
-`check-files` never contacts a network and never binds a port. It opens each volume read-only and writes nothing in it (13.19a).
+`check-files` never contacts a network and never binds a port. It opens the directory read-only and writes nothing in it (13.19a).
 
 ### 13.19 check-config
 
@@ -1281,36 +1206,34 @@ runs only when the stage before it has no error.
 hune check-files --config <path>
 ```
 
-The command checks the files of each volume of the configuration before a deploy. It uses the readers and the checks that `serve` uses at start (5.43, 22.12). Thus each fault that it finds also stops the start of `serve`. `check-config` does not change, and it never opens a volume (13.18).
+The command checks the files of the store before a deploy. The files are those of the block `storage.volume`, or those of the directory `storage.postgres.seed_path` of a PostgreSQL store. It uses the readers and the checks that `serve` uses at start (5.43, 22.12). Thus each fault that it finds also stops the start of `serve`. `check-config` does not change, and it never opens the directory (13.18).
 
-1. It reads and checks the configuration with the mode of 13.18 for `check-files`. It reads no `_env` value, no `_file` value and no CA file. A configuration error stops the command with the errors of 13.14, before it opens a volume.
-2. A file with no block `storage.volume` stops the command. The error is ``storage: the file has no block `storage.volume`, so check-files has no file to check``.
-3. It opens each block `storage.volume` as a read-only volume (5.19), the primary volume too. It takes no lock, makes no directory, writes no file and removes no file. Thus it can run next to a `serve` that uses the same volume.
-4. It reads each volume with the scan of 5.10 and 5.17. With `alerting.enabled = true`, the scan also reads the alert files and `.history-alert` (22.10). With `alerting.enabled = false`, the scan ignores them, as `serve` does.
-5. It runs the checks of the start for the volumes: the items 1 to 4 of 5.21, and the items 2 to 6 of 5.43. A dashboard file gets the checks of 4.36, a folder file the checks of 4.41, and an alert file the class S checks of 22.5. It runs no class C check (22.5), because a class C fault does not stop the start.
+1. It reads and checks the configuration with the mode of 13.18 for `check-files`. It reads no `_env` value, no `_file` value and no CA file. A configuration error stops the command with the errors of 13.14, before it opens the directory.
+2. A file with no block `storage.volume` and no key `storage.postgres.seed_path` stops the command. The error is ``storage: the file has no block `storage.volume` and no key `storage.postgres.seed_path`, so check-files has no file to check``.
+3. It opens the directory as a read-only volume (5.19), also when the store is writable. It takes no lock, makes no directory, writes no file and removes no file. Thus it can run next to a `serve` that uses the same directory.
+4. It reads the directory with the scan of 5.10 and 5.17. With `alerting.enabled = true`, the scan also reads the alert files and `.history-alert` (22.10). With `alerting.enabled = false`, the scan ignores them, as `serve` does.
+5. It runs the checks of the start for the files: the checks of 5.21 and of 5.43. A dashboard file gets the checks of 4.36, a folder file the checks of 4.41, and an alert file the class S checks of 22.5. It runs no class C check (22.5), because a class C fault does not stop the start. A directory with no dashboard and no alert is a fault when the store is read-only, and for the seed directory.
 6. It opens no connection to PostgreSQL, to a source, to a channel or to the PDP, and it binds no port. A check of 5.43 that needs the content of the PostgreSQL store does not run.
-7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of all the volumes.
-8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume "<id>": the entry <root>/<path> is ignored: <reason>``. For example, an alert file gives this warning when `alerting.enabled` is `false`.
+7. It writes nothing on the standard output. It writes each fault on the standard error, one line for each fault. It does not stop at the first fault, as `serve` does: it writes all the faults of the directory.
+8. It writes each warning of 13.15 on the standard error, in the form of 13.15. Each entry that the scan ignores with `store.entry_ignored` (5.10, 22.10) gives one more warning: ``warning: storage.volume: the entry <root>/<path> is ignored: <reason>``. For the seed directory, the line names `storage.postgres.seed_path`. For example, an alert file gives this warning when `alerting.enabled` is `false`.
 
-The warnings of 13.15 come first. Then the volumes come in the order of the file.
+The warnings of 13.15 come first. Then the warnings of the ignored entries come, in the byte order of their paths. The faults of 5.21 follow. A directory with no such fault gives the faults of its files. The files come in the byte order of their paths relative to the root. The fault of a store with no document comes last.
 
-In one volume, the warnings of the ignored entries come first, in the byte order of their paths. The faults of 5.21 follow. A volume with no such fault gives the faults of its files, then item 3 of 5.43. The files come in the byte order of their paths relative to the root. The faults across volumes come last (5.43 items 4 to 6).
-
-Each line has the form of the message of the start for the same fault. It gives the store, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
+Each line has the form of the message of the start for the same fault. It gives the key of the directory, then the file or the ids, then the reason. A file with several errors gives one line for each error of its list (4.37, 22.6). An example:
 
 ```text
-storage.volume "lab": the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
+storage.volume: the file /var/lib/hune/dashboards/otel/node-disk-free.alert.json is not valid: /fire_after bad_format: <message>
 ```
 
 The part ` (line <l>, column <c>)` follows the message when the error has a line and a column (4.37). An error with an empty JSON pointer keeps the form `<pointer> <code>: <message>`, so its line has two spaces, for example `is not valid:  not_unique: <message>`.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | The configuration is valid, and each volume and each file passes the checks. Warnings can be on the standard error. |
-| 1 | The configuration has one or more errors, the file has no block `storage.volume`, or a volume or a file has one or more faults. |
+| 0 | The configuration is valid, and each file passes the checks. Warnings can be on the standard error. |
+| 1 | The configuration has one or more errors, the file has no block `storage.volume` and no key `storage.postgres.seed_path`, or a file has one or more faults. |
 | 2 | The command line is not valid, for example no `--config`. |
 
-The command needs the configuration file and the volume only: no secret, no certificate and no network. Thus it runs in CI on the files of a commit. It reads each volume at the `path` of its block, so mount the copy of the files at this path, for example with `docker run -v`.
+The command needs the configuration file and the directory only: no secret, no certificate and no network. Thus it runs in CI on the files of a commit. It reads the directory at the path of `storage.volume.path` or `storage.postgres.seed_path`, so mount the copy of the files at this path, for example with `docker run -v`. A run of the command on the built image proves the seed files that the image holds (5.43).
 
 ### 13.20 print-config
 
@@ -1342,6 +1265,9 @@ Each line has this form:
 - The block `geomap` adds one line after `geomap.max_zoom`: `geomap.img_src = "<value>"  # derived`. The value is the value of the directive `img-src` of 12.8 with the tile source. The line is not a key: a file that sets `img_src` stops the start with `unknown attribute`.
 - The block `storage.postgres` adds one line after its last key: `storage.postgres.schema_version = <n>  # derived`. The value `<n>` is the schema number that this binary makes or needs in the database (section 5). The line is not a key: a file that sets `schema_version` stops the start with `unknown attribute`. `print-config` never connects to PostgreSQL, so the line shows the binary and never the database. A file with no PostgreSQL store has no such line.
 - The block `alerting.postgres` adds the line `alerting.postgres.schema_version = <n>  # derived` in the same way (29.4a).
+- A key `server_name` that the file omits shows the host of its block, with the source `default`.
+- The key `alerting.state_path` shows the source `default` when the file omits it. A writable volume then uses the file `<storage.volume.path>/.hune/state.sqlite3`, and the line shows this path.
+- A PostgreSQL store with no block `owner` shows the keys `storage.postgres.owner.host`, `port`, `user`, `password` and `statement_timeout` with the source `default`. The values are those of the store, and the statement timeout is twice `schema_lock_timeout`. The same rule applies to `alerting.postgres.owner`.
 
 Example:
 
@@ -1374,10 +1300,10 @@ server.max_request_bytes = 8388608  # file
 server.max_result_memory_bytes = 536870912  # file
 log.level = "info"  # file
 telemetry.enabled = false  # file
-storage.volume "main".path = "/var/lib/hune/dashboards"  # file
-storage.volume "main".primary = true  # file
-storage.volume "main".rescan_interval = "5s"  # file
-storage.volume "main".history_keep = 100  # file
+storage.read_only = false  # file
+storage.volume.path = "/var/lib/hune/dashboards"  # file
+storage.volume.rescan_interval = "5s"  # file
+storage.volume.history_keep = 100  # file
 access.mode = "open"  # file
 clickhouse "prod".label = "Production"  # file
 clickhouse "prod".url = "https://clickhouse:8443"  # file
@@ -1385,8 +1311,8 @@ clickhouse "prod".auth = "password"  # file
 clickhouse "prod".user = "hune"  # file
 clickhouse "prod".password = <hidden>  # file:/run/secrets/clickhouse/password
 clickhouse "prod".database = "analytics"  # file
-clickhouse "prod".tls.ca_file = "/run/secrets/clickhouse/ca.pem"  # file
-clickhouse "prod".tls.server_name = "clickhouse"  # file
+clickhouse "prod".ca_file = "/run/secrets/clickhouse/ca.pem"  # file
+clickhouse "prod".server_name = "clickhouse"  # default
 clickhouse "prod".connect_timeout = "5s"  # file
 clickhouse "prod".max_execution_time = "1m"  # file
 clickhouse "prod".max_result_rows = 100000  # file
@@ -1407,9 +1333,9 @@ postgres "metrics".database = "analytics"  # file
 postgres "metrics".user = "hune_ro"  # file:/run/secrets/postgres-metrics/username
 postgres "metrics".password = <hidden>  # file:/run/secrets/postgres-metrics/password
 postgres "metrics".search_path = "metrics"  # file
-postgres "metrics".sslmode = "verify-full"  # file
-postgres "metrics".tls.ca_file = "/run/secrets/postgres-metrics-ca/ca.crt"  # file
-postgres "metrics".tls.server_name = "hune-pg-ro"  # file
+postgres "metrics".tls_mode = "verify-full"  # file
+postgres "metrics".ca_file = "/run/secrets/postgres-metrics-ca/ca.crt"  # file
+postgres "metrics".server_name = "hune-pg-ro"  # file
 postgres "metrics".connect_timeout = "5s"  # file
 postgres "metrics".max_execution_time = "1m"  # file
 postgres "metrics".max_result_rows = 100000  # file
@@ -1450,7 +1376,7 @@ Lines of the output for a `kafka` block, for the example of 13.12d:
 kafka "events".label = "Events"  # file
 kafka "events".brokers = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]  # file
 kafka "events".tls_mode = "verify-full"  # file
-kafka "events".tls.ca_file = "/run/secrets/kafka-events-ca/ca.crt"  # file
+kafka "events".ca_file = "/run/secrets/kafka-events-ca/ca.crt"  # file
 kafka "events".sasl_mechanism = "scram-sha-512"  # file
 kafka "events".user = "hune_ro"  # file:/run/secrets/kafka-events/username
 kafka "events".password = <hidden>  # file:/run/secrets/kafka-events/password
@@ -1482,7 +1408,7 @@ mysql "shop".user = "hune_ro"  # file:/run/secrets/mysql-shop/username
 mysql "shop".password = <hidden>  # file:/run/secrets/mysql-shop/password
 mysql "shop".auth_plugin = "caching_sha2_password"  # file
 mysql "shop".tls_mode = "verify-full"  # file
-mysql "shop".tls.ca_file = "/run/secrets/mysql-shop-ca/ca.crt"  # file
+mysql "shop".ca_file = "/run/secrets/mysql-shop-ca/ca.crt"  # file
 mysql "shop".connect_timeout = "5s"  # file
 mysql "shop".max_execution_time = "1m"  # file
 mysql "shop".max_result_rows = 100000  # file
@@ -1500,7 +1426,7 @@ redis "cache".label = "Cache"  # file
 redis "cache".host = "keydb"  # file
 redis "cache".port = 6379  # file
 redis "cache".tls_mode = "verify-full"  # file
-redis "cache".tls.ca_file = "/run/secrets/redis-cache-ca/ca.crt"  # file
+redis "cache".ca_file = "/run/secrets/redis-cache-ca/ca.crt"  # file
 redis "cache".user = "hune_ro"  # file:/run/secrets/redis-cache/username
 redis "cache".password = <hidden>  # file:/run/secrets/redis-cache/password
 redis "cache".account_check = "acl"  # file
@@ -1524,12 +1450,12 @@ Lines of the output for the file of 13.17 that show the other sources:
 storage.postgres.user = "app"  # file:/run/secrets/pg/username
 storage.postgres.password = <hidden>  # file:/run/secrets/pg/password
 storage.postgres.schema_lock_timeout = "1m"  # file
-storage.postgres.owner.host = "hune-pg-rw"  # file
-storage.postgres.owner.port = 5432  # file
-storage.postgres.owner.user = "hune_owner"  # file:/run/secrets/pg-owner/username
-storage.postgres.owner.password = <hidden>  # file:/run/secrets/pg-owner/password
-storage.postgres.owner.statement_timeout = "2m"  # file
-storage.postgres.schema_version = 4  # derived
+storage.postgres.owner.host = "hune-pg-rw"  # default
+storage.postgres.owner.port = 5432  # default
+storage.postgres.owner.user = "app"  # default
+storage.postgres.owner.password = <hidden>  # default
+storage.postgres.owner.statement_timeout = "2m"  # default
+storage.postgres.schema_version = 5  # derived
 access.identity.public_keys = ["Ed25519 kid=edge-2026-11", "ES256 kid=edge-2026-05"]  # file:/run/secrets/edge/jwks.json
 access.pdp.token = <hidden>  # file:/run/secrets/pdp/token
 29.10 gives the lines of the blocks `alerting` and `channel` for the file of 13.17.
@@ -1611,6 +1537,7 @@ read sees an empty environment, because `main` clears the environment first. The
 - `deadpool-postgres` (function `get_pg_config`), `hyper-util` (feature `client-proxy`, off) and `whoami` (locale and
   desktop functions) read variables in code that Hune does not call.
 - A build script or a procedural macro reads the variables of `cargo` and `rustc` at build time. It does not run in the binary.
+- The vendored crate `libsqlite3-sys` has its own `build.rs`. It reads `OUT_DIR`, and it lets the crate `cc` read the variables of the C compiler (for example `CC` and `CFLAGS`). These reads happen at build time. They do not happen in the binary.
 - The standard library reads `RUST_BACKTRACE` and `RUST_MIN_STACK`. The system resolver reads the files `/etc/hosts` and
   `/etc/resolv.conf` when a `host` is a name. These files are not variables.
 
@@ -1629,7 +1556,7 @@ four parts. Each part runs from the milestone that gives the features that it ne
 | 1 | M2 | Mode `open`, `telemetry.enabled = false`, `log.level = "info"` | `RUST_LOG`, the proxy variables, `SSL_CERT_*` (link to ClickHouse), `PG*`, `TZ`, `HUNE_LOG_LEVEL` |
 | 2 | M6 | Mode `authzen` with the `fake-pdp` of ProcurAuth, `telemetry.enabled = false` | The proxy variables and `SSL_CERT_*` (link to the PDP) |
 | 3 | M7 | Mode `open`, `telemetry.enabled = true` with collector A | The `OTEL_*` variables |
-| 4 | The alert module (Part 9) | Mode `open`, the PostgreSQL store as the primary store, `alerting.enabled = true` with one `webhook` channel to a fake receiver | The proxy variables and `SSL_CERT_*` (the test send of 28.10) |
+| 4 | The alert module (Part 9) | Mode `open`, the PostgreSQL store, `alerting.enabled = true` with one `webhook` channel to a fake receiver | The proxy variables and `SSL_CERT_*` (the test send of 28.10) |
 
 Each part has these steps:
 
@@ -1678,7 +1605,7 @@ Hune has no reload: no signal and no route reads the file again. To change a val
 
 1. Edit the file.
 2. Run `hune check-config --config <path>` with the binary of the instance. Correct each error.
-3. Restart the instance. In the distributed case, restart one instance at a time and wait for `/readyz`.
+3. Restart the instance. With a PostgreSQL store, restart one instance at a time and wait for `/readyz`. A volume has one instance: the service stops for the time of the restart.
 
 A new version of Hune can add, remove or rename keys. The closed schema then stops the start of an old file. The
 `CHANGELOG.md` of each release lists each change of a key. Before an upgrade, run `check-config` of the new binary on the
@@ -1711,7 +1638,7 @@ current file (14.18).
 On `server.ops_listen`, another method gets 405 and another path gets 404. A request with a body gets 400. Both
 listeners use plain HTTP: the proxy terminates TLS (12.6).
 
-The two addresses must not overlap (13.14, C9). A bind error stops the start with the exit code 1 and the log line
+The two addresses must not overlap (13.14, C6). A bind error stops the start with the exit code 1 and the log line
 `server.start_failed`, which names the address.
 
 ### 14.3 The probe /livez
@@ -1724,7 +1651,7 @@ The two addresses must not overlap (13.14, C9). A bind error stops the start wit
 
 `GET /readyz` follows these rules:
 
-1. It answers 503 during the schema work and the open of the store (steps 6 and 7 of 14.12). It also answers 503
+1. It answers 503 during the read of the seed, the schema work and the open of the store (steps 5a to 7 of 14.12). It also answers 503
    before the first complete load of the catalog.
 2. It answers 200 after the first complete load, while the process does not stop.
 3. It answers 503 from the signal of a stop (14.13).
@@ -1830,7 +1757,9 @@ the fields of this table.
 | `config.warning` | warn | At start, one line for each warning (13.15). | `key`, `message` |
 | `server.listening` | info | `server.listen` is bound (step 10 of 14.12). | `listen`, `ops_listen`, `version`, `commit`, `access_mode`, `storage_backend` |
 | `server.start_failed` | error | A start check fails after the log configuration is known (14.12). | `step`, `error` |
-| `store.loaded` | info | The first complete load of the catalog, and each later complete load. | `backend`, `folders`, `dashboards`, `alerts`, `invalid`, `ignored`, `elapsed_ms` |
+| `store.loaded` | info | The first complete load of the catalog, and each later complete load. | `store`, `backend`, `folders`, `dashboards`, `alerts`, `invalid`, `ignored`, `elapsed_ms` |
+| `store.rescan_rejected` | error | A poll or a scan does not take a change of a file that is not valid. The catalog keeps the last valid state of the file (5.44). | `store`, `path`, `reason` |
+| `store.seed.done` | info | The seed made in the PostgreSQL store what the store never held, after the schema work and before the first load (5.45). | `path`, `files`, `folders_created`, `created`, `unchanged`, `kept`, `deleted`, `kept_ids` (at most 20 ids `<kind>:<uid>`), `duration_ms` |
 | `server.ready` | info | `/readyz` answers 200 for the first time. | `elapsed_ms` (from the start of the process) |
 | `server.stopping` | info | A signal of stop, or a poll that finds a schema that the binary must not use. | `signal` (the name of the signal, or `store.schema.refused`), `in_flight` |
 | `server.stopped` | info | Just before the exit with 0. | `elapsed_ms` (from the signal) |
@@ -1848,7 +1777,7 @@ the fields of this table.
 | `store.entry_ignored` | warn | The scan of the volume ignores an entry (section 5). | `path` (relative to the root), `reason` |
 | `store.sync_failed` | warn | The poll or the scan changes to a failure. | `backend`, `error` |
 | `store.sync_recovered` | info | The poll or the scan changes back to a success. | `backend`, `down_seconds` |
-| `store.lock_unsupported` | warn | The file system of the volume has no `flock`, and the writer continues (section 5). | `path`, `errno` |
+| `store.lock_unsupported` | warn | The file system of the volume, or of the SQLite state file, has no `flock`, and the start continues (section 5, 26.1b). | `path`, `errno` |
 | `store.query_failed` | warn | PostgreSQL gives a SQLSTATE that section 5 does not map. | `request_id`, `op`, `sqlstate` |
 | `store.schema.plan` | info | In the transaction of the schema work, after the checks and before the first change (14.12). A run that a check refuses, and a wait for the lock, write no plan. | `from` (the schema number that the work read under the lock, 0 when none), `to` (the number of the binary), `min_reader`, `steps` (the schema numbers of the steps to apply, separated by commas, and empty when none), `wal_lsn` (the result of `pg_current_wal_lsn()` at this moment) |
 | `store.schema.database_created` | info | The schema work made the database, which did not exist (5.28, step 1). One line, before the plan. | `block`, `database` |
@@ -1904,6 +1833,7 @@ Rules for the fields:
   of another instance writes no line. On the volume, a scan that finds a change made outside Hune writes the line with
   `action = "external"`.
 - An event "changes to" is written one time for each change of state, not at each try.
+- The fields `store` and `backend` of `store.loaded` have the same value: `volume` or `postgres`. The field `store` of `store.rescan_rejected` has this value too.
 - Each event `store.schema.*` has the field `block`: `storage.postgres`, or `alerting.postgres` for the state database of 26.1a.
 - The events `store.schema.*` never hold the DETAIL of a PostgreSQL error. `reason` holds the message and the SQLSTATE
   only. `key` is the configuration key that the message names, for example `storage.postgres.owner.user`.
@@ -1937,6 +1867,7 @@ Rules for the fields:
 | `hune_store_poll_changes_total` | counter | none | The documents that a poll or a scan found changed. |
 | `hune_store_up` | gauge | none | 1 when the last poll or scan succeeded. |
 | `hune_store_catalog_age_seconds` | gauge | none | The seconds since the last poll or scan that succeeded. |
+| `hune_store_invalid_files` | gauge | none | The files of the volume that are not valid now. The catalog keeps the last valid state of each of them (5.44). |
 | `hune_documents` | gauge | `state` | The dashboards of the catalog. `hune_alert_alerts` counts the alerts (26.20). |
 | `hune_pdp_requests_total` | counter | `result` | The requests to the PDP. Always 0 in the mode `open`. |
 | `hune_pdp_duration_seconds` | histogram | none | The time of one request to the PDP. |
@@ -2054,16 +1985,33 @@ Rules:
    gzip copies of the static files (9.3). This step sends nothing on the network.
 5. Bind `server.ops_listen`. A bind error: `server.start_failed`, exit 1. The ops listener serves at once: `/livez`
    answers 200, and `/readyz` answers 503.
+
+   Step 5a: with `storage.postgres.seed_path`, read the seed directory with the reader of a volume. Do the class S
+   checks (5.45). This step opens no connection. A fault writes `server.start_failed` and exits with 1.
+
 6. Open the store (section 5). For the volume, do its checks and take its lock. For PostgreSQL, do the schema work
    below, with the owner role, before the pool opens. Then open the pool of the application role. Do the checks
    of 5.29: the connection, the encoding, the window of the schema and the role (12.13). Each refusal writes
    `server.start_failed` and exits with 1.
+
+   One Hune process holds a volume, also when it is read-only (5.16). A second process stops at this step. The error
+   names `storage.volume.path`.
+
 7. A failed connection of the pool to PostgreSQL gets a retry only for four causes. They are a network failure, a
    timeout, the SQLSTATE `57P03`, and a server that is a standby. Hune then retries each
    `storage.postgres.connect_timeout`, with no limit. Each such failure writes `store.sync_failed` one time for each
    change of state. `/readyz` stays 503.
-8. Load the catalog: `store.loaded`.
+
+   Step 6a: with a seed, create in the store each folder, dashboard and alert of the seed that the store never held
+   (5.45). This step comes after the schema work and before the first load. Write `store.seed.done`. A store that does
+   not answer writes `store.sync_failed` one time. The step then tries again each `storage.postgres.connect_timeout`.
+   A fault that a retry cannot repair stops the start.
+
+8. Load the catalog and do the start checks of the files of 5.43: `store.loaded`.
 9. Start the tasks: the poll or the scan of the store, the pings of the sources and the OTLP exporter. With `alerting.enabled = true`, also start the leader loop of the alert module (26.18). With the block `alerting.postgres`, the loop first runs the schema work of the state database, and this work never delays `/readyz` (26.1a).
+
+   The state of the alerts opens in this step. With a SQLite state, the process opens the file and takes its lock (26.1b). A second process stops at this step. The error names `alerting.state_path` or `storage.volume.path`.
+
 10. Bind `server.listen` and accept on it. A bind error: `server.start_failed`, exit 1. `/readyz` answers 200. Write
     `server.listening` and `server.ready`.
 
@@ -2080,8 +2028,8 @@ Hune never makes a role. It makes the database only when the database does not e
 
 The work runs one attempt at a time:
 
-1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`.
-   The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. With
+1. Open one direct connection to the primary. Use `storage.postgres.owner.host` and `storage.postgres.owner.port`
+   (the host and the port of `storage.postgres` without a block `owner`). The database name and the TLS keys are those of `storage.postgres`. Send the session values of 5.28, step 1. With
    `verify-full`, the connection requires channel binding (5.23, item 6). Refuse a standby, a read only session and an
    encoding other than `UTF8`.
    - The database can be absent (`3D000`). A superuser owner role then makes it from the database `postgres`.
@@ -2153,20 +2101,20 @@ reason.
 
 | Case | Key |
 |---|---|
-| The block `storage.postgres.owner` is absent (the check of the file) | `storage.postgres.owner` |
+| The block `storage.postgres.owner` has no key `user`, `password` or `statement_timeout` (the check of the file) | `storage.postgres.owner.user`, `storage.postgres.owner.password` or `storage.postgres.owner.statement_timeout` |
 | The server of the owner connection is a standby or is read only | `storage.postgres.owner.host` |
 | The server does not use channel binding for the owner connection | `storage.postgres.owner.host` |
 | The owner role has a power of 5.25, item 1: an attribute, a predefined role, a parameter right or a function right | `storage.postgres.owner.user` |
 | The owner role lacks `CONNECT`, `CREATE` on the database, `CREATE` on the schema `public`, or ownership of the database or of a table | `storage.postgres.owner.user` |
 | The owner of the schema `public` is not the owner role or `pg_database_owner`, or the owner role holds it without `INHERIT` | `storage.postgres.owner.user` |
 | The login of the owner role fails | `storage.postgres.owner.user` |
-| The owner role is the application role, or a member of it | `storage.postgres.owner.user` |
+| The owner role is a member of the application role | `storage.postgres.owner.user` |
 | The grants cannot make the exact list | `storage.postgres.owner.user` |
 | The application role does not exist, has a power of 5.25, item 1, or has a member | `storage.postgres.user` |
 | The application role is a member of the owner role, or of the owner of the schema `public` | `storage.postgres.user` |
 | The encoding, the schema `public`, a partial schema, a table that does not match its fingerprint, a foreign object (a large object too), a missing step, a database that does not exist | `storage.postgres.database` |
 | The schema is outside the window of the binary (M is lower than K) | `storage.postgres.database` |
-| The check of the certificate fails | `storage.postgres.tls.ca_file` |
+| The check of the certificate fails | `storage.postgres.ca_file` |
 | A step or the grants run longer than the statement timeout of the schema work | `storage.postgres.owner.statement_timeout` |
 | The wait for the lock reaches `schema_lock_timeout` (a wait, not a refusal) | `storage.postgres.schema_lock_timeout` |
 
@@ -2205,7 +2153,7 @@ is `server.shutdown_grace`. `SHUTDOWN_DRAIN` is a constant of 5 s.
 5. Close the connections of the queries still in flight, and cancel the alert runs and sends in flight (26.18). ClickHouse cancels the queries (section 8), and a PostgreSQL source gets a cancel request first (8a.7). A MySQL source gets `KILL QUERY` first (8e.8), and a Kafka or Redis source gets a close of its connections (8c.8, 8f.8). Their requests
    get `503 server_stopping`. A write to the store continues: a PostgreSQL transaction commits or rolls back, and a
    write to the volume ends. This step waits 1 s at most, also for the kills of a MySQL source on their way.
-6. Stop the tasks of step 9 of 14.12. The leader of the alert module sends `pg_advisory_unlock` and closes its lock session (26.18). Close the pools. Export the OTLP queue, for 2 s at most.
+6. Stop the tasks of step 9 of 14.12. The leader of the alert module sends `pg_advisory_unlock` and closes its lock session, or it closes the SQLite file and releases its lock (26.18). Close the pools. Export the OTLP queue, for 2 s at most.
 7. Close `server.ops_listen`. Write `server.stopped` and exit with 0.
 
 Step 5 cancels the work only when an HTTP request is in flight. The alert runs and sends are no request: with no request in flight, they stop at step 6.
@@ -2250,7 +2198,9 @@ The bounded items that are not in 12.16:
 | PostgreSQL at start, or a lock that another session holds | The process does not serve. `/readyz` answers 503. The schema work waits and tries again, with no limit (14.12). A blocker that outlasts the start budget makes the platform restart the pod: each restart is one more attempt (14.4). | `store.schema.waiting` with the `reason` and the `sqlstate`. The `reason` names the holder of the schema lock when Hune finds it. | Automatic: the next try. Find and end the session that holds the lock. |
 | The schema of the database leaves the window of the binary | The process writes `store.schema.refused` and exits with 1. | `store.schema.refused` with the key and the reason. | Update the binary to a release that has this schema, or restore a backup into a new database (14.22). |
 | The volume (read error) | The catalog keeps the last good state. The saves fail with the error of section 5. | `hune_store_up` is 0; `store.sync_failed`. | Repair the mount. The next scan recovers. |
-| PostgreSQL, for the alert module (the state database, 26.1a) | The pods pause the alert module: no run and no message (26.15). The dashboards go on from the catalog. A save of an alert gets `503 storage_unavailable`, and a read of the state gets `503 alerting_unavailable` (30.19). | `hune_alert_paused` is 1; `alerting.paused`; `sum(hune_alert_leader)` is 0. | Automatic: a lock try that works writes `alerting.resumed`. Each overdue alert then runs one time (26.11). |
+| The SQLite state file of the alert module (26.1b): a full disk, an I/O error or a damaged file | The state backend is broken: the alert module pauses, with no run and no message (26.15). The dashboards go on from the catalog. | `hune_alert_paused` is 1; `alerting.paused`. | Repair the disk or restore the file (14.26). Restart the instance. |
+| A stuck scheduler of the alert module on a SQLite state | The process writes `alerting.leader.stuck` and stops. The supervisor restarts it (14.26). | `alerting.leader.stuck` with the fields `instance`, `backend` and `stuck_ms`; the exit of the process. | Automatic: the supervisor restart. Find the cause in the log before the line. |
+| PostgreSQL, for the alert module (the state database of `alerting.postgres`, 26.1a) | The pods pause the alert module: no run and no message (26.15). The dashboards go on from the catalog. A save of an alert gets `503 storage_unavailable`, and a read of the state gets `503 alerting_unavailable` (30.19). | `hune_alert_paused` is 1; `alerting.paused`; `sum(hune_alert_leader)` is 0. | Automatic: a lock try that works writes `alerting.resumed`. Each overdue alert then runs one time (26.11). |
 | A channel of the alert module | The sends to it fail and wait for the retries of 28.9. The other channels work. | `notification.failed`; `hune_alert_notifications_total{result="failed"}`. | Repair the channel or its key (31.8). The next `repeat` reaches it again (25.12). |
 | The PDP | Each operation that needs a question gets `503 pdp_unavailable`, after the kept answers end (11.28). | `hune_pdp_requests_total{result!="ok"}`; `access.pdp_failed`; `/readyz` member `pdp` is `down`. | Automatic: the next question. |
 | The OTLP collector | Hune drops the spans. Requests do not change. | `hune_telemetry_dropped_spans_total` grows; `telemetry.export_failed`. | Automatic: the next export. |
@@ -2271,15 +2221,15 @@ In each case, except the last one, `/readyz` stays 200 after the first load (14.
 9. Add the nginx location of 12.6, then reload nginx. The location removes the prefix, for example `/hune/` (12.6a).
 10. Open the address of the prefix in a browser, for example `https://<host>/hune/`.
 
-To bring the Grafana dashboards, follow section 15.
+One Hune instance serves one volume (5.16): do not start a second container on the directory `dashboards`. The state of the alerts is in the file `dashboards/.hune/state.sqlite3` (26.1b). 14.26 gives its backup. To bring the Grafana dashboards, follow section 15.
 
 ### 14.17 Runbook: start of the DISTRIBUTED case
 
 1. Copy the directory `deploy/kubernetes/` of the release (17.8).
-2. Edit the ConfigMap of `10-config.yaml`. The file `config.hcl` names the application role in `storage.postgres` and
-   the owner role in the block `storage.postgres.owner` (5.25).
-3. Make sure that the platform made the database and the two roles of 5.25 and 12.13, as 17.8 gives. The owner role owns
-   the database. The two roles are not members of each other. Hune makes no role and no database.
+2. Edit the ConfigMap of `10-config.yaml`. The file `config.hcl` names the application role in `storage.postgres`. The
+   block `storage.postgres.owner` names a separate owner role, and it is optional (5.25).
+3. Make sure that the platform made the database and the roles of 5.25 and 12.13, as 17.8 gives. The owner role owns
+   the database. Two separate roles are not members of each other. Hune makes no role and no database.
 4. Make the Kubernetes Secrets with the commands of 17.8. There is one Secret for each role. They mount under
    `/etc/hune/secrets/`.
 5. Make sure that only the user 65532 of the node can read each secret file (12.10).
@@ -2289,7 +2239,7 @@ To bring the Grafana dashboards, follow section 15.
    start: one pod makes it, and the others wait for the lock. There is no Job and no grant step.
 9. Find `store.schema.created` in one pod and `store.schema.current` in the others. Then find the log line
    `server.ready` in each pod. Make sure that `hune_store_up` is 1.
-10. Fill the store with `hune import` of an export, or with `hune import-grafana --write` (section 15).
+10. Fill the store with `hune import` of an export, with `hune import-grafana --write` (section 15), or with the seed of 14.27.
 
 ### 14.18 Runbook: upgrade with no schema step
 
@@ -2297,7 +2247,7 @@ The `CHANGELOG.md` of each release marks each change of the PostgreSQL schema as
 mark has no schema step. For a release with a schema step, use 14.19. A change of the document format needs no special
 runbook (14.20).
 
-1. Read the `CHANGELOG.md` of the new release. Note each change of a key.
+1. Read the `CHANGELOG.md` of the new release. Note each change of a key. A change of the format of the file has a rewrite guide in `CONFIGURATION.md`.
 2. Run `hune check-config --config <path>` with the new binary on the current file. Correct the file.
 3. Make a backup with `hune export` (14.22).
 4. LOCAL: stop the old container, then start the new one. The lock of the volume goes to the new process.
@@ -2422,7 +2372,7 @@ A ClickHouse client certificate (`auth = "client_certificate"`):
 2. Write the new certificate and its key in one step. Restart each instance.
 3. Remove the old name from the user, if step 1 added a name.
 
-An instance that starts between the write of the certificate and the write of its key stops with C48. A new CA of the
+An instance that starts between the write of the certificate and the write of its key stops with C25. A new CA of the
 client certificates follows the steps of a CA certificate below, on the side of ClickHouse. Add it to `caConfig` of the
 server first.
 
@@ -2476,6 +2426,8 @@ A CA certificate of ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL, R
 Section 5 gives the subcommands `export`, `import` and `restore` and their options. The restore drill of section 16
 tests the procedure A.
 
+The commands `import`, `restore` and the target of `copy-store` need `storage.read_only = false` in the configuration of the target. A read-only target stops the command with the error `storage.read_only: expected false for a command that writes to the store, found true`. The command `export` and the source of `copy-store` work on a read-only store.
+
 Procedure A, a whole store from an export:
 
 1. Stop each instance.
@@ -2488,7 +2440,7 @@ Procedure A, a whole store from an export:
 Procedure B, one deleted dashboard, with `hune restore` and its uid (section 5). The command restores data only. It
 never changes the schema.
 
-- Volume: stop `serve`, because `hune restore` takes the lock of the volume. Run `hune restore`, then start `serve`.
+- Volume: stop `serve`, because `hune restore` takes the lock of the volume. Run `hune restore`, then start `serve`. A `serve` that keeps the volume stops the command, and the error names the lock.
 - PostgreSQL: run `hune restore` while `serve` runs. The next poll shows the dashboard.
 
 Procedure C, an old version of a dashboard: use the history of the page, or `POST /api/dashboards/{uid}/restore`. This
@@ -2497,7 +2449,7 @@ makes a new version and needs no stop.
 Procedure D, PostgreSQL to a point in time:
 
 1. Recover the CloudNativePG cluster into a new cluster.
-2. Change `storage.postgres.host`, `storage.postgres.tls.server_name` and `storage.postgres.tls.ca_file` to the
+2. Change `storage.postgres.host`, `storage.postgres.server_name` and `storage.postgres.ca_file` to the
    service and the CA of the new cluster.
 3. Run `hune check-config` on the changed file.
 4. Restart each instance.
@@ -2544,19 +2496,21 @@ then starts the pod again.
 
 ### 14.24 Runbook: a stuck volume lock
 
-The symptom: `serve` stops at start, and its error says that another process holds the lock `<root>/.hune/lock`
-(section 5).
+The symptom: `serve` stops at start, and its error says that another process holds the lock of the volume. The lock is
+the file `<root>/.hune/lock` of a writable volume, or the lock of the root of a read-only volume (section 5). For the
+SQLite state, the error names the file `<state file>.lock` and the key `alerting.state_path`.
 
-The kernel releases a `flock` when the process that holds it ends. A held lock thus means one of two things. A process
-holds it now, or an NFS server keeps the lock of a client that crashed.
+One volume is one Hune instance, also when it is read-only. The kernel releases a `flock` when the process that holds it
+ends. A held lock thus means one of two things. A process holds it now, or an NFS server keeps the lock of a client that
+crashed.
 
 1. On the host of the volume, find the process that holds the lock: `fuser -v <root>/.hune/lock`.
-2. When it is another Hune or a `hune import`, stop it. Two writers on one volume are not supported.
+2. When it is another Hune or a `hune import`, stop it. Two instances on one volume are not supported.
 3. When no process holds it and the volume is NFS, wait for the lease time of the NFS server. The default lease of
    NFSv4 is 90 s. Then start Hune again.
-4. Do not delete the lock file to start a second writer. A delete does not release the lock of a process that runs, and
-   two writers then race.
-5. When a volume must have more readers, give each reader the volume as a read-only store. A read-only store takes no lock. Several instances that write one primary volume need a shared volume and the lock above.
+4. Do not delete the lock file to start a second instance. A delete does not release the lock of a process that runs, and
+   two instances then race.
+5. When more than one instance must read the dashboards, use a PostgreSQL store. A read-only volume has one instance too.
 
 ### 14.25 Runbook: a refused schema work
 
@@ -2579,3 +2533,30 @@ database. The operator corrects the cause, then starts Hune again.
    change as the owner of the table, for example `ALTER TABLE public.<table> SET LOGGED`. Or restore a backup into a new
    database (14.22).
 7. Start Hune again. The schema work reads the database from the start.
+
+### 14.26 Runbook: the SQLite state file
+
+The SQLite file holds the state of the alerts of a volume store (26.1b). It is the file `<storage.volume.path>/.hune/state.sqlite3`, or the file of `alerting.state_path`. `print-config` shows the path that applies. Only Hune writes this file and its sidecar files `-wal`, `-shm` and `.lock`.
+
+Backup:
+
+1. Stop Hune with SIGTERM and wait for the exit (14.13).
+2. Copy the file `state.sqlite3`. Copy the sidecar files `-wal` and `-shm` too when they exist.
+3. Start Hune. Hune has no command that makes a backup of an instance that is in operation.
+
+Restore: stop Hune, put the file in its place, then start Hune. Hune refuses a file with a schema number that is newer than its window. It migrates a file with a lower number.
+
+A `git clean` or a restore of the volume can remove the default file in `.hune/`. The alert state is then empty at the next start: open incidents open again at the next run that breaches. Give `alerting.state_path` a place outside the volume when git manages the volume.
+
+A stuck scheduler on a SQLite state stops the process. Hune writes `alerting.leader.stuck`, then it aborts. Run Hune under a supervisor that restarts it: the restart policy of the container platform, or `Restart=always` of systemd. One restart finds the file in a consistent state.
+
+### 14.27 Runbook: the seed of a PostgreSQL store
+
+The key `storage.postgres.seed_path` fills a PostgreSQL store from files that the image holds (5.45). Use it for the dashboards that a team keeps in git.
+
+1. Put the files in the image, for example in `/var/lib/hune/seed`. The layout is the layout of a volume (section 5). The directory has no `.history`, `.history-alert` or `.hune` entry: `hune import` is for an export.
+2. Run `hune check-files --config <path>` on the built image (13.19a). The command checks the files with the checks of the start.
+3. Give `storage.postgres.seed_path` in the configuration, with `storage.read_only = false`.
+4. Start Hune. Find the log line `store.seed.done`. The field `created` counts the documents that the seed made.
+
+The seed only creates. A document that the store holds, or held before, is never changed. A deleted document stays deleted. A later change of a file in git does not reach the store: the fields `kept` and `kept_ids` count and name these documents. A directory with no dashboard and no alert stops the start. Two replicas that start together are safe: one makes each document, and the other finds it.

@@ -249,11 +249,9 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 
 /* ---------- The accepted proposals of the gallery (alerting-proposals.html), with the workspace model. The figures' rules lose their prefix. ---------- */
 
-/* The state word Unknown (PostgreSQL does not answer, never OK), and the marks of access: the badge Read-only of a file of a volume store, and the lock
-   at the right end of its actions (proposals 2 and 12). */
+/* The state word Unknown (the alert state database does not answer, never OK), and the lock at the right end of the actions of a card for a reader with
+   no alert.write (proposals 2 and 12). */
 .badge--unknown, .badge.state--unknown { border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); }
-.ro-badge { gap: var(--space-4); min-height: var(--space-24); }
-.ro-badge .icon { color: var(--muted); }
 .amark { display: inline-grid; place-items: center; justify-self: center; width: var(--space-24); min-width: var(--space-24); height: var(--space-24); border-radius: var(--r-sm); color: var(--muted); }
 .viewer-note { margin: 0; }
 
@@ -261,7 +259,7 @@ a.amark--edit:focus-visible { outline: 2px solid var(--focus-ring-color); outlin
 .abanner .callout__text { display: flex; flex-direction: column; gap: var(--space-2); }
 .abanner + .ws { margin-top: var(--space-12); }
 .abanner + .ws .ws__top { top: calc(-1 * var(--space-10)); margin-top: 0; padding-top: var(--space-10); }
-/* No chart and no state while PostgreSQL does not answer: the empty state of a panel (dashboard.css), in a box of the height of the chart. */
+/* No chart and no state while the alert state database does not answer: the empty state of a panel (dashboard.css), in a box of the height of the chart. */
 .avoid { position: relative; min-height: calc(var(--space-80) + var(--space-8)); }
 .acard .avoid { min-height: calc(var(--space-80) * 2 + var(--space-40)); margin: 0 var(--panel-pad) var(--panel-pad); }
 .gcard__plot .avoid { flex: 1 1 auto; }

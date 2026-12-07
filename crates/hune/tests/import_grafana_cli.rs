@@ -908,6 +908,46 @@ fn a_b_a_gives_a_new_version_and_a_new_save_id() {
 }
 
 #[test]
+fn a_b_a_b_writes_the_second_b_as_a_new_version() {
+    // The transition of a write holds the number of the current version, so a repeated pair (A to B, B to A, A to B)
+    // never gives the `save_id` of an earlier write: the store would answer `replayed` and keep A.
+    let fx = Fx::new();
+    let a = fx.mini("Prod main");
+    let b = fx.mini("Prod main B");
+    let run = |dir: &Path, extra: &[&str]| {
+        let mut args = vec!["import-grafana", "--in", dir.to_str().unwrap(), "--source-map", "clickhouse=prod", "-c"];
+        let config = s(&fx.config);
+        args.push(&config);
+        args.push("--write");
+        args.extend_from_slice(extra);
+        hune(&args)
+    };
+    let out = run(&a, &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc_a = fs::read(fx.doc_path("", "prod-main")).unwrap();
+    let out = run(&b, &["--replace"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc_b = fs::read(fx.doc_path("", "prod-main")).unwrap();
+    assert_ne!(doc_a, doc_b);
+    let out = run(&a, &["--replace"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(fs::read(fx.doc_path("", "prod-main")).unwrap(), doc_a);
+    let out = run(&b, &["--replace"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.contains("replaced=1"), "{}", out.stdout);
+    assert!(fs::read(fx.doc_path("", "prod-main")).unwrap() == doc_b, "the second B is in the store");
+    let versions = history(&fx.volume, "prod-main");
+    assert_eq!(versions.len(), 4);
+    let ids: std::collections::BTreeSet<String> = versions.iter().map(|v| v.save_id.unwrap().to_string()).collect();
+    assert_eq!(ids.len(), 4, "four writes, four save_id values");
+    // A fifth run of the same file is `unchanged` and writes no version.
+    let out = run(&b, &["--replace"]);
+    assert_eq!(out.code, 0);
+    assert!(out.stdout.contains("unchanged=1"), "{}", out.stdout);
+    assert_eq!(history(&fx.volume, "prod-main").len(), 4);
+}
+
+#[test]
 fn another_folder_or_title_needs_replace() {
     // I18.
     let fx = Fx::new();
@@ -1047,22 +1087,32 @@ fn a_held_volume_lock_gives_exit_code_3_and_a_dry_run_works() {
 }
 
 #[test]
-fn a_file_with_no_primary_store_refuses_the_command_and_a_missing_volume_stops_the_run() {
-    // 13.10 and 15.13: a file with no primary store stops the start (C10), so the command refuses it too.
+fn a_read_only_store_refuses_write_and_a_missing_volume_stops_the_run() {
+    // `storage.read_only = true` refuses `--write` (5.42) and allows the dry run.
     let fx = Fx::new();
     let read_only = fx.root.join("ro.hcl");
     fs::write(
         &read_only,
         text(&fx.config)
-            .replace("    primary         = true\n", "    title           = \"Main\"\n")
+            .replace("  read_only = false\n", "  read_only = true\n")
+            .replace("  history                 = true\n", "")
             .replace("    history_keep    = 100\n", ""),
     )
     .unwrap();
     let mut args = fx.base(&fx.export);
     args.extend(["-c".into(), s(&read_only), "--write".into()]);
     let out = hune(&args);
-    assert_eq!(out.code, 2, "{}", out.stderr);
-    assert!(out.stderr.contains("the file has no primary store"), "{}", out.stderr);
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    assert!(
+        out.stderr.contains("storage.read_only: expected false for a command that writes to the store, found true"),
+        "{}",
+        out.stderr
+    );
+    assert!(!fx.volume.join("prod-main.json").exists(), "nothing is written");
+    let mut args = fx.base(&fx.export);
+    args.extend(["-c".into(), s(&read_only)]);
+    let out = hune(&args);
+    assert_eq!(out.code, 0, "{}", out.stderr);
     let gone = fx.root.join("gone.hcl");
     fs::write(&gone, text(&fx.config).replace(&s(&fx.volume), &s(&fx.root.join("no-volume")))).unwrap();
     let mut args = fx.base(&fx.export);

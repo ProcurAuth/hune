@@ -23,7 +23,7 @@ fn channel(name: &str, kind: ChannelKind) -> ChannelConfig {
     ChannelConfig { name: name.to_owned(), label: name.to_owned(), timeout: Duration::from_secs(2), kind }
 }
 
-/// A pod on a PostgreSQL primary store with the channels of a test.
+/// A pod on a PostgreSQL store with the channels of a test.
 async fn pod(
     env: &PgEnv,
     db: &str,
@@ -36,7 +36,7 @@ async fn pod(
         fake,
         |_| {},
         move |c| {
-            c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+            c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
             let mut k = keys(None);
             k.group_window = Duration::from_secs(1);
             k.channels = channels;
@@ -54,7 +54,7 @@ fn text(env: &PgEnv, db: &str, sql: &str) -> String {
 /// The delivery text of the newest row of a channel that ended, from the read of 30.17.
 async fn delivery(h: &Harness, channel: &str) -> String {
     let state = h.state();
-    let Some(AnyStore::Postgres(pg)) = state.services().unwrap().store.primary() else { panic!("a PostgreSQL store") };
+    let AnyStore::Postgres(pg) = state.services().unwrap().store.any() else { panic!("a PostgreSQL store") };
     let rows = pg.alert_channel_sends(channel, false, 1, 1000).await.unwrap();
     let r = rows.first().expect("a row that ended");
     delivery_text(&r.row.delivery(false)).unwrap()

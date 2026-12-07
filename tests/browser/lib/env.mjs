@@ -158,7 +158,7 @@ export async function startPostgres(tag = "") {
       '  user               = "hune_ro"',
       `  password_file      = ${JSON.stringify(passwordFile)}`,
       '  search_path        = "metrics"',
-      '  sslmode            = "disable"',
+      '  tls_mode           = "disable"',
       '  connect_timeout    = "5s"',
       '  max_execution_time = "1m"',
       "  max_result_rows    = 100000",
@@ -401,7 +401,7 @@ export function kafkaBlockText({ port, passwordFile, caFile = null, user = "hune
     "  max_partitions       = 256",
     "  max_concurrent       = 16",
     '  queue_wait           = "5s"',
-    ...(caFile ? ["", "  tls {", `    ca_file = ${JSON.stringify(caFile)}`, "  }"] : []),
+    ...(caFile ? [`  ca_file              = ${JSON.stringify(caFile)}`] : []),
     "}",
   ].join("\n");
 }
@@ -555,8 +555,8 @@ export const PROM_ID = "prom";
 export const PROM_T0 = 1794211200000;
 
 /**
- * The block `prometheus "prom"` (8d, 13.12p) for a server of 127.0.0.1 with the scheme `http`: no `tls` block (C60), `auth = "none"`
- * (C62), and a loopback host, so the start gives no warning W12 and no W14. The block has each other key of 13.12p with its
+ * The block `prometheus "prom"` (8d, 13.12p) for a server of 127.0.0.1 with the scheme `http`: no `tls` block (C5), `auth = "none"`
+ * (C28), and a loopback host, so the start gives no warning W4 and no W13. The block has each other key of 13.12p with its
  * reference value, except the keys of `basic`, of `bearer` and of the extra header, which `auth = "none"` forbids or which are optional.
  */
 export function prometheusBlockText({ url, label = "Metrics" }) {
@@ -717,7 +717,7 @@ export function redisBlockText({ port, passwordFile, caFile = null, user = "hune
     "  scan_count         = 100",
     "  max_concurrent     = 4",
     '  queue_wait         = "5s"',
-    ...(caFile ? ["", "  tls {", `    ca_file = ${JSON.stringify(caFile)}`, "  }"] : []),
+    ...(caFile ? [`  ca_file            = ${JSON.stringify(caFile)}`] : []),
     "}",
   ].join("\n");
 }
@@ -864,9 +864,8 @@ export function makeVolume(dir) {
   writeFileSync(join(dir, "transit/stale-one.json"), JSON.stringify(spare, null, 2) + "\n");
 }
 
-/** Make a read-only volume `lab` with two folders: `lab-ops` (the dashboard `lab-traffic`) and `lab-archive` (the dashboard `lab-inventory`). */
-export function makeLabVolume(dir) {
-  rmSync(dir, { recursive: true, force: true });
+/** Add two folders to a volume: `lab-ops` (the dashboard `lab-traffic`) and `lab-archive` (the dashboard `lab-inventory`). With `transit`, the volume has three folders. */
+export function addLabFolders(dir) {
   for (const [folder, title, uid, docTitle] of [["lab-ops", "Lab operations", "lab-traffic", "Lab traffic"], ["lab-archive", "Lab archive", "lab-inventory", "Lab inventory"]]) {
     mkdirSync(join(dir, folder), { recursive: true });
     writeFileSync(join(dir, folder, "_folder.json"), JSON.stringify({ format_version: 1, title }, null, 2) + "\n");
@@ -879,7 +878,7 @@ export function makeLabVolume(dir) {
 }
 
 /** Add a dashboard with no folder to a volume: the file `<uid>.json` at the root of the volume path (5.9). The seed volumes have none, so the cases that
- *  count cards keep their numbers; a case that needs root dashboards asks for them with the options `prepare` (the primary) and `labPrepare` (the store lab). */
+ *  count cards keep their numbers; a case that needs root dashboards asks for them with the option `prepare`. */
 export function addRootDashboard(dir, uid, title, tags = []) {
   const doc = JSON.parse(seedDashboardText());
   doc.uid = uid;
@@ -888,8 +887,12 @@ export function addRootDashboard(dir, uid, title, tags = []) {
   writeFileSync(join(dir, `${uid}.json`), JSON.stringify(doc, null, 2) + "\n");
 }
 
-/** Build the configuration text from `print-reference` with the values of this run. */
-export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passwordFile, editing = true, scratchVolume = null, readOnlyStore = false, history = true, export: exportKey = true, accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, redisBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [], storageBlock = null, alertingBlock = null }) {
+/**
+ * Build the configuration text from `print-reference` with the values of this run.
+ * One instance has one store: the volume `volume`, or the block `storageBlock`. `readOnly` sets `storage.read_only = true`: the keys `server.history`
+ * and `history_keep` are not in the file (C16, C17), and `server.query_inspect` is not permitted.
+ */
+export function makeConfig({ listen, ops, volume, chUrl, passwordFile, readOnly = false, history = true, export: exportKey = true, accessBlock = null, pgBlock = null, mongoBlock = null, kafkaBlock = null, promBlock = null, redisBlock = null, queryInspect = null, serverLines = [], geomapBlock = null, chLines = [], storageBlock = null, alertingBlock = null }) {
   const ref = sh(BINARY, ["print-reference", "--format", "hcl", "--profile", "local"]);
   if (ref.status !== 0) throw new Error("print-reference failed: " + ref.stderr);
   let t = ref.stdout;
@@ -901,27 +904,18 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   };
   set("listen", JSON.stringify(listen));
   set("ops_listen", JSON.stringify(ops));
-  // The keys `server.history` and `server.export` are mandatory (13.8): the reference has them with `true`.
-  set("history", String(history));
+  // The key `server.export` is mandatory (13.8): the reference has it with `true`.
   set("export", String(exportKey));
-  // A file needs exactly one primary store (13.10). `editing = false` makes the seed volume a read-only store, with a title, and adds a second,
-  // empty volume `scratch` as the primary store. The cases of this mode look at the dashboards of the seed volume, which have no edit and no history.
-  if (!editing) {
-    if (!scratchVolume) throw new Error("editing = false needs the path of the scratch volume");
-    if (!/^\s*primary\s*=\s*true\n/m.test(t)) throw new Error("no primary store in the reference");
-    t = t.replace(/^(\s*)primary\s*=\s*true\n/m, (m, a) => `${a}title           = "Transit"\n`);
+  if (readOnly) {
+    // A read-only store keeps no history: `server.history` and `history_keep` are not permitted (C16, C17). It has no seed and no query inspect.
+    if (queryInspect !== null) throw new Error("readOnly and queryInspect exclude each other");
+    if (!history) throw new Error("readOnly and history = false exclude each other: the key history is not permitted");
+    t = t.replace(/^\s*history\s*=.*\n/m, "");
     t = t.replace(/^\s*history_keep\s*=\s*\d+\n/m, "");
-    const re = /^(storage \{[\s\S]*?)^\}/m;
-    t = t.replace(re, (m, body) => `${body}\n  volume "scratch" {\n    path            = ${JSON.stringify(scratchVolume)}\n    primary         = true\n    rescan_interval = "1s"\n    history_keep    = 100\n  }\n}`);
-  }
-  // `readOnlyStore` makes a file with no primary store: the one volume is read-only, `storage.read_only = true` says it, and nothing is recorded
-  // (`server.history = false`, C35), so the volume has no `history_keep` (C31).
-  if (readOnlyStore) {
-    if (!editing) throw new Error("readOnlyStore and editing = false exclude each other");
-    t = t.replace(/^(\s*)primary\s*=\s*true\n/m, (m, a) => `${a}title           = "Transit"\n`);
-    t = t.replace(/^\s*history_keep\s*=\s*\d+\n/m, "");
-    t = t.replace(/^storage \{\n/m, "storage {\n  read_only = true\n\n");
-    t = t.replace(/^(\s*history\s*=\s*).*$/m, "$1false");
+    if (!/^(\s*)read_only\s*=\s*false$/m.test(t)) throw new Error("no read_only = false in the reference");
+    t = t.replace(/^(\s*read_only\s*=\s*)false$/m, "$1true");
+  } else {
+    set("history", String(history));
   }
   // `server.query_inspect` has no line in the reference (its default is `false`): the line is added after `ops_listen` (B46).
   if (queryInspect !== null) {
@@ -936,12 +930,6 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   }
   set("path", JSON.stringify(volume));
   set("rescan_interval", JSON.stringify("1s"));
-  // A read-only volume (B241): a block `volume "lab"` with a title is added at the end of the block `storage`.
-  if (labVolume) {
-    const re = /^(storage \{[\s\S]*?)^\}/m;
-    if (!re.test(t)) throw new Error("no storage block in the reference");
-    t = t.replace(re, (m, body) => `${body}\n  volume "lab" {\n    title           = "Lab"\n    path            = ${JSON.stringify(labVolume)}\n    rescan_interval = "1s"\n  }\n}`);
-  }
   set("url", JSON.stringify(chUrl));
   set("user", JSON.stringify(CH_USER));
   set("password_file", JSON.stringify(passwordFile));
@@ -951,9 +939,9 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
     if (!re.test(t)) throw new Error("no access block in the reference");
     t = t.replace(re, () => accessBlock.trimEnd() + "\n");
   }
-  // Remove the `tls` block of the source.
-  t = t.replace(/\n[ \t]*tls \{[^}]*\}\n/, "\n");
-  if (/\btls\b/.test(t.replace(/#.*$/gm, ""))) throw new Error("the tls block is still in the configuration");
+  // The source is on the scheme `http`: the key `ca_file` of the source is not permitted (C5). The test CA of a source is a key of its own block.
+  t = t.replace(/^clickhouse "prod" \{[\s\S]*?^\}/m, (b) => b.replace(/^[ \t]*ca_file[ \t]*=.*\n/m, ""));
+  if (/clickhouse "prod" \{[\s\S]*?^\}/m.exec(t)[0].includes("ca_file")) throw new Error("ca_file is still in the source of the reference");
   // A second source that is always down (nothing listens on port 1): B24. The match stops at the end of the block: the
   // block `alerting` of the reference comes after it (29.11).
   const block = t.match(/clickhouse "prod" \{[\s\S]*?\n\}\n?/);
@@ -980,9 +968,9 @@ export function makeConfig({ listen, ops, volume, labVolume = null, chUrl, passw
   if (redisBlock) t = t.trimEnd() + "\n\n" + redisBlock.trimEnd() + "\n";
   // A block `geomap` (B227, 13.12c): it goes at the end of the file.
   if (geomapBlock) t = t.trimEnd() + "\n\n" + geomapBlock.trimEnd() + "\n";
-  // With `server.history = false` the primary store keeps no earlier version and has no `history_keep` (C31).
+  // With `server.history = false` the store keeps no earlier version and has no `history_keep` (C16).
   if (!history) t = t.replace(/^\s*history_keep\s*=\s*\d+\n/gm, "");
-  // Another block `storage` (B26, B573, B786: a PostgreSQL primary store): it replaces the block of the reference.
+  // Another block `storage` (B26, B573, B786: a PostgreSQL store): it replaces the block of the reference.
   if (storageBlock) {
     const re = /^storage \{[\s\S]*?^\}\n/m;
     if (!re.test(t)) throw new Error("no storage block in the reference");
@@ -1008,13 +996,6 @@ export async function startServer(name, ch, opts = {}) {
   const volume = join(dir, "volume");
   makeVolume(volume);
   if (opts.prepare) opts.prepare(volume);
-  const scratchVolume = (opts.editing ?? true) ? null : join(dir, "scratch");
-  if (scratchVolume) mkdirSync(scratchVolume, { recursive: true });
-  const labVolume = opts.lab ? join(dir, "lab") : null;
-  if (labVolume) {
-    makeLabVolume(labVolume);
-    if (opts.labPrepare) opts.labPrepare(labVolume);
-  }
   const passwordFile = join(dir, "ch-password");
   writeFileSync(passwordFile, CH_PASSWORD + "\n");
   const port = await freePort();
@@ -1023,13 +1004,10 @@ export async function startServer(name, ch, opts = {}) {
     listen: `127.0.0.1:${port}`,
     ops: `127.0.0.1:${opsPort}`,
     volume,
-    labVolume,
     chUrl: ch.url,
     passwordFile,
-    editing: opts.editing ?? true,
-    scratchVolume,
-    readOnlyStore: opts.readOnlyStore ?? false,
-    history: opts.readOnlyStore ? false : opts.history ?? true,
+    readOnly: opts.readOnly ?? false,
+    history: opts.history ?? true,
     export: opts.export ?? true,
     accessBlock: opts.accessBlock ?? null,
     pgBlock: opts.postgres ? opts.postgres.block : null,

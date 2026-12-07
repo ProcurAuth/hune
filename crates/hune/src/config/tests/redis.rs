@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Case K26 of 16.x: the block `redis "<id>"` (13.12r), the contradictions C14, C15 and C80 to C84, the
-//! warnings W18 and W19, the output of `print-config` and the reference document.
+//! Case K26 of 16.x: the block `redis "<id>"` (13.12r), the contradictions C4, C10, C11 and C31, the
+//! warnings W15 and W8, the output of `print-config` and the reference document.
 //!
 //! Each test starts from the example file LOCAL (mode `open`) or DISTRIBUTED (mode `authzen`) and the example
 //! block of 13.12r. The secret files that the block names exist in the test directory.
@@ -29,10 +29,7 @@ pub(super) fn block(authzen: bool) -> String {
   max_concurrent             = 4
   queue_wait                 = "5s"
   max_concurrent_per_subject = 2
-
-  tls {
-    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
-  }
+  ca_file                    = "/run/secrets/redis-cache-ca/ca.crt"
 }
 "#
     .to_string();
@@ -52,17 +49,9 @@ fn authzen_file(fx: &Fx) -> String {
     append(&fx.distributed(), &fx.substitute(&block(true)))
 }
 
-/// Remove the block `tls` of the block `redis`: the last block `tls` of the file.
+/// Remove the key `ca_file` of the block `redis`.
 fn remove_tls_of_redis(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let first = lines.iter().rposition(|l| *l == "  tls {").unwrap();
-    let last = first + lines[first..].iter().position(|l| *l == "  }").unwrap();
-    let mut out: Vec<&str> = lines[..first].to_vec();
-    if out.last() == Some(&"") {
-        out.pop();
-    }
-    out.extend(&lines[last + 1..]);
-    out.join("\n") + "\n"
+    remove(text, "redis.ca_file")
 }
 
 /// The file LOCAL with the example block, without TLS: `tls_mode = "disable"` and no block `tls`.
@@ -150,11 +139,14 @@ fn k26_the_typed_value_holds_each_key_and_the_bytes_of_the_ca_file() {
     };
     assert_eq!(texts(r.key_lists.keys()), ["rpc:ban:*", "hb:*"]);
     assert_eq!(texts(r.key_lists.redact()), ["rpc:token:*"]);
-    assert_eq!(r.connect_timeout, Duration::from_secs(5));
-    assert_eq!(r.max_execution_time, Duration::from_secs(30));
-    assert_eq!((r.max_result_rows, r.max_result_bytes, r.max_value_bytes), (10_000, 16_777_216, 1_048_576));
-    assert_eq!((r.max_scan_steps, r.scan_count, r.max_concurrent), (10_000, 100, 4));
-    assert_eq!((r.queue_wait, r.max_concurrent_per_subject), (Duration::from_secs(5), Some(2)));
+    assert_eq!(r.limits.connect_timeout, Duration::from_secs(5));
+    assert_eq!(r.limits.max_execution_time, Duration::from_secs(30));
+    assert_eq!(
+        (r.limits.max_result_rows, r.limits.max_result_bytes, r.max_value_bytes),
+        (10_000, 16_777_216, 1_048_576)
+    );
+    assert_eq!((r.max_scan_steps, r.scan_count, r.limits.max_concurrent), (10_000, 100, 4));
+    assert_eq!((r.limits.queue_wait, r.limits.max_concurrent_per_subject), (Duration::from_secs(5), Some(2)));
     // The key lists apply the patterns of 7.83.
     assert!(r.key_lists.is_redacted(b"rpc:token:a"));
     assert!(!r.key_lists.is_redacted(b"rpc:ban:a"));
@@ -163,7 +155,7 @@ fn k26_the_typed_value_holds_each_key_and_the_bytes_of_the_ca_file() {
     assert_eq!(fx.load(&text).unwrap().config.redis_sources[0].account_check, RedisAccountCheck::None);
     // The mode `open` has no key per subject.
     let loaded = fx.load(&open_file(&fx)).unwrap();
-    assert_eq!(loaded.config.redis_sources[0].max_concurrent_per_subject, None);
+    assert_eq!(loaded.config.redis_sources[0].limits.max_concurrent_per_subject, None);
     // `disable` has no CA bytes.
     let r = &fx.load(&disabled_file(&fx)).unwrap().config.redis_sources[0];
     assert_eq!((r.tls_mode, r.tls_ca_pem.as_ref()), (RedisTlsMode::Disable, None));
@@ -182,7 +174,7 @@ fn k26_print_config_gives_each_key_with_its_source_and_hides_the_password() {
         "redis \"cache\".host = \"keydb\"  # file",
         "redis \"cache\".port = 6379  # file",
         "redis \"cache\".tls_mode = \"verify-full\"  # file",
-        "redis \"cache\".tls.ca_file = \"/run/secrets/redis-cache-ca/ca.crt\"  # file",
+        "redis \"cache\".ca_file = \"/run/secrets/redis-cache-ca/ca.crt\"  # file",
         "redis \"cache\".user = \"hune_ro\"  # file:/run/secrets/redis-cache/username",
         "redis \"cache\".password = <hidden>  # file:/run/secrets/redis-cache/password",
         "redis \"cache\".account_check = \"acl\"  # file",
@@ -265,7 +257,7 @@ fn k26_a_partial_read_mode_loads_a_block_whose_files_do_not_exist() {
     let r = &loaded.config.redis_sources[0];
     assert_eq!((r.user.as_str(), r.password.as_str()), ("", ""));
     let e = load_mode(&fx, &no_files, ReadMode::Nothing).unwrap_err();
-    assert!(e[0].starts_with("redis \"cache\".tls.ca_file: cannot read the file"), "{e:?}");
+    assert!(e[0].starts_with("redis \"cache\".ca_file: cannot read the file"), "{e:?}");
     // A label that is not a source id: the mode `StoreCommands` does not check it and gives no entry.
     let bad = replace_once(&no_files, "redis \"cache\" {", "redis \"Bad_Label\" {");
     let loaded = load_mode(&fx, &bad, ReadMode::StoreCommands).unwrap();
@@ -287,7 +279,7 @@ fn k26_each_necessary_key_is_necessary_and_the_error_names_it() {
     // message of a key with forms.
     let other_message = ["redis.max_concurrent_per_subject", "redis.user", "redis.password"];
     let mut count = 0;
-    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("redis.") && !k.path.starts_with("redis.tls.")) {
+    for key in SCHEMA.keys.iter().filter(|k| k.path.starts_with("redis.")) {
         if other_message.contains(&key.path) {
             continue;
         }
@@ -298,13 +290,13 @@ fn k26_each_necessary_key_is_necessary_and_the_error_names_it() {
         assert!(errors[0].ends_with(&format!("(line {line})")), "{}", errors[0]);
         count += 1;
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 17);
     // The key `redact` is necessary: the empty list is the explicit value, and absent is an error.
     let e = fx.one(&remove(&base, "redis.redact"));
     assert!(e.starts_with("redis \"cache\".redact: missing attribute; expected a list of 0 to 256 texts"), "{e}");
-    // The key of the block `tls` is necessary when the block exists.
-    let e = fx.one(&remove(&base, "redis.tls.ca_file"));
-    assert!(e.starts_with("redis \"cache\".tls.ca_file: missing attribute; expected an absolute path"), "{e}");
+    // The key `ca_file` is necessary with `tls_mode = "verify-full"`.
+    let e = fx.one(&remove(&base, "redis.ca_file"));
+    assert!(e.starts_with("redis \"cache\".ca_file: missing attribute; expected an absolute path"), "{e}");
     // `user` and `password` are necessary in each case.
     let text = remove(&base, "redis.user_file");
     assert_eq!(
@@ -445,7 +437,7 @@ fn k26_a_value_outside_its_range_is_refused_with_the_key_the_type_and_the_value(
 fn k26_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     let fx = Fx::new();
     let base = authzen_file(&fx);
-    // A key that depends on another goes with its companion: the contradictions C81, C82 and C84 hold.
+    // A key that depends on another goes with its companion: the contradictions C7, C8 and C31 hold.
     let budget = ("server.max_result_memory_bytes", "2147483648");
     let small_result = ("redis.max_value_bytes", "1048576");
     let one_slot = ("redis.max_concurrent_per_subject", "1");
@@ -501,18 +493,6 @@ fn k26_each_numeric_and_duration_key_accepts_its_minimum_and_its_maximum() {
     crate::config::test_support::write_file(&long, "p".repeat(1025)).unwrap();
     let e = fx.one(&set(&base, "redis.password_file", &quoted(&long.display().to_string())));
     assert!(e.contains("expected a text of 1 to 1024 bytes"), "{e}");
-}
-
-#[test]
-fn k26_a_whole_number_of_seconds_is_necessary_for_max_execution_time() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    let e = fx.one(&set(&base, "redis.max_execution_time", "\"1500ms\""));
-    assert!(
-        e.starts_with("redis \"cache\".max_execution_time: expected a whole number of seconds, found \"1500ms\""),
-        "{e}"
-    );
-    assert!(fx.errors(&set(&base, "redis.max_execution_time", "\"2000ms\"")).is_empty());
 }
 
 #[test]
@@ -778,13 +758,13 @@ fn k26_an_unknown_key_and_a_duplicate_key_stop_the_start() {
     let text = add_line(&base, "  keys ", "  keys = [\"x\"]");
     let errors = fx.errors(&text);
     assert!(errors.iter().any(|e| e.contains("duplicate attribute")), "{errors:?}");
-    let at = base.rfind("  tls {").unwrap();
+    let at = base.rfind("  ca_file ").unwrap();
     let text = format!("{}  options {{\n  }}\n\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
     assert!(e.starts_with("redis \"cache\".options: unknown block"), "{e}");
-    let text = replace_once(&base, "    ca_file = ", "    server_name = \"keydb\"\n    ca_file = ");
+    let text = format!("{}  server_name = \"keydb\"\n{}", &base[..at], &base[at..]);
     let e = fx.one(&text);
-    assert!(e.starts_with("redis \"cache\".tls.server_name: unknown attribute"), "{e}");
+    assert!(e.starts_with("redis \"cache\".server_name: unknown attribute"), "{e}");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -799,12 +779,12 @@ fn k26_each_tls_mode_has_the_keys_that_it_needs_and_none_that_it_forbids() {
         assert_eq!(fx.errors(&base), Vec::<String>::new(), "{mode}");
         // The CA file is read and checked as the other CA files are.
         if tls {
-            let e = fx.one(&set(&base, "redis.tls.ca_file", "\"/nonexistent/ca.crt\""));
-            assert!(e.starts_with("redis \"cache\".tls.ca_file: "), "{e}");
+            let e = fx.one(&set(&base, "redis.ca_file", "\"/nonexistent/ca.crt\""));
+            assert!(e.starts_with("redis \"cache\".ca_file: "), "{e}");
             crate::config::test_support::write_file(fx.dir.path().join("bad.pem"), "not a certificate\n").unwrap();
-            let e = fx.one(&set(&base, "redis.tls.ca_file", &quoted(&fx.path("bad.pem"))));
-            assert!(e.starts_with("redis \"cache\".tls.ca_file: "), "{e}");
-            let e = fx.one(&set(&base, "redis.tls.ca_file", "\"relative.pem\""));
+            let e = fx.one(&set(&base, "redis.ca_file", &quoted(&fx.path("bad.pem"))));
+            assert!(e.starts_with("redis \"cache\".ca_file: "), "{e}");
+            let e = fx.one(&set(&base, "redis.ca_file", "\"relative.pem\""));
             assert!(e.contains("expected an absolute path"), "{e}");
         }
     }
@@ -821,26 +801,8 @@ fn k26_each_account_check_value_loads() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The contradictions C14, C15 and C80 to C84.
+// The contradictions C4, C10, C11 and C31.
 // ---------------------------------------------------------------------------------------
-
-#[test]
-fn k26_c14_the_file_has_one_to_sixty_four_source_blocks_in_all_of_the_seven_kinds() {
-    let fx = Fx::new();
-    let many = |counts: [usize; 7]| seven_kinds_file(&fx, counts);
-    let all = "expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all";
-    let names = "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis";
-    // 64 in all, of the seven kinds.
-    let loaded = fx.load(&many([10, 9, 9, 9, 9, 9, 9])).unwrap();
-    assert_eq!((loaded.config.clickhouse.len(), loaded.config.redis_sources.len()), (10, 9));
-    // Only redis blocks: one is enough, and 64 are enough.
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 0, 1])).unwrap().config.redis_sources.len(), 1);
-    assert_eq!(fx.load(&many([0, 0, 0, 0, 0, 0, 64])).unwrap().config.redis_sources.len(), 64);
-    // 65 in all is a contradiction; 65 of one kind is an error of the engine.
-    assert_eq!(fx.one(&many([10, 10, 9, 9, 9, 9, 9])), format!("{names}: {all}, found 65"));
-    assert_eq!(fx.one(&many([0, 0, 0, 0, 0, 0, 65])), "redis: expected 0 to 64 blocks `redis \"<label>\"`, found 65");
-    assert_eq!(fx.one(&many([0; 7])), format!("{names}: {all}, found 0"));
-}
 
 #[test]
 fn k26_stage_2_gives_the_pep_the_redis_block_as_the_server_does() {
@@ -870,7 +832,7 @@ fn k26_stage_2_gives_the_pep_the_redis_block_as_the_server_does() {
 }
 
 #[test]
-fn k26_c15_the_action_document_never_sees_two_sources_with_one_label() {
+fn k26_c11_the_action_document_never_sees_two_sources_with_one_label() {
     // In the mode `authzen`, the duplicate label is the only error: the check of the action document does not add one.
     let fx = Fx::new();
     let text = replace_once(&authzen_file(&fx), "redis \"cache\" {", "redis \"prod\" {");
@@ -880,7 +842,7 @@ fn k26_c15_the_action_document_never_sees_two_sources_with_one_label() {
 }
 
 #[test]
-fn k26_c15_a_label_is_unique_across_the_seven_kinds() {
+fn k26_c11_a_label_is_unique_across_the_seven_kinds() {
     let fx = Fx::new();
     let base = open_file(&fx);
     // Later than a clickhouse block.
@@ -932,92 +894,33 @@ fn k26_c15_a_label_is_unique_across_the_seven_kinds() {
 }
 
 #[test]
-fn k26_c80_the_block_tls_exists_only_with_verify_full() {
+fn k26_c4_ca_file_exists_only_with_verify_full() {
     let fx = Fx::new();
     let base = open_file(&fx);
-    // verify-full without the block.
+    // verify-full without ca_file.
     let text = remove_tls_of_redis(&base);
     assert_eq!(
         fx.one(&text),
         format!(
-            "redis \"cache\".tls: missing block; expected when `redis \"cache\".tls_mode` is \"verify-full\" (line {})",
+            "redis \"cache\".ca_file: missing attribute; expected an absolute path of 1 to 4096 bytes (line {})",
             line_of(&text, "redis \"cache\" {")
         )
     );
-    // disable with the block.
+    // disable with ca_file.
     let text = set(&base, "redis.tls_mode", "\"disable\"");
-    let tls_line = text.lines().enumerate().filter(|(_, l)| *l == "  tls {").map(|(i, _)| i + 1).last().unwrap();
+    let ca_line = text.lines().collect::<Vec<_>>().iter().rposition(|l| l.starts_with("  ca_file ")).unwrap() + 1;
     assert_eq!(
         fx.one(&text),
         format!(
-            "redis \"cache\".tls: not permitted when `redis \"cache\".tls_mode` is \"disable\"; the key is only for `redis \"cache\".tls_mode` = \"verify-full\" (line {tls_line})"
+            "redis \"cache\".ca_file: not permitted when `redis \"cache\".tls_mode` is \"disable\"; the key is only for `redis \"cache\".tls_mode` = \"verify-full\" (line {ca_line})"
         )
     );
-    // disable without the block is valid.
+    // disable without ca_file is valid.
     assert!(fx.errors(&disabled_file(&fx)).is_empty());
 }
 
 #[test]
-fn k26_c81_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
-    let fx = Fx::new();
-    let base = open_file(&fx);
-    // The ClickHouse block has the same limit: C11 also finds it.
-    let text = set(&base, "server.max_result_memory_bytes", "33554432");
-    let text = set(&text, "redis.max_result_bytes", "33554432");
-    let errors = fx.errors(&text);
-    assert!(
-        errors.contains(
-            &"server.max_result_memory_bytes, redis \"cache\".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `redis \"cache\".max_result_bytes` (33554432)".to_string()
-        ),
-        "{errors:#?}"
-    );
-    // The exact limit (2 x) is valid.
-    let text = set(&text, "redis.max_result_bytes", "16777216");
-    let text = set(&text, "clickhouse.max_result_bytes", "16777216");
-    assert!(fx.errors(&text).is_empty());
-    let text = set(&text, "redis.max_result_bytes", "16777217");
-    let errors = fx.errors(&text);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("(33554432) is less than 2 x `redis \"cache\".max_result_bytes` (16777217)"));
-}
-
-#[test]
-fn k26_c82_the_value_for_each_subject_is_at_most_max_concurrent() {
-    let fx = Fx::new();
-    let base = authzen_file(&fx);
-    let text = set(&base, "redis.max_concurrent_per_subject", "20");
-    assert_eq!(
-        fx.one(&text),
-        "redis \"cache\".max_concurrent_per_subject, redis \"cache\".max_concurrent: `redis \"cache\".max_concurrent_per_subject` (20) is more than `redis \"cache\".max_concurrent` (4)"
-    );
-    assert!(fx.errors(&set(&base, "redis.max_concurrent_per_subject", "4")).is_empty());
-    let text = set(&set(&base, "redis.max_concurrent_per_subject", "256"), "redis.max_concurrent", "256");
-    assert!(fx.errors(&text).is_empty());
-}
-
-#[test]
-fn k26_c83_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
-    let fx = Fx::new();
-    let text = append(&fx.local(), &fx.substitute(&block(true)));
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "redis \"cache\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
-            attr_line(&text, "max_concurrent_per_subject")
-        )
-    );
-    let text = remove(&authzen_file(&fx), "redis.max_concurrent_per_subject");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "redis \"cache\".max_concurrent_per_subject: missing attribute; expected an integer from 1 to 256 (line {})",
-            line_of(&text, "redis \"cache\" {")
-        )
-    );
-}
-
-#[test]
-fn k26_c84_one_value_fits_in_the_bytes_of_one_result() {
+fn k26_c31_one_value_fits_in_the_bytes_of_one_result() {
     let fx = Fx::new();
     let base = open_file(&fx);
     let text = set(&set(&base, "redis.max_value_bytes", "67108864"), "redis.max_result_bytes", "33554432");
@@ -1042,7 +945,7 @@ fn k26_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
     let errors = fx.errors(&text);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("redis \"prod\".scan_count:"));
-    // A bad item of a list (stage 2) hides C84 (stage 3).
+    // A bad item of a list (stage 2) hides C31 (stage 3).
     let text = set(&set(&base, "redis.max_value_bytes", "67108864"), "redis.max_result_bytes", "33554432");
     let text = set(&text, "redis.keys", "[\"a?\"]");
     let errors = fx.errors(&text);
@@ -1051,11 +954,11 @@ fn k26_stage_2_and_3_do_not_run_when_the_stage_before_has_an_error() {
 }
 
 // ---------------------------------------------------------------------------------------
-// The warnings W18 and W19.
+// The warnings W15 and W8.
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn k26_w18_account_check_none() {
+fn k26_w15_account_check_none() {
     let fx = Fx::new();
     let base = set(&open_file(&fx), "redis.account_check", "\"none\"");
     let loaded = fx.load(&base).unwrap();
@@ -1074,7 +977,7 @@ fn k26_w18_account_check_none() {
 }
 
 #[test]
-fn k26_w19_tls_mode_disable_for_a_host_that_is_not_a_loopback_address() {
+fn k26_w8_tls_mode_disable_for_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
     let base = disabled_file(&fx);
     let loaded = fx.load(&base).unwrap();
@@ -1103,17 +1006,17 @@ fn k26_w19_tls_mode_disable_for_a_host_that_is_not_a_loopback_address() {
 }
 
 #[test]
-fn k26_w18_and_w19_come_together_in_the_order_of_the_table_after_w9_and_w11() {
+fn k26_w15_and_w8_come_together_in_the_order_of_the_table_after_w10_and_w11() {
     let fx = Fx::new();
     let text = set(&disabled_file(&fx), "redis.account_check", "\"none\"");
     let loaded = fx.load(&text).unwrap();
     let keys: Vec<&str> = loaded.warnings.iter().map(|w| w.key.as_str()).collect();
     assert_eq!(keys, ["access.mode", "redis \"cache\".account_check", "redis \"cache\".tls_mode"]);
-    // With the block `geomap` and a Kafka block that warns, W9 and W10 come before W18.
+    // With the block `geomap` and a Kafka block that warns, W10 and the warnings of `kafka` come before W15.
     let geomap = "geomap {\n  tile_url    = \"https://tiles.example.org/osm/{z}/{x}/{y}.png\"\n  attribution = \"Map tiles: example.org\"\n  max_zoom    = 19\n}";
     let kafka = kafka::block(false)
         .replace("tls_mode                   = \"verify-full\"", "tls_mode                   = \"disable\"");
-    let kafka = replace_once(&kafka, "\n  tls {\n    ca_file = \"/run/secrets/kafka-events-ca/ca.crt\"\n  }\n", "");
+    let kafka = remove(&kafka, "kafka.ca_file");
     let kafka = fx.substitute(&kafka);
     let text = append(&append(&text, geomap), &kafka);
     let loaded = fx.load(&text).unwrap();
@@ -1139,13 +1042,12 @@ fn k26_the_reference_document_has_the_rows_of_13_12r() {
     let doc = REFERENCE_DOC;
     for row in [
         "| `redis \"<id>\"` | 0 to 64 | always | never |",
-        "| `redis \"<id>\".tls` | 0 or 1 | `tls_mode = \"verify-full\"` of the block | `tls_mode = \"disable\"` of the block |",
         "| `redis \"<id>\".host` | a DNS name of 1 to 253 bytes, or an IP address | no | V | always | never | `\"keydb\"` |",
         "| `redis \"<id>\".user` | a text of 1 to 128 bytes with no space and no control character | no | V, E, F | always | never | `user_file = \"/run/secrets/redis-cache/username\"` |",
         "| `redis \"<id>\".password` | a text of 1 to 1024 bytes | yes | E, F | always | never | `password_file = \"/run/secrets/redis-cache/password\"` |",
         "| `redis \"<id>\".keys` | a list of 1 to 256 texts, each of 1 to 512 bytes of printable ASCII | no | V | always | never | `[\"rpc:ban:*\", \"hb:*\"]` |",
         "| `redis \"<id>\".redact` | a list of 0 to 256 texts, each of 1 to 512 bytes of printable ASCII | no | V | always | never | `[\"rpc:token:*\"]` |",
-        "| `redis \"<id>\".tls.ca_file` | an absolute path of 1 to 4096 bytes | no | V | `tls_mode = \"verify-full\"` | `tls_mode = \"disable\"` |",
+        "| `redis \"<id>\".ca_file` | an absolute path of 1 to 4096 bytes | no | V | `redis.tls_mode = \"verify-full\"` | `redis.tls_mode = \"disable\"` |",
         "| `redis \"<id>\".max_concurrent_per_subject` | an integer from 1 to 256 | no | V | `access.mode = \"authzen\"` | `access.mode = \"open\"` | `2` |",
     ] {
         assert!(doc.contains(row), "{row}");

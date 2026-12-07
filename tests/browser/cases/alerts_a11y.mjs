@@ -204,10 +204,10 @@ export const cases = [
             const unnamed = await p.eval(`[...document.querySelectorAll(".chan-strip [tabindex]")].filter((c) => c.getAttribute("role") !== "img" || !c.getAttribute("aria-label") || c.getAttribute("aria-label") !== c.getAttribute("data-tooltip")).length`);
             if (unnamed) faults.push(`${theme} ${v[0]}: ${unnamed} cells of the strip with no name`);
           }
-          // AP-07: the badge Read-only of a group is a stop of the keyboard path: 24 px high.
+          // AP-07: the page has no badge Read-only (a read-only instance has none, and a writable instance has none).
           if (v[0] === "alerts page") {
-            const small = await p.eval(`[...document.querySelectorAll(".ro-badge")].filter((b) => b.getBoundingClientRect().height < 24).length`);
-            if (small) faults.push(`${theme} ${v[0]}: ${small} Read-only badges under 24 px high`);
+            const badges = await p.eval(`document.querySelectorAll(".ro-badge").length`);
+            if (badges) faults.push(`${theme} ${v[0]}: ${badges} Read-only badges`);
           }
         }
       }
@@ -394,7 +394,7 @@ export const cases = [
       for (const [answer, text] of [
         [json(403, "forbidden"), "API error rate is not changed: you have no alert.control."],
         [json(409, "conflict"), "API error rate changed. Load the page again."],
-        [json(503, "alerting_unavailable"), "PostgreSQL does not answer. Try again."],
+        [json(503, "alerting_unavailable"), "The alert state database does not answer. Try again."],
         [json(500, "internal_error"), "The request failed: internal_error."],
       ]) {
         const stop = p.fulfillWhen((r) => r.method === "POST" && r.url.endsWith("api/alerts/api-errors/control"), answer);
@@ -471,7 +471,7 @@ export const cases = [
 
   {
     id: "B776",
-    name: "PostgreSQL away: the banner with role alert above the page and the workspace, Unknown, 'Open incidents unknown', 'Unknown: PostgreSQL does not answer.' in each chart, the runs unknown",
+    name: "the alert state database away: the banner with role alert above the page and the workspace, Unknown, 'Open incidents unknown', 'Unknown: the alert state database does not answer.' in each chart, the runs unknown",
     server: "alerts",
     storePg: true,
     timeout: 240000,
@@ -500,11 +500,11 @@ export const cases = [
         await p.waitSel(p.tid("alerts-banner"));
         await p.idle();
         t.eq(await p.attr(p.tid("alerts-banner"), "role"), "alert", "role alert");
-        t.assert(/^Alerting does not run: PostgreSQL does not answer since \d\d:\d\d\.$/.test(await textOf(p, p.tid("alerts-banner"))), "the banner: " + (await textOf(p, p.tid("alerts-banner"))));
-        t.eq(await textOf(p, `${p.tid("alerts-band")} .inc-none`), "Open incidents unknown: PostgreSQL does not answer.", "the band");
+        t.assert(/^Alerting does not run: the alert state database does not answer since \d\d:\d\d\.$/.test(await textOf(p, p.tid("alerts-banner"))), "the banner: " + (await textOf(p, p.tid("alerts-banner"))));
+        t.eq(await textOf(p, `${p.tid("alerts-band")} .inc-none`), "Open incidents unknown: the alert state database does not answer.", "the band");
         t.eq(await textOf(p, `${p.tid("alert-card-away-a")} .acard__name .state`), "Unk", "the state word");
         t.eq(await p.attr(`${p.tid("alert-card-away-a")} .acard__name .state`, "aria-label"), "Unknown", "the name of the state");
-        t.assert((await textOf(p, p.tid("alert-card-away-a"))).includes("Unknown: PostgreSQL does not answer."), "the chart of the card");
+        t.assert((await textOf(p, p.tid("alert-card-away-a"))).includes("Unknown: the alert state database does not answer."), "the chart of the card");
         t.eq((await cardCells(p, "away-a")).slice(2).map((c) => [c.v, c.tip]), [["-", "The runs are unknown."], ["-", "The runs are unknown."]], "last and next: the runs are unknown");
         await p.goto(own.url + "alerts#alert=away-a");
         await p.waitSel(p.tid("alert-workspace"));

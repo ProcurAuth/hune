@@ -43,7 +43,7 @@
   </div>
 </header>
 <main id="main">
-<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.9.10</span> One HCL file, a closed schema</p><h1>Configuration</h1><p class="lede">The blocks, the rules and the commands of the configuration. A mistake stops the start, and the message names the key.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#the-nine-rules">The nine rules</a></li><li><a href="#values">Values</a></li><li><a href="#secrets-and-indirection">Secrets and indirection</a></li><li><a href="#the-blocks">The blocks</a></li><li><a href="#a-small-example">A small example</a></li><li><a href="#a-clickhouse-source-with-a-client-certificate">A ClickHouse source with a client certificate</a></li><li><a href="#a-mongodb-source">A MongoDB source</a></li><li><a href="#a-kafka-source">A Kafka source</a></li><li><a href="#a-prometheus-source">A Prometheus source</a></li><li><a href="#a-mysql-or-mariadb-source">A MySQL or MariaDB source</a></li><li><a href="#a-redis-keydb-or-valkey-source">A Redis, KeyDB or Valkey source</a></li><li><a href="#a-lookup-on-a-mongodb-source">A lookup on a MongoDB source</a></li><li><a href="#alerting">Alerting</a></li><li><a href="#the-commands">The commands</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/CONFIGURATION.md"><code>docs/CONFIGURATION.md</code></a> in the repository.</p><p>Hune reads one HCL file. The file is the only source of the configuration. A mistake stops the program before it opens a port, and the message names the key, the expected type or range, and the value. The <a href="reference.html">configuration reference</a> lists each key. The program generates it from its table of keys. Section 13 of the <a href="specification.html">specification</a> has the full rules.</p>
+<div class="page-head"><div class="wrap"><p class="eyebrow"><span class="badge">Version 0.10.0</span> One HCL file, a closed schema</p><h1>Configuration</h1><p class="lede">The blocks, the rules and the commands of the configuration. A mistake stops the start, and the message names the key.</p></div></div><div class="wrap doc-layout"><nav class="toc" aria-label="On this page"><details class="toc-details" open><summary>On this page</summary><ol><li><a href="#the-nine-rules">The nine rules</a></li><li><a href="#values">Values</a></li><li><a href="#secrets-and-indirection">Secrets and indirection</a></li><li><a href="#the-blocks">The blocks</a></li><li><a href="#the-store">The store</a></li><li><a href="#a-small-example">A small example</a></li><li><a href="#a-clickhouse-source-with-a-client-certificate">A ClickHouse source with a client certificate</a></li><li><a href="#a-mongodb-source">A MongoDB source</a></li><li><a href="#a-kafka-source">A Kafka source</a></li><li><a href="#a-prometheus-source">A Prometheus source</a></li><li><a href="#a-mysql-or-mariadb-source">A MySQL or MariaDB source</a></li><li><a href="#a-redis-keydb-or-valkey-source">A Redis, KeyDB or Valkey source</a></li><li><a href="#a-lookup-on-a-mongodb-source">A lookup on a MongoDB source</a></li><li><a href="#alerting">Alerting</a></li><li><a href="#the-seed-of-a-postgresql-store">The seed of a PostgreSQL store</a></li><li><a href="#rewrite-a-09-file">Rewrite a 0.9 file</a></li><li><a href="#the-commands">The commands</a></li></ol></details></nav><article class="doc"><p class="src">This page comes from <a href="https://github.com/ProcurAuth/hune/blob/main/docs/CONFIGURATION.md"><code>docs/CONFIGURATION.md</code></a> in the repository.</p><p>Hune reads one HCL file. The file is the only source of the configuration. A mistake stops the program before it opens a port, and the message names the key, the expected type or range, and the value. The <a href="reference.html">configuration reference</a> lists each key. The program generates it from its table of keys. Section 13 of the <a href="specification.html">specification</a> has the full rules.</p>
 <h2 id="the-nine-rules"><a class="self" href="#the-nine-rules">The nine rules</a></h2>
 <div class="tablewrap"><table><thead><tr><th scope="col">Rule</th><th scope="col">What Hune does</th></tr></thead><tbody><tr><th scope="row">Closed schema</th><td data-label="What Hune does">An unknown block, an unknown key, a duplicate key or a duplicate block stops the start.</td></tr><tr><th scope="row">Fail-fast</th><td data-label="What Hune does">Each error stops the program before it serves.</td></tr><tr><th scope="row">No coercion</th><td data-label="What Hune does">Hune never changes a value. The text <code>"5"</code> is not the integer <code>5</code>. A value out of range stops the start.</td></tr><tr><th scope="row">Typed once</th><td data-label="What Hune does">The program parses the file one time into a typed structure. The rest of the code reads only this structure.</td></tr><tr><th scope="row">Single source</th><td data-label="What Hune does">The file is the only source. Hune captures and clears the environment at start. It reads no <code>RUST_LOG</code>, no <code>OTEL_*</code> variable and no proxy variable.</td></tr><tr><th scope="row"><code>_env</code> and <code>_file</code></th><td data-label="What Hune does">A key can take its value from a variable or a file, but only when the file says so (see below).</td></tr><tr><th scope="row">Documented defaults</th><td data-label="What Hune does">Eight keys have a default. Each other key is necessary. The reference lists the defaults.</td></tr><tr><th scope="row">Effective configuration</th><td data-label="What Hune does"><code>hune print-config</code> prints the value and the source of each key. <code>serve</code> logs the same values at start. Secrets are hidden.</td></tr><tr><th scope="row">Contradictions</th><td data-label="What Hune does">Two keys that contradict each other stop the start.</td></tr></tbody></table></div>
 <h2 id="values"><a class="self" href="#values">Values</a></h2>
@@ -53,9 +53,60 @@
 <div class="tablewrap"><table><thead><tr><th scope="col">Form</th><th scope="col">Meaning</th></tr></thead><tbody><tr><th scope="row"><code>&lt;name&gt; = "..."</code></th><td data-label="Meaning">The value is in the file.</td></tr><tr><th scope="row"><code>&lt;name&gt;_env = "VAR"</code></th><td data-label="Meaning">The value is in the environment variable <code>VAR</code>.</td></tr><tr><th scope="row"><code>&lt;name&gt;_file = "/path"</code></th><td data-label="Meaning">The value is the content of the file, without the last line end.</td></tr></tbody></table></div>
 <p>A secret (a password, a token or a private key) accepts only <code>_env</code> and <code>_file</code>. A secret in clear text stops the start. A variable that is not set, an empty value and a file that Hune cannot read stop the start.</p>
 <h2 id="the-blocks"><a class="self" href="#the-blocks">The blocks</a></h2>
-<div class="tablewrap"><table><thead><tr><th scope="col">Block</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row"><code>server</code></th><td data-label="Role">The two listeners and the limits of the server. The file has no path prefix: the proxy removes it (<a href="operations.html#path-prefixes">Operations</a>).</td></tr><tr><th scope="row"><code>log</code> and <code>telemetry</code></th><td data-label="Role">The log level and the OTLP exporter of traces.</td></tr><tr><th scope="row"><code>storage</code></th><td data-label="Role">The stores: the blocks <code>volume "&lt;id&gt;"</code> and <code>postgres</code>. Exactly one store has <code>primary = true</code>, or the key <code>read_only = true</code> says that no store is the primary store. The primary store is the only store that accepts writes and keeps a history.</td></tr><tr><th scope="row"><code>storage.postgres.owner</code></th><td data-label="Role">The owner role of the database. The block is necessary when the block <code>postgres</code> of <code>storage</code> exists. Hune uses it at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler.</td></tr><tr><th scope="row"><code>access</code></th><td data-label="Role">The mode <code>open</code> or <code>authzen</code>, with the blocks <code>identity</code> and <code>pdp</code> for <code>authzen</code>.</td></tr><tr><th scope="row"><code>clickhouse "&lt;id&gt;"</code>, <code>postgres "&lt;id&gt;"</code>, <code>mongodb "&lt;id&gt;"</code>, <code>kafka "&lt;id&gt;"</code>, <code>prometheus "&lt;id&gt;"</code>, <code>mysql "&lt;id&gt;"</code>, <code>redis "&lt;id&gt;"</code></th><td data-label="Role">One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the kinds.</td></tr><tr><th scope="row"><code>geomap</code></th><td data-label="Role">An optional tile source for the map panel. The map is off without it.</td></tr><tr><th scope="row"><code>alerting</code></th><td data-label="Role">The alert module: on or off, the budgets of a run, the retention, the silences and the link of the messages. Always in the file.</td></tr><tr><th scope="row"><code>channel "&lt;name&gt;"</code></th><td data-label="Role">One destination of messages: <code>portal</code>, <code>webhook</code>, <code>telegram</code>, <code>discord</code> or <code>email</code>. 0 to 64 blocks, only with the alert module on. Secrets only by <code>_env</code> or <code>_file</code>.</td></tr></tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th scope="col">Block</th><th scope="col">Role</th></tr></thead><tbody><tr><th scope="row"><code>server</code></th><td data-label="Role">The two listeners and the limits of the server. The file has no path prefix: the proxy removes it (<a href="operations.html#path-prefixes">Operations</a>).</td></tr><tr><th scope="row"><code>log</code> and <code>telemetry</code></th><td data-label="Role">The log level and the OTLP exporter of traces.</td></tr><tr><th scope="row"><code>storage</code></th><td data-label="Role">The one store of the instance: the block <code>volume</code> or the block <code>postgres</code>. The key <code>read_only</code> says if the store accepts writes.</td></tr><tr><th scope="row"><code>storage.postgres.owner</code></th><td data-label="Role">The owner role of the database. The block is optional. Without it, the role of the application is the owner. Hune uses the owner role at start to create or upgrade the schema. The connection goes direct to the primary server, never through a pooler.</td></tr><tr><th scope="row"><code>access</code></th><td data-label="Role">The mode <code>open</code> or <code>authzen</code>, with the blocks <code>identity</code> and <code>pdp</code> for <code>authzen</code>.</td></tr><tr><th scope="row"><code>clickhouse "&lt;id&gt;"</code>, <code>postgres "&lt;id&gt;"</code>, <code>mongodb "&lt;id&gt;"</code>, <code>kafka "&lt;id&gt;"</code>, <code>prometheus "&lt;id&gt;"</code>, <code>mysql "&lt;id&gt;"</code>, <code>redis "&lt;id&gt;"</code></th><td data-label="Role">One block for each data source. The file has 1 to 64 source blocks in all, and a label is unique across the kinds.</td></tr><tr><th scope="row"><code>geomap</code></th><td data-label="Role">An optional tile source for the map panel. The map is off without it.</td></tr><tr><th scope="row"><code>alerting</code></th><td data-label="Role">The alert module: on or off, the budgets of a run, the retention, the silences and the link of the messages. Always in the file.</td></tr><tr><th scope="row"><code>channel "&lt;name&gt;"</code></th><td data-label="Role">One destination of messages: <code>portal</code>, <code>webhook</code>, <code>telegram</code>, <code>discord</code> or <code>email</code>. 0 to 64 blocks, only with the alert module on. Secrets only by <code>_env</code> or <code>_file</code>.</td></tr></tbody></table></div>
+<h2 id="the-store"><a class="self" href="#the-store">The store</a></h2>
+<p>An instance serves one store: the block <code>storage.volume</code> or the block <code>storage.postgres</code>. The key <code>storage.read_only</code> is necessary and has no default. A store holds dashboards and alerts.</p>
+<ul><li>With <code>read_only = false</code>, people create, save, move and delete dashboards, alerts and folders. The key <code>server.history</code> is necessary, and <code>history_keep</code> is necessary when <code>history</code> is <code>true</code>.</li><li>With <code>read_only = true</code>, Hune accepts no write of a dashboard, an alert or a folder. The keys <code>server.history</code>, <code>server.query_inspect</code> and <code>history_keep</code> are not permitted. A write route answers <code>403 read_only_store</code>.</li><li>The state of the alerts (silences, the choice of a channel, the run state) stays writable with <code>read_only = true</code>. It lives in a SQLite file, or in a PostgreSQL database (see the section on the alert module).</li><li>One Hune instance serves one volume. A second <code>serve</code> on the same directory stops at start. This rule holds for a read-only volume too. Several replicas need a PostgreSQL store.</li></ul>
+<p>A writable volume:</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  read_only = false
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}</code></pre></div>
+<p>A read-only volume, with a SQLite file for the state of the alerts outside the volume:</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  read_only = true
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+  }
+}
+
+alerting {
+  enabled    = true
+  state_path = "/var/lib/hune/state/state.sqlite3"
+  # ... the other keys of the block ...
+}</code></pre></div>
+<p>A read-only volume can keep the state of the alerts in PostgreSQL. Give the block <code>alerting.postgres</code> in place of <code>state_path</code>.</p>
+<p>A PostgreSQL store, writable. The block <code>owner</code> is optional. Without it, the application role is the owner:</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  read_only = false
+
+  postgres {
+    host                = "hune-pg-rw"
+    port                = 5432
+    database            = "hune"
+    user_file           = "/run/secrets/pg/username"
+    password_file       = "/run/secrets/pg/password"
+    tls_mode            = "verify-full"
+    ca_file             = "/run/secrets/pg-ca/ca.crt"
+    max_connections     = 8
+    connect_timeout     = "5s"
+    statement_timeout   = "10s"
+    poll_interval       = "5s"
+    schema_lock_timeout = "60s"
+    history_keep        = 100
+  }
+}</code></pre></div>
+<p>A read-only PostgreSQL store has the same block with <code>read_only = true</code>. It has no <code>history_keep</code> and no <code>server.history</code>. Hune then writes only the state of the alerts.</p>
+<p>The key <code>server_name</code> is optional. When it is absent, the certificate must hold the host. With an IP address as host, give <code>server_name</code>.</p>
 <h2 id="a-small-example"><a class="self" href="#a-small-example">A small example</a></h2>
-<p>This file runs Hune with a volume store, no access control and one ClickHouse source. The keys <code>history</code> and <code>export</code> have no default. Each file MUST set both. The value <code>false</code> removes the right for each user.</p>
+<p>This file runs Hune with a writable volume store, no access control and one ClickHouse source. The keys <code>read_only</code>, <code>history</code> and <code>export</code> have no default. Each file MUST set them. The value <code>false</code> of <code>history</code> or <code>export</code> removes the right for each user.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>server {
   listen                  = "127.0.0.1:8080"
   ops_listen              = "127.0.0.1:9090"
@@ -73,9 +124,10 @@ log { level = "info" }
 telemetry { enabled = false }
 
 storage {
-  volume "main" {
+  read_only = false
+
+  volume {
     path            = "/var/lib/hune/dashboards"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }
@@ -103,6 +155,7 @@ alerting { enabled = false }</code></pre></div>
 <p>The block <code>alerting</code> is always in the file. Run <code>hune print-reference --format hcl --profile local</code> or <code>--profile distributed</code> to get a complete file with each key.</p>
 <h2 id="a-clickhouse-source-with-a-client-certificate"><a class="self" href="#a-clickhouse-source-with-a-client-certificate">A ClickHouse source with a client certificate</a></h2>
 <p>The key <code>auth</code> of a <code>clickhouse</code> block has no default. The value <code>password</code> sends the user and the password in each request. The value <code>client_certificate</code> sends a client certificate in the TLS handshake and no password. It needs an <code>https</code> URL.</p>
+<p>An <code>https</code> URL needs <code>ca_file</code>. The key <code>server_name</code> is optional: without it, the certificate must hold the host of the URL. An <code>http</code> URL forbids both keys.</p>
 <p>The value <code>user_only</code> sends the user and no secret. The account has no password, and the networks of the ClickHouse user are the only guard. The key <code>user</code> is necessary with each value: it names the ClickHouse user.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>clickhouse "prod" {
   label              = "Production"
@@ -112,6 +165,8 @@ alerting { enabled = false }</code></pre></div>
   client_cert_file   = "/run/secrets/clickhouse-client/tls.crt"
   client_key_file    = "/run/secrets/clickhouse-client/tls.key"
   database           = "analytics"
+  ca_file            = "/run/secrets/clickhouse/ca.pem"
+  server_name        = "clickhouse"
   connect_timeout    = "5s"
   max_execution_time = "1m"
   max_result_rows    = 100000
@@ -119,11 +174,6 @@ alerting { enabled = false }</code></pre></div>
   max_query_size     = 1048576
   max_concurrent     = 16
   queue_wait         = "5s"
-
-  tls {
-    ca_file     = "/run/secrets/clickhouse/ca.pem"
-    server_name = "clickhouse"
-  }
 }</code></pre></div>
 <p>The file of <code>client_cert_file</code> holds the certificate first, then its chain. The key <code>client_key</code> is a secret: give <code>client_key_file</code> or <code>client_key_env</code>. Its value is one PEM block <code>PRIVATE KEY</code> (PKCS #8). The keys <code>password_env</code> and <code>password_file</code> stop the start in this mode. <code>print-config</code> shows the path of the certificate and hides the key. <a href="operations.html">Operations</a> tells what the ClickHouse account and the server need.</p>
 <h2 id="a-mongodb-source"><a class="self" href="#a-mongodb-source">A MongoDB source</a></h2>
@@ -155,6 +205,7 @@ alerting { enabled = false }</code></pre></div>
   label                      = "Events"
   brokers                    = ["kafka-0:9093", "kafka-1:9093", "kafka-2:9093"]
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/kafka-events-ca/ca.crt"
   sasl_mechanism             = "scram-sha-512"
   user_file                  = "/run/secrets/kafka-events/username"
   password_file              = "/run/secrets/kafka-events/password"
@@ -173,19 +224,17 @@ alerting { enabled = false }</code></pre></div>
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/kafka-events-ca/ca.crt"
-  }
 }</code></pre></div>
 <p>These rules apply to the block:</p>
-<ul><li><code>brokers</code> lists each broker of the cluster. Hune connects to no other host. An address in an answer of a broker that the list does not hold gives the state <code>misconfigured</code>.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs the block <code>tls</code> with <code>ca_file</code>. The value <code>"disable"</code> gives a warning for a broker that is not a loopback address.</li><li><code>sasl_mechanism</code> is <code>"none"</code>, <code>"plain"</code>, <code>"scram-sha-256"</code> or <code>"scram-sha-512"</code>. The mechanism <code>"plain"</code> needs <code>tls_mode = "verify-full"</code>. With <code>"none"</code>, the keys <code>user</code> and <code>password</code> are not permitted.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>topics</code> and <code>groups</code> are the only names that a query can read. A topic that starts with <code>__</code> is refused. The key <code>groups</code> is optional. Without it, no query <code>lag</code> runs.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_scan_offsets</code>, <code>max_fetch_bytes</code>, <code>max_batch_bytes</code> and <code>max_partitions</code> limit one query. <code>max_batch_bytes</code> is at most <code>max_fetch_bytes</code>.</li><li><code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except <code>groups</code> and the keys that depend on a mode.</li></ul>
+<ul><li><code>brokers</code> lists each broker of the cluster. Hune connects to no other host. An address in an answer of a broker that the list does not hold gives the state <code>misconfigured</code>.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs <code>ca_file</code>. The value <code>"disable"</code> gives a warning for a broker that is not a loopback address.</li><li><code>sasl_mechanism</code> is <code>"none"</code>, <code>"plain"</code>, <code>"scram-sha-256"</code> or <code>"scram-sha-512"</code>. The mechanism <code>"plain"</code> needs <code>tls_mode = "verify-full"</code>. With <code>"none"</code>, the keys <code>user</code> and <code>password</code> are not permitted.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>topics</code> and <code>groups</code> are the only names that a query can read. A topic that starts with <code>__</code> is refused. The key <code>groups</code> is optional. Without it, no query <code>lag</code> runs.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_scan_offsets</code>, <code>max_fetch_bytes</code>, <code>max_batch_bytes</code> and <code>max_partitions</code> limit one query. <code>max_batch_bytes</code> is at most <code>max_fetch_bytes</code>.</li><li><code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except <code>groups</code> and the keys that depend on a mode.</li></ul>
 <p>The account of the block MUST have <code>Read</code> on each listed topic and <code>Describe</code> on each listed group. It MUST have no other ACL. The probe refuses an account that can do more. Section 8c.14 of the <a href="specification.html">specification</a> gives the commands for Apache Kafka and for Redpanda. The <a href="operations.html">operations guide</a> shows them.</p>
 <h2 id="a-prometheus-source"><a class="self" href="#a-prometheus-source">A Prometheus source</a></h2>
 <p>A block <code>prometheus "&lt;id&gt;"</code> declares one server of the Prometheus HTTP API. The kind serves Prometheus and the servers that copy its API: VictoriaMetrics, Grafana Mimir and Thanos Query. Hune only reads. It sends six read requests and no other request.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>prometheus "metrics" {
   label                      = "Metrics"
   url                        = "https://prometheus:9090"
+  ca_file                    = "/run/secrets/prometheus-ca/ca.crt"
+  server_name                = "prometheus"
   auth                       = "basic"
   user_file                  = "/run/secrets/prometheus/username"
   password_file              = "/run/secrets/prometheus/password"
@@ -200,14 +249,9 @@ alerting { enabled = false }</code></pre></div>
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file     = "/run/secrets/prometheus-ca/ca.crt"
-    server_name = "prometheus"
-  }
 }</code></pre></div>
 <p>These rules apply to the block:</p>
-<ul><li><code>url</code> has the scheme <code>http</code> or <code>https</code>, a host, an optional port and an optional path prefix. It has no query, no fragment and no user info. Hune connects only to this host and port, and it follows no redirect.</li><li>An <code>https</code> URL needs the block <code>tls</code> with <code>ca_file</code> and <code>server_name</code>. An <code>http</code> URL forbids the block. A URL with <code>http</code> and a host that is not a loopback address gives a warning.</li><li><code>auth</code> is <code>"none"</code>, <code>"basic"</code> or <code>"bearer"</code>. The values <code>"basic"</code> and <code>"bearer"</code> need an <code>https</code> URL. With <code>"basic"</code>, the keys <code>user</code> and <code>password</code> are necessary. With <code>"bearer"</code>, the key <code>token</code> is necessary.</li><li><code>password</code>, <code>token</code> and <code>header_value</code> are secrets. They have the forms <code>_env</code> and <code>_file</code> only. <code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>.</li><li><code>auth = "none"</code> on a host that is not a loopback address gives a warning.</li><li><code>scrape_interval</code> is the scrape interval of the server. It is the lowest step of a range query, and it is the base of the macro <code>$__rate_interval</code>. A wrong value changes the rate of each panel, so the key has no default.</li><li><code>flags_check = "required"</code> makes the probe read the start flags of the server. The probe refuses a server that has a write route on. <code>"none"</code> skips this check and gives a warning. Use <code>"none"</code> for VictoriaMetrics, Mimir and Thanos, which show no usable flags.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_series</code> and <code>max_query_size</code> limit one query. <code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li><code>max_query_size</code> is 64 KiB at most. Some long texts take a time that grows with the square of their length on the server of Prometheus. The server does not stop them at the time limit. The reference value is 16 KiB.</li><li>No key of the block has a default. Each key is necessary, except <code>header_name</code>, <code>header_value</code> and the keys that depend on a mode.</li></ul>
+<ul><li><code>url</code> has the scheme <code>http</code> or <code>https</code>, a host, an optional port and an optional path prefix. It has no query, no fragment and no user info. Hune connects only to this host and port, and it follows no redirect.</li><li>An <code>https</code> URL needs <code>ca_file</code>. The key <code>server_name</code> is optional: without it, the certificate must hold the host of the URL. An <code>http</code> URL forbids both keys. A URL with <code>http</code> and a host that is not a loopback address gives a warning.</li><li><code>auth</code> is <code>"none"</code>, <code>"basic"</code> or <code>"bearer"</code>. The values <code>"basic"</code> and <code>"bearer"</code> need an <code>https</code> URL. With <code>"basic"</code>, the keys <code>user</code> and <code>password</code> are necessary. With <code>"bearer"</code>, the key <code>token</code> is necessary.</li><li><code>password</code>, <code>token</code> and <code>header_value</code> are secrets. They have the forms <code>_env</code> and <code>_file</code> only. <code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>.</li><li><code>auth = "none"</code> on a host that is not a loopback address gives a warning.</li><li><code>scrape_interval</code> is the scrape interval of the server. It is the lowest step of a range query, and it is the base of the macro <code>$__rate_interval</code>. A wrong value changes the rate of each panel, so the key has no default.</li><li><code>flags_check = "required"</code> makes the probe read the start flags of the server. The probe refuses a server that has a write route on. <code>"none"</code> skips this check and gives a warning. Use <code>"none"</code> for VictoriaMetrics, Mimir and Thanos, which show no usable flags.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_series</code> and <code>max_query_size</code> limit one query. <code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li><code>max_query_size</code> is 64 KiB at most. Some long texts take a time that grows with the square of their length on the server of Prometheus. The server does not stop them at the time limit. The reference value is 16 KiB.</li><li>No key of the block has a default. Each key is necessary, except <code>header_name</code>, <code>header_value</code> and the keys that depend on a mode.</li></ul>
 <p>A Grafana Mimir or Thanos server needs a path prefix or a tenant header. The header name is <code>X-Scope-OrgID</code> for Mimir and <code>THANOS-TENANT</code> for Thanos. The value of the header is a secret:</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>prometheus "mimir" {
   url               = "https://mimir:8080/prometheus"
@@ -228,6 +272,7 @@ alerting { enabled = false }</code></pre></div>
   password_file              = "/run/secrets/mysql-shop/password"
   auth_plugin                = "caching_sha2_password"
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/mysql-shop-ca/ca.crt"
   connect_timeout            = "5s"
   max_execution_time         = "1m"
   max_result_rows            = 100000
@@ -236,13 +281,9 @@ alerting { enabled = false }</code></pre></div>
   max_concurrent             = 16
   queue_wait                 = "5s"
   max_concurrent_per_subject = 6
-
-  tls {
-    ca_file = "/run/secrets/mysql-shop-ca/ca.crt"
-  }
 }</code></pre></div>
 <p>These rules apply to the block:</p>
-<ul><li><code>host</code> and <code>port</code> name the one server of the block. Hune connects to no other host. No key sets a Unix socket, a connection string or an option file.</li><li>No key sets a character set, a time zone or a SQL mode. The session values are constants of Hune, and Hune reads them back on each connection.</li><li><code>database</code> is the default database of the connection. A query can name each database that the account can read.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs the block <code>tls</code> with <code>ca_file</code>. The certificate of the server MUST hold the name of <code>host</code>.</li><li>The value <code>"disable"</code> of <code>tls_mode</code> gives a warning for a host that is not a loopback address.</li><li><code>auth_plugin</code> is <code>"caching_sha2_password"</code> or <code>"mysql_native_password"</code>. The login uses this plugin only.</li><li>The plugin <code>"caching_sha2_password"</code> needs <code>tls_mode = "verify-full"</code>, because its full login sends the password in clear text.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>max_execution_time</code> is a whole number of seconds. It is the time limit of the session on the server and the base of the deadline of the client.</li><li><code>max_concurrent</code> is also the size of the pool of connections. <code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except the keys that depend on a mode.</li></ul>
+<ul><li><code>host</code> and <code>port</code> name the one server of the block. Hune connects to no other host. No key sets a Unix socket, a connection string or an option file.</li><li>No key sets a character set, a time zone or a SQL mode. The session values are constants of Hune, and Hune reads them back on each connection.</li><li><code>database</code> is the default database of the connection. A query can name each database that the account can read.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs <code>ca_file</code>. The certificate of the server MUST hold the name of <code>host</code>.</li><li>The value <code>"disable"</code> of <code>tls_mode</code> gives a warning for a host that is not a loopback address.</li><li><code>auth_plugin</code> is <code>"caching_sha2_password"</code> or <code>"mysql_native_password"</code>. The login uses this plugin only.</li><li>The plugin <code>"caching_sha2_password"</code> needs <code>tls_mode = "verify-full"</code>, because its full login sends the password in clear text.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>max_execution_time</code> is a whole number of seconds. It is the time limit of the session on the server and the base of the deadline of the client.</li><li><code>max_concurrent</code> is also the size of the pool of connections. <code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except the keys that depend on a mode.</li></ul>
 <p>The account of the block is the real boundary. Section 8e.14 of the <a href="specification.html">specification</a> gives its contract. The account MUST have:</p>
 <ul><li>a dedicated user, which is not <code>root</code> and not a user of another application;</li><li><code>SELECT</code> grants only, on the databases or the tables that the dashboards read, and the grant <code>USAGE</code>;</li><li>no grant on <code>*.*</code> other than <code>USAGE</code>, and no grant on the databases <code>mysql</code>, <code>sys</code>, <code>performance_schema</code> and <code>information_schema</code>;</li><li>no role, and no role in <code>mandatory_roles</code> of MySQL;</li><li>no <code>WITH GRANT OPTION</code>, no <code>PROXY</code> grant, no dynamic privilege, no <code>EXECUTE</code>, no <code>FILE</code>, no <code>PROCESS</code> and no <code>CREATE TEMPORARY TABLES</code>;</li><li>the plugin of the key <code>auth_plugin</code>: <code>caching_sha2_password</code> on MySQL, and <code>mysql_native_password</code> or <code>caching_sha2_password</code> on MariaDB.</li></ul>
 <p>The probe reads the grants and the roles of the account, and it refuses an account that can do more. The account SHOULD have <code>MAX_USER_CONNECTIONS</code> set to <code>max_concurrent</code> plus 2 or more. On MariaDB, it SHOULD also have a <code>MAX_STATEMENT_TIME</code>. The <a href="operations.html">operations guide</a> gives the SQL for MySQL and for MariaDB.</p>
@@ -253,6 +294,7 @@ alerting { enabled = false }</code></pre></div>
   host                       = "keydb"
   port                       = 6379
   tls_mode                   = "verify-full"
+  ca_file                    = "/run/secrets/redis-cache-ca/ca.crt"
   user_file                  = "/run/secrets/redis-cache/username"
   password_file              = "/run/secrets/redis-cache/password"
   account_check              = "acl"
@@ -268,21 +310,20 @@ alerting { enabled = false }</code></pre></div>
   max_concurrent             = 4
   queue_wait                 = "5s"
   max_concurrent_per_subject = 2
-
-  tls {
-    ca_file = "/run/secrets/redis-cache-ca/ca.crt"
-  }
 }</code></pre></div>
 <p>These rules apply to the block:</p>
-<ul><li><code>host</code> and <code>port</code> name the one server. Hune connects to no other address. A reply <code>MOVED</code> or <code>ASK</code> gives the state <code>misconfigured</code>.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs the block <code>tls</code> with <code>ca_file</code>. The value <code>"disable"</code> gives a warning for a host that is not a loopback address.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>, and it is not <code>default</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>keys</code> lists the patterns of the keys that a query can read. <code>redact</code> lists the patterns whose values Hune never reads. A pattern is one key, or a prefix with a final <code>*</code>.</li><li><code>account_check = "acl"</code> makes the probe read the rules of the account. The value <code>"none"</code> gives a warning.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_value_bytes</code>, <code>max_scan_steps</code> and <code>scan_count</code> limit one query. <code>max_value_bytes</code> is at most <code>max_result_bytes</code>.</li><li><code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except the keys that depend on a mode.</li></ul>
+<ul><li><code>host</code> and <code>port</code> name the one server. Hune connects to no other address. A reply <code>MOVED</code> or <code>ASK</code> gives the state <code>misconfigured</code>.</li><li><code>tls_mode = "verify-full"</code> checks the certificate and the host name. It needs <code>ca_file</code>. The value <code>"disable"</code> gives a warning for a host that is not a loopback address.</li><li><code>user</code> has the forms <code>user</code>, <code>user_env</code> and <code>user_file</code>, and it is not <code>default</code>. <code>password</code> has the forms <code>password_env</code> and <code>password_file</code> only.</li><li><code>keys</code> lists the patterns of the keys that a query can read. <code>redact</code> lists the patterns whose values Hune never reads. A pattern is one key, or a prefix with a final <code>*</code>.</li><li><code>account_check = "acl"</code> makes the probe read the rules of the account. The value <code>"none"</code> gives a warning.</li><li><code>max_result_rows</code>, <code>max_result_bytes</code>, <code>max_value_bytes</code>, <code>max_scan_steps</code> and <code>scan_count</code> limit one query. <code>max_value_bytes</code> is at most <code>max_result_bytes</code>.</li><li><code>max_concurrent_per_subject</code> needs <code>access.mode = "authzen"</code>, and it is at most <code>max_concurrent</code>.</li><li>No key of the block has a default. Each key is necessary, except the keys that depend on a mode.</li></ul>
 <p>The account of the block MUST be an ACL user with read commands only, on the key patterns of <code>keys</code>. The probe refuses an account that can do more. Section 8f.14 of the <a href="specification.html">specification</a> gives the commands. The <a href="operations.html">operations guide</a> shows them.</p>
 <h2 id="a-lookup-on-a-mongodb-source"><a class="self" href="#a-lookup-on-a-mongodb-source">A lookup on a MongoDB source</a></h2>
 <p>The member <code>lookup</code> of a query adds the fields of a second source to its rows (4.25b of the <a href="specification.html">specification</a>).</p>
 <ol><li>Add the collection of the lookup, for example <code>users</code>, to <code>collections</code> in the block <code>mongodb "&lt;id&gt;"</code>.</li><li>Write a full order in the query, for example <code>ORDER BY orders DESC, user_id</code>, for a stable top 10.</li><li>Use the format <code>json_number</code> of <code>$__keys</code> for a number field, <code>json</code> for a string and <code>json_oid</code> for an ObjectId.</li><li>Hide the key column with the transform <code>organize</code>, because the answer keeps it.</li><li>After "Run", read the line "Lookup: matched k of n keys." to find a wrong format of <code>$__keys</code>.</li></ol>
 <h2 id="alerting"><a class="self" href="#alerting">Alerting</a></h2>
 <p>The block <code>alerting</code> turns the alert module on or off. It is always in the file. With <code>enabled = false</code>, the block is <code>alerting { enabled = false }</code>, with no other key.</p>
-<p>With <code>enabled = true</code>, the module needs the PostgreSQL store as the primary store, or <code>storage.read_only = true</code>. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.</p>
-<p>With <code>storage.read_only = true</code>, the alerts are read-only files <code>&lt;uid&gt;.alert.json</code> in the folders of a volume. The state of the alerts then needs a PostgreSQL database that is not a store. The block <code>alerting.postgres</code> names it, with the keys of <code>storage.postgres</code> that make a connection. A file with the block <code>storage.postgres</code> keeps the state in that database and has no block <code>alerting.postgres</code>. Section 26.1a of the specification gives the rules.</p>
+<p>With <code>enabled = true</code>, the module works with both stores. Each other key of the block is then necessary, and no key has a default. The keys give the shortest interval of an alert, the budgets of a run and the retention. Other keys give the silences, the repeat of the messages and the link in each message. Section 29 of the specification gives each key and its range.</p>
+<p>An alert is a file <code>&lt;uid&gt;.alert.json</code> in a folder of a volume, or a row of the PostgreSQL store. With <code>storage.read_only = false</code>, people create, save and delete alerts in the page. With <code>storage.read_only = true</code>, the alerts are read-only.</p>
+<p>The state of the alerts is in one place:</p>
+<ul><li>A PostgreSQL store keeps the state in its own database. The file has no key <code>alerting.state_path</code> and no block <code>alerting.postgres</code>.</li><li>A writable volume keeps the state in the SQLite file <code>&lt;storage.volume.path&gt;/.hune/state.sqlite3</code>. The key <code>alerting.state_path</code> names another file. <code>print-config</code> shows the file that applies.</li><li>A read-only volume needs a place for the state. Give <code>alerting.state_path</code>, with a path outside the volume, or give the block <code>alerting.postgres</code>.</li><li>The block <code>alerting.postgres</code> names a PostgreSQL database for the state of a volume store. It has the keys of <code>storage.postgres</code> that make a connection. It is exclusive with <code>alerting.state_path</code>.</li></ul>
+<p>Section 26.1a and section 26.1b of the specification give the rules. Hune holds a lock on the SQLite file, so a second process on it stops at start. The file mode is 0600.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>alerting {
   enabled = true
   # ... the other keys of the block ...
@@ -293,16 +334,12 @@ alerting { enabled = false }</code></pre></div>
     database            = "hune_alerting"
     user_file           = "/run/secrets/alerting-pg/username"
     password_file       = "/run/secrets/alerting-pg/password"
-    sslmode             = "verify-full"
+    tls_mode            = "verify-full"
+    ca_file             = "/run/secrets/alerting-pg-ca/ca.crt"
     max_connections     = 4
     connect_timeout     = "5s"
     statement_timeout   = "10s"
     schema_lock_timeout = "60s"
-
-    tls {
-      ca_file     = "/run/secrets/alerting-pg-ca/ca.crt"
-      server_name = "hune-alerting-rw"
-    }
 
     owner {
       host              = "hune-alerting-rw"
@@ -313,6 +350,7 @@ alerting { enabled = false }</code></pre></div>
     }
   }
 }</code></pre></div>
+<p>The block <code>owner</code> is optional here too. Without it, the application role is the owner.</p>
 <p>A block <code>channel "&lt;name&gt;"</code> declares one destination of messages. Its type is <code>portal</code>, <code>webhook</code>, <code>telegram</code>, <code>discord</code> or <code>email</code>. An alert names the channel in its escalation steps. The file has 0 to 64 such blocks, and only with <code>enabled = true</code>.</p>
 <div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>channel "ops-telegram" {
   type           = "telegram"
@@ -322,9 +360,60 @@ alerting { enabled = false }</code></pre></div>
   bot_token_file = "/run/secrets/telegram/token"
   chat_id        = "-1001234567890"
 }</code></pre></div>
-<ul><li>A secret of a channel accepts only <code>_env</code> and <code>_file</code>. The secrets are <code>bot_token</code>, <code>webhook_url</code>, <code>api_key</code>, <code>header_value</code> and <code>password</code>.</li><li>A <code>discord</code> channel has the webhook form (<code>webhook_url</code>) or the bot form (<code>base_url</code>, <code>bot_token</code> and, if the file fixes the channel, <code>channel_id</code>). The two forms never come together. With the bot form and no <code>channel_id</code>, a person with the right <code>alert.channel.write</code> chooses the Discord channel in the page. Hune keeps the choice in the state database. With <code>channel_id</code>, the file wins and the page cannot choose.</li><li>The key <code>url</code> of a <code>webhook</code> channel is not a secret. It accepts <code>url</code>, <code>url_env</code> and <code>url_file</code>. Use <code>url_env</code> or <code>url_file</code> when the URL holds a token. Hune then hides the value in <code>print-config</code> and in the start log.</li><li><code>alerting.ca_file</code> holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.</li><li>Each channel uses TLS, except a <code>portal</code> or <code>webhook</code> channel with <code>plain_http = true</code>. The key <code>plain_http</code> is necessary for these two types. The value <code>true</code> needs an <code>http</code> URL and sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.</li><li><code>alerting.public_url</code> is the address of Hune in the link of each message, with the path prefix of the proxy, for example <code>https://hune.example.org/hune</code>. It is the one place in the file that knows the prefix. With two prefixes, give the prefix that people use.</li><li><code>storage.postgres.host</code> goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.</li><li>With <code>access.mode = "open"</code>, the start gives a warning: each request can save an alert and send messages through each channel.</li></ul>
+<ul><li>A secret of a channel accepts only <code>_env</code> and <code>_file</code>. The secrets are <code>bot_token</code>, <code>webhook_url</code>, <code>api_key</code>, <code>header_value</code> and <code>password</code>.</li><li>A <code>discord</code> channel has the webhook form (<code>webhook_url</code>) or the bot form (<code>base_url</code>, <code>bot_token</code> and, if the file fixes the channel, <code>channel_id</code>). The two forms never come together. With the bot form and no <code>channel_id</code>, a person with the right <code>alert.channel.write</code> chooses the Discord channel in the page. Hune keeps the choice in the state database. With <code>channel_id</code>, the file wins and the page cannot choose.</li><li>The key <code>url</code> of a <code>webhook</code> channel is not a secret. It accepts <code>url</code>, <code>url_env</code> and <code>url_file</code>. Use <code>url_env</code> or <code>url_file</code> when the URL holds a token. Hune then hides the value in <code>print-config</code> and in the start log.</li><li><code>alerting.ca_file</code> holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.</li><li>Each channel uses TLS, except a <code>portal</code> or <code>webhook</code> channel whose URL has the scheme <code>http</code>. The scheme is the choice. An <code>http</code> URL sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.</li><li><code>alerting.public_url</code> is the address of Hune in the link of each message, with the path prefix of the proxy, for example <code>https://hune.example.org/hune</code>. It is the one place in the file that knows the prefix. With two prefixes, give the prefix that people use.</li><li>The host of a PostgreSQL state (<code>storage.postgres.host</code>, or <code>alerting.postgres.host</code>) goes direct to the primary server, with no pooler. The leader of the alerts holds a session lock there.</li><li>With <code>access.mode = "open"</code>, the start gives a warning: each request can save an alert and send messages through each channel. With a read-only store, the warning says that each request can read each alert, silence it and send a test.</li></ul>
+<h2 id="the-seed-of-a-postgresql-store"><a class="self" href="#the-seed-of-a-postgresql-store">The seed of a PostgreSQL store</a></h2>
+<p>The key <code>storage.postgres.seed_path</code> names a directory of dashboards, alerts and folders in the layout of a volume. At each start, after the schema work, <code>serve</code> creates in the store each document that the store never held. It never changes, moves or deletes a document. The key is not permitted with <code>read_only = true</code>.</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  read_only = false
+
+  postgres {
+    # ... the keys of the connection ...
+    seed_path = "/var/lib/hune/seed"
+  }
+}</code></pre></div>
+<p>Section 5 of the specification gives the rules. <a href="operations.html#seed-a-postgresql-store-from-the-image">Operations</a> gives the recipe.</p>
+<h2 id="rewrite-a-09-file"><a class="self" href="#rewrite-a-09-file">Rewrite a 0.9 file</a></h2>
+<p>Hune 0.10.0 changes the format of the file. An old key is an unknown key, and it stops the start with an error that names the key. Rewrite the file with this table. Then run <code>hune check-config</code>.</p>
+<div class="tablewrap"><table><thead><tr><th scope="col">Form in 0.9</th><th scope="col">Form in 0.10</th></tr></thead><tbody><tr><th scope="row"><code>volume "main" { ... }</code></th><td data-label="Form in 0.10"><code>volume { ... }</code>. The block has no label.</td></tr><tr><th scope="row"><code>primary = true</code> in a store</th><td data-label="Form in 0.10">Remove it. Add <code>read_only = false</code> to the block <code>storage</code>.</td></tr><tr><th scope="row"><code>read_only = true</code> with no <code>primary</code></th><td data-label="Form in 0.10">Keep <code>read_only = true</code>. Remove <code>server.history</code>, <code>server.query_inspect</code> and <code>history_keep</code>.</td></tr><tr><th scope="row"><code>title = "..."</code> in a store</th><td data-label="Form in 0.10">Remove it.</td></tr><tr><th scope="row">Two or more stores in one file</th><td data-label="Form in 0.10">Not possible. One instance serves one store. Use one file for each instance.</td></tr><tr><th scope="row">No <code>read_only</code> in <code>storage</code></th><td data-label="Form in 0.10">Add <code>read_only = false</code>. The key has no default.</td></tr><tr><th scope="row"><code>sslmode = "verify-full"</code> or <code>"disable"</code></th><td data-label="Form in 0.10"><code>tls_mode = "verify-full"</code> or <code>"disable"</code>.</td></tr><tr><th scope="row"><code>tls = "implicit"</code> or <code>"starttls"</code> in an <code>email</code> channel</th><td data-label="Form in 0.10"><code>tls_mode = "implicit"</code> or <code>"starttls"</code>.</td></tr><tr><th scope="row"><code>tls { ca_file = "..." server_name = "..." }</code></th><td data-label="Form in 0.10">The keys <code>ca_file</code> and <code>server_name</code> in the parent block. <code>server_name</code> is optional.</td></tr><tr><th scope="row"><code>plain_http = true</code> or <code>false</code></th><td data-label="Form in 0.10">Remove it. The scheme of the URL (<code>http</code> or <code>https</code>) is the choice.</td></tr><tr><th scope="row"><code>owner { ... }</code></th><td data-label="Form in 0.10">Optional. Without it, the application role is the owner.</td></tr><tr><th scope="row">A read-only volume with <code>alerting.postgres</code></th><td data-label="Form in 0.10">No change. You can give <code>alerting.state_path</code> instead.</td></tr></tbody></table></div>
+<p>An example. A 0.9 file with a writable volume:</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  volume "main" {
+    path            = "/var/lib/hune/dashboards"
+    primary         = true
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}
+
+clickhouse "prod" {
+  url = "https://clickhouse:8443"
+  # ... other keys ...
+
+  tls {
+    ca_file     = "/run/secrets/clickhouse/ca.pem"
+    server_name = "clickhouse"
+  }
+}</code></pre></div>
+<p>The same file in 0.10:</p>
+<div class="code-wrap"><span class="label">hcl</span><pre data-copy tabindex="0" aria-label="Code example: hcl"><code>storage {
+  read_only = false
+
+  volume {
+    path            = "/var/lib/hune/dashboards"
+    rescan_interval = "5s"
+    history_keep    = 100
+  }
+}
+
+clickhouse "prod" {
+  url         = "https://clickhouse:8443"
+  ca_file     = "/run/secrets/clickhouse/ca.pem"
+  server_name = "clickhouse"
+  # ... other keys ...
+}</code></pre></div>
+<p>The files <code>tests/fixtures/config/local.hcl</code>, <code>distributed.hcl</code> and <code>read-only.hcl</code>, and the files <code>deploy/compose/volume/config.hcl</code> and <code>deploy/compose/postgres/config.hcl</code>, are complete files in the new form.</p>
 <h2 id="the-commands"><a class="self" href="#the-commands">The commands</a></h2>
-<div class="tablewrap"><table><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><th scope="row"><code>hune check-config -c &lt;file&gt;</code></th><td data-label="Function">Check the file, print each error and exit. It sends nothing on the network.</td></tr><tr><th scope="row"><code>hune check-files -c &lt;file&gt;</code></th><td data-label="Function">Read the files of each volume of the file with the checks of the start, print each fault and exit. It reads no secret and sends nothing on the network.</td></tr><tr><th scope="row"><code>hune print-config -c &lt;file&gt;</code></th><td data-label="Function">Check the file and print the value and the source of each key.</td></tr><tr><th scope="row"><code>hune print-reference --format markdown</code></th><td data-label="Function">Print the configuration reference from the table of keys.</td></tr><tr><th scope="row"><code>hune print-reference --format hcl --profile local</code></th><td data-label="Function">Print a complete file for the topology local or distributed.</td></tr></tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th scope="col">Command</th><th scope="col">Function</th></tr></thead><tbody><tr><th scope="row"><code>hune check-config -c &lt;file&gt;</code></th><td data-label="Function">Check the file, print each error and exit. It sends nothing on the network.</td></tr><tr><th scope="row"><code>hune check-files -c &lt;file&gt;</code></th><td data-label="Function">Read the files of the volume, or the seed directory of a PostgreSQL store, with the checks of the start. Print each fault and exit. It reads no secret and sends nothing on the network.</td></tr><tr><th scope="row"><code>hune print-config -c &lt;file&gt;</code></th><td data-label="Function">Check the file and print the value and the source of each key.</td></tr><tr><th scope="row"><code>hune print-reference --format markdown</code></th><td data-label="Function">Print the configuration reference from the table of keys.</td></tr><tr><th scope="row"><code>hune print-reference --format hcl --profile local</code></th><td data-label="Function">Print a complete file for the topology local or distributed.</td></tr></tbody></table></div>
 <p>After a change of the table of keys, run <code>hune print-reference --format markdown &gt; docs/configuration-reference.md</code>. A test compares the file with the output of the command.</p></article></div>
 </main>
 <footer class="site-footer">
@@ -370,7 +459,7 @@ alerting { enabled = false }</code></pre></div>
       </div>
     </div>
     <div class="foot-legal">
-      <p>Hune, version 0.9.10. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
+      <p>Hune, version 0.10.0. Part of <a href="https://procurauth.github.io/">ProcurAuth</a>.</p>
       <p>Licence: <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/ProcurAuth/hune/blob/main/LICENSE-APACHE">Apache-2.0</a>.</p>
       <p><a href="https://github.com/ProcurAuth/hune/blob/main/SECURITY.md">Security policy</a></p>
     </div>

@@ -3,18 +3,19 @@
 //! load the catalog and start the poller. The hook `open_store` is the one that `serve` runs.
 
 use super::lifecycle::StartError;
+use super::seed;
 use super::state::{AppState, Services, StopStage};
-use crate::config::{LogLevel, POSTGRES_STORE_ID, PostgresConfig, PostgresConnection, SslMode};
+use crate::config::{LogLevel, PostgresConfig, PostgresConnection, SslMode, StoreConfig};
 use crate::log::StoreCounts;
 use hune_store::{
-    AnyStore, Catalog, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaError, SchemaErrorKind, StoreEvent,
-    StoreInfo, StoreKind, StoreSpec, Stores, SyncTransition, VolumeOptions, VolumeStore, prepare_schema,
+    AnyStore, Catalog, OpenStore, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SchemaError, SchemaErrorKind,
+    StoreEvent, SyncTransition, VolumeOptions, VolumeStore, prepare_schema,
 };
 use std::sync::Arc;
 use std::time::Instant;
 
-/// The versions that a store keeps when it is not the primary store. A store that is not the primary store never
-/// writes a version, so the value has no effect. The configuration has no key for it (13.10).
+/// The versions that a store keeps when the configuration has no `history_keep`: a read-only store, or a writable store
+/// with `server.history = false`. The store then keeps the newest version only (13.10).
 pub(crate) const NO_HISTORY_KEEP: u32 = 1;
 
 /// The name of the block of the PostgreSQL store: the field `block` of the events `store.schema.*` (14.7).
@@ -50,7 +51,7 @@ fn connection_options(conn: &PostgresConnection, block: &str, check_role: bool) 
             PgSslMode::VerifyFull { ca_pem: tls.ca_pem.clone(), server_name: tls.server_name.clone() }
         }
         (SslMode::VerifyFull, None) => {
-            return Err(format!("{block}.tls: the block is necessary when sslmode is \"verify-full\""));
+            return Err(format!("{block}.ca_file: the key is necessary when tls_mode is \"verify-full\""));
         }
     };
     Ok(PgOptions {
@@ -182,6 +183,44 @@ pub fn log_store_events(state: &AppState, events: Vec<StoreEvent>) {
     }
 }
 
+/// Step 5a of 14.12: reads and checks the seed directory of `storage.postgres.seed_path`, before any connection. It
+/// gives `None` when the key is absent. A fault stops the start (5.45). The events of the scan are written here.
+async fn read_seed(state: &AppState) -> Result<Option<seed::SeedFiles>, StartError> {
+    let Some(pg) = state.config.storage.postgres() else { return Ok(None) };
+    let Some(path) = &pg.seed_path else { return Ok(None) };
+    let alerts = matches!(state.config.alerting, crate::config::AlertingConfig::Enabled(_));
+    let files =
+        seed::read(path, alerts, pg.poll_interval).await.map_err(|message| StartError::new("store.seed", message))?;
+    log_store_events(state, files.events.clone());
+    Ok(Some(files))
+}
+
+/// Step 6a of 14.12: makes in the store what it never held (5.45). The store does not answer: the function writes
+/// `store.sync_failed` one time, waits `connect_timeout`, and plans again from a fresh read. The files are not read
+/// again. A fault that no retry repairs stops the start.
+async fn run_seed(state: &AppState, store: &OpenStore, files: &seed::SeedFiles) -> Result<(), StartError> {
+    let Some(pg) = state.config.storage.postgres() else { return Ok(()) };
+    let begin = Instant::now();
+    let mut down = false;
+    let report = loop {
+        match seed::apply(store, files).await {
+            Ok(report) => break report,
+            Err(seed::SeedError::Refused(message)) => return Err(StartError::new("store.seed", message)),
+            Err(seed::SeedError::Unavailable(message)) => {
+                if !down {
+                    down = true;
+                    state.logger.store_sync_failed("postgres", &message);
+                    state.metrics.store_up(false);
+                }
+                tokio::time::sleep(pg.connection.connect_timeout).await;
+            }
+        }
+    };
+    let elapsed = u64::try_from(begin.elapsed().as_millis()).unwrap_or(u64::MAX);
+    state.logger.store_seed_done(&files.path.display().to_string(), files.files(), &report, elapsed);
+    Ok(())
+}
+
 /// Sets the gauges `hune_documents` from the catalog.
 pub fn update_document_metrics(state: &AppState, catalog: &Catalog) {
     let s = catalog.stats();
@@ -189,83 +228,68 @@ pub fn update_document_metrics(state: &AppState, catalog: &Catalog) {
     state.metrics.documents("invalid", s.invalid as u64);
 }
 
-/// Opens the stores, loads the catalog one time and starts the poller (14.12 steps 6 to 9).
+/// Opens the store, loads the catalog one time and starts the poller (14.12 steps 6 to 9).
 ///
-/// Each `storage.volume` block gives a volume store. The primary store opens for writes. Each other store opens
-/// read-only: it takes no lock and writes nothing (5.42). The first load checks the start rules of 5.43.
+/// The block `storage.volume` gives a volume store: one Hune process holds it, so the volume opens with its lock, a
+/// read-only volume too (5.16). The first load checks the start rules of 5.43. With the key
+/// `storage.postgres.seed_path`, the function reads and checks the seed directory before any connection (step 5a), and
+/// it makes the documents that the store never held after the schema work and before the first load (step 6a, 5.45).
+/// The state database of the alerts opens in the start of the module (26.1a, 26.1b): a SQLite file takes its lock there.
 pub async fn open_store(state: Arc<AppState>) -> Result<Services, StartError> {
     let storage = &state.config.storage;
-    let mut specs: Vec<StoreSpec> = Vec::new();
-    for v in &storage.volumes {
-        let options = VolumeOptions {
-            root: v.path.clone(),
-            read_only: !v.primary,
-            rescan_interval: v.rescan_interval,
-            history_keep: v.history_keep.unwrap_or(NO_HISTORY_KEEP),
-            // The scan reads the alert files only with the module on (22.10 item 3).
-            alerts: matches!(state.config.alerting, crate::config::AlertingConfig::Enabled(_)),
-        };
-        let volume = VolumeStore::open(options)
-            .await
-            .map_err(|e| StartError::new("store.open", format!("storage.volume \"{}\": {e}", v.id)))?;
-        specs.push(StoreSpec {
-            info: StoreInfo { id: v.id.clone(), kind: StoreKind::Volume, title: v.title.clone(), primary: v.primary },
-            path: Some(v.path.clone()),
-            interval: v.rescan_interval,
-            store: AnyStore::Volume(volume),
-        });
+    let seed = read_seed(&state).await?;
+    let (any, path, interval, pg_store) = match &storage.store {
+        StoreConfig::Volume(v) => {
+            let options = VolumeOptions {
+                root: v.path.clone(),
+                read_only: storage.read_only,
+                rescan_interval: v.rescan_interval,
+                history_keep: v.history_keep.unwrap_or(NO_HISTORY_KEEP),
+                // The scan reads the alert files only with the module on (22.10 item 3).
+                alerts: matches!(state.config.alerting, crate::config::AlertingConfig::Enabled(_)),
+            };
+            let volume = VolumeStore::open_exclusive(options)
+                .await
+                .map_err(|e| StartError::new("store.open", format!("storage.volume.path: {e}")))?;
+            (AnyStore::Volume(volume), Some(v.path.clone()), v.rescan_interval, None)
+        }
+        StoreConfig::Postgres(pg) => {
+            let store = open_postgres(&state, pg).await?;
+            (AnyStore::Postgres(store.clone()), None, pg.poll_interval, Some(store))
+        }
+    };
+    let store = OpenStore::new(any, path, interval, storage.read_only);
+    if let Some(seed) = &seed {
+        run_seed(&state, &store, seed).await?;
     }
-    let mut pg_store: Option<PgStore> = None;
-    if let Some(pg) = &storage.postgres {
-        let store = open_postgres(&state, pg).await?;
-        pg_store = Some(store.clone());
-        let store = AnyStore::Postgres(store);
-        specs.push(StoreSpec {
-            info: StoreInfo {
-                id: POSTGRES_STORE_ID.to_owned(),
-                kind: StoreKind::Postgres,
-                title: pg.title.clone(),
-                primary: pg.primary,
-            },
-            path: None,
-            interval: pg.poll_interval,
-            store,
-        });
-    }
-    let store = Stores::new(specs);
     let begin = Instant::now();
-    let reports = store.open_checked().await.map_err(|e| StartError::new("store.open", e.to_string()))?;
+    let report = store.open_checked().await.map_err(|e| StartError::new("store.open", e.to_string()))?;
     let catalog = Catalog::load(&store)
         .await
         .map_err(|e| StartError::new("catalog.load", format!("the first load of the catalog failed: {e}")))?;
     let catalog = Arc::new(catalog);
     log_store_events(&state, catalog.take_events());
     let elapsed = u64::try_from(begin.elapsed().as_millis()).unwrap_or(u64::MAX);
-    for r in &reports {
-        let counts = StoreCounts {
-            folders: r.folders as u64,
-            dashboards: r.dashboards as u64,
-            alerts: r.alerts as u64,
-            invalid: r.invalid as u64,
-            ignored: 0,
-        };
-        state.logger.store_loaded(&r.info.id, r.info.kind.name(), &counts, elapsed);
-    }
+    let counts = StoreCounts {
+        folders: report.folders as u64,
+        dashboards: report.dashboards as u64,
+        alerts: report.alerts as u64,
+        invalid: report.invalid as u64,
+        ignored: 0,
+    };
+    state.logger.store_loaded(store.backend_name(), &counts, elapsed);
     state.metrics.store_up(true);
     update_document_metrics(&state, &catalog);
     update_invalid_file_metrics(&state, &store);
-    spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store.clone());
+    spawn_poller(state.clone(), store.clone(), catalog.clone(), pg_store);
     // Step 9: the leader loop of the alerting module. It never delays `/readyz` (26.16 rule 2).
-    crate::alerting::start(state.clone(), store.clone(), catalog.clone(), pg_store)
-        .map_err(|e| StartError::new("alerting", e))?;
+    crate::alerting::start(state.clone(), store.clone(), catalog.clone()).await?;
     Ok(Services { store, catalog })
 }
 
-/// Sets the gauge `hune_store_invalid_files` of each volume (5.44).
-pub fn update_invalid_file_metrics(state: &AppState, store: &Stores) {
-    for (id, n) in store.invalid_files() {
-        state.metrics.store_invalid_files(&id, n as u64);
-    }
+/// Sets the gauge `hune_store_invalid_files` of the store (5.44).
+pub fn update_invalid_file_metrics(state: &AppState, store: &OpenStore) {
+    state.metrics.store_invalid_files(store.invalid_files() as u64);
 }
 
 /// Reads the version of the schema again with the application role, before a poll of the catalog (5.30). A schema
@@ -286,7 +310,7 @@ async fn schema_left_the_window(state: &AppState, pg: &PgStore) -> bool {
 
 /// Starts the task that polls the catalog every `poll_interval` (14.12 step 9). Before each poll the task checks the
 /// schema of the PostgreSQL store (5.30). A refusal ends the task and asks for the exit with the code 1.
-fn spawn_poller(state: Arc<AppState>, store: Stores, catalog: Arc<Catalog>, pg: Option<PgStore>) {
+fn spawn_poller(state: Arc<AppState>, store: OpenStore, catalog: Arc<Catalog>, pg: Option<PgStore>) {
     let mut stop = state.stop_signal();
     tokio::spawn(async move {
         let interval = store.poll_interval();

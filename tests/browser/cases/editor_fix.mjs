@@ -135,7 +135,7 @@ function pgBlock(passwordFile) {
       '  user               = "hune_ro"',
       `  password_file      = ${JSON.stringify(passwordFile)}`,
       '  search_path        = "metrics"',
-      '  sslmode            = "disable"',
+      '  tls_mode           = "disable"',
       '  connect_timeout    = "1s"',
       '  max_execution_time = "1m"',
       "  max_result_rows    = 100000",

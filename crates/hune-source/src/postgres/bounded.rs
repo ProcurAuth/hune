@@ -18,9 +18,9 @@
 //!
 //! # Where the wrapper sits
 //!
-//! - `sslmode = "disable"`: the session builds the TCP stream itself, wraps it in [`Bounded`], and gives it to
+//! - `tls_mode = "disable"`: the session builds the TCP stream itself, wraps it in [`Bounded`], and gives it to
 //!   `Config::connect_raw`. The first byte that the server sends is the first byte of a message.
-//! - `sslmode = "verify-full"`: [`BoundedTls`] wraps the TLS connector, so [`Bounded`] sits above the
+//! - `tls_mode = "verify-full"`: [`BoundedTls`] wraps the TLS connector, so [`Bounded`] sits above the
 //!   TLS stream and reads the plain messages. The wrapper never sees the bytes of the handshake.
 
 use std::future::Future;

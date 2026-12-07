@@ -9,9 +9,9 @@
 //! # TLS
 //!
 //! With `verify-full` the connector uses `rustls` through `tokio-postgres-rustls`. The crate gives
-//! the name of the host to the check of the certificate. The source needs `tls.server_name`
+//! the name of the host to the check of the certificate. The source needs `server_name`
 //! instead, so [`FixedNameTls`] gives this one name for each connection, whatever `host` holds.
-//! The trust roots are the certificates of `tls.ca_file` only: the configuration is the one of
+//! The trust roots are the certificates of `ca_file` only: the configuration is the one of
 //! the ClickHouse client (`conn::tls_client_config`). The configuration asks for channel binding
 //! (`startup::connection_config`), so a server that does not use SCRAM-SHA-256 with channel
 //! binding stops the connection.
@@ -20,7 +20,7 @@
 //!
 //! The stream of each session is wrapped in [`Bounded`](crate::postgres::bounded::Bounded). The wrapper
 //! fails the stream when the server sends a message longer than `max_result_bytes` plus 1 MiB, before the
-//! client crate buffers it (finding M4). For `sslmode = "disable"` this module opens the TCP connection
+//! client crate buffers it (finding M4). For `tls_mode = "disable"` this module opens the TCP connection
 //! itself and gives it to `connect_raw`. The cancel request of such a session then needs its own TCP
 //! connection to `host` and `port` ([`tcp_connect`]).
 //!
@@ -74,9 +74,9 @@ where
 /// The TLS setting of a source, built one time.
 #[derive(Clone)]
 pub(crate) enum Tls {
-    /// `sslmode = "disable"`.
+    /// `tls_mode = "disable"`.
     Plain,
-    /// `sslmode = "verify-full"`.
+    /// `tls_mode = "verify-full"`.
     Rustls(FixedNameTls),
 }
 
@@ -165,24 +165,23 @@ impl Connector {
     /// # Errors
     ///
     /// A key of the block that cannot go in the startup packet, or TLS settings that do not
-    /// match the `sslmode`, or a CA text or a server name that does not build.
+    /// match the `tls_mode`, or a CA text or a server name that does not build.
     pub(crate) fn new(cfg: &PostgresSourceConfig) -> Result<Connector, SourceSetupError> {
         let config = startup::connection_config(cfg).map_err(|e| SourceSetupError::new(e.message()))?;
         let tls = match (cfg.sslmode, &cfg.tls) {
             (PostgresSslMode::VerifyFull, Some(t)) => {
-                rustls::pki_types::ServerName::try_from(t.server_name.clone()).map_err(|_| {
-                    SourceSetupError::new("tls.server_name: the value is not a DNS name or an IP address")
-                })?;
+                rustls::pki_types::ServerName::try_from(t.server_name.clone())
+                    .map_err(|_| SourceSetupError::new("server_name: the value is not a DNS name or an IP address"))?;
                 let rustls_config = crate::conn::tls_client_config(t)?;
                 Tls::Rustls(FixedNameTls { inner: MakeRustlsConnect::new(rustls_config), name: t.server_name.clone() })
             }
             (PostgresSslMode::VerifyFull, None) => {
                 return Err(SourceSetupError::new(
-                    "tls: a source with sslmode verify-full needs tls.ca_file and tls.server_name",
+                    "tls: a source with tls_mode verify-full needs ca_file and server_name",
                 ));
             }
             (PostgresSslMode::Disable, Some(_)) => {
-                return Err(SourceSetupError::new("tls: a source with sslmode disable takes no tls block"));
+                return Err(SourceSetupError::new("tls: a source with tls_mode disable takes no ca_file"));
             }
             (PostgresSslMode::Disable, None) => Tls::Plain,
         };
@@ -190,12 +189,12 @@ impl Connector {
             config,
             tls,
             expected_search_path: probe::expected_search_path(&cfg.search_path),
-            connect_timeout: cfg.connect_timeout,
+            connect_timeout: cfg.limits.connect_timeout,
             // One cancel request at a time: a source holds `max_concurrent + 2` sessions at most (8a.9).
             cancel_gate: Arc::new(Semaphore::new(1)),
             host: cfg.host.clone(),
             port: cfg.port,
-            message_limit: bounded::message_limit(cfg.max_result_bytes),
+            message_limit: bounded::message_limit(cfg.limits.max_result_bytes),
         })
     }
 
@@ -311,9 +310,9 @@ fn find_io_kind(error: &(dyn StdError + 'static)) -> Option<io::ErrorKind> {
 fn certificate_reason(error: &rustls::Error) -> &'static str {
     use rustls::CertificateError as C;
     match error {
-        rustls::Error::InvalidCertificate(C::UnknownIssuer) => "the issuer is not in tls.ca_file",
+        rustls::Error::InvalidCertificate(C::UnknownIssuer) => "the issuer is not in ca_file",
         rustls::Error::InvalidCertificate(C::NotValidForName | C::NotValidForNameContext { .. }) => {
-            "the certificate is not valid for tls.server_name"
+            "the certificate is not valid for server_name"
         }
         rustls::Error::InvalidCertificate(C::Expired | C::ExpiredContext { .. }) => "the certificate is expired",
         rustls::Error::InvalidCertificate(C::NotValidYet | C::NotValidYetContext { .. }) => {
@@ -389,14 +388,16 @@ mod tests {
             search_path: vec!["metrics".to_owned()],
             sslmode: PostgresSslMode::Disable,
             tls: None,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 1000,
-            max_result_bytes: 1_000_000,
             max_query_size: 100_000,
-            max_concurrent: 4,
-            queue_wait: Duration::from_secs(1),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 1000,
+                max_result_bytes: 1_000_000,
+                max_concurrent: 4,
+                queue_wait: Duration::from_secs(1),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 
@@ -405,13 +406,13 @@ mod tests {
         assert!(Connector::new(&cfg()).is_ok());
         let mut c = cfg();
         c.tls = Some(SourceTls { ca_pem: Vec::new(), server_name: "localhost".to_owned() });
-        assert!(Connector::new(&c).unwrap_err().message().contains("takes no tls block"));
+        assert!(Connector::new(&c).unwrap_err().message().contains("takes no ca_file"));
         let mut c = cfg();
         c.sslmode = PostgresSslMode::VerifyFull;
-        assert!(Connector::new(&c).unwrap_err().message().contains("needs tls.ca_file"));
+        assert!(Connector::new(&c).unwrap_err().message().contains("needs ca_file"));
         // A CA text with no certificate is a setup error, not a later fault.
         c.tls = Some(SourceTls { ca_pem: b"not a pem".to_vec(), server_name: "localhost".to_owned() });
-        assert!(Connector::new(&c).unwrap_err().message().contains("tls.ca_file"));
+        assert!(Connector::new(&c).unwrap_err().message().contains("ca_file"));
     }
 
     #[test]
@@ -419,7 +420,7 @@ mod tests {
         let mut c = cfg();
         c.sslmode = PostgresSslMode::VerifyFull;
         c.tls = Some(SourceTls { ca_pem: Vec::new(), server_name: "not a name!".to_owned() });
-        assert!(Connector::new(&c).unwrap_err().message().contains("tls.server_name"));
+        assert!(Connector::new(&c).unwrap_err().message().contains("server_name"));
     }
 
     #[test]
@@ -434,7 +435,7 @@ mod tests {
         use rustls::CertificateError as C;
         let cases = [
             (C::UnknownIssuer, "issuer"),
-            (C::NotValidForName, "tls.server_name"),
+            (C::NotValidForName, "server_name"),
             (C::Expired, "expired"),
             (C::BadSignature, "not valid"),
         ];

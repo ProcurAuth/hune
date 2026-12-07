@@ -148,14 +148,16 @@ pub fn config_with_uri(text: &str) -> MongoSourceConfig {
         databases: vec![database()],
         collections: collections(),
         read_preference: ReadPreference::Primary,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1_000_000,
-        max_result_bytes: 1 << 30,
         max_query_size: 1_000_000,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(15),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1_000_000,
+            max_result_bytes: 1 << 30,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(15),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

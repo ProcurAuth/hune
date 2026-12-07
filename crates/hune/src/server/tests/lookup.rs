@@ -344,7 +344,7 @@ async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
     let text = doc("wide", vec![panel(1, &a_sql(A_TABLE), Some(wide))], json!([]));
     let h = start(&fake, vec![text], |c| {
         for block in &mut c.clickhouse {
-            block.max_result_bytes = 1_000_000;
+            block.limits.max_result_bytes = 1_000_000;
         }
     })
     .await;
@@ -372,8 +372,8 @@ async fn lj31_zero_keys_with_no_room_give_source_busy_at_once() {
     let fake = Fake::start(ab(a, answer(b2()))).await;
     let h = start(&fake, vec![doc("zero", vec![owner_panel(1, "_nulls")], json!([]))], |c| {
         for block in &mut c.clickhouse {
-            block.max_result_bytes = 1_000_000;
-            block.queue_wait = Duration::from_secs(3);
+            block.limits.max_result_bytes = 1_000_000;
+            block.limits.queue_wait = Duration::from_secs(3);
         }
         c.server.max_result_memory_bytes = 3_100_000;
     })
@@ -483,9 +483,9 @@ async fn lj34_a_and_b_on_one_source_with_one_permit_complete() {
     let fake = Fake::start(ab(answer(a3()), answer(b2()))).await;
     let one = doc("one", vec![panel(1, &a_sql(A_TABLE), Some(lookup("prod", &b_sql(B_TABLE))))], json!([]));
     let h = start(&fake, vec![one], |c| {
-        c.clickhouse[0].max_concurrent = 1;
-        c.clickhouse[0].max_concurrent_per_subject = Some(1);
-        c.clickhouse[0].queue_wait = Duration::from_secs(2);
+        c.clickhouse[0].limits.max_concurrent = 1;
+        c.clickhouse[0].limits.max_concurrent_per_subject = Some(1);
+        c.clickhouse[0].limits.queue_wait = Duration::from_secs(2);
     })
     .await;
     let e = etag(&h, "one").await;
@@ -562,8 +562,8 @@ async fn lj35_a_small_budget_makes_b_wait_then_source_busy() {
     let fake = Fake::start(ab(a, answer(b2()))).await;
     let h = start(&fake, vec![shop()], |c| {
         for block in &mut c.clickhouse {
-            block.max_result_bytes = 1_000_000;
-            block.queue_wait = Duration::from_millis(300);
+            block.limits.max_result_bytes = 1_000_000;
+            block.limits.queue_wait = Duration::from_millis(300);
         }
         c.server.max_result_memory_bytes = 3_100_000;
     })
@@ -598,14 +598,14 @@ async fn post_raw(addr: std::net::SocketAddr, b: &[u8]) -> Resp {
 fn budget_of(bytes: u64, budget: u64) -> impl FnOnce(&mut Config) {
     move |c| {
         for block in &mut c.clickhouse {
-            block.max_result_bytes = bytes;
+            block.limits.max_result_bytes = bytes;
         }
         c.server.max_result_memory_bytes = budget;
     }
 }
 
 // R1 (7.93, 7.96, 8.8): the lookup B takes one reservation, the hold of A and the reservation of B, in the order of
-// 8.8. The request never holds budget bytes while it waits. With the budget of C11 (2 × `max_result_bytes`), the
+// 8.8. The request never holds budget bytes while it waits. With the budget of C7 (2 × `max_result_bytes`), the
 // hold and B never fit together: the answer is `503 source_busy` at once, and a plain query that comes 100 ms later
 // gets its frame at once. With 3 × `max_result_bytes`, the lookup runs.
 #[tokio::test]
@@ -1133,7 +1133,7 @@ async fn lj45_a_large_output_gives_query_limit_before_the_build() {
     let fake = Fake::start(ab(answer(a_body), answer(b_body))).await;
     let h = start(&fake, vec![shop()], |c| {
         for block in &mut c.clickhouse {
-            block.max_result_bytes = 40 * MIB;
+            block.limits.max_result_bytes = 40 * MIB;
         }
     })
     .await;

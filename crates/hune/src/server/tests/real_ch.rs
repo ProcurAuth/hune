@@ -285,7 +285,7 @@ async fn real_a24_preview_and_the_errors_of_clickhouse() {
 #[tokio::test]
 #[ignore = "needs a ClickHouse: see the header of this file"]
 async fn real_a_time_limit_gives_query_timeout() {
-    let h = start(|c| c.clickhouse[0].max_execution_time = Duration::from_secs(1)).await;
+    let h = start(|c| c.clickhouse[0].limits.max_execution_time = Duration::from_secs(1)).await;
     let r = preview(&h, "SELECT sleep(3) AS s").await;
     assert_eq!((r.status, r.code().as_str()), (504, "query_timeout"), "{}", r.text());
     assert_eq!(r.json()["error"]["source"], "prod");

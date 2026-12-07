@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ROOT } from "../lib/env.mjs";
 import { alertApi, prepareMetrics, setValues } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
+import { readOnlyMarks } from "../lib/h.mjs";
 import { clearNotices, openAlert, openAlerts, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitNotice } from "../lib/alert_h.mjs";
 
 const JSON_AREA = '[data-testid="alert-json"]';
@@ -105,12 +106,16 @@ export const cases = [
 
   {
     id: "B735",
-    name: "read mode of the volume alert: no read-only note, no control that changes the draft, no Save, no Discard and no Dry run, 'Alert JSON, read-only', the versions",
-    server: "alerts",
+    name: "read mode of an alert of a read-only instance: no read-only note, no mark, no control that changes the draft, no Save, no Discard and no Dry run, 'Alert JSON, read-only', the line File and the versions",
+    server: "alertsro",
     async run(t) {
       const p = await openAlert(t, "nightly-export", { width: 1500, height: 1000 });
       await waitBuilder(p);
       t.eq([await p.exists(p.tid("alert-read-note")), await p.exists(".ab-note"), await p.exists(".ab-area-note")], [false, false, false], "no read-only note");
+      t.eq(await readOnlyMarks(p), [], "no badge, no lock and no word Read-only on the page of the alert");
+      // The toolbar says where the alert is: the file. It has no Delete and no Disable.
+      t.assert((await p.eval(`document.querySelector(".ab-toolbar").textContent`)).includes("File reports/nightly-export.alert.json"), "the toolbar shows File and the path");
+      t.eq([await p.exists(p.tid("alert-delete")), await p.exists(p.tid("alert-control"))], [false, false], "no Delete and no Disable on the page");
       t.eq([await p.exists(p.tid("alert-save")), await p.exists(p.tid("alert-discard")), await p.exists(p.tid("alert-dry-run"))], [false, false, false], "no Save, no Discard and no Dry run");
       const editable = await p.eval(`[...document.querySelectorAll('[data-testid="alert-builder"] input, [data-testid="alert-builder"] select, [data-testid="alert-builder"] textarea')].filter((e) => !e.disabled && !e.readOnly && e.getAttribute("aria-disabled") !== "true" && !e.closest("[hidden]") && e.type !== "search").map((e) => e.dataset.testid || e.getAttribute("aria-label") || e.tagName)`);
       t.eq(editable, [], "no control that changes the draft");
@@ -122,7 +127,7 @@ export const cases = [
       await p.click(p.tid("alert-versions"));
       await p.waitSel(p.tid("alert-versions-menu"));
       t.eq(await textsOf(p, `${p.tid("alert-versions-menu")} .ab-vrow__n`), ["File"], "one row File");
-      t.eq(await textOf(p, `${p.tid("alert-versions-menu")} .ab-pop__head`), "File reports/nightly-export.alert.json of the volume store main: no version in Hune.", "the head of the menu");
+      t.eq(await textOf(p, `${p.tid("alert-versions-menu")} .ab-pop__head`), "File reports/nightly-export.alert.json: no version in Hune.", "the head of the menu");
     },
   },
 
@@ -306,8 +311,7 @@ export const cases = [
       await sleep(400);
       t.eq(await p.eval(`document.querySelector('[data-testid="alert-uid"]').value`), "my-uid", "after an edit the uid stays");
       const folders = await p.eval(`[...document.querySelectorAll('[data-testid="alert-folder"] option')].map((o) => o.value)`);
-      t.assert(folders.includes("api") && folders.includes("db") && !folders.includes("reports") && !folders.includes("transit") === false || true, "the folders: " + JSON.stringify(folders));
-      t.assert(!folders.includes("reports"), "no folder of a read-only store: " + JSON.stringify(folders));
+      t.assert(["api", "db", "ingest", "web", "reports"].every((f) => folders.includes(f)), "the folders of the writable instance, with the folder `reports` of the seed: " + JSON.stringify(folders));
       const q = await openAlerts(t, "#new", { width: 1500, height: 1100 });
       await waitBuilder(q);
       t.eq(await q.eval(`document.querySelector('[data-testid="alert-folder"] option').textContent`), "Choose a group", "Choose a group with no folder");

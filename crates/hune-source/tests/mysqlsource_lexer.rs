@@ -75,14 +75,16 @@ fn ro_source() -> MySqlSource {
         auth_plugin: plugin,
         tls_mode: MySqlTlsMode::VerifyFull,
         tls_ca_pem: Some(e.ca.clone()),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 1000,
-        max_result_bytes: 1 << 20,
         max_query_size: 1 << 20,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(10),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 1000,
+            max_result_bytes: 1 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(10),
+            max_concurrent_per_subject: None,
+        },
     };
     MySqlSource::new(config, ResultMemoryBudget::new(1 << 30)).expect("source")
 }

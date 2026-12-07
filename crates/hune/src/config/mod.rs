@@ -13,6 +13,7 @@ mod keys;
 mod pubkeys;
 mod render;
 mod rules;
+mod source_keys;
 mod stage2;
 mod typed;
 mod url;
@@ -60,29 +61,29 @@ pub struct Config {
     /// The blocks `clickhouse`, in file order.
     pub clickhouse: Vec<ClickHouseConfig>,
     /// The blocks `postgres "<id>"` (13.12a), in file order. The labels share one space with the
-    /// blocks `clickhouse` (C15). With a partial read mode, a block whose label is not a valid
+    /// blocks `clickhouse` (C11). With a partial read mode, a block whose label is not a valid
     /// source id has no entry, because that mode does not check the labels.
     pub postgres_sources: Vec<hune_source::PostgresSourceConfig>,
     /// The blocks `mongodb "<id>"` (13.12b), in file order. The labels share one space with the
-    /// blocks `clickhouse`, `postgres`, `kafka`, `prometheus`, `mysql` and `redis` (C15). A build without the driver refuses a `mongodb` block
+    /// blocks `clickhouse`, `postgres`, `kafka`, `prometheus`, `mysql` and `redis` (C11). A build without the driver refuses a `mongodb` block
     /// at stage 2, so the list is empty there. With a partial read mode, a block whose label is not a
     /// valid source id has no entry, because that mode does not check the labels.
     pub mongo_sources: Vec<hune_source::MongoSourceConfig>,
     /// The blocks `kafka "<id>"` (13.12d), in file order. The labels share one space with the other
-    /// kinds of source (C15). The kind has no driver feature: each build accepts the block. With a partial
+    /// kinds of source (C11). The kind has no driver feature: each build accepts the block. With a partial
     /// read mode, a block whose label is not a valid source id has no entry, because that mode does not
     /// check the labels.
     pub kafka_sources: Vec<hune_source::KafkaSourceConfig>,
     /// The blocks `prometheus "<id>"` (13.12p), in file order. The labels share one space with the other kinds of
-    /// source (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block
+    /// source (C11). The kind has no driver feature: each build accepts the block. With a partial read mode, a block
     /// whose label is not a valid source id, or whose URL stage 2 did not parse, has no entry.
     pub prom_sources: Vec<hune_source::PromSourceConfig>,
     /// The blocks `mysql "<id>"` (13.12e), in file order. The labels share one space with the other kinds of
-    /// source (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a
+    /// source (C11). The kind has no driver feature: each build accepts the block. With a partial read mode, a
     /// block whose label is not a valid source id has no entry, because that mode does not check the labels.
     pub mysql_sources: Vec<hune_source::MySqlSourceConfig>,
     /// The blocks `redis "<id>"` (13.12r), in file order. The labels share one space with the other kinds of source
-    /// (C15). The kind has no driver feature: each build accepts the block. With a partial read mode, a block whose
+    /// (C11). The kind has no driver feature: each build accepts the block. With a partial read mode, a block whose
     /// label is not a valid source id has no entry, because that mode does not check the labels.
     pub redis_sources: Vec<hune_source::RedisSourceConfig>,
     /// The block `geomap` (13.12c), or `None` when the file has none: then the page contacts no tile host. With a partial
@@ -93,20 +94,67 @@ pub struct Config {
 }
 
 impl Config {
-    /// The connection of the state database of the alerts (26.1a): the block `storage.postgres` when the file has it,
-    /// else the block `alerting.postgres`. `None` when `alerting.enabled = false`.
+    /// The state of the alerts (26.1a, 26.1b). `None` when `alerting.enabled = false`.
+    pub fn state(&self) -> Option<&StateConfig> {
+        match &self.alerting {
+            AlertingConfig::Enabled(alerting) => Some(&alerting.state),
+            AlertingConfig::Disabled => None,
+        }
+    }
+
+    /// The connection of the PostgreSQL state database of the alerts (26.1a): the block `storage.postgres` with a
+    /// PostgreSQL store, or the block `alerting.postgres`. `None` when `alerting.enabled = false`, and when the state
+    /// is a SQLite file.
     pub fn state_database(&self) -> Option<&PostgresConnection> {
-        let AlertingConfig::Enabled(alerting) = &self.alerting else { return None };
-        self.storage.postgres.as_ref().map(|pg| &pg.connection).or(alerting.postgres.as_ref())
+        match self.state()? {
+            StateConfig::StorePostgres => self.storage.postgres().map(|pg| &pg.connection),
+            StateConfig::AlertingPostgres(connection) => Some(connection),
+            StateConfig::Sqlite(_) => None,
+        }
     }
 }
+
+/// Where the state of the alerts is (26.1a, 26.1b): one of the three places that the file names. The server builds
+/// the `hune_store::StateCfg` from it.
+// The value is built one time at start, so the size difference of the variants has no cost.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone)]
+pub enum StateConfig {
+    /// The database of `storage.postgres`: the file has a PostgreSQL store (C45).
+    StorePostgres,
+    /// One SQLite file (26.1b).
+    Sqlite(SqliteState),
+    /// The block `alerting.postgres` (29.4a): a volume store with its state in a PostgreSQL database (C44).
+    AlertingPostgres(PostgresConnection),
+}
+
+/// The SQLite file of the state of the alerts (26.1b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SqliteState {
+    /// The path of the file. The lock file is `<path>.lock`.
+    pub path: PathBuf,
+    /// Where the path comes from.
+    pub source: SqlitePathSource,
+}
+
+/// The source of the path of the SQLite file of the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SqlitePathSource {
+    /// The key `alerting.state_path`.
+    Key,
+    /// No key, a writable volume: `<storage.volume.path>/.hune/state.sqlite3`. The name is fixed.
+    VolumeDefault,
+}
+
+/// The place of the SQLite file of the state inside a writable volume, after the path of the volume (26.1b).
+pub const VOLUME_STATE_FILE: &str = ".hune/state.sqlite3";
 
 /// The block `alerting` (29.4) with the `channel` blocks (29.5).
 // The value is built one time at start, so the size difference of the variants has no cost.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum AlertingConfig {
-    /// `enabled = false`: the file has no other key of the block and no `channel` block (C97).
+    /// `enabled = false`: the file has no other key of the block and no `channel` block (C37).
     Disabled,
     /// `enabled = true`.
     Enabled(AlertingEnabled),
@@ -144,13 +192,13 @@ pub struct AlertingEnabled {
     /// The URL of the page of Hune for the links of the messages (28.3), with no `/` at its end.
     pub public_url: String,
     /// The CA file of the links of the channels with TLS (28.2 rule 2). `Some` exactly when the file has a channel with
-    /// TLS (C100): a file whose channels all have `plain_http = true` has none.
+    /// TLS (C40): a file whose `portal` and `webhook` channels all have an `http` URL has none.
     pub ca_file: Option<PathBuf>,
     /// The bytes of the CA file, read and checked at stage 2. `None` with a partial read mode.
     pub ca_pem: Option<Vec<u8>>,
-    /// The block `alerting.postgres` (29.4a): the state database of a file with no block `storage.postgres` (26.1a).
-    /// `Some` exactly when the file has no block `storage.postgres` (C101).
-    pub postgres: Option<PostgresConnection>,
+    /// The state of the alerts: the database of `storage.postgres`, a SQLite file, or the block `alerting.postgres`
+    /// (26.1a, 26.1b).
+    pub state: StateConfig,
     /// The `channel` blocks, in file order.
     pub channels: Vec<ChannelConfig>,
 }
@@ -175,18 +223,20 @@ pub enum ChannelKind {
     Portal {
         /// The URL of the portal.
         base_url: String,
-        /// True sends each request with no TLS (28.2 rule 11). The scheme of `base_url` agrees with it (C104).
+        /// True when `base_url` has the scheme `http`: each request goes with no TLS (28.2 rule 11). The scheme is the
+        /// choice, and W20 warns about a host that is not a loopback address.
         plain_http: bool,
         /// The key of a sender of the Inbox.
         api_key: Secret,
-        /// The group or the user that gets the messages (C99).
+        /// The group or the user that gets the messages (C39).
         recipient: PortalRecipient,
     },
     /// A `POST` with a JSON body (28.5).
     Webhook {
         /// The URL. It can hold a token, so `Debug` hides it.
         url: Secret,
-        /// True sends each request with no TLS (28.2 rule 11). The scheme of `url` agrees with it (C104).
+        /// True when `url` has the scheme `http`: each request goes with no TLS (28.2 rule 11). The scheme is the
+        /// choice, and W20 warns about a host that is not a loopback address.
         plain_http: bool,
         /// The header that carries the credential.
         header_name: String,
@@ -226,7 +276,7 @@ pub enum ChannelKind {
     },
 }
 
-/// The two ways to send a message to Discord (28.7). A `channel` block of the type `discord` has exactly one (C105).
+/// The two ways to send a message to Discord (28.7). A `channel` block of the type `discord` has exactly one (C43).
 #[derive(Debug, Clone)]
 pub enum DiscordTarget {
     /// A webhook.
@@ -245,7 +295,7 @@ pub enum DiscordTarget {
     },
 }
 
-/// The recipient of a channel of the type `portal` (C99).
+/// The recipient of a channel of the type `portal` (C39).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortalRecipient {
     /// The id of an Inbox group.
@@ -254,7 +304,7 @@ pub enum PortalRecipient {
     User(String),
 }
 
-/// The value of `channel "<name>".tls` (28.8).
+/// The value of `channel "<name>".tls_mode` (28.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SmtpTls {
     /// TLS at the connection.
@@ -270,11 +320,13 @@ pub struct ServerConfig {
     pub listen: std::net::SocketAddr,
     /// The listener of the probes and the metrics.
     pub ops_listen: std::net::SocketAddr,
-    /// True gives the history of a dashboard of the primary store (6.17). The key has no default.
+    /// True gives the history of a dashboard and of an alert (6.17). The key has no default. It is absent, and the
+    /// value is false, with `storage.read_only = true` (a read-only store keeps no history).
     pub history: bool,
     /// True gives the file of the current document of a dashboard (6.14). The key has no default.
     pub export: bool,
-    /// True adds the expanded SQL to the answer of a panel query (6.20). The default is false.
+    /// True adds the expanded SQL to the answer of a panel query (6.20). The default is false. The key is not
+    /// permitted with `storage.read_only = true`.
     pub query_inspect: bool,
     /// The most copies of one panel that repeats (4.13a). The default is `MAX_REPEAT_PER_PANEL`.
     pub repeat_max_per_panel: u32,
@@ -350,68 +402,72 @@ pub struct TelemetryEnabled {
     pub export_interval: Duration,
 }
 
-/// The block `storage` (13.10): the stores of the dashboards.
+/// The block `storage` (13.10): the one store of the instance, and the key `read_only`.
 ///
-/// Exactly one store has `primary = true`, or the key `read_only` is `true` and no store is the primary store. The
-/// primary store is the only store that accepts writes and has a history. Each other store is read-only.
+/// The file has exactly one of the blocks `storage.volume` and `storage.postgres` (C2). A store with
+/// `storage.read_only = true` accepts no write of a dashboard, an alert or a folder, and keeps no history.
 #[derive(Debug, Clone)]
 pub struct StorageConfig {
-    /// `storage.read_only`: true when the file says that no store is the primary store.
+    /// `storage.read_only`: true makes the store read-only. The key has no default.
     pub read_only: bool,
-    /// The blocks `storage.volume "<id>"`, in file order.
-    pub volumes: Vec<VolumeConfig>,
-    /// The block `storage.postgres`, or `None`.
-    pub postgres: Option<PostgresConfig>,
+    /// The one store of the instance.
+    pub store: StoreConfig,
 }
 
-/// The id of the PostgreSQL store. A volume cannot have this label.
-pub const POSTGRES_STORE_ID: &str = "postgres";
-
-/// The primary store of a configuration.
-#[derive(Debug, Clone, Copy)]
-pub enum PrimaryRef<'a> {
-    /// A volume store.
-    Volume(&'a VolumeConfig),
-    /// The PostgreSQL store.
-    Postgres(&'a PostgresConfig),
+/// The one store of an instance: a volume or the PostgreSQL store (13.10).
+// The value is built one time at start, so the size difference of the variants has no cost.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone)]
+pub enum StoreConfig {
+    /// The block `storage.volume`.
+    Volume(VolumeConfig),
+    /// The block `storage.postgres`.
+    Postgres(PostgresConfig),
 }
 
 impl StorageConfig {
-    /// The primary store, or `None` when no store has `primary = true`.
-    pub fn primary(&self) -> Option<PrimaryRef<'_>> {
-        if let Some(v) = self.volumes.iter().find(|v| v.primary) {
-            return Some(PrimaryRef::Volume(v));
+    /// The block `storage.volume`, or `None` for the PostgreSQL store.
+    pub fn volume(&self) -> Option<&VolumeConfig> {
+        match &self.store {
+            StoreConfig::Volume(v) => Some(v),
+            StoreConfig::Postgres(_) => None,
         }
-        self.postgres.as_ref().filter(|p| p.primary).map(PrimaryRef::Postgres)
     }
 
-    /// The id of the primary store: the label of the volume, or `postgres`.
-    pub fn primary_id(&self) -> Option<&str> {
-        match self.primary()? {
-            PrimaryRef::Volume(v) => Some(&v.id),
-            PrimaryRef::Postgres(_) => Some(POSTGRES_STORE_ID),
+    /// The block `storage.postgres`, or `None` for a volume.
+    pub fn postgres(&self) -> Option<&PostgresConfig> {
+        match &self.store {
+            StoreConfig::Volume(_) => None,
+            StoreConfig::Postgres(p) => Some(p),
         }
+    }
+
+    /// The versions kept for each document: `Some` exactly with a writable store and `server.history = true` (C16).
+    pub fn history_keep(&self) -> Option<u32> {
+        match &self.store {
+            StoreConfig::Volume(v) => v.history_keep,
+            StoreConfig::Postgres(p) => p.history_keep,
+        }
+    }
+
+    /// True when the instance accepts a write: `storage.read_only = false`.
+    pub fn writable(&self) -> bool {
+        !self.read_only
     }
 }
 
-/// The block `storage.volume "<id>"` (13.10).
+/// The block `storage.volume` (13.10). The block has no label.
 #[derive(Debug, Clone)]
 pub struct VolumeConfig {
-    /// The label of the block: the id of the store.
-    pub id: String,
-    /// The name of the root folder in the page. `None` for the primary store.
-    pub title: Option<String>,
-    /// True for the primary store.
-    pub primary: bool,
-    /// The directory of the dashboards.
+    /// The directory of the dashboards and the alerts.
     pub path: PathBuf,
     /// The period of the scan for changes made outside Hune.
     pub rescan_interval: Duration,
-    /// The versions kept for each dashboard. `Some` for the primary store only.
+    /// The versions kept for each document. `Some` with a writable store and `server.history = true` (C16).
     pub history_keep: Option<u32>,
 }
 
-/// The value of `storage.postgres.sslmode` and of `alerting.postgres.sslmode`.
+/// The value of `storage.postgres.tls_mode` and of `alerting.postgres.tls_mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SslMode {
     /// Check the certificate and the name.
@@ -423,14 +479,12 @@ pub enum SslMode {
 /// The block `storage.postgres` (13.10): the keys of the store and the connection keys.
 #[derive(Debug, Clone)]
 pub struct PostgresConfig {
-    /// The name of the root folder in the page. `None` for the primary store.
-    pub title: Option<String>,
-    /// True for the primary store.
-    pub primary: bool,
     /// The period of the poll of the catalog.
     pub poll_interval: Duration,
-    /// The versions kept for each dashboard. `Some` for the primary store only.
+    /// The versions kept for each document. `Some` with a writable store and `server.history = true` (C16).
     pub history_keep: Option<u32>,
+    /// The directory of the seed (`storage.postgres.seed_path`). `None`: no seed. Only a writable store has it.
+    pub seed_path: Option<PathBuf>,
     /// The connection keys of the block.
     pub connection: PostgresConnection,
 }
@@ -449,9 +503,9 @@ pub struct PostgresConnection {
     pub user: String,
     /// The password of the role.
     pub password: Secret,
-    /// The TLS mode.
+    /// The TLS mode (`tls_mode`).
     pub sslmode: SslMode,
-    /// The block `tls`, present with `verify-full`.
+    /// The TLS settings, present with `verify-full`: the key `ca_file`, and the name of `server_name` or the host.
     pub tls: Option<TlsConfig>,
     /// The size of the connection pool.
     pub max_connections: u32,
@@ -461,34 +515,36 @@ pub struct PostgresConnection {
     pub statement_timeout: Duration,
     /// The longest wait for the schema lock and for each lock of the schema work.
     pub schema_lock_timeout: Duration,
-    /// The owner role and its direct connection, for the schema work.
+    /// The owner role and its direct connection, for the schema work. Without the block `owner`, it is the role of
+    /// `serve`, with the host and the port of the block (B6).
     pub owner: PostgresOwnerConfig,
 }
 
-/// The block `owner` of `storage.postgres` (13.10) or of `alerting.postgres` (29.4a). The database name and the TLS
+/// The block `owner` of `storage.postgres` (13.10) or of `alerting.postgres` (29.4a). The block is optional (B6): the
+/// values here are the values of the block, or the values that follow from its absence. The database name and the TLS
 /// settings of the owner connection are those of its `PostgresConnection`.
 #[derive(Debug, Clone)]
 pub struct PostgresOwnerConfig {
-    /// The host of the primary server. A direct connection, never a pooler.
+    /// The host of the primary server. A direct connection, never a pooler. The default is the host of the database.
     pub host: String,
-    /// The port.
+    /// The port. The default is the port of the database.
     pub port: u16,
-    /// The owner role.
+    /// The owner role. Without the block, the role of `serve`.
     pub user: String,
     /// The password of the owner role.
     pub password: Secret,
-    /// The longest statement of the schema work.
+    /// The longest statement of the schema work. Without the block, twice `schema_lock_timeout`.
     pub statement_timeout: Duration,
 }
 
-/// A block `tls`.
+/// The TLS settings of a link (A2): the keys `ca_file` and `server_name` of its block.
 #[derive(Debug, Clone)]
 pub struct TlsConfig {
     /// The CA file.
     pub ca_file: PathBuf,
     /// The bytes of the CA file, read and checked at stage 2.
     pub ca_pem: Vec<u8>,
-    /// The name that the certificate must hold.
+    /// The name that the certificate must hold: the key `server_name`, or the host of the link when the key is absent.
     pub server_name: String,
 }
 
@@ -536,9 +592,10 @@ pub struct PdpConfig {
     pub url: String,
     /// The credential of Hune at the PDP.
     pub token: Secret,
-    /// True accepts an `http` URL.
+    /// True when `url` has the scheme `http`: the token and the questions go with no TLS. The scheme is the choice, and
+    /// W3 warns about it at each start.
     pub plain_http: bool,
-    /// The CA file, present with `plain_http = false`.
+    /// The CA file, present with an `https` URL (C5).
     pub ca_file: Option<PathBuf>,
     /// The bytes of the CA file, read and checked at stage 2.
     pub ca_pem: Option<Vec<u8>>,
@@ -565,30 +622,18 @@ pub struct ClickHouseConfig {
     pub auth: ClickHouseAuthConfig,
     /// The default database of the queries.
     pub database: String,
-    /// The block `tls`, present with an `https` URL.
+    /// The TLS settings, present with an `https` URL: the key `ca_file`, and the name of `server_name` or the host.
     pub tls: Option<TlsConfig>,
-    /// The longest wait for a connection.
-    pub connect_timeout: Duration,
-    /// The longest run of a query.
-    pub max_execution_time: Duration,
-    /// The most rows of a result.
-    pub max_result_rows: u64,
-    /// The most bytes of a result.
-    pub max_result_bytes: u64,
+    /// The timeouts, the bounds of a result and the pool (13.12).
+    pub limits: hune_source::SourceLimits,
     /// The largest expanded SQL.
     pub max_query_size: u64,
-    /// The most queries at one time.
-    pub max_concurrent: u32,
-    /// The longest wait for a place.
-    pub queue_wait: Duration,
-    /// The most queries at one time for one subject (mode `authzen` only).
-    pub max_concurrent_per_subject: Option<u32>,
     /// The columns that an ad hoc filter of this source can name (4.10c, 13.12). `None`: the key is absent, and no ad hoc
     /// filter applies on this source.
     pub adhoc_columns: Option<Vec<String>>,
 }
 
-/// The login method of a block `clickhouse "<id>"`: the key `auth` and the keys of its value (13.12, C46).
+/// The login method of a block `clickhouse "<id>"`: the key `auth` and the keys of its value (13.12, C23).
 #[derive(Debug, Clone)]
 pub enum ClickHouseAuthConfig {
     /// `auth = "password"`.
@@ -694,6 +739,13 @@ impl ReadMode {
         self != ReadMode::StoreCommands
     }
 
+    /// True when stage 2 reads the file system for a path of the file that the process only creates, for example the
+    /// parent directory of `alerting.state_path` (C48). Only the mode of `serve`, `check-config` and `print-config`
+    /// does: the other modes run where the directory can be absent, for example `check-files` in the build.
+    fn checks_paths(self) -> bool {
+        self == ReadMode::All
+    }
+
     /// True when stage 2 refuses a `mongodb` block in a build without the driver (8b.2). The modes
     /// that read only the block `storage`, and the labels and kinds of the source blocks, need none.
     fn checks_driver(self) -> bool {
@@ -783,6 +835,23 @@ fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
             );
         }
     }
+    // The default of `alerting.state_path` (26.1b): a writable volume with the module on, no key and no block
+    // `alerting.postgres`. The entry goes after the last key of the block `alerting` before the block `postgres`.
+    if let Some(path) = default_state_path(checked) {
+        let text = hclconf::value::json_string(&path.display().to_string());
+        let after = if checked.get("alerting.ca_file").is_some() { "alerting.ca_file" } else { "alerting.public_url" };
+        let at = entries.iter().position(|e| e.key == after).map_or(entries.len(), |i| i + 1);
+        entries.insert(
+            at,
+            EffectiveEntry {
+                key: "alerting.state_path".to_string(),
+                value: text.clone(),
+                json: text,
+                source: DEFAULT_SOURCE.to_string(),
+            },
+        );
+    }
+    derived_link_entries(checked, stage, &mut entries);
     // The derived line of 13.20: the value of `img-src` with the tile source, after the last key of the block `geomap`.
     // It is not a key: the file cannot set it.
     if let Some(tile) = &stage.geomap_tile {
@@ -817,6 +886,122 @@ fn effective_entries(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<
         }
     }
     entries
+}
+
+/// The links with a key `ca_file` and an optional key `server_name` (A2): the path of the block, and the attribute that
+/// holds the host (`host`, or `url` for a link that the scheme of its URL decides).
+const SERVER_NAME_LINKS: [(&str, &str); 5] = [
+    ("storage.postgres", "host"),
+    ("alerting.postgres", "host"),
+    ("postgres", "host"),
+    ("clickhouse", "url"),
+    ("prometheus", "url"),
+];
+
+/// The line of an entry with the source `default`: a key that the file leaves out and whose value follows from another
+/// key (13.7).
+fn default_entry(key: String, value: String, json: String) -> EffectiveEntry {
+    EffectiveEntry { key, value, json, source: DEFAULT_SOURCE.to_string() }
+}
+
+/// Insert `entry` after the entry with the key `after`, or at the end.
+fn insert_after(entries: &mut Vec<EffectiveEntry>, after: &str, entry: EffectiveEntry) {
+    let at = entries.iter().position(|e| e.key == after).map_or(entries.len(), |i| i + 1);
+    entries.insert(at, entry);
+}
+
+/// The lines of the values that follow from other keys (A2, B6), with the source `default`: the name of the certificate
+/// of a link with TLS and no `server_name` (the host of the link), and the keys of the owner connection of a Hune database
+/// (the host and the port of the database, and without the block `owner`, the role of `serve` and twice the schema lock
+/// timeout).
+fn derived_link_entries(checked: &hclconf::Checked, stage: &stage2::Stage2, entries: &mut Vec<EffectiveEntry>) {
+    use hclconf::Value;
+    let quote = hclconf::value::json_string;
+    for key in checked.keys().iter().filter(|k| k.path.ends_with(".ca_file")) {
+        let Some(&(prefix, host_attr)) = SERVER_NAME_LINKS.iter().find(|(p, _)| key.path == format!("{p}.ca_file"))
+        else {
+            continue;
+        };
+        let sibling = |name: &str| format!("{}{name}", key.display.trim_end_matches("ca_file"));
+        let name_display = sibling("server_name");
+        if entries.iter().any(|e| e.key == name_display) {
+            continue;
+        }
+        let host = if host_attr == "url" {
+            stage.urls.get(&sibling("url")).map(|(u, _)| u.host.clone())
+        } else {
+            let path = format!("{prefix}.{host_attr}");
+            let host = match &key.label {
+                Some(label) => checked.get_in(label, &path),
+                None => checked.get(&path),
+            };
+            match host.map(|k| &k.value) {
+                Some(Value::Str(host)) => Some(host.clone()),
+                _ => None,
+            }
+        };
+        if let Some(host) = host {
+            let text = quote(&host);
+            insert_after(entries, &key.display, default_entry(name_display, text.clone(), text));
+        }
+    }
+    for block in DATABASE_BLOCKS {
+        if !checked.has_block(block) {
+            continue;
+        }
+        let path = |name: &str| format!("{block}.{name}");
+        let (Some(Value::Str(host)), Some(Value::Int(port))) =
+            (checked.get(&path("host")).map(|k| &k.value), checked.get(&path("port")).map(|k| &k.value))
+        else {
+            continue;
+        };
+        let (host, port) = (quote(host), port.to_string());
+        if checked.has_block(&path("owner")) {
+            // The block gives the role. The host and the port that the file leaves out are those of the database.
+            for (name, value) in [("host", &host), ("port", &port)] {
+                if checked.get(&path(&format!("owner.{name}"))).is_none() {
+                    let at = entries.iter().position(|e| e.key == path("owner.user")).unwrap_or(entries.len());
+                    entries.insert(at, default_entry(path(&format!("owner.{name}")), value.clone(), value.clone()));
+                }
+            }
+            continue;
+        }
+        let (Some(Value::Str(user)), Some(Value::DurationMs(lock))) =
+            (checked.get(&path("user")).map(|k| &k.value), checked.get(&path("schema_lock_timeout")).map(|k| &k.value))
+        else {
+            continue;
+        };
+        let user = quote(user);
+        let timeout = quote(&hclconf::value::format_duration(lock.saturating_mul(2)));
+        let hidden = format!("\"{HIDDEN_VALUE}\"");
+        let prefix = format!("{block}.");
+        let at = entries.iter().rposition(|e| e.key.starts_with(&prefix)).map_or(entries.len(), |i| i + 1);
+        let derived = [
+            ("owner.host", host.clone(), host),
+            ("owner.port", port.clone(), port),
+            ("owner.user", user.clone(), user),
+            ("owner.password", HIDDEN_VALUE.to_string(), hidden),
+            ("owner.statement_timeout", timeout.clone(), timeout),
+        ];
+        for (offset, (name, value, json)) in derived.into_iter().enumerate() {
+            entries.insert(at + offset, default_entry(path(name), value, json));
+        }
+    }
+}
+
+/// The default file of the state of the alerts (26.1b): `<storage.volume.path>/.hune/state.sqlite3`. It applies when the
+/// module is on, the store is a writable volume, and the file has neither `alerting.state_path` nor the block
+/// `alerting.postgres`. `None` otherwise.
+fn default_state_path(checked: &hclconf::Checked) -> Option<PathBuf> {
+    let on = matches!(checked.get("alerting.enabled").map(|k| &k.value), Some(hclconf::Value::Bool(true)));
+    let writable = matches!(checked.get("storage.read_only").map(|k| &k.value), Some(hclconf::Value::Bool(false)));
+    if !on || !writable || checked.get("alerting.state_path").is_some() || checked.has_block("alerting.postgres") {
+        return None;
+    }
+    match &checked.get("storage.volume.path")?.value {
+        hclconf::Value::Str(path) => Some(PathBuf::from(path).join(VOLUME_STATE_FILE)),
+        _ => None,
+    }
 }
 
 fn effective_of_keys(checked: &hclconf::Checked, stage: &stage2::Stage2) -> Vec<EffectiveEntry> {

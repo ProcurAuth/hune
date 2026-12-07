@@ -53,8 +53,8 @@ impl ConnectOptions {
             tls_certificate_key_pem: config.tls_certificate_key_pem.clone(),
             databases: config.databases.clone(),
             collections: config.collections.clone(),
-            max_pool_size: config.max_concurrent.saturating_add(1),
-            connect_timeout: config.connect_timeout,
+            max_pool_size: config.limits.max_concurrent.saturating_add(1),
+            connect_timeout: config.limits.connect_timeout,
             read_preference: config.read_preference,
         }
     }
@@ -444,14 +444,16 @@ mod tests {
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100,
-            max_result_bytes: 1 << 20,
             max_query_size: 1 << 20,
-            max_concurrent: 4,
-            queue_wait: Duration::from_secs(1),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100,
+                max_result_bytes: 1 << 20,
+                max_concurrent: 4,
+                queue_wait: Duration::from_secs(1),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 

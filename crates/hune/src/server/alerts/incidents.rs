@@ -19,7 +19,7 @@ use hune_core::alert::state::RowStatus;
 use hune_core::document::TextEnum;
 use hune_core::ids::{Uid, is_valid_id};
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::{IncidentOrder, IncidentQuery, IncidentRow};
+use hune_store::state::{IncidentOrder, IncidentQuery, IncidentRow};
 use serde::Serialize;
 
 /// The text of an unknown incident.
@@ -179,7 +179,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
             .map(|e| e.uid().as_str().to_owned())
             .collect::<Vec<_>>()
     });
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let query = IncidentQuery {
         uid,
         uids,
@@ -192,7 +192,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
         limit: i64::try_from(MAX_ROWS_EXAMINED).unwrap_or(5_000),
         now: common::now(),
     };
-    let rows = common::state_result(&ctx, pool.alert_incident_rows(&query).await)?;
+    let rows = common::state_result(&ctx, api.alert_incident_rows(&query).await)?;
     let (picked, examined, stopped) = pick_rows(&ctx, services, &rows, limit, |r| r.uid.as_str()).await?;
     let ended = !stopped && examined >= rows.len() && rows.len() < MAX_ROWS_EXAMINED;
     let next = if ended {
@@ -204,7 +204,7 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     };
     let ids: Vec<String> = picked.iter().map(|&i| rows[i].id.clone()).collect();
     let max = i64::try_from(MAX_LISTED_MEMBERS).unwrap_or(5);
-    let members = common::state_result(&ctx, pool.alert_listed_members(&ids, max).await)?;
+    let members = common::state_result(&ctx, api.alert_listed_members(&ids, max).await)?;
     let items = picked
         .iter()
         .map(|&i| {
@@ -356,9 +356,9 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     if !is_uuid_text(&id) {
         return Err(gate::unknown(&ctx, NO_INCIDENT, Others::None).await);
     }
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     // 27.13: the one read by primary key before the decision.
-    let Some(row) = common::state_result(&ctx, pool.alert_incident(&id).await)? else {
+    let Some(row) = common::state_result(&ctx, api.alert_incident(&id).await)? else {
         return Err(gate::unknown(&ctx, NO_INCIDENT, Others::None).await);
     };
     let services = common::services(&ctx)?;
@@ -369,7 +369,7 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     }
     let detail = common::state_result(
         &ctx,
-        pool.alert_incident_detail(
+        api.alert_incident_detail(
             &id,
             i64::try_from(MAX_INCIDENT_MEMBERS).unwrap_or(100),
             i64::try_from(MAX_INCIDENT_TRANSITIONS).unwrap_or(200),

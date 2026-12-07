@@ -130,14 +130,16 @@ fn config(user: &str, password: &str) -> MySqlSourceConfig {
         auth_plugin: plugin,
         tls_mode: MySqlTlsMode::VerifyFull,
         tls_ca_pem: Some(e.ca.clone()),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 100_000,
-        max_result_bytes: 64 << 20,
         max_query_size: 1 << 20,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(10),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 100_000,
+            max_result_bytes: 64 << 20,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(10),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 
@@ -791,7 +793,7 @@ async fn my13_a_proxy_sees_only_the_closed_list_of_commands_and_no_refused_flag(
     c.tls_mode = MySqlTlsMode::Disable;
     c.tls_ca_pem = None;
     c.auth_plugin = plugin;
-    c.max_concurrent = 2;
+    c.limits.max_concurrent = 2;
     let s = source_of(c);
     assert_eq!(s.probe().await.state, SourceState::Up);
     // The work of MY06, MY07 and MY12: rows, types, a refused type, a cap with a kill, and the reuse of the pool.

@@ -90,7 +90,7 @@ pub fn write_files(dir: &Path, block: &Block, dashboards: &[(String, String)]) -
     let password = dir.join("password");
     std::fs::write(&password, format!("{}\n", block.password)).expect("password");
     let tls = match &block.ca_file {
-        Some(ca) => format!("  tls_mode = \"verify-full\"\n  tls {{\n    ca_file = \"{ca}\"\n  }}\n"),
+        Some(ca) => format!("  tls_mode = \"verify-full\"\n  ca_file = \"{ca}\"\n"),
         None => "  tls_mode = \"disable\"\n".to_owned(),
     };
     let config = format!(
@@ -115,9 +115,10 @@ telemetry {{
 }}
 
 storage {{
-  volume "main" {{
+  read_only = false
+
+  volume {{
     path            = "{volume}"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }}

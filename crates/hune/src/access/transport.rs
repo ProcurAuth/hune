@@ -151,7 +151,7 @@ pub fn tls_config(ca_pem: &[u8]) -> Result<rustls::ClientConfig, String> {
 }
 
 impl PdpLink {
-    /// Builds the transport. With `plain_http = false`, `ca_pem` is necessary. It sends nothing.
+    /// Builds the transport. With an `https` URL, `ca_pem` is necessary. It sends nothing.
     pub fn new(
         plain_http: bool,
         ca_pem: Option<&[u8]>,
@@ -326,7 +326,9 @@ impl PdpLink {
     ) -> Result<HttpResponse, TransportError> {
         let url = Url::parse_request(url).map_err(|e| TransportError::Unsupported(e.to_string()))?;
         if url.scheme == Scheme::Http && !self.plain_http {
-            return Err(TransportError::Unsupported("an http URL needs access.pdp.plain_http = true".to_owned()));
+            return Err(TransportError::Unsupported(
+                "an http URL is refused: the scheme of access.pdp.url is https".to_owned(),
+            ));
         }
         let info = call::current_info();
         let head = build_head(method, &url, headers, &info, body.map_or(0, <[u8]>::len), body.is_some())?;

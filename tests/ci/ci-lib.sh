@@ -138,8 +138,8 @@ in_builder_offline() {
 }
 
 # ci_vendor : stage 1 of 17.2, with network. Fetches the sources of Cargo.lock into target/cargo-vendor/.
-# The directory vendor/ of the repository holds the local copy of the crate mongodb: cargo vendor
-# would delete it, so the fetched sources go to target/cargo-vendor/ (a path crate is not fetched).
+# The directory vendor/ of the repository holds the local copies of the crates mongodb and libsqlite3-sys: cargo vendor
+# would delete them, so the fetched sources go to target/cargo-vendor/ (a path crate is not fetched).
 # The config goes to target/vendor-config.toml (the file at the root would be untracked).
 ci_vendor() {
     # tests/ci/all.sh vendors one time before it starts the jobs (HUNE_CI_VENDORED=1). Two vendor runs at once

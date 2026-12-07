@@ -128,7 +128,7 @@ pub struct VolumeImporter {
 
 impl VolumeImporter {
     pub(crate) async fn begin(store: &VolumeStore) -> Result<Self, StoreError> {
-        store.inner.check_writable()?;
+        store.inner.check_store_writable()?;
         let guard = store.lock_store_exclusive().await;
         store
             .run((), |i| {

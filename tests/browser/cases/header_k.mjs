@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { SQL, doc, panel, section } from "../lib/docs.mjs";
 import { SEED_FROM, SEED_TO } from "../lib/env.mjs";
 import { addItem, enterEdit, moreItem, waitDraft } from "../lib/ed.mjs";
-import { panelQueries, sleep, waitPanelsReady } from "../lib/h.mjs";
+import { panelQueries, readOnlyMarks, sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const UID69 = "hk69";
 const UID70 = "hk70";
@@ -316,10 +316,11 @@ export const cases = [
       await p.waitGone(p.tid("save-dialog"));
       t.eq((await dirtyState()).save, false, "after the dialog the draft is still there");
 
-      // 9. The rights: a server with editing off has no switch and no slot. A phone keeps the switch in the header.
-      const viewer = await t.ownServer("viewer", { editing: false, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID70}.json`), JSON.stringify(headerDoc(UID70, "Header switch"))) });
+      // 9. The rights: a read-only instance has no switch and no slot. A phone keeps the switch in the header.
+      const viewer = await t.ownServer("viewer", { readOnly: true, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID70}.json`), JSON.stringify(headerDoc(UID70, "Header switch"))) });
       const v = await openAt(t, `${viewer.url}d/${UID70}?${t.range}`, 1280);
-      t.eq(await v.eval(`[document.querySelectorAll('[data-testid="edit-toggle"]').length, document.querySelectorAll('[data-testid="add-button"]').length, document.querySelectorAll('[data-testid="edit-bar"]').length]`), [0, 0, 0], "editing off: no switch, no Add, no Save");
+      t.eq(await v.eval(`[document.querySelectorAll('[data-testid="edit-toggle"]').length, document.querySelectorAll('[data-testid="add-button"]').length, document.querySelectorAll('[data-testid="edit-bar"]').length]`), [0, 0, 0], "read-only instance: no switch, no Add, no Save");
+      t.eq(await readOnlyMarks(v), [], "read-only instance: no badge, no lock and no word Read-only in the header");
       const phone = await openAt(t, t.dash(UID70, "refresh=off"), 390);
       t.eq(await phone.eval(`(() => { const e = document.querySelector('[data-testid="edit-toggle"]'); const b = e.getBoundingClientRect(); const h = document.getElementById("app-header").getBoundingClientRect(); return [e.getAttribute("role"), b.width > 0, b.right <= h.right, e.textContent.trim()]; })()`), ["switch", true, true, "Edit"], "390: the switch is in the header, with its name");
     },
@@ -393,8 +394,8 @@ export const cases = [
       await e.waitGone(e.tid("delete-dashboard-dialog"));
       t.eq((await t.api.dashboard(UID71)).status, 200, "Cancel keeps the dashboard");
 
-      // A viewer of a read-only store: Export only (no history), no switch, and the same one row.
-      const viewer = await t.ownServer("viewer", { editing: false, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID71}.json`), JSON.stringify(headerDoc(UID71, "A dashboard with a rather long title for the selector of a narrow window"))) });
+      // A viewer of a read-only instance: Export only (no history), no switch, and the same one row.
+      const viewer = await t.ownServer("viewer", { readOnly: true, prepare: (volume) => writeFileSync(join(volume, "transit", `${UID71}.json`), JSON.stringify(headerDoc(UID71, "A dashboard with a rather long title for the selector of a narrow window"))) });
       for (const width of [1920, 1280, 768, 390]) {
         const v = await openAt(t, `${viewer.url}d/${UID71}?${t.range}`, width);
         await ready(v);

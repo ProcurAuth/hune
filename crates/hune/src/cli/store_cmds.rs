@@ -2,8 +2,9 @@
 //! The subcommands that work on a store: `export`, `import`, `copy-store` and `restore` (5.37 to 5.40).
 //!
 //! Each command reads the configuration file with the checks of section 13, opens the store
-//! through `hune-store` and calls its functions. The store is the volume or PostgreSQL, as
-//! the block `storage` says. The commands that write take the lock of the volume (5.16). A
+//! through `hune-store` and calls its functions. The file has one store: the volume or PostgreSQL, as
+//! the block `storage` says. `copy-store` takes two files, one for each store. A command that writes refuses a file
+//! with `storage.read_only = true`. The commands that write take the lock of the volume (5.16). A
 //! command that only reads opens the volume read-only, so it takes no lock. A PostgreSQL store
 //! gets the start checks of 5.29 and no retry: any failure stops the command with exit code 1.
 //! `import` and `copy-store` (for its target) run the schema work of 5.28 one time before they open a
@@ -26,7 +27,7 @@ use hune_store::{
 };
 
 use super::{EXIT_CONFIG, EXIT_OK};
-use crate::config::{self, CapturedEnvironment, LogLevel, PostgresConfig, PrimaryRef, StorageConfig};
+use crate::config::{self, CapturedEnvironment, LogLevel, PostgresConfig, StorageConfig, StoreConfig};
 use crate::log::Logger;
 use crate::server::startup::{owner_options, pg_options};
 
@@ -178,26 +179,32 @@ pub(super) async fn prepare_postgres(pg: &PostgresConfig, out: &mut dyn Write) -
     result.map_err(|e| e.message)
 }
 
-/// Opens the primary store of a configuration for a command that writes: `import` and the target of `copy-store`. A
-/// PostgreSQL store gets the schema work first ([`prepare_postgres`]). A volume opens with the lock.
+/// The text of the error of a command that writes when the file has `storage.read_only = true` (5.42).
+pub(super) const READ_ONLY_STORE: &str =
+    "storage.read_only: expected false for a command that writes to the store, found true";
+
+/// Gives the error of a command that writes when the store of the file is read-only.
+pub(super) fn writable(storage: &StorageConfig) -> Result<(), String> {
+    if storage.read_only { Err(READ_ONLY_STORE.to_owned()) } else { Ok(()) }
+}
+
+/// Opens the store of a configuration for a command that writes: `import` and the target of `copy-store`. A file with
+/// `storage.read_only = true` gives an error. A PostgreSQL store gets the schema work first ([`prepare_postgres`]). A
+/// volume opens with the lock.
 async fn open_for_write(storage: &StorageConfig, config_path: &Path, out: &mut dyn Write) -> Result<AnyStore, String> {
-    if let Some(PrimaryRef::Postgres(pg)) = storage.primary() {
+    writable(storage)?;
+    if let Some(pg) = storage.postgres() {
         prepare_postgres(pg, out).await?;
     }
     open(storage, false, config_path).await
 }
 
-/// The text of the error of a command that needs the primary store when the file has none (5.42).
-pub(super) const NO_PRIMARY: &str =
-    "the file has no primary store; the command works on the primary store, so give `primary = true` to one store";
-
-/// Opens the primary store of a configuration: a command works on this store only (5.42). `read_only` opens a volume
-/// without the lock and with no write. `config_path` is the file that gave `storage`: it names the file in the
-/// errors of PostgreSQL.
+/// Opens the store of a configuration: a command works on this store only (5.42). `read_only` opens a volume without
+/// the lock and with no write. `config_path` is the file that gave `storage`: it names the file in the errors of
+/// PostgreSQL.
 async fn open(storage: &StorageConfig, read_only: bool, config_path: &Path) -> Result<AnyStore, String> {
-    match storage.primary() {
-        None => Err(NO_PRIMARY.to_owned()),
-        Some(PrimaryRef::Volume(v)) => {
+    match &storage.store {
+        StoreConfig::Volume(v) => {
             let options = VolumeOptions {
                 root: v.path.clone(),
                 read_only,
@@ -206,12 +213,9 @@ async fn open(storage: &StorageConfig, read_only: bool, config_path: &Path) -> R
                 // The tools carry the alerts whatever the value of `alerting.enabled` (22.20 item 8).
                 alerts: true,
             };
-            VolumeStore::open(options)
-                .await
-                .map(AnyStore::from)
-                .map_err(|e| format!("storage.volume \"{}\": {e}", v.id))
+            VolumeStore::open(options).await.map(AnyStore::from).map_err(|e| format!("storage.volume: {e}"))
         }
-        Some(PrimaryRef::Postgres(pg)) => open_postgres(pg, config_path).await,
+        StoreConfig::Postgres(pg) => open_postgres(pg, config_path).await,
     }
 }
 
@@ -319,14 +323,13 @@ async fn restore(
         Err(e) if kind == DocKind::Alert => return fail(err, format!("--alert: {e}")),
         Err(e) => return fail(err, format!("--uid: {e}")),
     };
+    if let Err(e) = writable(&loaded.config.storage) {
+        return fail(err, e);
+    }
     let store = match open(&loaded.config.storage, false, config_path).await {
         Ok(s) => s,
         Err(e) => return fail(err, e),
     };
-    // Only the PostgreSQL store writes alerts: a volume gives `ReadOnly` for an alert (22.11, 22.20 item 7).
-    if kind == DocKind::Alert && matches!(store, AnyStore::Volume(_)) {
-        return fail(err, StoreError::ReadOnly);
-    }
     match store.get(&uid).await {
         Err(StoreError::NotFound) => {}
         Err(StoreError::Unavailable(e)) => return fail(err, format!("the store does not answer: {e}")),
@@ -390,8 +393,7 @@ mod tests {
     }
 
     /// Writes a configuration file for a volume.
-    /// A configuration of the volume `volume`. With `read_only`, the volume is a read-only store and the file has no
-    /// primary store.
+    /// A configuration of the volume `volume`. With `read_only`, the file has `storage.read_only = true`: no history.
     fn config_for(dir: &Path, name: &str, volume: &Path, read_only: bool) -> PathBuf {
         crate::tests::files::put(dir.join("pw"), "pw\n");
         crate::tests::files::duplicate(Path::new(FIXTURES).join("config/ca-a.pem"), dir.join("ca.pem"));
@@ -402,7 +404,8 @@ mod tests {
             .replace("/var/lib/hune/dashboards", &volume.display().to_string());
         if read_only {
             text = text
-                .replace("    primary         = true\n", "    title           = \"Main\"\n")
+                .replace("  read_only = false\n", "  read_only = true\n")
+                .replace("  history                 = true\n", "")
                 .replace("    history_keep    = 100\n", "");
         }
         let path = dir.join(name);
@@ -601,11 +604,10 @@ mod tests {
         assert_eq!((code, err.as_str()), (0, ""), "{err}");
         assert!(out.ends_with("alerts: 1\nalert_versions: 1\n"), "{out}");
         assert!(c.join(".history-alert/al-one/1.meta.json").exists());
-        // Only the PostgreSQL store writes alerts: a volume gives ReadOnly, before it looks at the alert (22.11, 22.20
-        // item 7).
+        // A volume writes alerts as it writes dashboards: `restore --alert` of an alert that exists stops with 1.
         let (code, out, err) = run_text(&["restore", "-c", cfg_a.to_str().unwrap(), "--alert", "al-one"]);
         assert_eq!((code, out.as_str()), (1, ""), "{err}");
-        assert!(err.contains("read-only store"), "{err}");
+        assert!(err.contains("the alert exists; restore a version in the page"), "{err}");
         let (code, _, err) = run_text(&["restore", "-c", cfg_a.to_str().unwrap(), "--alert", "Not-A-Uid"]);
         assert_eq!(code, 1);
         assert!(err.starts_with("--alert: "), "{err}");
@@ -888,7 +890,7 @@ mod tests {
     }
 
     #[test]
-    fn a_command_needs_the_primary_store_so_a_file_with_read_only_stores_only_is_refused() {
+    fn a_command_that_writes_refuses_a_file_with_storage_read_only_true() {
         let dir = tempfile::tempdir().unwrap();
         let d = std::fs::canonicalize(dir.path()).unwrap();
         let a = volume(&d, "a");
@@ -898,10 +900,10 @@ mod tests {
         let cfg = cfg.to_str().unwrap();
         let (code, _, err) = run_text(&["restore", "-c", cfg, "--uid", "old"]);
         assert_eq!(code, 1);
-        assert!(err.contains("the file has no primary store"), "{err}");
+        assert!(err.contains(READ_ONLY_STORE), "{err}");
         let (code, _, err) = run_text(&["import", "-c", cfg, "--from", d.join("none").to_str().unwrap()]);
         assert_eq!(code, 1);
-        assert!(err.contains("the file has no primary store"), "{err}");
+        assert!(err.contains(READ_ONLY_STORE), "{err}");
         assert_eq!(std::fs::read_to_string(a.join("transit/old.json")).unwrap(), old);
     }
 }

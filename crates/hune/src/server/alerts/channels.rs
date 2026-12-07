@@ -26,7 +26,7 @@ use hune_core::alert::message::{ChannelType, delivery_text};
 use hune_core::alert::state::RowStatus;
 use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_api::ChannelTarget;
+use hune_store::state::ChannelTarget;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::future::Future;
@@ -143,9 +143,9 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let alerting = status::alerting_member(&ctx).await;
     let shown_names: Vec<String> = shown.iter().map(|c| c.name.clone()).collect();
     let max = i64::try_from(MAX_CHANNEL_SENDS).unwrap_or(100);
-    let last: HashMap<String, hune_store::postgres::alert_api::ChannelLast> = match ctx.state.state_pool() {
-        Some(pool) if alerting.readable() && !shown_names.is_empty() => {
-            match common::state_result(&ctx, pool.alert_channel_last(&shown_names, max).await) {
+    let last: HashMap<String, hune_store::state::ChannelLast> = match ctx.state.alert_api() {
+        Some(api) if alerting.readable() && !shown_names.is_empty() => {
+            match common::state_result(&ctx, api.alert_channel_last(&shown_names, max).await) {
                 Ok(list) => list.into_iter().map(|l| (l.channel.clone(), l)).collect(),
                 Err(_) => HashMap::new(),
             }
@@ -156,9 +156,9 @@ pub async fn list(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     // `alert.channel.write` (27.14). A reader with no such right sees `writable: false`.
     let bots: Vec<String> = shown.iter().filter(|c| bot_of(c).is_some()).map(|c| c.name.clone()).collect();
     let readable = alerting.readable();
-    let chosen: HashMap<String, ChannelTarget> = match ctx.state.state_pool() {
-        Some(pool) if readable && !bots.is_empty() => {
-            match common::state_result(&ctx, pool.alert_channel_targets(&bots).await) {
+    let chosen: HashMap<String, ChannelTarget> = match ctx.state.alert_api() {
+        Some(api) if readable && !bots.is_empty() => {
+            match common::state_result(&ctx, api.alert_channel_targets(&bots).await) {
                 Ok(list) => list.into_iter().map(|t| (t.channel.clone(), t)).collect(),
                 Err(_) => HashMap::new(),
             }
@@ -244,10 +244,10 @@ pub async fn sends(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     };
     let channel = path_channel(&ctx, keys)?;
     gate::channel(&ctx, &channel.name).await?;
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let examined = i64::try_from(MAX_ROWS_EXAMINED).unwrap_or(5_000);
     let limit = i64::try_from(limit).unwrap_or(100);
-    let rows = common::state_result(&ctx, pool.alert_channel_sends(&channel.name, failed_only, limit, examined).await)?;
+    let rows = common::state_result(&ctx, api.alert_channel_sends(&channel.name, failed_only, limit, examined).await)?;
     // The display questions of 27.12 for the alerts of the items: the procedure of 27.14, and `alert.read` on the
     // service (match `node`) for an alert that the catalog does not hold.
     let services = common::services(&ctx)?;
@@ -417,8 +417,8 @@ async fn state_destination(ctx: &Ctx, channel: &ChannelConfig) -> Result<Option<
     if bot_of(channel) != Some(None) {
         return Ok(None);
     }
-    let pool = common::state_pool(ctx)?;
-    match common::state_result(ctx, pool.alert_channel_target(&channel.name).await)? {
+    let api = common::state_api(ctx)?;
+    match common::state_result(ctx, api.alert_channel_target(&channel.name).await)? {
         Some(t) => Ok(Some(t.target_id)),
         None => Err(no_destination()),
     }
@@ -609,7 +609,7 @@ pub async fn put_target(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     }
     let keys = common::keys(&ctx)?;
     let channel = target_channel(&ctx, keys).await?;
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     // The write needs no spacing: the page reads the targets, then writes one. It still takes the place of the channel,
     // so two reads of Discord for one channel never run at one time.
     let _place = ctx.state.channel_discoveries().take(&channel.name, false)?;
@@ -625,7 +625,7 @@ pub async fn put_target(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         changed_by: ctx.subject.clone(),
         changed_at: common::now(),
     };
-    let written = common::state_result(&ctx, pool.alert_channel_target_set(&new).await)?;
+    let written = common::state_result(&ctx, api.alert_channel_target_set(&new).await)?;
     ctx.state
         .logger
         .event(crate::config::LogLevel::Info, "alert.channel.target_changed")

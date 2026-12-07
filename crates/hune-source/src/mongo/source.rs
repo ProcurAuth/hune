@@ -182,30 +182,30 @@ impl MongoSource {
         check(!config.uri.auth_source.is_empty(), "uri: the URI has no database of the login")?;
         check(!config.databases.is_empty(), "databases: the list is empty")?;
         check(!config.collections.is_empty(), "collections: the list is empty")?;
-        check(config.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
-        check(config.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
-        check(config.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
-        check(config.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
+        check(config.limits.max_concurrent >= 1, "max_concurrent: the value is below 1")?;
+        check(config.limits.max_concurrent_per_subject != Some(0), "max_concurrent_per_subject: the value is 0")?;
+        check(config.limits.max_result_rows >= 1, "max_result_rows: the value is below 1")?;
+        check(config.limits.max_result_bytes >= 1, "max_result_bytes: the value is below 1")?;
         check(
-            config.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
+            config.limits.max_result_bytes.saturating_mul(2) <= MAX_RESERVATION,
             "max_result_bytes: twice the value is above 4294967295",
         )?;
         check(config.max_query_size >= 1, "max_query_size: the value is below 1")?;
-        check(config.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
-        check(!config.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
+        check(config.limits.max_execution_time >= Duration::from_secs(1), "max_execution_time: the value is below 1s")?;
+        check(!config.limits.connect_timeout.is_zero(), "connect_timeout: the value is 0")?;
         let admission = Admission::new(
-            config.max_concurrent,
-            config.max_concurrent_per_subject,
-            config.queue_wait,
+            config.limits.max_concurrent,
+            config.limits.max_concurrent_per_subject,
+            config.limits.queue_wait,
             budget,
-            config.max_result_bytes * 2,
+            config.limits.max_result_bytes * 2,
         );
         // A source with no connector can never pass a probe: it starts `misconfigured`.
         let first = if connector.is_some() { SourceState::Unknown } else { SourceState::Misconfigured };
         let (state_tx, _) = watch::channel(first);
         Ok(MongoSource {
             inner: Arc::new(Inner {
-                killer: Arc::new(Killer::new(config.connect_timeout)),
+                killer: Arc::new(Killer::new(config.limits.connect_timeout)),
                 config,
                 connector,
                 client: Mutex::new(None),
@@ -478,7 +478,7 @@ impl MongoSource {
 
     async fn run_probe(&self) -> Probe {
         let previous = self.state();
-        let limit = probe::probe_deadline(self.inner.config.connect_timeout);
+        let limit = probe::probe_deadline(self.inner.config.limits.connect_timeout);
         let (probe, report, client) = match timeout(limit, self.probe_steps(previous)).await {
             Ok(x) => x,
             Err(_) => {
@@ -580,14 +580,16 @@ mod tests {
             databases: vec!["analytics".to_owned()],
             collections: vec!["c".to_owned()],
             read_preference: ReadPreference::Primary,
-            connect_timeout: Duration::from_secs(5),
-            max_execution_time: Duration::from_secs(60),
-            max_result_rows: 100,
-            max_result_bytes: 1 << 20,
             max_query_size: 1 << 20,
-            max_concurrent: 4,
-            queue_wait: Duration::from_secs(1),
-            max_concurrent_per_subject: None,
+            limits: crate::SourceLimits {
+                connect_timeout: Duration::from_secs(5),
+                max_execution_time: Duration::from_secs(60),
+                max_result_rows: 100,
+                max_result_bytes: 1 << 20,
+                max_concurrent: 4,
+                queue_wait: Duration::from_secs(1),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 
@@ -679,14 +681,14 @@ mod tests {
             (|c| c.uri.auth_source.clear(), "uri: the URI has no database"),
             (|c| c.databases.clear(), "databases"),
             (|c| c.collections.clear(), "collections"),
-            (|c| c.max_concurrent = 0, "max_concurrent"),
-            (|c| c.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
-            (|c| c.max_result_rows = 0, "max_result_rows"),
-            (|c| c.max_result_bytes = 0, "max_result_bytes"),
-            (|c| c.max_result_bytes = u64::MAX, "max_result_bytes"),
+            (|c| c.limits.max_concurrent = 0, "max_concurrent"),
+            (|c| c.limits.max_concurrent_per_subject = Some(0), "max_concurrent_per_subject"),
+            (|c| c.limits.max_result_rows = 0, "max_result_rows"),
+            (|c| c.limits.max_result_bytes = 0, "max_result_bytes"),
+            (|c| c.limits.max_result_bytes = u64::MAX, "max_result_bytes"),
             (|c| c.max_query_size = 0, "max_query_size"),
-            (|c| c.max_execution_time = Duration::from_millis(500), "max_execution_time"),
-            (|c| c.connect_timeout = Duration::ZERO, "connect_timeout"),
+            (|c| c.limits.max_execution_time = Duration::from_millis(500), "max_execution_time"),
+            (|c| c.limits.connect_timeout = Duration::ZERO, "connect_timeout"),
         ];
         for (edit, key) in cases {
             let mut c = config();
@@ -1063,8 +1065,8 @@ mod tests {
     #[tokio::test]
     async fn the_queue_wait_applies_and_a_query_over_the_limit_gets_source_busy() {
         let mut c = config();
-        c.max_concurrent = 1;
-        c.queue_wait = Duration::from_millis(80);
+        c.limits.max_concurrent = 1;
+        c.limits.queue_wait = Duration::from_millis(80);
         let (s, fake) = up_source(c).await;
         fake.push_read(Reply::docs(&[]).after(Duration::from_millis(400)));
         let first = {
@@ -1091,9 +1093,9 @@ mod tests {
     #[tokio::test]
     async fn the_limit_of_one_subject_is_separate_from_the_limit_of_the_source() {
         let mut c = config();
-        c.max_concurrent = 4;
-        c.max_concurrent_per_subject = Some(1);
-        c.queue_wait = Duration::from_millis(60);
+        c.limits.max_concurrent = 4;
+        c.limits.max_concurrent_per_subject = Some(1);
+        c.limits.queue_wait = Duration::from_millis(60);
         let (s, fake) = up_source(c).await;
         fake.push_read(Reply::docs(&[]).after(Duration::from_millis(300)));
         let alice = |s: MongoSource| async move {
@@ -1115,8 +1117,8 @@ mod tests {
     #[tokio::test]
     async fn the_memory_budget_holds_two_times_max_result_bytes_for_each_query() {
         let mut c = config();
-        c.max_result_bytes = 1000;
-        c.queue_wait = Duration::from_millis(60);
+        c.limits.max_result_bytes = 1000;
+        c.limits.queue_wait = Duration::from_millis(60);
         let fake = FakeMongo::for_config(&c);
         // The budget holds one reservation of 2000 bytes.
         let s = MongoSource::with_connector(c, ResultMemoryBudget::new(2000), fake.connector()).unwrap();
@@ -1133,7 +1135,7 @@ mod tests {
         assert_eq!(s.admission_stats().memory_in_use, 0);
         // A budget below one reservation can never hold a query.
         let mut c = config();
-        c.max_result_bytes = 1000;
+        c.limits.max_result_bytes = 1000;
         let fake = FakeMongo::for_config(&c);
         let s = MongoSource::with_connector(c, ResultMemoryBudget::new(1999), fake.connector()).unwrap();
         s.probe().await;

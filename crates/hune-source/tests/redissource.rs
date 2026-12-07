@@ -762,12 +762,12 @@ async fn link_checks() {
     }
     // A mode that does not match the port gives no `up`.
     let mut cross = plain_config(tls_port());
-    cross.connect_timeout = Duration::from_secs(2);
+    cross.limits.connect_timeout = Duration::from_secs(2);
     let p = make_source(cross).probe().await;
     assert_ne!(p.state, SourceState::Up, "no TLS on the port with TLS: {p:?}");
     let mut cross = ro_config();
     cross.port = plain_port();
-    cross.connect_timeout = Duration::from_secs(2);
+    cross.limits.connect_timeout = Duration::from_secs(2);
     let p = make_source(cross).probe().await;
     assert_ne!(p.state, SourceState::Up, "TLS on the port with no TLS: {p:?}");
 }
@@ -849,7 +849,7 @@ async fn rd14_a_drop_of_a_walk_closes_the_server_connection_within_two_seconds()
     let (proxy, source, config) = proxied_with(|c| {
         c.scan_count = 10;
         c.max_scan_steps = 1_000_000;
-        c.max_execution_time = Duration::from_secs(600);
+        c.limits.max_execution_time = Duration::from_secs(600);
     })
     .await;
     // Each block of a reply waits 50 ms: the walk of about 20,000 steps runs for minutes.

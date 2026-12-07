@@ -3,7 +3,7 @@
 // The controls of the home page and of the dashboard page are in the header. The theme button is the same on every page.
 // The header is one row of 44 px at every width (wave K): History, Export and Delete and the actions of the edit mode are in the menu "More actions".
 import { enterEdit } from "../lib/ed.mjs";
-import { sleep, waitPanelsReady } from "../lib/h.mjs";
+import { readOnlyMarks, sleep, waitPanelsReady } from "../lib/h.mjs";
 
 const HEADER = "#app-header";
 const VERSION_RE = /^\d+\.\d+\.\d+[0-9A-Za-z.+_-]*:[0-9a-f]{9}$/;
@@ -254,8 +254,8 @@ export const cases = [
 
   {
     id: "B52",
-    name: "header bar: a viewer of a read-only store has the filters of the list and the buttons of a dashboard, and no edit control, in the header; the menu has Export and no History",
-    server: "noedit",
+    name: "header bar: a viewer of a read-only instance has the filters of the list and the buttons of a dashboard, no edit control and no read-only mark, in the header; the menu has Export and no History",
+    server: "readonly",
     async run(t) {
       const p = await t.page();
       for (const [width, height] of [[1280, 900], [390, 844]]) {
@@ -267,7 +267,8 @@ export const cases = [
         const w = await where(p, kept);
         t.eq([w.header, w.main, w.missing], [kept, [], []], `${width}: the filters of the list are in the header`);
         t.eq((await where(p, ["new-folder", "import", "new-dashboard"])).missing, ["new-folder", "import", "new-dashboard"], `${width}: no action of an editor`);
-        t.eq(await p.eval(`document.querySelector('[data-testid="list-new-menu"]').hidden`), false, `${width}: the button New shows: the primary store takes new dashboards`);
+        t.eq(await p.eval(`(() => { const e = document.querySelector('[data-testid="list-new-menu"]'); return !e || e.hidden; })()`), true, `${width}: no button New: the instance is read-only and the page does not draw it`);
+        t.eq(await readOnlyMarks(p), [], `${width}: no badge, no lock and no word Read-only in the header of the list`);
         t.eq(await noOverflow(p), true, `${width}: no horizontal scroll`);
         await p.goto(t.dash("nodes"));
         await p.idle();
@@ -276,8 +277,9 @@ export const cases = [
         const d = await where(p, ids.concat(["edit-toggle"]));
         t.eq([d.header, d.main, d.missing], [ids, [], ["edit-toggle"]], `${width}: the buttons of a dashboard, with no Edit`);
         t.eq(await insideHeader(p, ids), true, `${width}: each control is in the box of the header`);
+        t.eq(await readOnlyMarks(p), [], `${width}: no badge, no lock and no word Read-only in the header of the dashboard`);
         await p.click(p.tid("dashboard-menu"));
-        t.eq(await p.eval(`[...document.querySelectorAll('.menu [role="menuitem"]')].map((e) => e.textContent.trim()).filter((x) => !/time range|Zoom/.test(x))`), ["Export"], `${width}: the menu More actions has Export only: a read-only store has no history`);
+        t.eq(await p.eval(`[...document.querySelectorAll('.menu [role="menuitem"]')].map((e) => e.textContent.trim()).filter((x) => !/time range|Zoom/.test(x))`), ["Export"], `${width}: the menu More actions has Export only: a read-only instance has no history`);
         await p.press("Escape");
         t.eq(await noOverflow(p), true, `${width}: no horizontal scroll on a dashboard`);
       }

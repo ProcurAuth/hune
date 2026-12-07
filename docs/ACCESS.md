@@ -50,7 +50,6 @@ access {
     url             = "https://pdp.example:4182"
     token_file      = "/run/secrets/pdp/token"
     ca_file         = "/run/secrets/pdp/ca.pem"
-    plain_http      = false
     timeout         = "500ms"
     cache_ttl       = "30s"
     max_connections = 4
@@ -113,7 +112,7 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 | Action | Resource types | Ceilings | What it permits |
 |---|---|---|---|
 | `dashboard.read` | service, folder, dashboard | `max_rows`, `max_duration` | List and open dashboards. Run their saved queries. |
-| `dashboard.history` | service, folder, dashboard | none | List the versions of a dashboard of the primary store. Read a version. Compare two versions. With `dashboard.write`, restore a version. Published only when `server.history` is `true`. |
+| `dashboard.history` | service, folder, dashboard | none | List the versions of a dashboard. Read a version. Compare two versions. With `dashboard.write`, restore a version. Published only when `server.history` is `true`. |
 | `dashboard.export` | service, folder, dashboard | none | Download the file of the current document of a dashboard. Published only when `server.export` is `true`. |
 | `dashboard.view_query` | service, folder, dashboard | none | See the SQL text of the saved queries of a dashboard, also in a read-only store. `dashboard.write` gives it too. |
 | `dashboard.write` | service, folder, dashboard | none | Create, change, move, restore and delete dashboards. Change folders. |
@@ -124,9 +123,9 @@ With `alerting.enabled = true`, an alert is a node below its folder, and each `c
 | `channel.notify` | service, channel | none | Name the channel in an alert. Read the results of its sends. Send its test message. |
 | `alert.channel.write` | service, channel | none | List the Discord channels where the bot of a channel can send, and choose the one that gets the messages. |
 
-Hune always publishes `dashboard.read` and `dashboard.view_query`. When a store is the primary store, Hune also publishes `dashboard.write` and `source.query`. With `storage.read_only = true`, no store is the primary store and no write is possible. Hune then publishes `dashboard.read`, `dashboard.view_query`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
+Hune always publishes `dashboard.read` and `dashboard.view_query`. With `storage.read_only = false`, Hune also publishes `dashboard.write` and `source.query`. With `storage.read_only = true`, no write is possible. Hune then publishes `dashboard.read`, `dashboard.view_query`, and `dashboard.export` when `server.export` is `true`. It does not publish `dashboard.write` and `source.query`. The flags `access.write` and `access.create` are `false` with no question, and `GET /api/sources` gives an empty list.
 
-With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when the PostgreSQL store is the primary store. With `storage.read_only = true`, the alerts are read-only files, so Hune publishes `alert.read`, `alert.control`, `channel.notify` and `alert.channel.write` only. The alert actions have no ceiling.
+With `alerting.enabled = true`, Hune also publishes the types `alert` and `channel`, the alert actions and one resource for each `channel` block. It publishes `alert.write` only when `storage.read_only` is `false`. A volume and a PostgreSQL store both hold alerts that people can write. With `storage.read_only = true`, the alerts are read-only, so Hune publishes `alert.read`, `alert.control`, `channel.notify` and `alert.channel.write` only. The alert actions have no ceiling.
 
 The two keys `server.history` and `server.export` are the ceiling of the two new actions, also in the mode `open`. When a key is `false`, Hune refuses the route (`403 history_disabled` or `403 export_disabled`). It asks no question.
 
@@ -134,9 +133,9 @@ The PDP can only restrict what the key gives. A policy author adds `dashboard.hi
 
 The same holds for `dashboard.view_query`. A subject with `dashboard.read` only gets no SQL text until the policy adds this action. This is the fail-closed choice.
 
-Only the primary store has history. A dashboard of a read-only store answers `404 history_unavailable` to a subject that can read it, whatever the policy says. A subject that cannot read the dashboard gets the same refusal as for any other route.
+A read-only store keeps no history. The key `server.history` is not permitted with `storage.read_only = true`, so the history routes answer `403 history_disabled`, whatever the policy says.
 
-A store that is not the primary store is read-only. Hune refuses each write into it with `403 read_only_store`, before it asks `dashboard.write`. It asks `dashboard.read` of the target first, so a subject that cannot read the target gets the refusal of any other write. A grant of `dashboard.write` on a resource of a read-only store changes nothing. For such a resource, the actions that matter are `dashboard.read` and `source.query`.
+With `storage.read_only = true`, Hune refuses each write with `403 read_only_store`, before it asks `dashboard.write` or `alert.write`. It asks `dashboard.read` of the target first, so a subject that cannot read the target gets the refusal of any other write. A grant of `dashboard.write` on a resource of a read-only store changes nothing. For such a resource, the actions that matter are `dashboard.read`, `dashboard.view_query` and `alert.read`.
 
 Two facts need care.
 
@@ -281,7 +280,7 @@ The PEP is synchronous. Hune runs each call in `spawn_blocking`, behind a semaph
 
 A call cannot stop early. When the client leaves, the call ends and gives back its permit. Its answer goes to the cache, except the answer of a question that is never kept.
 
-`plain_http = true` accepts an `http` URL. Use it only on a trusted network. Hune writes a warning at start.
+An `http` scheme in `access.pdp.url` is the choice of a link with no TLS. Use it only on a trusted network. Hune writes a warning at start.
 
 ## The logs and the metrics
 
@@ -305,7 +304,7 @@ The metrics `hune_pdp_requests_total`, `hune_pdp_duration_seconds`, `hune_pdp_qu
 1. Give `server.listen` to the edge only. A wildcard host gives a warning.
 2. Keep `server.ops_listen` away from the edge.
 3. Put the PDP credential in `token_env` or `token_file`.
-4. Give the CA of the PDP in `ca_file`. Keep `plain_http = false`.
+4. Give the CA of the PDP in `ca_file`, and an `https` URL in `url`.
 5. Run `hune check-config`.
 6. Read the action document at `/.well-known/procurauth/actions` through the edge.
 7. Run the series U of `docs/CONFORMANCE.md` after each change of the access code.

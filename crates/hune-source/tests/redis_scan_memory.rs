@@ -85,16 +85,18 @@ fn config() -> RedisSourceConfig {
         password: "not-used-by-the-test-client".to_owned(),
         account_check: RedisAccountCheck::None,
         key_lists: lists(),
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 1_000_000,
-        max_result_bytes: MAX_RESULT_BYTES,
         max_value_bytes: 1_024,
         max_scan_steps: 1_000,
         scan_count: 1_000,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(5),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 1_000_000,
+            max_result_bytes: MAX_RESULT_BYTES,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(5),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

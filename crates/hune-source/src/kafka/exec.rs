@@ -630,7 +630,7 @@ mod tests {
         c.max_fetch_bytes = 1 << 20;
         c.max_batch_bytes = 1 << 18;
         c.max_partitions = 8;
-        c.max_result_bytes = 1 << 20;
+        c.limits.max_result_bytes = 1 << 20;
         c
     }
 

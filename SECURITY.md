@@ -37,7 +37,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 - **The access policy.** A bypass of the check of the identity token is a vulnerability. So is a route that skips the question to the PDP, or a decision that Hune applies in the wrong way.
 - **The query engine.** A way to make a data source run a statement that is not one read statement is a vulnerability. So is a value of a variable that escapes its place in the text of a query, or its matcher value in a PromQL text. So is a request or a command outside the closed list of its source. These lists are in sections 8c.5 (Kafka), 8d.5 (Prometheus), 8e.17 (MySQL) and 8f.5 (Redis). So is a file that Hune sends to a MySQL server.
 - **The browser.** A script that runs from a dashboard, a result or a link is a vulnerability. So is a way to load a resource from another origin, or a write route that a page of another site can use.
-- **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal.
+- **The stores.** A read or a write outside the folder of a volume is a vulnerability. So is a path traversal. So is a write to a store with `storage.read_only = true`. So is a second process that runs on one volume or one SQLite state file with no error. So is a seed that changes a document that the store already holds or held.
 - **The configuration.** A secret that appears in the output of `print-config`, in the log, in a metric or in an answer is a vulnerability.
 - **The release.** A release archive that does not match its checksum, or a build that is not static, is a defect.
 - **The alerts.** A save, a dry run or a control that skips a question to the PDP is a vulnerability. So is a label value that becomes markup, a mention or a link that sections 28.3 to 28.8 of the specification forbid. So is a channel secret in a log, an event or an answer.
@@ -49,6 +49,7 @@ We ask you to wait for the fix before you publish details. We give credit in the
 - A person who holds a grant of `dashboard.read` and reads the rows that the saved SQL reads. The data limits come from the account of the source.
 - A denial of service that needs an authorized person to ask for work that the documented limits already bound.
 - A person with `alert.write`, `source.query` and `channel.notify` who sends the data of a source to the readers of a channel (section 31.7 of the specification).
+- A person with `alert.write` on a folder of a writable store who saves an alert there. The alert runs its queries with the account of its sources (section 12.4 of the specification).
 - A person with `alert.channel.write` who moves the messages of a Discord channel to another channel of the bot (T194, section 31.5).
 
 ## Known limits

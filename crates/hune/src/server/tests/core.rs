@@ -34,11 +34,9 @@ async fn session_in_mode_open() {
     assert_eq!(j["mode"], "open");
     assert_eq!(j["subject"], "-");
     assert_eq!(j["editing"], true);
-    // The stores (6.10): one primary volume, with no title.
-    assert_eq!(
-        j["stores"],
-        serde_json::json!([{"id": "main", "kind": "volume", "title": null, "primary": true, "read_only": false}])
-    );
+    // The one store (6.10): the kind, and the flag of the file. The members `stores` and `store` do not exist.
+    assert_eq!((j["backend"].as_str(), j["read_only"].as_bool()), (Some("volume"), Some(false)));
+    assert!(j.get("stores").is_none() && j.get("store").is_none(), "{j}");
     assert_eq!(j["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(j["build"], BUILD_HASH);
     assert_eq!(j["refresh_choices"], serde_json::json!(["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"]));
@@ -46,7 +44,7 @@ async fn session_in_mode_open() {
     assert_eq!(j["limits"]["query_body_bytes"], 262_144);
     assert_eq!(j["limits"]["max_data_points"], 10_000);
     let keys: Vec<&str> = j.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys.len(), 14);
+    assert_eq!(keys.len(), 15, "{keys:?}");
     // The member `alerting` of 30.18: the module is off in this test.
     assert_eq!(j["alerting"], serde_json::json!({"enabled": false}));
     // The block `geomap` is absent: the member is `null` (6.10, 13.12c).
@@ -98,14 +96,29 @@ async fn session_gives_the_repeat_limits_of_the_configuration() {
 }
 
 #[tokio::test]
-async fn session_editing_is_always_true_and_the_stores_are_listed() {
-    // A primary store always exists: editing is on.
+async fn session_editing_follows_read_only_and_the_backend_is_named() {
+    // A writable store: editing is on.
     let h = Harness::start(|_| {}).await;
     let j = get(h.addr, "/api/session").await.json();
     assert_eq!(j["editing"], true);
+    assert_eq!((j["backend"].as_str(), j["read_only"].as_bool()), (Some("volume"), Some(false)));
+    // A read-only store: no editing.
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::write(root.join("only.json"), super::api::doc_text("only", "Only")).unwrap();
+    let ro = Harness::start_with(
+        test_timing(),
+        |_| {},
+        |c| {
+            make_read_only(c);
+            volume_mut(c).path = root.clone();
+        },
+    )
+    .await;
+    let j = get(ro.addr, "/api/session").await.json();
     assert_eq!(
-        j["stores"],
-        serde_json::json!([{"id": "main", "kind": "volume", "title": null, "primary": true, "read_only": false}])
+        (j["editing"].as_bool(), j["read_only"].as_bool(), j["backend"].as_str()),
+        (Some(false), Some(true), Some("volume"))
     );
 }
 
@@ -614,7 +627,7 @@ async fn ops_listener_routes() {
     assert_eq!(r.status, 200);
     assert_eq!(r.header("content-type"), Some("text/plain; version=0.0.4; charset=utf-8"));
     let text = r.text();
-    assert!(text.contains("hune_build_info{version=\"0.9.10\""));
+    assert!(text.contains("hune_build_info{version=\"0.10.0\""));
     assert!(text.contains("hune_ready 1\n"));
     assert!(text.contains("hune_store_up 1\n"));
     // HEAD works; another method is 405; another path is 404; a body is 400.

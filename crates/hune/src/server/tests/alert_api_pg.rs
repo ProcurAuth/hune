@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The routes of the alert module on a PostgreSQL primary store (32.9, 32.10): the document routes, the silences, the
+//! The routes of the alert module on a PostgreSQL store (32.9, 32.10): the document routes, the silences, the
 //! reads of the state and the dry run, in the mode `open` and with the in-process fake PDP.
 //!
 //! The tests are ignored without a server: start them with `tests/ci/pgwire.sh`, which runs PostgreSQL in a
@@ -41,7 +41,7 @@ fn connection(env: &PgEnv, database: &str) -> PostgresConnection {
     }
 }
 
-/// A PostgreSQL primary store, and the module on: the state database is the database of the store (26.1a rule 1).
+/// A PostgreSQL store, and the module on: the state database is the database of the store (26.1a rule 1).
 fn primary(env: &PgEnv, database: &str) -> impl FnOnce(&mut Config) {
     primary_polling(env, database, Duration::from_millis(200))
 }
@@ -49,14 +49,13 @@ fn primary(env: &PgEnv, database: &str) -> impl FnOnce(&mut Config) {
 /// [`primary`] with a poll interval of the catalog (13.10): a long interval gives an instance whose catalog lags.
 fn primary_polling(env: &PgEnv, database: &str, poll_interval: Duration) -> impl FnOnce(&mut Config) {
     let pg = PostgresConfig {
-        title: None,
-        primary: true,
+        seed_path: None,
         poll_interval,
         history_keep: Some(100),
         connection: connection(env, database),
     };
     move |c: &mut Config| {
-        c.storage = StorageConfig { read_only: false, volumes: Vec::new(), postgres: Some(pg) };
+        c.storage = StorageConfig { read_only: false, store: crate::config::StoreConfig::Postgres(pg) };
         c.alerting = AlertingConfig::Enabled(alerting_keys(None));
     }
 }
@@ -171,7 +170,8 @@ async fn al_a02_to_a11_the_document_routes() {
     let v = one.json();
     assert_eq!(v["document"]["title"], "Disk free");
     assert_eq!(v["access"], json!({"write": true, "control": true, "silence": true, "history": true}));
-    assert_eq!((v["read_only"].as_bool(), v["store"].as_str()), (Some(false), Some("postgres")));
+    assert_eq!(v["read_only"].as_bool(), Some(false));
+    assert!(v.get("store").is_none(), "{v}");
     let head = call(h.addr, "HEAD", "/api/alerts/disk-free", &[], b"").await;
     assert_eq!(head.status, 200);
     assert!(head.body.is_empty());
@@ -768,7 +768,7 @@ fn admin_or(rules: impl Fn(&Q) -> Ans + Send + Sync + 'static) -> impl Fn(&Q) ->
     move |q| if q.sub == ADMIN { Ans::yes() } else { rules(q) }
 }
 
-/// A server in the mode `authzen` on a PostgreSQL primary store.
+/// A server in the mode `authzen` on a PostgreSQL store.
 async fn authzen_primary(env: &PgEnv, database: &str, pdp: &Pdp) -> Harness {
     let edit = primary(env, database);
     let url = pdp.url();

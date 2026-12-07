@@ -84,7 +84,7 @@ export function durationMs(text) {
 
 // --- FE-203: the state word, the level word and the state line (25.16, 30a.7 rules 1 to 4) ---------------------------------------------
 
-/** The state words of 25.16 rule 1, and `Unknown` while PostgreSQL does not answer (30a.7 rule 1). */
+/** The state words of 25.16 rule 1, and `Unknown` while the alert state database does not answer (30a.7 rule 1). */
 const STATE_WORDS = Object.freeze({ disabled: "Disabled", error: "Error", firing: "Firing", ok: "OK", unknown: "Unknown" });
 const LEVELS = ["info", "warning", "critical"];
 /** The UI words of the failure options (24.7). */
@@ -593,7 +593,7 @@ export function joinedLines(series, range) {
 }
 
 /** The priority of the kinds of the strip: a kind with a lower rank hides a kind with a higher rank. */
-// Disabled hides No run yet: a disabled alert of a read-only store has both spans over the period, and its strip is one Disabled segment (B775).
+// Disabled hides No run yet: a disabled alert of a read-only instance has both spans over the period, and its strip is one Disabled segment (B775).
 const STRIP_RANK = { disabled: 0, no_run: 1, silenced: 2, error: 3, firing: 4, ok: 5 };
 
 /**
@@ -980,7 +980,7 @@ export function destinationError(error) {
 /**
  * What the Destination of a Discord channel shows (30a.18): the state line, the selector, the notes, the buttons and the reason that "Send a test" is off.
  * `destination` is the member of `GET /api/channels` (30.17). `targets` is `{ status: "idle" | "loading" | "ok" | "error", guilds?, error? }`. `draft` is
- * the id that the reader picked and did not save, or null. `stateDown` is true while PostgreSQL does not answer (30a.19).
+ * the id that the reader picked and did not save, or null. `stateDown` is true while the alert state database does not answer (30a.19).
  */
 export function destinationView({ destination: d, targets = { status: "idle" }, draft = null, stateDown = false }) {
   if (d.kind !== "bot") return { mode: "webhook", head: "Discord webhook", badge: { tone: "ok", word: "Ready" }, line: "Messages go to the webhook.", why: null };
@@ -1000,7 +1000,7 @@ export function destinationView({ destination: d, targets = { status: "idle" }, 
       selector: { ...sel, off: true, lock: true, choice: { text: "Set by the configuration file" } } };
   }
   if (!d.writable) {
-    if (stateDown && !saved) return { ...view, mode: "unknown", why: null, badge: { tone: "unknown", word: "Unknown" }, line: "Unknown: PostgreSQL does not answer.", selector: { ...sel, off: true, choice: { placeholder: "Unknown" } } };
+    if (stateDown && !saved) return { ...view, mode: "unknown", why: null, badge: { tone: "unknown", word: "Unknown" }, line: "Unknown: the alert state database does not answer.", selector: { ...sel, off: true, choice: { placeholder: "Unknown" } } };
     return { ...view, mode: "readonly", readOnly: true, selector: { ...sel, off: true, lock: true, choice: choice || { placeholder: "No channel chosen" } } };
   }
   if (targets.status === "idle" || targets.status === "loading") return { ...view, mode: "loading", selector: { ...sel, off: true, choice: choice || { placeholder: "Loading the channels…" } } };

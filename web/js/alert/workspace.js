@@ -5,7 +5,7 @@
 
 import { append, badge, button, clear, el, emptyState, icon, notify, uniqueId } from "../ui.js";
 import * as A from "./api.js";
-import { actionError, alertSpec, controlButton, escalationNode, lineNode, marksNode, readOnlyMarks, silencedMark, stateWords, unknownChart } from "./cards.js";
+import { actionError, alertSpec, controlButton, escalationNode, lineNode, marksNode, silencedMark, stateWords, unknownChart } from "./cards.js";
 import { createChart, drawPlot, KIND_WORDS, seriesKey } from "./chart.js";
 import { createHistory } from "./history.js";
 import {
@@ -69,7 +69,7 @@ export function createWorkspace(S, hash) {
         sil.addEventListener("click", () => toggleSilence(sil));
         row.append(sil);
       }
-      append(row, [...readOnlyMarks(it).slice(0, 1), marksNode(S, it, wordIncident(it)), lineNode(lineFor(it), "ws__rec"), escalationNode(S, it)]);
+      append(row, [marksNode(S, it, wordIncident(it)), lineNode(lineFor(it), "ws__rec"), escalationNode(S, it)]);
     }
     const acts = el("div", { class: "ws__acts" });
     if (ask === "delete") {

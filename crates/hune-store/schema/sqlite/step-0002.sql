@@ -1,0 +1,2 @@
+-- Step 2 of the SQLite state schema: no change. Step 2 of PostgreSQL lets a dashboard have no folder.
+-- The state file has no dashboard table, so this step only keeps the numbers aligned.

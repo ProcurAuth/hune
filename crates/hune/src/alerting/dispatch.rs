@@ -30,7 +30,7 @@ use hune_core::alert::validate::MAX_AFTER_MS;
 use hune_core::alert::{ExpressionBody, read_stored_alert};
 use hune_core::document::TextEnum;
 use hune_core::time::UtcMillis;
-use hune_store::postgres::alert_state::{DueRow, RowWaits, StateError, id_text};
+use hune_store::state::{DueRow, RowWaits, StateError, id_text};
 use hune_store::{CatalogEntry, DocKey, Store, Uid};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -162,9 +162,8 @@ async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
         }
     }
     let key = DocKey::alert(id.clone());
-    if let Some(store) = shared.stores.primary()
-        && let Ok(metas) = store.history(&key, None, TITLE_VERSIONS).await
-    {
+    let store = &shared.store;
+    if let Ok(metas) = store.history(&key, None, TITLE_VERSIONS).await {
         if folder.is_none() {
             folder = metas.iter().max_by_key(|m| m.version).map(|m| m.folder.to_string());
         }
@@ -365,7 +364,7 @@ impl Dispatcher {
             }
             Ok(First::Started { row, text, at }) => {
                 #[cfg(test)]
-                if tests_hook::crash(&shared.db.options.database, tests_hook::Point::AfterFirst) {
+                if tests_hook::crash(&super::leader::tests_hook::key(&shared.db), tests_hook::Point::AfterFirst) {
                     return Err(Lost { reason: LostReason::WriteFailed, sqlstate: None });
                 }
                 Ok(client.map(|client| SendJob { client, row, text, at }))
@@ -475,7 +474,7 @@ async fn destination(shared: &Shared, job: &SendJob) -> Option<Option<String>> {
     if !job.client.needs_state_destination() {
         return Some(None);
     }
-    let pool = shared.state.state_pool()?;
+    let pool = shared.state.alert_api()?;
     match pool.alert_channel_target(&job.row.channel).await {
         Ok(target) => Some(target.map(|t| t.target_id)),
         Err(_) => None,
@@ -496,7 +495,7 @@ async fn send(shared: Arc<Shared>, queue: Arc<SessionQueue>, job: SendJob) -> Re
     let elapsed = started.elapsed();
     shared.state.metrics.alert.notification_duration.observe_duration(&[&job.row.channel], elapsed);
     #[cfg(test)]
-    if tests_hook::crash(&shared.db.options.database, tests_hook::Point::AfterSend) {
+    if tests_hook::crash(&super::leader::tests_hook::key(&shared.db), tests_hook::Point::AfterSend) {
         return Err(Lost { reason: LostReason::WriteFailed, sqlstate: None });
     }
     let result = match attempt.failure {

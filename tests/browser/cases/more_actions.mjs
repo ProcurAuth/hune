@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Browser cases B401 to B403 (9.9, 9.7): a control with nothing to do does not show.
-// B401: a file with no primary store (`storage.read_only`), no history and no export: the dashboard page has no button "More actions" above
+// B401: a read-only instance (`storage.read_only = true`) with no export: the dashboard page has no button "More actions" above
 //       900 px, and the list page has no button "New" and no menu on a card. At 900 px or less the button shows with the time actions only,
-//       and it follows the width of the window with no reload.
+//       and it follows the width of the window with no reload. The page has no badge and no word "Read-only".
 // B402: the same file with `server.export = true`: the button shows with "Export" only, at every width.
-// B403: a store with a primary, with the history and the export on: a dashboard of a read-only store has the button with "Export", and
-//       a dashboard of the primary store has the button with its full menu.
+// B403: two instances, one writable and one read-only, with the export on: a dashboard of the read-only instance has the button with "Export",
+//       and a dashboard of the writable instance has the button with its full menu.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SQL, doc, panel, section } from "../lib/docs.mjs";
-import { api } from "../lib/env.mjs";
-import { sleep } from "../lib/h.mjs";
+import { readOnlyMarks, sleep } from "../lib/h.mjs";
 
 const UID = "ma401";
 
@@ -54,18 +53,21 @@ const newShown = (p) => p.eval(`(() => { const e = document.querySelector('[data
 export const cases = [
   {
     id: "B401",
-    name: "a file with no primary store, no history and no export: no button More actions above 900 px, the time actions only at 900 px or less, and no button New and no menu on the list page",
+    name: "a read-only instance with no export: no button More actions above 900 px, the time actions only at 900 px or less, and no button New and no menu on the list page",
     async run(t) {
-      const s = await t.ownServer("ro-none", { readOnlyStore: true, export: false, prepare });
+      const s = await t.ownServer("ro-none", { readOnly: true, export: false, prepare });
       const found = [];
       for (const width of [1920, 1280, 901]) {
         const p = await openAt(t, `${s.url}d/${UID}?${t.range}`, width);
         await waitDashboard(p);
         if (await moreShown(p)) found.push(`${width}: the button More actions shows with no action`);
         if (await p.exists(p.tid("edit-toggle"))) found.push(`${width}: the switch Edit shows`);
-        if (await p.exists(p.tid("read-only-lock"))) found.push(`${width}: a lock shows for a read-only store`);
+        const marks = await readOnlyMarks(p);
+        if (marks.length) found.push(`${width}: the dashboard page has a read-only mark: ${marks}`);
         const l = await openAt(t, s.url, width);
         await waitList(l);
+        const listMarks = await readOnlyMarks(l);
+        if (listMarks.length) found.push(`${width}: the list page has a read-only mark: ${listMarks}`);
         if (await newShown(l)) found.push(`${width}: the list has the button New`);
         const cardButtons = await l.count('article[data-testid^="row-"] button:not(.list-tag), .card__more, .group__menu');
         if (cardButtons !== 0) found.push(`${width}: the list has ${cardButtons} menu buttons on its cards`);
@@ -99,9 +101,9 @@ export const cases = [
 
   {
     id: "B402",
-    name: "a file with no primary store and the export on: the button More actions shows with Export only, and the list page has no button on a card",
+    name: "a read-only instance with the export on: the button More actions shows with Export only, and the list page has no button on a card",
     async run(t) {
-      const s = await t.ownServer("ro-export", { readOnlyStore: true, export: true, prepare });
+      const s = await t.ownServer("ro-export", { readOnly: true, export: true, prepare });
       for (const width of [1920, 1280]) {
         const p = await openAt(t, `${s.url}d/${UID}?${t.range}`, width);
         await waitDashboard(p);
@@ -113,35 +115,33 @@ export const cases = [
       }
       const l = await openAt(t, s.url, 1280);
       await waitList(l);
-      t.eq(await l.count('article[data-testid^="row-"] button:not(.list-tag), .card__more'), 0, "a card of a read-only store has no button");
+      t.eq(await l.count('article[data-testid^="row-"] button:not(.list-tag), .card__more'), 0, "a card of a read-only instance has no button");
       t.eq(await newShown(l), false, "no button New");
     },
   },
 
   {
     id: "B403",
-    name: "a store with a primary, the history and the export on: a dashboard of a read-only store has the button with Export, and a dashboard of the primary store has the full menu",
+    name: "two instances with the history and the export on: a dashboard of the read-only instance has the button with Export, and a dashboard of the writable instance has the full menu",
     async run(t) {
-      const s = await t.ownServer("ro-primary", { editing: false, prepare });
-      const folder = await api(s).createFolder("work", "Work");
-      t.assert(folder.status === 201, `create the folder work: ${folder.status} ${folder.text.slice(0, 300)}`);
-      const r = await api(s).create("work", oneDoc("ma403", "Primary dashboard"));
-      t.assert(r.status === 201, `create ma403: ${r.status} ${r.text.slice(0, 300)}`);
+      const ro = await t.ownServer("ro", { readOnly: true, prepare });
+      const rw = await t.ownServer("rw", { prepare });
       for (const width of [1920, 1280]) {
-        const ro = await openAt(t, `${s.url}d/${UID}?${t.range}`, width);
-        await waitDashboard(ro);
-        t.eq(await moreShown(ro), true, `${width}: the read-only dashboard has the button`);
-        await ro.click(ro.tid("dashboard-menu"));
-        await ro.waitSel(".menu");
-        t.eq(await menuItems(ro), ["Export"], `${width}: the menu of a read-only dashboard`);
-        await ro.press("Escape");
-        const pr = await openAt(t, `${s.url}d/ma403?${t.range}`, width);
-        await waitDashboard(pr);
-        t.eq(await moreShown(pr), true, `${width}: the dashboard of the primary store has the button`);
-        await pr.click(pr.tid("dashboard-menu"));
-        await pr.waitSel(".menu");
-        t.eq(await menuItems(pr), ["History", "Export", "Delete"], `${width}: the menu of the primary store`);
-        await pr.press("Escape");
+        const r = await openAt(t, `${ro.url}d/${UID}?${t.range}`, width);
+        await waitDashboard(r);
+        t.eq(await moreShown(r), true, `${width}: the read-only dashboard has the button`);
+        await r.click(r.tid("dashboard-menu"));
+        await r.waitSel(".menu");
+        t.eq(await menuItems(r), ["Export"], `${width}: the menu of a read-only dashboard`);
+        await r.press("Escape");
+        t.eq(await readOnlyMarks(r), [], `${width}: no read-only mark on the dashboard of the read-only instance`);
+        const w = await openAt(t, `${rw.url}d/${UID}?${t.range}`, width);
+        await waitDashboard(w);
+        t.eq(await moreShown(w), true, `${width}: the dashboard of the writable instance has the button`);
+        await w.click(w.tid("dashboard-menu"));
+        await w.waitSel(".menu");
+        t.eq(await menuItems(w), ["History", "Export", "Delete"], `${width}: the menu of the writable instance`);
+        await w.press("Escape");
       }
     },
   },

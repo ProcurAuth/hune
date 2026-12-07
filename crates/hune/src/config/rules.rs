@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The contradiction checks C2, C5 to C12, C14 to C18, C20, C21, C23, C24, C27 to C29, C30 to C41, C43 to C45, C47
-//! to C49, C60 to C66, C70 to C72, C74, C80 to C84, C90 to C95 and C99 to C104 (stage 3 of 13.19) and the warnings W1
-//! to W16, W18, W19 and W30 to W37 (13.15, 29.9).
+//! The contradiction checks C2, C5 to C8, C10 to C15, C19 to C22, C24 to C36, C39 to C47 and C49 (stage 3 of 13.19) and
+//! the warnings W1 to W21 (13.15, 29.9).
 //!
-//! The engine finds C1, C3, C4, C6, C13, C19, C25, C42, C46, C66, C73, C83, C97 and C98 as mode errors in stage 1.
+//! C5 is the one rule of the links whose TLS follows the scheme of a URL: `telemetry.otlp_endpoint`, `access.pdp.url`,
+//! `clickhouse "<id>".url` and `prometheus "<id>".url` (A2, B3). The engine finds C1, C3, C4, C9, C23, C37 and C38 as
+//! mode errors in stage 1. C4 is the one rule of the links whose TLS follows a key `tls_mode` (`ca_file` and
+//! `server_name` exist only with `verify-full`). C9 is the one rule of the key `max_concurrent_per_subject`: the key
+//! exists only in the mode `authzen`. The key table gives the read-only rules of the key `storage.read_only`
+//! (`server.history`, `history_keep` and `server.query_inspect` need `storage.read_only = false`). Stage 2 gives C48.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -51,13 +55,13 @@ fn boolean_in(c: &Checked, label: &str, path: &str) -> Option<bool> {
     }
 }
 
-/// A `channel` block of the type `portal` or `webhook` (28.2 rules 2 and 11): its label, the name of its URL key, the
-/// URL that stage 2 parsed and the value of `plain_http`. A block of another type gives `None`.
+/// A `channel` block of the type `portal` or `webhook` (28.2 rules 2 and 11): its label, the name of its URL key and the
+/// URL that stage 2 parsed. The scheme of the URL is the choice of a link with no TLS (B3). A block of another type
+/// gives `None`.
 struct PlainChannel<'a> {
     label: &'a str,
     url_key: &'static str,
     url: Option<&'a HttpUrl>,
-    plain_http: Option<bool>,
 }
 
 fn plain_channel<'a>(c: &'a Checked, stage: &'a Stage2, label: &'a str) -> Option<PlainChannel<'a>> {
@@ -67,21 +71,85 @@ fn plain_channel<'a>(c: &'a Checked, stage: &'a Stage2, label: &'a str) -> Optio
         _ => return None,
     };
     let display = format!("channel {}.{url_key}", quote(label));
-    Some(PlainChannel {
-        label,
-        url_key,
-        url: stage.urls.get(&display).map(|(u, _)| u),
-        plain_http: boolean_in(c, label, "channel.plain_http"),
-    })
+    Some(PlainChannel { label, url_key, url: stage.urls.get(&display).map(|(u, _)| u) })
 }
 
 /// True for a channel with TLS (28.2 rule 2): a channel of the type `telegram`, `discord` or `email`, or of the type
-/// `portal` or `webhook` with `plain_http = false`.
+/// `portal` or `webhook` with an `https` URL.
 fn channel_has_tls(c: &Checked, stage: &Stage2, label: &str) -> bool {
-    plain_channel(c, stage, label).is_none_or(|p| p.plain_http != Some(true))
+    plain_channel(c, stage, label).is_none_or(|p| p.url.is_none_or(|url| url.https))
 }
 
-/// The form of a host that C20 compares. The check never resolves a name (13.13: no network), so it
+/// True when `host` is an IP address: a TLS link then needs `server_name`, because the key is a DNS name (C49).
+fn is_ip_host(host: &str) -> bool {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<IpAddr>().is_ok()
+}
+
+/// C49: a link with TLS, `server_name` absent and an IP address as host. The name that the certificate must hold is a
+/// DNS name, so the host cannot give it.
+fn server_name_rule(
+    link: &str,
+    host: &str,
+    server_name_key: &str,
+    has_server_name: bool,
+    line: Option<u32>,
+) -> Option<ConfigError> {
+    (is_ip_host(host) && !has_server_name).then(|| {
+        ConfigError::new(
+            server_name_key,
+            format!(
+                "missing attribute; expected a DNS name that the certificate holds, because the host of `{link}` ({}) is an IP address",
+                quote(host)
+            ),
+            line,
+        )
+    })
+}
+
+/// C5 for one link whose TLS follows the scheme of its URL: an `https` URL needs `ca_file`, and an `http` URL forbids
+/// `ca_file` and `server_name`. With `https`, an IP address as host needs `server_name` (C49). The keys that the link
+/// has not (`server_name` of `telemetry` and `access.pdp`) are `None`.
+fn url_tls_rule(
+    url_key: &str,
+    url: &HttpUrl,
+    ca: (&str, Option<&hclconf::ResolvedKey>),
+    server_name: Option<(&str, Option<&hclconf::ResolvedKey>)>,
+    errors: &mut Vec<ConfigError>,
+) {
+    let keys = format!("{url_key}, {}", ca.0);
+    match (url.https, ca.1) {
+        (true, None) => errors.push(contradiction(
+            &keys,
+            format!("`{url_key}` ({}) has the scheme https and needs `{}`", quote(&url.text), ca.0),
+        )),
+        (false, Some(ca_key)) => errors.push(contradiction(
+            &keys,
+            format!(
+                "`{url_key}` ({}) has the scheme http and forbids `{}` ({})",
+                quote(&url.text),
+                ca.0,
+                ca_key.value.print()
+            ),
+        )),
+        _ => {}
+    }
+    let Some((name_key, name_value)) = server_name else { return };
+    if url.https {
+        errors.extend(server_name_rule(url_key, &url.host, name_key, name_value.is_some(), None));
+    } else if let Some(name_value) = name_value {
+        errors.push(contradiction(
+            &format!("{url_key}, {name_key}"),
+            format!(
+                "`{url_key}` ({}) has the scheme http and forbids `{name_key}` ({})",
+                quote(&url.text),
+                name_value.value.print()
+            ),
+        ));
+    }
+}
+
+/// The form of a host that C12 compares. The check never resolves a name (13.13: no network), so it
 /// folds only the spellings that name one server for sure: a letter case, one trailing dot, the brackets of
 /// an IPv6 address, an IPv4 address in the IPv6 form (`::ffff:127.0.0.1`), and the loopback names. Each
 /// loopback address (`127.0.0.0/8`, `::1`) and the name `localhost` give the same key.
@@ -128,74 +196,41 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     source_structure(c, stage, &mut errors);
 
-    // C5: access.pdp.plain_http and the scheme of access.pdp.url.
-    if let (Some(plain), Some((url, _))) = (boolean(c, "access.pdp.plain_http"), stage.urls.get("access.pdp.url")) {
-        let scheme = if url.https { "https" } else { "http" };
-        if !plain && !url.https {
-            errors.push(contradiction(
-                "access.pdp.plain_http, access.pdp.url",
-                format!(
-                    "`access.pdp.plain_http` (false) needs the scheme https, but `access.pdp.url` has the scheme {}",
-                    quote(scheme)
-                ),
-            ));
-        } else if plain && url.https {
-            errors.push(contradiction(
-                "access.pdp.plain_http, access.pdp.url",
-                format!(
-                    "`access.pdp.plain_http` (true) needs the scheme http, but `access.pdp.url` has the scheme {}",
-                    quote(scheme)
-                ),
-            ));
-        }
+    // C5: the links whose TLS follows the scheme of their URL (A2, B3): the PDP, each `clickhouse` block and each
+    // `prometheus` block. A mode other than `authzen` has no `access.pdp.url`.
+    if let Some((url, _)) = stage.urls.get("access.pdp.url") {
+        url_tls_rule("access.pdp.url", url, ("access.pdp.ca_file", c.get("access.pdp.ca_file")), None, &mut errors);
     }
-
-    // C7: the url of a clickhouse block and its block tls.
     for label in c.labels("clickhouse") {
-        let url_key = format!("clickhouse {}.url", quote(label));
-        let tls_key = format!("clickhouse {}.tls", quote(label));
-        let Some((url, _)) = stage.urls.get(&url_key) else { continue };
-        let has_tls = c.block_in(label, "clickhouse.tls").is_some();
-        let keys = format!("{url_key}, {tls_key}");
-        if url.https && !has_tls {
-            errors.push(contradiction(&keys, format!("`{url_key}` ({}) needs the block tls", quote(&url.text))));
-        } else if !url.https && has_tls {
-            errors.push(contradiction(
-                &keys,
-                format!("`{url_key}` ({}) has the scheme http and forbids the block tls", quote(&url.text)),
-            ));
+        let name = |key: &str| format!("clickhouse {}.{key}", quote(label));
+        if let Some((url, _)) = stage.urls.get(&name("url")) {
+            url_tls_rule(
+                &name("url"),
+                url,
+                (&name("ca_file"), c.get_in(label, "clickhouse.ca_file")),
+                Some((&name("server_name"), c.get_in(label, "clickhouse.server_name"))),
+                &mut errors,
+            );
         }
     }
 
-    // C47 and C48: the login of a clickhouse block with a client certificate.
+    // C24 and C25: the login of a clickhouse block with a client certificate.
     for label in c.labels("clickhouse") {
         client_certificate_rules(c, stage, label, &mut errors);
     }
 
-    // C8: telemetry.otlp_endpoint and telemetry.ca_file.
+    // C5: telemetry.otlp_endpoint and telemetry.ca_file.
     if let Some((url, _)) = stage.urls.get("telemetry.otlp_endpoint") {
-        let ca = c.get("telemetry.ca_file");
-        if url.https && ca.is_none() {
-            errors.push(contradiction(
-                "telemetry.otlp_endpoint, telemetry.ca_file",
-                format!(
-                    "`telemetry.otlp_endpoint` ({}) has the scheme https and needs `telemetry.ca_file`",
-                    quote(&url.text)
-                ),
-            ));
-        } else if let (false, Some(ca)) = (url.https, ca) {
-            errors.push(contradiction(
-                "telemetry.otlp_endpoint, telemetry.ca_file",
-                format!(
-                    "`telemetry.otlp_endpoint` ({}) has the scheme http and forbids `telemetry.ca_file` ({})",
-                    quote(&url.text),
-                    ca.value.print()
-                ),
-            ));
-        }
+        url_tls_rule(
+            "telemetry.otlp_endpoint",
+            url,
+            ("telemetry.ca_file", c.get("telemetry.ca_file")),
+            None,
+            &mut errors,
+        );
     }
 
-    // C9: server.listen and server.ops_listen.
+    // C6: server.listen and server.ops_listen.
     if let (Some(listen), Some(ops)) = (text(c, "server.listen"), text(c, "server.ops_listen"))
         && let (Ok(a), Ok(b)) = (listen.parse::<SocketAddr>(), ops.parse::<SocketAddr>())
         && a.port() == b.port()
@@ -211,18 +246,19 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         ));
     }
 
-    // C2, C10 and C30 to C36: the stores.
+    // C2: the one store.
     store_rules(c, &mut errors);
-    // C38: the owner block of the PostgreSQL store.
+    // C19: the owner block of the PostgreSQL store. C49: the name of the certificate.
     postgres_owner_rules(c, "storage.postgres", &mut errors);
+    postgres_name_rule(c, "storage.postgres", &mut errors);
 
-    // C28 and C29: the repeat limits of the dashboard. A key that is absent has its default (13.7).
+    // C14 and C15: the repeat limits of the dashboard. A key that is absent has its default (13.7).
     let repeat = |key: &str, default: usize| match c.get(key).map(|k| &k.value) {
         Some(Value::Int(n)) => *n,
         _ => default as u64,
     };
     let per_dashboard = repeat("server.repeat_max_per_dashboard", MAX_REPEAT_PER_DASHBOARD);
-    // C28 compares the key per panel, and C29 the key per section.
+    // C14 compares the key per panel, and C15 the key per section.
     for (key, default) in [
         ("server.repeat_max_per_panel", MAX_REPEAT_PER_PANEL),
         ("server.repeat_max_per_section", MAX_REPEAT_PER_SECTION),
@@ -238,60 +274,40 @@ pub fn contradictions(c: &Checked, stage: &Stage2) -> Vec<ConfigError> {
         }
     }
 
-    // C11 and C12: the limits of each source.
+    // C7 and C8: the limits of each source.
     let memory = match c.get("server.max_result_memory_bytes").map(|k| &k.value) {
         Some(Value::Int(n)) => Some(*n),
         _ => None,
     };
-    for label in c.labels("clickhouse") {
-        let name = |key: &str| format!("clickhouse {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "clickhouse.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "clickhouse.max_concurrent_per_subject"), int_in(c, label, "clickhouse.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
+    for kind in SOURCE_KINDS {
+        for label in c.labels(kind) {
+            if kind == "mongodb" {
+                mongodb_uri_rule(c, stage, label, &mut errors);
+            }
+            source_limit_rules(c, kind, label, memory, &mut errors);
+            match kind {
+                "postgres" => postgres_role_rule(c, label, &mut errors),
+                "redis" => redis_value_rule(c, label, &mut errors),
+                _ => {}
+            }
         }
     }
-    postgres_limits(c, memory, &mut errors);
-    mongodb_limits(c, stage, memory, &mut errors);
-    kafka_limits(c, memory, &mut errors);
-    prometheus_limits(c, memory, &mut errors);
-    mysql_limits(c, memory, &mut errors);
-    redis_limits(c, memory, &mut errors);
     alerting_rules(c, stage, &mut errors);
     errors
 }
 
-/// A rule of two keys of the block `alerting` (C91 to C94): the first key, the second key, the relation of the message,
+/// A rule of two keys of the block `alerting` (C32 to C35): the first key, the second key, the relation of the message,
 /// the end of the message, and the comparison that the two values must not pass.
 type PairRule = (&'static str, &'static str, &'static str, &'static str, fn(u64, u64) -> bool);
 
-/// C90 to C95 and C99 to C104: the block `alerting`, its block `postgres` and the `channel` blocks (29.8). Each check
-/// except C102 uses the values of the file only. With `alerting.enabled = false` the engine already refused each other
-/// key, the block `alerting.postgres` and each `channel` block (C97).
+/// C32 to C36 and C39 to C44: the block `alerting`, its block `postgres` and the `channel` blocks
+/// (29.8). Each check uses the values of the file only. With `alerting.enabled = false` the engine already refused each
+/// other key, the block `alerting.postgres` and each `channel` block (C37).
 fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
     if boolean(c, "alerting.enabled") != Some(true) {
         return;
     }
-    alerting_store(c, errors);
+    state_rules(c, errors);
     let duration = |path: &str| match c.get(path).map(|k| &k.value) {
         Some(Value::DurationMs(ms)) => Some(*ms),
         _ => None,
@@ -301,7 +317,7 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
         _ => None,
     };
     let shown = |path: &str| c.get(path).map(|k| k.value.print()).unwrap_or_default();
-    // C91 to C94: two durations of the block. C95 compares two integers.
+    // C32 to C35: two durations of the block. C36 compares two integers.
     let pairs: [PairRule; 4] = [
         (
             "alerting.min_interval",
@@ -352,7 +368,7 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
             ),
         ));
     }
-    // C99: a channel of the type `portal` has exactly one of `group` and `user`.
+    // C39: a channel of the type `portal` has exactly one of `group` and `user`.
     for block in c.blocks().iter().filter(|b| b.path == "channel") {
         let Some(label) = block.label.as_deref() else { continue };
         if text_in(c, label, "channel.type") != Some("portal") {
@@ -378,7 +394,7 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
             _ => {}
         }
     }
-    // C105: a channel of the type `discord` has the key `webhook_url`, or the bot form: `base_url` and `bot_token`, and
+    // C43: a channel of the type `discord` has the key `webhook_url`, or the bot form: `base_url` and `bot_token`, and
     // `channel_id` when the file fixes the channel.
     for block in c.blocks().iter().filter(|b| b.path == "channel") {
         let Some(label) = block.label.as_deref() else { continue };
@@ -422,7 +438,7 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
             }
         }
     }
-    // C100: the CA file of the channels exists when the file has a channel with TLS (28.2 rule 2), and only then.
+    // C40: the CA file of the channels exists when the file has a channel with TLS (28.2 rule 2), and only then.
     let labels = c.labels("channel");
     let with_tls = labels.iter().filter(|label| channel_has_tls(c, stage, label)).count();
     match c.get("alerting.ca_file") {
@@ -444,85 +460,86 @@ fn alerting_rules(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
         )),
         Some(key) if with_tls == 0 => errors.push(ConfigError::at(
             "alerting.ca_file",
-            "not permitted: each block `channel` has `plain_http = true`, so no link needs it",
+            "not permitted: each block `channel` has an `http` URL, so no link needs it",
             key.line,
         )),
         _ => {}
     }
-    // C101: a file names one Hune database (26.1a). The block `alerting.postgres` exists when the file has no block
-    // `storage.postgres`, and only then.
-    let state_block = c.blocks().iter().find(|b| b.label.is_none() && b.path == "alerting.postgres");
-    match (c.has_block("storage.postgres"), state_block) {
-        (false, None) => {
-            let line = c.blocks().iter().find(|b| b.path == "alerting").map(|b| b.line);
-            errors.push(ConfigError::new(
-                "alerting.postgres",
-                "missing block; expected the state database of the alerts, because the file has no block `storage.postgres`",
-                line,
-            ));
-        }
-        (true, Some(block)) => errors.push(ConfigError::at(
+    // C41: a file names one Hune database (26.1a). The block `alerting.postgres` is not permitted when the file has the
+    // block `storage.postgres`: the state of the alerts is in the database of the store.
+    if c.has_block("storage.postgres")
+        && let Some(block) = c.blocks().iter().find(|b| b.label.is_none() && b.path == "alerting.postgres")
+    {
+        errors.push(ConfigError::at(
             "alerting.postgres",
             "not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database",
             block.line,
-        )),
-        _ => {}
+        ));
     }
-    // C103: the owner block of the state database, as C38.
+    // C42: the owner block of the state database, as C19. C49: the name of the certificate.
     postgres_owner_rules(c, "alerting.postgres", errors);
-    // C104: `plain_http` of a `portal` or `webhook` channel and the scheme of its URL, as C5.
-    for label in &labels {
-        let Some(PlainChannel { label, url_key, url: Some(url), plain_http: Some(plain) }) =
-            plain_channel(c, stage, label)
-        else {
-            continue;
-        };
-        let plain_key = format!("channel {}.plain_http", quote(label));
-        let url_name = format!("channel {}.{url_key}", quote(label));
-        let scheme = if url.https { "https" } else { "http" };
-        let needs = match (plain, url.https) {
-            (false, false) => "https",
-            (true, true) => "http",
-            _ => continue,
-        };
+    postgres_name_rule(c, "alerting.postgres", errors);
+}
+
+/// C44 to C47: the place of the SQLite file of the state (26.1b). C44: `alerting.state_path` and the block
+/// `alerting.postgres` are exclusive. C45: with the block `storage.postgres` the state is in the store database, so
+/// the key is not permitted. C46: a read-only volume needs a place for the state: the key or the block
+/// `alerting.postgres`, because the volume may be a read-only mount. C47: with `storage.read_only = true`, the file is
+/// not inside the volume. C48, the path check of the key, is in stage 2.
+fn state_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
+    let state_path = text(c, "alerting.state_path");
+    let state_block = c.blocks().iter().any(|b| b.label.is_none() && b.path == "alerting.postgres");
+    let volume = text(c, "storage.volume.path");
+    let read_only = boolean(c, "storage.read_only") == Some(true);
+    if let Some(path) = state_path {
+        if state_block {
+            errors.push(contradiction(
+                "alerting.state_path, alerting.postgres",
+                format!(
+                    "`alerting.state_path` ({}) and the block `alerting.postgres`: the state of the alerts is in one place; remove one of them",
+                    quote(path)
+                ),
+            ));
+        }
+        if c.has_block("storage.postgres") {
+            errors.push(contradiction(
+                "alerting.state_path, storage.postgres",
+                format!(
+                    "`alerting.state_path` ({}) is not permitted with the block `storage.postgres`: the state of the alerts is in the database of the store",
+                    quote(path)
+                ),
+            ));
+        }
+        if let (true, Some(volume)) = (read_only, volume)
+            && path_holds(volume, path)
+        {
+            errors.push(contradiction(
+                "alerting.state_path, storage.volume.path",
+                format!(
+                    "`alerting.state_path` ({}) is inside `storage.volume.path` ({}) and `storage.read_only` is true: the volume can be a read-only mount; give a path outside the volume",
+                    quote(path),
+                    quote(volume)
+                ),
+            ));
+        }
+    }
+    if read_only && volume.is_some() && state_path.is_none() && !state_block {
         errors.push(contradiction(
-            &format!("{plain_key}, {url_name}"),
-            format!(
-                "`{plain_key}` ({plain}) needs the scheme {needs}, but `{url_name}` has the scheme {}",
-                quote(scheme)
-            ),
+            "alerting.state_path, alerting.postgres",
+            "expected `alerting.state_path` or the block `alerting.postgres`: the volume is read-only, so Hune cannot keep the state of the alerts in it"
+                .to_string(),
         ));
     }
 }
 
-/// C90: `alerting.enabled = true` refuses a volume as the primary store, because a volume never writes an alert
-/// (22.11). The PostgreSQL primary store and `storage.read_only = true` are valid. The check runs after C10 found
-/// exactly one primary store, or `storage.read_only = true` and no primary store.
-fn alerting_store(c: &Checked, errors: &mut Vec<ConfigError>) {
-    let stores = store_views(c);
-    let primaries: Vec<&StoreView<'_>> = stores.iter().filter(|s| s.primary).collect();
-    let read_only = matches!(c.get("storage.read_only").map(|k| &k.value), Some(Value::Bool(true)));
-    if let ([volume], false) = (primaries.as_slice(), read_only)
-        && volume.path.is_some()
-    {
-        errors.push(contradiction(
-            &format!("alerting.enabled, {}.primary", volume.shown),
-            format!(
-                "`alerting.enabled` (true) needs the PostgreSQL store as the primary store, or `storage.read_only = true`, but the primary store is `{}`; a volume never writes an alert",
-                volume.shown
-            ),
-        ));
-    }
-}
-
-/// C47 and C48 for one `clickhouse` block with `auth = "client_certificate"`. C48 needs the value of the key and the
+/// C24 and C25 for one `clickhouse` block with `auth = "client_certificate"`. C25 needs the value of the key and the
 /// bytes of the certificate file: a read mode that does not read them skips it (13.14).
 fn client_certificate_rules(c: &Checked, stage: &Stage2, label: &str, errors: &mut Vec<ConfigError>) {
     if text_in(c, label, "clickhouse.auth") != Some("client_certificate") {
         return;
     }
     let name = |key: &str| format!("clickhouse {}.{key}", quote(label));
-    // C47: the certificate goes in the TLS handshake, so the URL has the scheme `https`.
+    // C24: the certificate goes in the TLS handshake, so the URL has the scheme `https`.
     if let Some((url, _)) = stage.urls.get(&name("url"))
         && !url.https
     {
@@ -535,7 +552,7 @@ fn client_certificate_rules(c: &Checked, stage: &Stage2, label: &str, errors: &m
             ),
         ));
     }
-    // C48: the key is the key of the first certificate. Stage 2 reports a key or a file that is not valid.
+    // C25: the key is the key of the first certificate. Stage 2 reports a key or a file that is not valid.
     let (Some(cert), Some(key)) =
         (c.get_in(label, "clickhouse.client_cert_file"), c.get_in(label, "clickhouse.client_key"))
     else {
@@ -557,14 +574,14 @@ fn client_certificate_rules(c: &Checked, stage: &Stage2, label: &str, errors: &m
     }
 }
 
-/// The kinds of source block, in the order of the key table (C14, C15).
+/// The kinds of source block, in the order of the key table (C10, C11).
 const SOURCE_KINDS: [&str; 7] = ["clickhouse", "postgres", "mongodb", "kafka", "prometheus", "mysql", "redis"];
 
-/// C14, C15, C16, C27, C39, C43, C44, C45, C60 to C63, C70, C74 and C80: the count of source blocks, the shared label
-/// space, the block `tls` of a `postgres` block and the rules of a `mongodb`, `kafka`, `prometheus`, `mysql` and `redis`
-/// block.
+/// C10, C11, C13, C20 to C22 and C27 to C30: the count of source blocks, the shared label space, the
+/// name of the certificate of a `postgres` block (C49) and the rules of a `mongodb`, `kafka`, `prometheus` and `mysql`
+/// block. C5 covers the `https` URL of a `prometheus` block.
 fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
-    // C14: 1 to 64 source blocks of the seven kinds.
+    // C10: 1 to 64 source blocks of the seven kinds.
     let total: usize = SOURCE_KINDS.iter().map(|kind| c.labels(kind).len()).sum();
     if !(1..=64).contains(&total) {
         errors.push(contradiction(
@@ -574,7 +591,7 @@ fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) 
             ),
         ));
     }
-    // C15: a label is unique across the seven kinds. The first block in the file owns the label.
+    // C11: a label is unique across the seven kinds. The first block in the file owns the label.
     let mut blocks: Vec<_> =
         c.blocks().iter().filter(|b| SOURCE_KINDS.contains(&b.path) && b.label.is_some()).collect();
     blocks.sort_by_key(|b| b.line);
@@ -590,41 +607,35 @@ fn source_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) 
             ));
         }
     }
-    // C16: the block tls exists only with `verify-full`.
+    // C4 and C49: the keys `ca_file` and `server_name` exist only with `verify-full` (a mode error of the engine). An IP
+    // address as host needs `server_name`.
     for block in c.blocks().iter().filter(|b| b.path == "postgres") {
         let Some(label) = block.label.as_deref() else { continue };
-        let Some(mode) = text_in(c, label, "postgres.sslmode") else { continue };
-        let mode_key = format!("postgres {}.sslmode", quote(label));
-        let tls_key = format!("postgres {}.tls", quote(label));
-        match (mode, c.block_in(label, "postgres.tls")) {
-            ("verify-full", None) => errors.push(ConfigError::at(
-                tls_key,
-                format!("missing block; expected when `{mode_key}` is \"verify-full\""),
-                block.line,
-            )),
-            ("disable", Some(tls)) => errors.push(ConfigError::at(
-                tls_key,
-                format!(
-                    "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
-                ),
-                tls.line,
-            )),
-            _ => {}
+        let name = |key: &str| format!("postgres {}.{key}", quote(label));
+        if text_in(c, label, "postgres.tls_mode") == Some("verify-full")
+            && let Some(host) = text_in(c, label, "postgres.host")
+        {
+            errors.extend(server_name_rule(
+                &name("host"),
+                host,
+                &name("server_name"),
+                c.get_in(label, "postgres.server_name").is_some(),
+                Some(block.line),
+            ));
         }
     }
     mongodb_structure(c, errors);
     kafka_structure(c, errors);
     prometheus_structure(c, stage, errors);
     mysql_structure(c, errors);
-    redis_structure(c, errors);
 }
 
-/// C27 for each `mongodb` block, in file order. The URI is the only key of the connection, so the block has no
+/// C13 for each `mongodb` block, in file order. The URI is the only key of the connection, so the block has no
 /// keys of a mode (8b.4).
 fn mongodb_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     for block in c.blocks().iter().filter(|b| b.path == "mongodb") {
         let Some(label) = block.label.as_deref() else { continue };
-        // C27: `databases` holds none of `admin`, `local` and `config`.
+        // C13: `databases` holds none of `admin`, `local` and `config`.
         if let Some(key) = c.get_in(label, "mongodb.databases")
             && let Value::List(items) = &key.value
         {
@@ -643,94 +654,17 @@ fn mongodb_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// C23, C24 and C49: the limits of each `mongodb` block. C49 reads the URI that stage 2 checked: a read mode that did
-/// not read the URI skips it.
-fn mongodb_limits(c: &Checked, stage: &Stage2, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    for label in c.labels("mongodb") {
-        let name = |key: &str| format!("mongodb {}.{key}", quote(label));
-        // C49: the timeouts of the URI have the value of `connect_timeout` (8b.4).
-        if let (Some(checked), Some(Value::DurationMs(ms))) =
-            (stage.mongo_uris.get(&name("uri")), c.get_in(label, "mongodb.connect_timeout").map(|k| &k.value))
-        {
-            let options = [
-                ("connectTimeoutMS", checked.uri.connect_timeout),
-                ("serverSelectionTimeoutMS", checked.uri.server_selection_timeout),
-            ];
-            for (option, value) in options {
-                if let Some(value) = value
-                    && value.as_millis() != u128::from(*ms)
-                {
-                    errors.push(contradiction(
-                        &format!("{}, {}", name("uri"), name("connect_timeout")),
-                        format!(
-                            "the option `{option}` of `{}` ({}) differs from `{}` ({}); give the same time or remove the option",
-                            name("uri"),
-                            value.as_millis(),
-                            name("connect_timeout"),
-                            quote(&hclconf::value::format_duration(*ms))
-                        ),
-                    ));
-                }
-            }
-        }
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "mongodb.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "mongodb.max_concurrent_per_subject"), int_in(c, label, "mongodb.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-    }
-}
-
-/// The values of `sasl_mechanism` that need a user and a password (C43), as the text of a mode error.
+/// The values of `sasl_mechanism` that need a user and a password (C20), as the text of a mode error.
 const KAFKA_SASL_LOGIN: &str = "\"plain\", \"scram-sha-256\" or \"scram-sha-512\"";
 
-/// C39, C43, C44 and C45 for each `kafka` block, in file order.
+/// C20, C21 and C22 for each `kafka` block, in file order.
 fn kafka_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     for block in c.blocks().iter().filter(|b| b.path == "kafka") {
         let Some(label) = block.label.as_deref() else { continue };
         let name = |key: &str| format!("kafka {}.{key}", quote(label));
-        // C39: the block tls exists only with `verify-full`.
-        if let Some(mode) = text_in(c, label, "kafka.tls_mode") {
-            let mode_key = name("tls_mode");
-            let tls_key = name("tls");
-            match (mode, c.block_in(label, "kafka.tls")) {
-                ("verify-full", None) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!("missing block; expected when `{mode_key}` is \"verify-full\""),
-                    block.line,
-                )),
-                ("disable", Some(tls)) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!(
-                        "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
-                    ),
-                    tls.line,
-                )),
-                _ => {}
-            }
-        }
         let Some(mechanism) = text_in(c, label, "kafka.sasl_mechanism") else { continue };
         let mechanism_key = name("sasl_mechanism");
-        // C43: `user` and `password` exist exactly when the mechanism is not `none`.
+        // C20: `user` and `password` exist exactly when the mechanism is not `none`.
         for path in ["kafka.user", "kafka.password"] {
             let attr = path.strip_prefix("kafka.").unwrap_or(path);
             let present = c.get_in(label, path);
@@ -756,7 +690,7 @@ fn kafka_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
                 }
             }
         }
-        // C44: PLAIN sends the password as it is, so it needs TLS.
+        // C21: PLAIN sends the password as it is, so it needs TLS.
         if mechanism == "plain" && text_in(c, label, "kafka.tls_mode") == Some("disable") {
             errors.push(contradiction(
                 &format!("{}, {}", mechanism_key, name("tls_mode")),
@@ -766,7 +700,7 @@ fn kafka_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
                 ),
             ));
         }
-        // C45: one batch fits in the bytes of one query.
+        // C22: one batch fits in the bytes of one query.
         if let (Some(batch), Some(fetch)) =
             (int_in(c, label, "kafka.max_batch_bytes"), int_in(c, label, "kafka.max_fetch_bytes"))
             && batch > fetch
@@ -779,58 +713,23 @@ fn kafka_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// C40 and C41: the limits of each `kafka` block.
-fn kafka_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    for label in c.labels("kafka") {
-        let name = |key: &str| format!("kafka {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "kafka.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "kafka.max_concurrent_per_subject"), int_in(c, label, "kafka.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-    }
-}
-
-/// C60 to C63 for each `prometheus` block, in file order.
+/// C5 and C27 to C29 for each `prometheus` block, in file order.
 fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigError>) {
     for block in c.blocks().iter().filter(|b| b.path == "prometheus") {
         let Some(label) = block.label.as_deref() else { continue };
         let name = |key: &str| format!("prometheus {}.{key}", quote(label));
         let url = stage.urls.get(&name("url")).map(|(url, _)| url);
-        // C60: an `https` URL needs the block tls, and an `http` URL forbids it.
+        // C5 (A2): an `https` URL needs `ca_file`, and an `http` URL forbids `ca_file` and `server_name`.
         if let Some(url) = url {
-            let url_key = name("url");
-            let has_tls = c.block_in(label, "prometheus.tls").is_some();
-            let keys = format!("{url_key}, {}", name("tls"));
-            if url.https && !has_tls {
-                errors.push(contradiction(&keys, format!("`{url_key}` ({}) needs the block tls", quote(&url.text))));
-            } else if !url.https && has_tls {
-                errors.push(contradiction(
-                    &keys,
-                    format!("`{url_key}` ({}) has the scheme http and forbids the block tls", quote(&url.text)),
-                ));
-            }
+            url_tls_rule(
+                &name("url"),
+                url,
+                (&name("ca_file"), c.get_in(label, "prometheus.ca_file")),
+                Some((&name("server_name"), c.get_in(label, "prometheus.server_name"))),
+                errors,
+            );
         }
-        // C61: `user` and `password` exist exactly with `basic`, and `token` exactly with `bearer`.
+        // C27: `user` and `password` exist exactly with `basic`, and `token` exactly with `bearer`.
         let auth = text_in(c, label, "prometheus.auth");
         if let Some(auth) = auth {
             let auth_key = name("auth");
@@ -862,7 +761,7 @@ fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigErro
                     _ => {}
                 }
             }
-            // C62: `basic` and `bearer` send a secret in each request, so they need an `https` URL.
+            // C28: `basic` and `bearer` send a secret in each request, so they need an `https` URL.
             if auth != "none"
                 && let Some(url) = url
                 && !url.https
@@ -877,7 +776,7 @@ fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigErro
                 ));
             }
         }
-        // C62: the value of the custom header is a secret of each request, so it needs an `https` URL too.
+        // C28: the value of the custom header is a secret of each request, so it needs an `https` URL too.
         let has_value = c.get_in(label, "prometheus.header_value");
         if has_value.is_some()
             && let Some(url) = url
@@ -892,7 +791,7 @@ fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigErro
                 ),
             ));
         }
-        // C63: the header name and the header value exist together or not at all.
+        // C29: the header name and the header value exist together or not at all.
         let has_name = c.get_in(label, "prometheus.header_name");
         match (has_name, has_value) {
             (Some(_), None) => errors.push(ConfigError::at(
@@ -910,64 +809,13 @@ fn prometheus_structure(c: &Checked, stage: &Stage2, errors: &mut Vec<ConfigErro
     }
 }
 
-/// C64 and C65: the limits of each `prometheus` block.
-fn prometheus_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    for label in c.labels("prometheus") {
-        let name = |key: &str| format!("prometheus {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "prometheus.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "prometheus.max_concurrent_per_subject"), int_in(c, label, "prometheus.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-    }
-}
-
-/// C70 and C74 for each `mysql` block, in file order.
+/// C30 for each `mysql` block, in file order.
 fn mysql_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     for block in c.blocks().iter().filter(|b| b.path == "mysql") {
         let Some(label) = block.label.as_deref() else { continue };
         let name = |key: &str| format!("mysql {}.{key}", quote(label));
         let mode = text_in(c, label, "mysql.tls_mode");
-        // C70: the block tls exists only with `verify-full`.
-        if let Some(mode) = mode {
-            let mode_key = name("tls_mode");
-            let tls_key = name("tls");
-            match (mode, c.block_in(label, "mysql.tls")) {
-                ("verify-full", None) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!("missing block; expected when `{mode_key}` is \"verify-full\""),
-                    block.line,
-                )),
-                ("disable", Some(tls)) => errors.push(ConfigError::at(
-                    tls_key,
-                    format!(
-                        "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
-                    ),
-                    tls.line,
-                )),
-                _ => {}
-            }
-        }
-        // C74: the full login of `caching_sha2_password` sends the password as it is, so it needs TLS.
+        // C30: the full login of `caching_sha2_password` sends the password as it is, so it needs TLS.
         if text_in(c, label, "mysql.auth_plugin") == Some("caching_sha2_password") && mode == Some("disable") {
             let plugin_key = name("auth_plugin");
             errors.push(contradiction(
@@ -981,330 +829,30 @@ fn mysql_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
     }
 }
 
-/// C71 and C72: the limits of each `mysql` block.
-fn mysql_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    for label in c.labels("mysql") {
-        let name = |key: &str| format!("mysql {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "mysql.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "mysql.max_concurrent_per_subject"), int_in(c, label, "mysql.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-    }
-}
-
-/// C80 for each `redis` block, in file order: the block `tls` exists only with `verify-full`.
-fn redis_structure(c: &Checked, errors: &mut Vec<ConfigError>) {
-    for block in c.blocks().iter().filter(|b| b.path == "redis") {
-        let Some(label) = block.label.as_deref() else { continue };
-        let name = |key: &str| format!("redis {}.{key}", quote(label));
-        let Some(mode) = text_in(c, label, "redis.tls_mode") else { continue };
-        let mode_key = name("tls_mode");
-        let tls_key = name("tls");
-        match (mode, c.block_in(label, "redis.tls")) {
-            ("verify-full", None) => errors.push(ConfigError::at(
-                tls_key,
-                format!("missing block; expected when `{mode_key}` is \"verify-full\""),
-                block.line,
-            )),
-            ("disable", Some(tls)) => errors.push(ConfigError::at(
-                tls_key,
-                format!(
-                    "not permitted when `{mode_key}` is \"disable\"; the key is only for `{mode_key}` = \"verify-full\""
-                ),
-                tls.line,
-            )),
-            _ => {}
-        }
-    }
-}
-
-/// C81, C82 and C84: the limits of each `redis` block. C83 is a mode error of the engine.
-fn redis_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    for label in c.labels("redis") {
-        let name = |key: &str| format!("redis {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "redis.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "redis.max_concurrent_per_subject"), int_in(c, label, "redis.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-        // C84: one value fits in the bytes of one result.
-        if let (Some(value), Some(result)) =
-            (int_in(c, label, "redis.max_value_bytes"), int_in(c, label, "redis.max_result_bytes"))
-            && value > result
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_value_bytes"), name("max_result_bytes")),
-                format!(
-                    "`{}` ({value}) is more than `{}` ({result})",
-                    name("max_value_bytes"),
-                    name("max_result_bytes")
-                ),
-            ));
-        }
-    }
-}
-
-/// One store of the block `storage`, for the checks C2, C10 and C30 to C34.
-struct StoreView<'a> {
-    /// The path of the block in the form of `print-config`: `storage.volume "lab"` or `storage.postgres`.
-    shown: String,
-    /// The id of the store: the label of the volume, or `postgres`.
-    id: &'a str,
-    primary: bool,
-    title: Option<&'a str>,
-    history_keep: Option<&'a Value>,
-    path: Option<&'a str>,
-}
-
-fn store_views(c: &Checked) -> Vec<StoreView<'_>> {
-    let mut stores = Vec::new();
-    for label in c.labels("storage.volume") {
-        stores.push(StoreView {
-            shown: format!("storage.volume {}", quote(label)),
-            id: label,
-            primary: matches!(c.get_in(label, "storage.volume.primary").map(|k| &k.value), Some(Value::Bool(true))),
-            title: text_in(c, label, "storage.volume.title"),
-            history_keep: c.get_in(label, "storage.volume.history_keep").map(|k| &k.value),
-            path: text_in(c, label, "storage.volume.path"),
-        });
-    }
-    if c.has_block("storage.postgres") {
-        stores.push(StoreView {
-            shown: "storage.postgres".to_string(),
-            id: "postgres",
-            primary: matches!(c.get("storage.postgres.primary").map(|k| &k.value), Some(Value::Bool(true))),
-            title: text(c, "storage.postgres.title"),
-            history_keep: c.get("storage.postgres.history_keep").map(|k| &k.value),
-            path: None,
-        });
-    }
-    stores
-}
-
 /// True when the path `outer` holds the path `inner`: the paths are equal or `inner` starts with `outer` and `/`.
 fn path_holds(outer: &str, inner: &str) -> bool {
     inner == outer || inner.strip_prefix(outer).is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// C2, C10, C30 to C36: at least one store, exactly one primary store or `storage.read_only`, the keys that follow the primary,
-/// the paths and the titles of the stores (13.10).
+/// C2: the file has exactly one of the blocks `storage.volume` and `storage.postgres` (13.10).
 fn store_rules(c: &Checked, errors: &mut Vec<ConfigError>) {
-    let stores = store_views(c);
-    // C2: at least one store.
-    if stores.is_empty() {
-        errors.push(contradiction(
-            "storage.volume, storage.postgres",
-            "the file has no store; give at least one block `storage.volume \"<id>\"` or the block `storage.postgres`"
-                .to_string(),
-        ));
-        return;
-    }
-    // C10: exactly one primary store, or `storage.read_only = true` and no primary store. With none, the error
-    // lists the store blocks. With several, each later primary store is an error that names the first one.
-    let primaries: Vec<&StoreView<'_>> = stores.iter().filter(|s| s.primary).collect();
-    let read_only = match c.get("storage.read_only").map(|k| &k.value) {
-        Some(Value::Bool(true)) => true,
-        Some(other) => {
-            errors.push(contradiction(
-                "storage.read_only",
-                format!(
-                    "`storage.read_only` ({}) is not valid: give `true`, or remove the key and give `primary = true` to one store",
-                    other.print()
-                ),
-            ));
-            false
-        }
-        None => false,
+    let (volume, postgres) = (c.has_block("storage.volume"), c.has_block("storage.postgres"));
+    let found = match (volume, postgres) {
+        (true, false) | (false, true) => return,
+        (false, false) => "none",
+        (true, true) => "both",
     };
-    if read_only && let Some(first) = primaries.first() {
-        errors.push(contradiction(
-            &format!("storage.read_only, {}.primary", first.shown),
-            format!(
-                "`storage.read_only` (true) and `{}.primary` (true): a file with `storage.read_only = true` has no primary store",
-                first.shown
-            ),
-        ));
-    }
-    let server_true = |key: &str| matches!(c.get(key).map(|k| &k.value), Some(Value::Bool(true)));
-    if read_only && server_true("server.history") {
-        errors.push(contradiction(
-            "storage.read_only, server.history",
-            "`server.history` (true) and `storage.read_only` (true): only the primary store has history; give `server.history = false`"
-                .to_string(),
-        ));
-    }
-    if read_only && server_true("server.query_inspect") {
-        errors.push(contradiction(
-            "storage.read_only, server.query_inspect",
-            "`server.query_inspect` (true) and `storage.read_only` (true): the SQL needs `source.query`, and Hune does not publish it when no store is the primary store; remove the key or give `false`"
-                .to_string(),
-        ));
-    }
-    let history_on = server_true("server.history");
-    if primaries.is_empty() && c.get("storage.read_only").is_none() {
-        let shown: Vec<String> = stores.iter().map(|s| format!("`{}`", s.shown)).collect();
-        let list = match shown.as_slice() {
-            [one] => one.clone(),
-            [first @ .., last] => format!("one of {} and {last}", first.join(", ")),
-            [] => String::new(),
-        };
-        let list = if stores.len() == 1 { list } else { format!("exactly {list}") };
-        errors.push(contradiction(
-            "storage",
-            format!(
-                "the file has no primary store; give `primary = true` to {list}, or give `storage.read_only = true`"
-            ),
-        ));
-    }
-    for later in primaries.iter().skip(1) {
-        let first = &primaries[0];
-        errors.push(contradiction(
-            &format!("{}.primary, {}.primary", first.shown, later.shown),
-            format!(
-                "`{}.primary` (true) and `{}.primary` (true): exactly one store has `primary = true`",
-                first.shown, later.shown
-            ),
-        ));
-    }
-    for s in &stores {
-        // C30: a read-only store needs a title, and the primary store has none.
-        match (s.primary, s.title) {
-            (true, Some(title)) => errors.push(contradiction(
-                &format!("{}.title, {}.primary", s.shown, s.shown),
-                format!(
-                    "`{}.title` ({}) is not permitted on the primary store; the primary store shows at the root of the page",
-                    s.shown,
-                    quote(title)
-                ),
-            )),
-            (false, None) => errors.push(contradiction(
-                &format!("{}.title, {}.primary", s.shown, s.shown),
-                format!(
-                    "`{}.title` is necessary: the store is read-only and the title is the name of its root folder",
-                    s.shown
-                ),
-            )),
-            _ => {}
-        }
-        // C31: only the primary store has history, and only when `server.history` is true.
-        match (s.primary, s.history_keep) {
-            (true, None) if history_on => errors.push(contradiction(
-                &format!("{}.history_keep, {}.primary", s.shown, s.shown),
-                format!(
-                    "`{}.history_keep` is necessary: the store is the primary store and `server.history` is true",
-                    s.shown
-                ),
-            )),
-            (true, Some(value)) if !history_on => errors.push(contradiction(
-                &format!("{}.history_keep, server.history", s.shown),
-                format!(
-                    "`{}.history_keep` ({}) is not permitted: `server.history` is false, so the store keeps no earlier version",
-                    s.shown,
-                    value.print()
-                ),
-            )),
-            (false, Some(value)) => errors.push(contradiction(
-                &format!("{}.history_keep, {}.primary", s.shown, s.shown),
-                format!(
-                    "`{}.history_keep` ({}) is not permitted: only the primary store has history",
-                    s.shown,
-                    value.print()
-                ),
-            )),
-            _ => {}
-        }
-    }
-    // C32: the paths of the volumes are different, and no path holds another one.
-    for (i, a) in stores.iter().enumerate() {
-        for b in &stores[i + 1..] {
-            let (Some(pa), Some(pb)) = (a.path, b.path) else { continue };
-            let what = if pa == pb {
-                "is the same path"
-            } else if path_holds(pa, pb) {
-                "is inside the first path"
-            } else if path_holds(pb, pa) {
-                "holds the first path"
-            } else {
-                continue;
-            };
-            errors.push(contradiction(
-                &format!("{}.path, {}.path", a.shown, b.shown),
-                format!("`{}.path` ({}) and `{}.path` ({}): the second {what}", a.shown, quote(pa), b.shown, quote(pb)),
-            ));
-        }
-    }
-    // C33: the id `postgres` is the id of the PostgreSQL store.
-    for s in stores.iter().filter(|s| s.path.is_some() && s.id == super::POSTGRES_STORE_ID) {
-        errors.push(contradiction(
-            &s.shown,
-            format!("the label {} is the id of the PostgreSQL store; give another label", quote(s.id)),
-        ));
-    }
-    // C34: the titles of the read-only stores are different: each is the name of one root folder.
-    let titled: Vec<(&StoreView<'_>, &str)> =
-        stores.iter().filter(|s| !s.primary).filter_map(|s| s.title.map(|t| (s, t))).collect();
-    for (i, (a, ta)) in titled.iter().enumerate() {
-        for (b, tb) in &titled[i + 1..] {
-            if ta == tb {
-                errors.push(contradiction(
-                    &format!("{}.title, {}.title", a.shown, b.shown),
-                    format!(
-                        "`{}.title` ({}) and `{}.title` ({}) name the same root folder",
-                        a.shown,
-                        quote(ta),
-                        b.shown,
-                        quote(tb)
-                    ),
-                ));
-            }
-        }
-    }
+    errors.push(contradiction(
+        "storage.volume, storage.postgres",
+        format!("expected exactly one of the blocks `storage.volume` and `storage.postgres`, found {found}"),
+    ));
 }
 
-/// The owner block of a Hune database: C38 for `storage.postgres` and C103 for `alerting.postgres` (29.8). The rule
-/// uses the values of the file only. C37 and C102 are unused: the owner role can be the role of `serve`.
+/// The owner block of a Hune database: C19 for `storage.postgres` and C42 for `alerting.postgres` (29.8). The rule
+/// uses the values of the file only. The owner role can be the role of `serve`.
 fn postgres_owner_rules(c: &Checked, block: &str, errors: &mut Vec<ConfigError>) {
     let key = |name: &str| format!("{block}.{name}");
-    // C38 and C103: the wait for the schema lock is one statement of the owner session.
+    // C19 and C42: the wait for the schema lock is one statement of the owner session.
     let (statement_key, lock_key) = (key("owner.statement_timeout"), key("schema_lock_timeout"));
     if let (Some(Value::DurationMs(statement)), Some(Value::DurationMs(lock))) =
         (c.get(&statement_key).map(|k| &k.value), c.get(&lock_key).map(|k| &k.value))
@@ -1322,63 +870,124 @@ fn postgres_owner_rules(c: &Checked, block: &str, errors: &mut Vec<ConfigError>)
     }
 }
 
-/// C17, C18 and C20: the limits of each `postgres` block and its role.
-fn postgres_limits(c: &Checked, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
-    let store_postgres = c.has_block("storage.postgres");
-    for label in c.labels("postgres") {
-        let name = |key: &str| format!("postgres {}.{key}", quote(label));
-        if let (Some(memory), Some(bytes)) = (memory, int_in(c, label, "postgres.max_result_bytes"))
-            && memory < bytes.saturating_mul(2)
-        {
-            errors.push(contradiction(
-                &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
-                format!(
-                    "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
-                    name("max_result_bytes")
-                ),
-            ));
+/// C49 for the block `storage.postgres` or `alerting.postgres`: with `tls_mode = "verify-full"` and an IP address as
+/// host, the key `server_name` is necessary. The engine allows the block only when the file has it.
+fn postgres_name_rule(c: &Checked, block: &str, errors: &mut Vec<ConfigError>) {
+    let key = |name: &str| format!("{block}.{name}");
+    if text(c, &key("tls_mode")) == Some("verify-full")
+        && let Some(host) = text(c, &key("host"))
+    {
+        let line = c.blocks().iter().find(|b| b.path == block).map(|b| b.line);
+        errors.extend(server_name_rule(
+            &key("host"),
+            host,
+            &key("server_name"),
+            c.get(&key("server_name")).is_some(),
+            line,
+        ));
+    }
+}
+
+/// C7 and C8 for one block of any kind of source: the memory budget holds twice the bytes of a result, and the value
+/// for each subject is at most `max_concurrent`. The keys of the message carry the kind and the label of the block.
+fn source_limit_rules(c: &Checked, kind: &str, label: &str, memory: Option<u64>, errors: &mut Vec<ConfigError>) {
+    let name = |key: &str| format!("{kind} {}.{key}", quote(label));
+    let int = |key: &str| int_in(c, label, &format!("{kind}.{key}"));
+    if let (Some(memory), Some(bytes)) = (memory, int("max_result_bytes"))
+        && memory < bytes.saturating_mul(2)
+    {
+        errors.push(contradiction(
+            &format!("server.max_result_memory_bytes, {}", name("max_result_bytes")),
+            format!(
+                "`server.max_result_memory_bytes` ({memory}) is less than 2 x `{}` ({bytes})",
+                name("max_result_bytes")
+            ),
+        ));
+    }
+    if let (Some(per), Some(all)) = (int("max_concurrent_per_subject"), int("max_concurrent"))
+        && per > all
+    {
+        errors.push(contradiction(
+            &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
+            format!(
+                "`{}` ({per}) is more than `{}` ({all})",
+                name("max_concurrent_per_subject"),
+                name("max_concurrent")
+            ),
+        ));
+    }
+}
+
+/// C26 for one `mongodb` block: the timeouts of the URI have the value of `connect_timeout` (8b.4). The rule reads the
+/// URI that stage 2 checked: a read mode that did not read the URI skips it.
+fn mongodb_uri_rule(c: &Checked, stage: &Stage2, label: &str, errors: &mut Vec<ConfigError>) {
+    let name = |key: &str| format!("mongodb {}.{key}", quote(label));
+    if let (Some(checked), Some(Value::DurationMs(ms))) =
+        (stage.mongo_uris.get(&name("uri")), c.get_in(label, "mongodb.connect_timeout").map(|k| &k.value))
+    {
+        let options = [
+            ("connectTimeoutMS", checked.uri.connect_timeout),
+            ("serverSelectionTimeoutMS", checked.uri.server_selection_timeout),
+        ];
+        for (option, value) in options {
+            if let Some(value) = value
+                && value.as_millis() != u128::from(*ms)
+            {
+                errors.push(contradiction(
+                    &format!("{}, {}", name("uri"), name("connect_timeout")),
+                    format!(
+                        "the option `{option}` of `{}` ({}) differs from `{}` ({}); give the same time or remove the option",
+                        name("uri"),
+                        value.as_millis(),
+                        name("connect_timeout"),
+                        quote(&hclconf::value::format_duration(*ms))
+                    ),
+                ));
+            }
         }
-        if let (Some(per), Some(all)) =
-            (int_in(c, label, "postgres.max_concurrent_per_subject"), int_in(c, label, "postgres.max_concurrent"))
-            && per > all
-        {
-            errors.push(contradiction(
-                &format!("{}, {}", name("max_concurrent_per_subject"), name("max_concurrent")),
-                format!(
-                    "`{}` ({per}) is more than `{}` ({all})",
-                    name("max_concurrent_per_subject"),
-                    name("max_concurrent")
-                ),
-            ));
-        }
-        // C20: a source needs its own role. A read mode that does not read a user value skips it.
-        if store_postgres
-            && let (Some(host), Some(port), Some(user)) = (
-                text_in(c, label, "postgres.host"),
-                int_in(c, label, "postgres.port"),
-                text_in(c, label, "postgres.user"),
-            )
-            && let (Some(s_host), Some(s_port), Some(s_user)) = (
-                text(c, "storage.postgres.host"),
-                match c.get("storage.postgres.port").map(|k| &k.value) {
-                    Some(Value::Int(n)) => Some(*n),
-                    _ => None,
-                },
-                text(c, "storage.postgres.user"),
-            )
-            && port == s_port
-            && same_host(host, s_host)
-            && user == s_user
-        {
-            errors.push(contradiction(
-                &format!("{}, storage.postgres.user", name("user")),
-                format!(
-                    "`{}` ({}) equals `storage.postgres.user` on the same host and port; a source needs its own read-only role",
-                    name("user"),
-                    quote(user)
-                ),
-            ));
-        }
+    }
+}
+
+/// C31 for one `redis` block: one value fits in the bytes of one result.
+fn redis_value_rule(c: &Checked, label: &str, errors: &mut Vec<ConfigError>) {
+    let name = |key: &str| format!("redis {}.{key}", quote(label));
+    if let (Some(value), Some(result)) =
+        (int_in(c, label, "redis.max_value_bytes"), int_in(c, label, "redis.max_result_bytes"))
+        && value > result
+    {
+        errors.push(contradiction(
+            &format!("{}, {}", name("max_value_bytes"), name("max_result_bytes")),
+            format!("`{}` ({value}) is more than `{}` ({result})", name("max_value_bytes"), name("max_result_bytes")),
+        ));
+    }
+}
+
+/// C12 for one `postgres` block: a source needs its own role. A read mode that does not read a user value skips it.
+fn postgres_role_rule(c: &Checked, label: &str, errors: &mut Vec<ConfigError>) {
+    let name = |key: &str| format!("postgres {}.{key}", quote(label));
+    if c.has_block("storage.postgres")
+        && let (Some(host), Some(port), Some(user)) =
+            (text_in(c, label, "postgres.host"), int_in(c, label, "postgres.port"), text_in(c, label, "postgres.user"))
+        && let (Some(s_host), Some(s_port), Some(s_user)) = (
+            text(c, "storage.postgres.host"),
+            match c.get("storage.postgres.port").map(|k| &k.value) {
+                Some(Value::Int(n)) => Some(*n),
+                _ => None,
+            },
+            text(c, "storage.postgres.user"),
+        )
+        && port == s_port
+        && same_host(host, s_host)
+        && user == s_user
+    {
+        errors.push(contradiction(
+            &format!("{}, storage.postgres.user", name("user")),
+            format!(
+                "`{}` ({}) equals `storage.postgres.user` on the same host and port; a source needs its own read-only role",
+                name("user"),
+                quote(user)
+            ),
+        ));
     }
 }
 
@@ -1386,7 +995,33 @@ fn warning(key: &str, message: String) -> Warning {
     Warning { key: key.to_string(), message }
 }
 
-/// Make the warnings of 13.15, in the order W1 to W11 and, for W4, W7, W8, W10 and W11, in file order.
+/// W4 for the blocks of one kind that has a URL (`clickhouse`, `prometheus`): the URL has the scheme `http` and a
+/// host that is not a loopback address. One warning for each such block, in file order.
+fn url_without_tls_warnings(c: &Checked, stage: &Stage2, kind: &str, out: &mut Vec<Warning>) {
+    for label in c.labels(kind) {
+        let key = format!("{kind} {}.url", quote(label));
+        if let Some((url, _)) = stage.urls.get(&key)
+            && !url.https
+            && !is_loopback_host(&url.host)
+        {
+            out.push(warning(&key, format!("{key} has no TLS to a host that is not a loopback address.")));
+        }
+    }
+}
+
+/// W8 for the blocks of one kind that has `tls_mode` (`postgres`, `kafka`, `mysql`, `redis`): the mode
+/// is `disable`, and `remote` finds a host that is not a loopback address. `ending` closes the sentence. One warning for
+/// each such block, in file order.
+fn tls_disabled_warnings(c: &Checked, kind: &str, remote: impl Fn(&str) -> bool, ending: &str, out: &mut Vec<Warning>) {
+    for label in c.labels(kind) {
+        if text_in(c, label, &format!("{kind}.tls_mode")) == Some("disable") && remote(label) {
+            let key = format!("{kind} {}.tls_mode", quote(label));
+            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address{ending}")));
+        }
+    }
+}
+
+/// Make the warnings of 13.15, in the order W1 to W11 and, for W4, W8, W9 and W11, in file order.
 pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
     let mut out = Vec::new();
     let authzen = text(c, "access.mode") == Some("authzen");
@@ -1396,7 +1031,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             "access.mode is open: Hune checks no identity and asks no PDP. A proxy that authenticates the users must guard each route of server.listen.".to_string(),
         ));
     }
-    // W30 comes after W1 (29.9). The stores choose the message: with `storage.read_only = true`, no route saves an alert.
+    // W16 comes after W1 (29.9). The stores choose the message: with `storage.read_only = true`, no route saves an alert.
     let alerting_on = boolean(c, "alerting.enabled") == Some(true);
     if alerting_on && text(c, "access.mode") == Some("open") {
         let message = if boolean(c, "storage.read_only") == Some(true) {
@@ -1418,22 +1053,17 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
-    if boolean(c, "access.pdp.plain_http") == Some(true) {
+    // W3: the PDP URL has the scheme http (B3). The scheme is the choice of a link with no TLS, and the warning stays.
+    if let Some((url, _)) = stage.urls.get("access.pdp.url")
+        && !url.https
+    {
         out.push(warning(
-            "access.pdp.plain_http",
-            "access.pdp.plain_http is true: the PDP token and the questions go without TLS.".to_string(),
+            "access.pdp.url",
+            "access.pdp.url has the scheme http: the PDP token and the questions go without TLS.".to_string(),
         ));
     }
-    for label in c.labels("clickhouse") {
-        let key = format!("clickhouse {}.url", quote(label));
-        if let Some((url, _)) = stage.urls.get(&key)
-            && !url.https
-            && !is_loopback_host(&url.host)
-        {
-            out.push(warning(&key, format!("{key} has no TLS to a host that is not a loopback address.")));
-        }
-    }
-    // W37: a `clickhouse` block with `auth = "user_only"` and a host that is not a loopback address. W37 comes after W4
+    url_without_tls_warnings(c, stage, "clickhouse", &mut out);
+    // W21: a `clickhouse` block with `auth = "user_only"` and a host that is not a loopback address. W21 comes after W4
     // in the log: the network of the ClickHouse user is the only guard of the login.
     for label in c.labels("clickhouse") {
         if text_in(c, label, "clickhouse.auth") == Some("user_only")
@@ -1449,23 +1079,24 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
-    if text(c, "storage.postgres.sslmode") == Some("disable")
+    if text(c, "storage.postgres.tls_mode") == Some("disable")
         && let Some(host) = text(c, "storage.postgres.host")
         && !is_loopback_host(host)
     {
         out.push(warning(
-            "storage.postgres.sslmode",
-            "storage.postgres.sslmode is disable for a host that is not a loopback address.".to_string(),
+            "storage.postgres.tls_mode",
+            "storage.postgres.tls_mode is disable for a host that is not a loopback address.".to_string(),
         ));
     }
-    // The owner connection has its own host. Its password goes without TLS to a host that is not a loopback address.
-    if text(c, "storage.postgres.sslmode") == Some("disable")
+    // The owner connection can have its own host (B6). Its password goes without TLS to a host that is not a loopback
+    // address.
+    if text(c, "storage.postgres.tls_mode") == Some("disable")
         && let Some(host) = text(c, "storage.postgres.owner.host")
         && !is_loopback_host(host)
     {
         out.push(warning(
             "storage.postgres.owner.host",
-            "storage.postgres.sslmode is disable for storage.postgres.owner.host, which is not a loopback address."
+            "storage.postgres.tls_mode is disable for storage.postgres.owner.host, which is not a loopback address."
                 .to_string(),
         ));
     }
@@ -1478,17 +1109,15 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             "telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.".to_string(),
         ));
     }
-    // W7: a `postgres` block without TLS to a host that is not a loopback address.
-    for label in c.labels("postgres") {
-        let key = format!("postgres {}.sslmode", quote(label));
-        if text_in(c, label, "postgres.sslmode") == Some("disable")
-            && let Some(host) = text_in(c, label, "postgres.host")
-            && !is_loopback_host(host)
-        {
-            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
-        }
-    }
-    // W8: the URI of a `mongodb` block has no TLS, and a host that is not a loopback address or a Unix socket. One
+    // W8: a `postgres` block without TLS to a host that is not a loopback address.
+    tls_disabled_warnings(
+        c,
+        "postgres",
+        |label| text_in(c, label, "postgres.host").is_some_and(|h| !is_loopback_host(h)),
+        ".",
+        &mut out,
+    );
+    // W9: the URI of a `mongodb` block has no TLS, and a host that is not a loopback address or a Unix socket. One
     // such host is enough. A host name is compared without case. A read mode that did not read the URI skips it.
     for label in c.labels("mongodb") {
         let key = format!("mongodb {}.uri", quote(label));
@@ -1499,11 +1128,11 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             out.push(warning(&key, format!("{key} has no TLS for a host that is not a loopback address.")));
         }
     }
-    // W9: the block `geomap` (13.12c). Each viewer contacts the tile host.
+    // W10: the block `geomap` (13.12c). Each viewer contacts the tile host.
     if let Some(tile) = &stage.geomap_tile {
-        out.push(warning("geomap.tile_url", super::geomap::w9_message(tile)));
+        out.push(warning("geomap.tile_url", super::geomap::w10_message(tile)));
     }
-    // W10 and W11: a `kafka` block without TLS, or without a login, and with a broker whose host is not a loopback
+    // W8 and W11: a `kafka` block without TLS, or without a login, and with a broker whose host is not a loopback
     // address. One such broker is enough. A host name is compared without case.
     let remote_broker = |label: &str| match c.get_in(label, "kafka.brokers").map(|k| &k.value) {
         Some(Value::List(items)) => items.iter().any(|item| match item {
@@ -1512,12 +1141,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
         }),
         _ => false,
     };
-    for label in c.labels("kafka") {
-        if text_in(c, label, "kafka.tls_mode") == Some("disable") && remote_broker(label) {
-            let key = format!("kafka {}.tls_mode", quote(label));
-            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
-        }
-    }
+    tls_disabled_warnings(c, "kafka", remote_broker, ".", &mut out);
     for label in c.labels("kafka") {
         if text_in(c, label, "kafka.sasl_mechanism") == Some("none") && remote_broker(label) {
             let key = format!("kafka {}.sasl_mechanism", quote(label));
@@ -1527,7 +1151,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
-    // W12 to W14: a `prometheus` block without TLS, without a flags check, or without a credential. W12 and W14
+    // W4, W12 and W13: a `prometheus` block without TLS, without a flags check, or without a credential. W4 and W13
     // apply to a host that is not a loopback address. Each warning has its own pass, in the order of 13.15.
     let remote_url = |label: &str| {
         stage
@@ -1535,12 +1159,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             .get(&format!("prometheus {}.url", quote(label)))
             .map(|(url, _)| (url.https, !is_loopback_host(&url.host)))
     };
-    for label in c.labels("prometheus") {
-        if let Some((false, true)) = remote_url(label) {
-            let key = format!("prometheus {}.url", quote(label));
-            out.push(warning(&key, format!("{key} has no TLS to a host that is not a loopback address.")));
-        }
-    }
+    url_without_tls_warnings(c, stage, "prometheus", &mut out);
     for label in c.labels("prometheus") {
         if text_in(c, label, "prometheus.flags_check") == Some("none") {
             let key = format!("prometheus {}.flags_check", quote(label));
@@ -1561,17 +1180,15 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
-    // W15: a `mysql` block without TLS to a host that is not a loopback address. A host name is compared without case.
-    for label in c.labels("mysql") {
-        let key = format!("mysql {}.tls_mode", quote(label));
-        if text_in(c, label, "mysql.tls_mode") == Some("disable")
-            && let Some(host) = text_in(c, label, "mysql.host")
-            && !is_loopback_host(&host.to_ascii_lowercase())
-        {
-            out.push(warning(&key, format!("{key} is disable for a host that is not a loopback address.")));
-        }
-    }
-    // W16: the URI of a `mongodb` block turns off the check of the certificate and of the host name (8b.4). The
+    // W8: a `mysql` block without TLS to a host that is not a loopback address. A host name is compared without case.
+    tls_disabled_warnings(
+        c,
+        "mysql",
+        |label| text_in(c, label, "mysql.host").is_some_and(|h| !is_loopback_host(&h.to_ascii_lowercase())),
+        ".",
+        &mut out,
+    );
+    // W14: the URI of a `mongodb` block turns off the check of the certificate and of the host name (8b.4). The
     // message names the option of the URI.
     for label in c.labels("mongodb") {
         let key = format!("mongodb {}.uri", quote(label));
@@ -1584,7 +1201,7 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             ));
         }
     }
-    // W18 and W19: a `redis` block that skips the check of the account, or that has no TLS to a host that is not a
+    // W15 and W8: a `redis` block that skips the check of the account, or that has no TLS to a host that is not a
     // loopback address. A host name is compared without case.
     for label in c.labels("redis") {
         if text_in(c, label, "redis.account_check") == Some("none") {
@@ -1592,32 +1209,26 @@ pub fn warnings(c: &Checked, stage: &Stage2) -> Vec<Warning> {
             out.push(warning(&key, format!("{key} is none: the probe does not check that the account only reads.")));
         }
     }
-    for label in c.labels("redis") {
-        if text_in(c, label, "redis.tls_mode") == Some("disable")
-            && text_in(c, label, "redis.host").is_some_and(|h| !is_loopback_host(&h.to_ascii_lowercase()))
-        {
-            let key = format!("redis {}.tls_mode", quote(label));
-            out.push(warning(
-                &key,
-                format!(
-                    "{key} is disable for a host that is not a loopback address: the password and the values cross the network in clear text."
-                ),
-            ));
-        }
-    }
+    tls_disabled_warnings(
+        c,
+        "redis",
+        |label| text_in(c, label, "redis.host").is_some_and(|h| !is_loopback_host(&h.to_ascii_lowercase())),
+        ": the password and the values cross the network in clear text.",
+        &mut out,
+    );
     if alerting_on {
         alerting_warnings(c, stage, &mut out);
     }
     out
 }
 
-/// W31 to W36 (29.9), in the order of the table. W30 comes after W1.
+/// W17 to W20 (29.9), in the order of the table. W16 comes after W1.
 fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
     let integer = |path: &str| match c.get(path).map(|k| &k.value) {
         Some(Value::Int(n)) => Some(*n),
         _ => None,
     };
-    // W31: the cells of the runs can take more than the memory budget of the results.
+    // W17: the cells of the runs can take more than the memory budget of the results.
     if let (Some(runs), Some(cells), Some(memory)) = (
         integer("alerting.max_concurrent_evaluations"),
         integer("alerting.max_cells"),
@@ -1633,7 +1244,7 @@ fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
             ));
         }
     }
-    // W32: the link of each message opens the page in clear text.
+    // W18: the link of each message opens the page in clear text.
     if let Some((url, _)) = stage.urls.get("alerting.public_url")
         && !url.https
         && !is_loopback_host(&url.host)
@@ -1643,7 +1254,7 @@ fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
             "alerting.public_url has no TLS to a host that is not a loopback address: the link of each message opens the page in clear text.".to_string(),
         ));
     }
-    // W33: no channel, so no message.
+    // W19: no channel, so no message.
     if c.labels("channel").is_empty() {
         out.push(warning(
             "alerting.enabled",
@@ -1651,34 +1262,35 @@ fn alerting_warnings(c: &Checked, stage: &Stage2, out: &mut Vec<Warning>) {
                 .to_string(),
         ));
     }
-    // W34 and W35: the state database without TLS, as W5 and W5a for `storage.postgres`. The owner connection has its
-    // own host, and its password goes without TLS to a host that is not a loopback address.
-    if text(c, "alerting.postgres.sslmode") == Some("disable") {
+    // W5 and W6: the state database without TLS, with the same rules as for `storage.postgres`. The owner connection
+    // has its own host, and its password goes without TLS to a host that is not a loopback address.
+    if text(c, "alerting.postgres.tls_mode") == Some("disable") {
         if text(c, "alerting.postgres.host").is_some_and(|host| !is_loopback_host(host)) {
             out.push(warning(
-                "alerting.postgres.sslmode",
-                "alerting.postgres.sslmode is disable for a host that is not a loopback address.".to_string(),
+                "alerting.postgres.tls_mode",
+                "alerting.postgres.tls_mode is disable for a host that is not a loopback address.".to_string(),
             ));
         }
         if text(c, "alerting.postgres.owner.host").is_some_and(|host| !is_loopback_host(host)) {
             out.push(warning(
                 "alerting.postgres.owner.host",
-                "alerting.postgres.sslmode is disable for alerting.postgres.owner.host, which is not a loopback address."
+                "alerting.postgres.tls_mode is disable for alerting.postgres.owner.host, which is not a loopback address."
                     .to_string(),
             ));
         }
     }
-    // W36: a channel in plain HTTP to a host that is not a loopback address (28.2 rule 11, T193). One line for each
-    // such channel, in the order of the file.
+    // W20: a channel with an `http` URL to a host that is not a loopback address (28.2 rule 11, T193, B3). One line for
+    // each such channel, in the order of the file.
     for label in c.labels("channel") {
-        if let Some(PlainChannel { plain_http: Some(true), url: Some(url), .. }) = plain_channel(c, stage, label)
+        if let Some(PlainChannel { url_key, url: Some(url), .. }) = plain_channel(c, stage, label)
+            && !url.https
             && !is_loopback_host(&url.host)
         {
-            let key = format!("channel {}.plain_http", quote(label));
+            let key = format!("channel {}.{url_key}", quote(label));
             out.push(warning(
                 &key,
                 format!(
-                    "{key} is true for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
+                    "{key} has the scheme http for a host that is not a loopback address: the credential of the channel and each message cross the network in clear text."
                 ),
             ));
         }

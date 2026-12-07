@@ -232,8 +232,8 @@ pub fn check_attribution(text: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The message of the warning W9 (13.15).
-pub fn w9_message(tile: &TileUrl) -> String {
+/// The message of the warning W10 (13.15).
+pub fn w10_message(tile: &TileUrl) -> String {
     format!(
         "geomap.tile_url is set: the browser of each viewer contacts {}. That host sees the address of the viewer and the area of the map.",
         tile.origin()
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn the_warning_names_the_origin_only() {
         let t = parse_tile_url("https://tiles.example.org:8443/osm/{z}/{x}/{y}.png?key=public").unwrap();
-        let w = w9_message(&t);
+        let w = w10_message(&t);
         assert!(w.contains("https://tiles.example.org:8443."), "{w}");
         assert!(!w.contains("key=public"), "{w}");
     }

@@ -48,14 +48,16 @@ async fn a_text_above_the_byte_cap_never_takes_the_memory_of_its_json_text() {
         auth_plugin: MySqlAuthPlugin::MysqlNativePassword,
         tls_mode: MySqlTlsMode::Disable,
         tls_ca_pem: None,
-        connect_timeout: Duration::from_secs(2),
-        max_execution_time: Duration::from_secs(30),
-        max_result_rows: 10,
-        max_result_bytes: 512 << 10,
         max_query_size: 1 << 20,
-        max_concurrent: 1,
-        queue_wait: Duration::from_secs(2),
-        max_concurrent_per_subject: None,
+        limits: hune_source::SourceLimits {
+            connect_timeout: Duration::from_secs(2),
+            max_execution_time: Duration::from_secs(30),
+            max_result_rows: 10,
+            max_result_bytes: 512 << 10,
+            max_concurrent: 1,
+            queue_wait: Duration::from_secs(2),
+            max_concurrent_per_subject: None,
+        },
     };
     let source = MySqlSource::new(config, ResultMemoryBudget::new(1 << 30)).expect("source");
     assert_eq!(source.probe().await.state.as_str(), "up");

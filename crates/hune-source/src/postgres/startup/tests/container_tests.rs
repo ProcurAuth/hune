@@ -31,14 +31,16 @@ fn source_config() -> PostgresSourceConfig {
         search_path: vec!["public".to_owned(), "pg_catalog".to_owned()],
         sslmode: PostgresSslMode::Disable,
         tls: None,
-        connect_timeout: Duration::from_secs(5),
-        max_execution_time: Duration::from_secs(60),
-        max_result_rows: 1000,
-        max_result_bytes: 1_000_000,
         max_query_size: 100_000,
-        max_concurrent: 4,
-        queue_wait: Duration::from_secs(1),
-        max_concurrent_per_subject: None,
+        limits: crate::SourceLimits {
+            connect_timeout: Duration::from_secs(5),
+            max_execution_time: Duration::from_secs(60),
+            max_result_rows: 1000,
+            max_result_bytes: 1_000_000,
+            max_concurrent: 4,
+            queue_wait: Duration::from_secs(1),
+            max_concurrent_per_subject: None,
+        },
     }
 }
 

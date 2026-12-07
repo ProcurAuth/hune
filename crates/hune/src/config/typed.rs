@@ -13,7 +13,7 @@ use hune_core::redis::{KeyLists, KeyPattern, PatternUse};
 use hune_source::{
     KafkaBroker, KafkaIsolation, KafkaSaslMechanism, KafkaSourceConfig, KafkaTlsMode, MongoSourceConfig,
     MySqlAuthPlugin, MySqlSourceConfig, MySqlTlsMode, PostgresSourceConfig, PostgresSslMode, PromAuth, PromFlagsCheck,
-    PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceTls,
+    PromHeader, PromSourceConfig, RedisAccountCheck, RedisSourceConfig, RedisTlsMode, SourceLimits, SourceTls,
 };
 
 use super::stage2::Stage2;
@@ -138,20 +138,35 @@ impl Reader<'_> {
         }
     }
 
-    fn tls(&self, block: &str, stage: &Stage2) -> Result<Option<TlsConfig>, ConfigError> {
-        let present = match self.label {
-            Some(label) => self.checked.block_in(label, block).is_some(),
-            None => self.checked.has_block(block),
-        };
-        if !present {
+    /// The TLS settings of a link (A2): `None` without the key `<prefix>.ca_file`, which exists exactly when the link
+    /// has TLS. The key `<prefix>.server_name` is optional: when it is absent, the name is `host`, the host of the link.
+    fn tls(&self, prefix: &str, host: &str, stage: &Stage2) -> Result<Option<TlsConfig>, ConfigError> {
+        let ca_key = format!("{prefix}.ca_file");
+        if self.opt(&ca_key).is_none() {
             return Ok(None);
         }
         Ok(Some(TlsConfig {
-            ca_file: self.path(&format!("{block}.ca_file"))?,
-            ca_pem: self.ca_pem(&format!("{block}.ca_file"), stage)?.unwrap_or_default(),
-            server_name: self.text(&format!("{block}.server_name"))?,
+            ca_file: self.path(&ca_key)?,
+            ca_pem: self.ca_pem(&ca_key, stage)?.unwrap_or_default(),
+            server_name: self.opt_text(&format!("{prefix}.server_name"))?.unwrap_or_else(|| host.to_owned()),
         }))
     }
+}
+
+/// The keys that every kind of source has (13.12 to 13.12f): the timeouts, the bounds of a result and the pool. The key
+/// `max_concurrent_per_subject` exists only in the mode `authzen`.
+fn source_limits(r: &Reader<'_>, kind: &str) -> Result<SourceLimits, ConfigError> {
+    let key = |name: &str| format!("{kind}.{name}");
+    let per_subject = key("max_concurrent_per_subject");
+    Ok(SourceLimits {
+        connect_timeout: r.duration(&key("connect_timeout"))?,
+        max_execution_time: r.duration(&key("max_execution_time"))?,
+        max_result_rows: r.int(&key("max_result_rows"))?,
+        max_result_bytes: r.int(&key("max_result_bytes"))?,
+        max_concurrent: r.int32(&key("max_concurrent"))?,
+        queue_wait: r.duration(&key("queue_wait"))?,
+        max_concurrent_per_subject: r.opt(&per_subject).map(|_| r.int32(&per_subject)).transpose()?,
+    })
 }
 
 fn http_url(r: &Reader<'_>, path: &str) -> Result<HttpUrl, ConfigError> {
@@ -176,7 +191,8 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
     let server = ServerConfig {
         listen: r.socket("server.listen")?,
         ops_listen: r.socket("server.ops_listen")?,
-        history: r.boolean("server.history")?,
+        // The key is absent with `storage.read_only = true` (A5): a read-only store keeps no history.
+        history: r.opt_boolean("server.history")?.unwrap_or(false),
         export: r.boolean("server.export")?,
         query_inspect: r.opt_boolean("server.query_inspect")?.unwrap_or(false),
         repeat_max_per_panel: r
@@ -223,30 +239,24 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         TelemetryConfig::Disabled
     };
 
-    let mut volumes = Vec::new();
-    for label in checked.labels("storage.volume") {
-        let v = Reader { checked, label: Some(label), partial };
-        volumes.push(VolumeConfig {
-            id: label.to_string(),
-            title: v.opt_text("storage.volume.title")?,
-            primary: v.opt_boolean("storage.volume.primary")?.unwrap_or(false),
-            path: v.path("storage.volume.path")?,
-            rescan_interval: v.duration("storage.volume.rescan_interval")?,
-            history_keep: v.opt_int32("storage.volume.history_keep")?,
-        });
-    }
-    let postgres = if checked.has_block("storage.postgres") {
-        Some(PostgresConfig {
-            title: r.opt_text("storage.postgres.title")?,
-            primary: r.opt_boolean("storage.postgres.primary")?.unwrap_or(false),
+    let read_only = r.boolean("storage.read_only")?;
+    let store = if checked.has_block("storage.volume") {
+        StoreConfig::Volume(VolumeConfig {
+            path: r.path("storage.volume.path")?,
+            rescan_interval: r.duration("storage.volume.rescan_interval")?,
+            history_keep: r.opt_int32("storage.volume.history_keep")?,
+        })
+    } else if checked.has_block("storage.postgres") {
+        StoreConfig::Postgres(PostgresConfig {
             poll_interval: r.duration("storage.postgres.poll_interval")?,
             history_keep: r.opt_int32("storage.postgres.history_keep")?,
+            seed_path: r.opt("storage.postgres.seed_path").map(|_| r.path("storage.postgres.seed_path")).transpose()?,
             connection: postgres_connection(&r, "storage.postgres", stage)?,
         })
     } else {
-        None
+        return Err(internal("storage", "C2 found no store"));
     };
-    let storage = StorageConfig { read_only: r.opt_boolean("storage.read_only")?.unwrap_or(false), volumes, postgres };
+    let storage = StorageConfig { read_only, store };
 
     let authzen = r.text("access.mode")? == "authzen";
     let access = if authzen {
@@ -263,7 +273,8 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             pdp: PdpConfig {
                 url: pdp_url,
                 token: r.secret("access.pdp.token")?,
-                plain_http: r.boolean("access.pdp.plain_http")?,
+                // B3: the scheme of the URL is the choice of a link with no TLS.
+                plain_http: r.text("access.pdp.url")?.starts_with("http://"),
                 ca_file: r.opt("access.pdp.ca_file").map(|_| r.path("access.pdp.ca_file")).transpose()?,
                 ca_pem: r
                     .opt("access.pdp.ca_file")
@@ -282,10 +293,12 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
     let mut clickhouse = Vec::new();
     for label in checked.labels("clickhouse") {
         let c = Reader { checked, label: Some(label), partial };
+        let url = http_url(&c, "clickhouse.url")?;
+        let url_host = url.host.clone();
         clickhouse.push(ClickHouseConfig {
             id: label.to_string(),
             label: c.text("clickhouse.label")?,
-            url: http_url(&c, "clickhouse.url")?,
+            url,
             user: c.text("clickhouse.user")?,
             auth: match c.text("clickhouse.auth")?.as_str() {
                 "password" => ClickHouseAuthConfig::Password(c.secret("clickhouse.password")?),
@@ -298,18 +311,9 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
                 _ => return Err(internal("clickhouse.auth", "a checked value is not a login method")),
             },
             database: c.text("clickhouse.database")?,
-            tls: c.tls("clickhouse.tls", stage)?,
-            connect_timeout: c.duration("clickhouse.connect_timeout")?,
-            max_execution_time: c.duration("clickhouse.max_execution_time")?,
-            max_result_rows: c.int("clickhouse.max_result_rows")?,
-            max_result_bytes: c.int("clickhouse.max_result_bytes")?,
+            tls: c.tls("clickhouse", &url_host, stage)?,
+            limits: source_limits(&c, "clickhouse")?,
             max_query_size: c.int("clickhouse.max_query_size")?,
-            max_concurrent: c.int32("clickhouse.max_concurrent")?,
-            queue_wait: c.duration("clickhouse.queue_wait")?,
-            max_concurrent_per_subject: c
-                .opt("clickhouse.max_concurrent_per_subject")
-                .map(|_| c.int32("clickhouse.max_concurrent_per_subject"))
-                .transpose()?,
             adhoc_columns: c
                 .opt("clickhouse.adhoc_columns")
                 .map(|_| c.text_list("clickhouse.adhoc_columns"))
@@ -328,34 +332,26 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
                 return Err(internal(&format!("postgres {}", quote(label)), "a checked label is not a source id"));
             }
         };
-        let sslmode = match p.text("postgres.sslmode")?.as_str() {
+        let sslmode = match p.text("postgres.tls_mode")?.as_str() {
             "verify-full" => PostgresSslMode::VerifyFull,
             "disable" => PostgresSslMode::Disable,
-            _ => return Err(internal("postgres.sslmode", "an sslmode was expected")),
+            _ => return Err(internal("postgres.tls_mode", "a tls mode was expected")),
         };
+        let host = p.text("postgres.host")?;
         let search_path = p.text("postgres.search_path")?.split(',').map(str::to_owned).collect();
         postgres_sources.push(PostgresSourceConfig {
             id,
             label: p.text("postgres.label")?,
-            host: p.text("postgres.host")?,
+            tls: p.tls("postgres", &host, stage)?.map(|t| SourceTls { ca_pem: t.ca_pem, server_name: t.server_name }),
+            host,
             port: p.int16("postgres.port")?,
             database: p.text("postgres.database")?,
             user: p.text("postgres.user")?,
             password: p.secret("postgres.password")?.expose().to_owned(),
             search_path,
             sslmode,
-            tls: p.tls("postgres.tls", stage)?.map(|t| SourceTls { ca_pem: t.ca_pem, server_name: t.server_name }),
-            connect_timeout: p.duration("postgres.connect_timeout")?,
-            max_execution_time: p.duration("postgres.max_execution_time")?,
-            max_result_rows: p.int("postgres.max_result_rows")?,
-            max_result_bytes: p.int("postgres.max_result_bytes")?,
+            limits: source_limits(&p, "postgres")?,
             max_query_size: p.int("postgres.max_query_size")?,
-            max_concurrent: p.int32("postgres.max_concurrent")?,
-            queue_wait: p.duration("postgres.queue_wait")?,
-            max_concurrent_per_subject: p
-                .opt("postgres.max_concurrent_per_subject")
-                .map(|_| p.int32("postgres.max_concurrent_per_subject"))
-                .transpose()?,
         });
     }
 
@@ -397,17 +393,8 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             databases: m.text_list("mongodb.databases")?,
             collections: m.text_list("mongodb.collections")?,
             read_preference,
-            connect_timeout: m.duration("mongodb.connect_timeout")?,
-            max_execution_time: m.duration("mongodb.max_execution_time")?,
-            max_result_rows: m.int("mongodb.max_result_rows")?,
-            max_result_bytes: m.int("mongodb.max_result_bytes")?,
             max_query_size: m.int("mongodb.max_query_size")?,
-            max_concurrent: m.int32("mongodb.max_concurrent")?,
-            queue_wait: m.duration("mongodb.queue_wait")?,
-            max_concurrent_per_subject: m
-                .opt("mongodb.max_concurrent_per_subject")
-                .map(|_| m.int32("mongodb.max_concurrent_per_subject"))
-                .transpose()?,
+            limits: source_limits(&m, "mongodb")?,
         });
     }
 
@@ -435,10 +422,10 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             "disable" => KafkaTlsMode::Disable,
             _ => return Err(internal("kafka.tls_mode", "a tls mode was expected")),
         };
-        // C39 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that
+        // The engine gives the key `ca_file` exactly when the mode is `verify-full`. A partial read mode that
         // did not read the file gives no bytes.
-        let tls_ca_pem = match k.checked.block_in(label, "kafka.tls") {
-            Some(_) => Some(k.ca_pem("kafka.tls.ca_file", stage)?.unwrap_or_default()),
+        let tls_ca_pem = match k.opt("kafka.ca_file") {
+            Some(_) => Some(k.ca_pem("kafka.ca_file", stage)?.unwrap_or_default()),
             None => None,
         };
         let sasl_mechanism = match k.text("kafka.sasl_mechanism")?.as_str() {
@@ -460,7 +447,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             tls_mode,
             tls_ca_pem,
             sasl_mechanism,
-            // C43 gives `user` and `password` exactly when the mechanism is not `none`.
+            // C20 gives `user` and `password` exactly when the mechanism is not `none`.
             user: k.opt_text("kafka.user")?,
             password: k
                 .opt("kafka.password")
@@ -471,20 +458,11 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             topics: k.text_list("kafka.topics")?,
             groups: k.opt("kafka.groups").map(|_| k.text_list("kafka.groups")).transpose()?,
             isolation,
-            connect_timeout: k.duration("kafka.connect_timeout")?,
-            max_execution_time: k.duration("kafka.max_execution_time")?,
-            max_result_rows: k.int("kafka.max_result_rows")?,
-            max_result_bytes: k.int("kafka.max_result_bytes")?,
             max_scan_offsets: k.int("kafka.max_scan_offsets")?,
             max_fetch_bytes: k.int("kafka.max_fetch_bytes")?,
             max_batch_bytes: k.int("kafka.max_batch_bytes")?,
             max_partitions: k.int32("kafka.max_partitions")?,
-            max_concurrent: k.int32("kafka.max_concurrent")?,
-            queue_wait: k.duration("kafka.queue_wait")?,
-            max_concurrent_per_subject: k
-                .opt("kafka.max_concurrent_per_subject")
-                .map(|_| k.int32("kafka.max_concurrent_per_subject"))
-                .transpose()?,
+            limits: source_limits(&k, "kafka")?,
         });
     }
 
@@ -505,15 +483,10 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             None if partial => continue,
             None => return Err(internal("prometheus.url", "a checked URL was not parsed")),
         };
-        // C60 gives the block `tls` exactly when the URL has the scheme `https`.
-        let tls = match p.checked.block_in(label, "prometheus.tls") {
-            Some(_) => Some(SourceTls {
-                ca_pem: p.ca_pem("prometheus.tls.ca_file", stage)?.unwrap_or_default(),
-                server_name: p.text("prometheus.tls.server_name")?,
-            }),
-            None => None,
-        };
-        // C61 gives `user` and `password` exactly with `basic`, and `token` exactly with `bearer`.
+        // C5 gives the key `ca_file` exactly when the URL has the scheme `https`. The name is `server_name`, or the host.
+        let tls =
+            p.tls("prometheus", &url.host, stage)?.map(|t| SourceTls { ca_pem: t.ca_pem, server_name: t.server_name });
+        // C27 gives `user` and `password` exactly with `basic`, and `token` exactly with `bearer`.
         let auth = match p.text("prometheus.auth")?.as_str() {
             "none" => PromAuth::None,
             "basic" => PromAuth::Basic {
@@ -523,7 +496,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             "bearer" => PromAuth::Bearer { token: p.secret("prometheus.token")?.expose().to_owned() },
             _ => return Err(internal("prometheus.auth", "an auth mode was expected")),
         };
-        // C63 gives the two keys of the header together or not at all.
+        // C29 gives the two keys of the header together or not at all.
         let header = match p.opt("prometheus.header_name") {
             Some(_) => Some(PromHeader {
                 name: p.text("prometheus.header_name")?,
@@ -548,18 +521,9 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             header,
             scrape_interval: p.duration("prometheus.scrape_interval")?,
             flags_check,
-            connect_timeout: p.duration("prometheus.connect_timeout")?,
-            max_execution_time: p.duration("prometheus.max_execution_time")?,
-            max_result_rows: p.int("prometheus.max_result_rows")?,
-            max_result_bytes: p.int("prometheus.max_result_bytes")?,
             max_series: p.int32("prometheus.max_series")?,
             max_query_size: p.int("prometheus.max_query_size")?,
-            max_concurrent: p.int32("prometheus.max_concurrent")?,
-            queue_wait: p.duration("prometheus.queue_wait")?,
-            max_concurrent_per_subject: p
-                .opt("prometheus.max_concurrent_per_subject")
-                .map(|_| p.int32("prometheus.max_concurrent_per_subject"))
-                .transpose()?,
+            limits: source_limits(&p, "prometheus")?,
         });
     }
 
@@ -591,10 +555,10 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             "disable" => RedisTlsMode::Disable,
             _ => return Err(internal("redis.tls_mode", "a tls mode was expected")),
         };
-        // C80 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that did not read
-        // the file gives no bytes.
-        let tls_ca_pem = match r.checked.block_in(label, "redis.tls") {
-            Some(_) => Some(r.ca_pem("redis.tls.ca_file", stage)?.unwrap_or_default()),
+        // The engine gives the key `ca_file` exactly when the mode is `verify-full`. A partial read mode that did not
+        // read the file gives no bytes.
+        let tls_ca_pem = match r.opt("redis.ca_file") {
+            Some(_) => Some(r.ca_pem("redis.ca_file", stage)?.unwrap_or_default()),
             None => None,
         };
         let account_check = match r.text("redis.account_check")?.as_str() {
@@ -629,19 +593,10 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
             password: r.secret("redis.password")?.expose().to_owned(),
             account_check,
             key_lists,
-            connect_timeout: r.duration("redis.connect_timeout")?,
-            max_execution_time: r.duration("redis.max_execution_time")?,
-            max_result_rows: r.int("redis.max_result_rows")?,
-            max_result_bytes: r.int("redis.max_result_bytes")?,
             max_value_bytes: r.int("redis.max_value_bytes")?,
             max_scan_steps: r.int32("redis.max_scan_steps")?,
             scan_count: r.int32("redis.scan_count")?,
-            max_concurrent: r.int32("redis.max_concurrent")?,
-            queue_wait: r.duration("redis.queue_wait")?,
-            max_concurrent_per_subject: r
-                .opt("redis.max_concurrent_per_subject")
-                .map(|_| r.int32("redis.max_concurrent_per_subject"))
-                .transpose()?,
+            limits: source_limits(&r, "redis")?,
         });
     }
 
@@ -658,7 +613,7 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
         _ => None,
     };
 
-    let alerting = alerting_config(&r, checked, stage, partial)?;
+    let alerting = alerting_config(&r, checked, stage, partial, &storage)?;
 
     Ok(Config {
         server,
@@ -682,31 +637,79 @@ fn build_inner(checked: &Checked, stage: &Stage2, partial: bool) -> Result<Confi
 /// blocks have the same keys. The reader is on the top.
 fn postgres_connection(r: &Reader<'_>, block: &str, stage: &Stage2) -> Result<PostgresConnection, ConfigError> {
     let key = |name: &str| format!("{block}.{name}");
-    let sslmode = match r.text(&key("sslmode"))?.as_str() {
+    let sslmode = match r.text(&key("tls_mode"))?.as_str() {
         "verify-full" => SslMode::VerifyFull,
         "disable" => SslMode::Disable,
-        _ => return Err(internal(&key("sslmode"), "an sslmode was expected")),
+        _ => return Err(internal(&key("tls_mode"), "a tls mode was expected")),
     };
-    Ok(PostgresConnection {
-        host: r.text(&key("host"))?,
-        port: r.int16(&key("port"))?,
-        database: r.text(&key("database"))?,
-        user: r.text(&key("user"))?,
-        password: r.secret(&key("password"))?,
-        sslmode,
-        tls: r.tls(&key("tls"), stage)?,
-        max_connections: r.int32(&key("max_connections"))?,
-        connect_timeout: r.duration(&key("connect_timeout"))?,
-        statement_timeout: r.duration(&key("statement_timeout"))?,
-        schema_lock_timeout: r.duration(&key("schema_lock_timeout"))?,
-        owner: PostgresOwnerConfig {
-            host: r.text(&key("owner.host"))?,
-            port: r.int16(&key("owner.port"))?,
+    let host = r.text(&key("host"))?;
+    let port = r.int16(&key("port"))?;
+    let user = r.text(&key("user"))?;
+    let password = r.secret(&key("password"))?;
+    let schema_lock_timeout = r.duration(&key("schema_lock_timeout"))?;
+    // B6: a file without the block `owner` makes the role of `serve` the owner. The owner connection then has the host
+    // and the port of the block, and its longest statement is twice the schema lock timeout (C19 holds by this value).
+    let owner = if r.checked.has_block(&key("owner")) {
+        PostgresOwnerConfig {
+            host: r.opt_text(&key("owner.host"))?.unwrap_or_else(|| host.clone()),
+            port: r.opt(&key("owner.port")).map(|_| r.int16(&key("owner.port"))).transpose()?.unwrap_or(port),
             user: r.text(&key("owner.user"))?,
             password: r.secret(&key("owner.password"))?,
             statement_timeout: r.duration(&key("owner.statement_timeout"))?,
-        },
+        }
+    } else {
+        PostgresOwnerConfig {
+            host: host.clone(),
+            port,
+            user: user.clone(),
+            password: password.clone(),
+            statement_timeout: schema_lock_timeout.saturating_mul(2),
+        }
+    };
+    Ok(PostgresConnection {
+        tls: r.tls(block, &host, stage)?,
+        host,
+        port,
+        database: r.text(&key("database"))?,
+        user,
+        password,
+        sslmode,
+        max_connections: r.int32(&key("max_connections"))?,
+        connect_timeout: r.duration(&key("connect_timeout"))?,
+        statement_timeout: r.duration(&key("statement_timeout"))?,
+        schema_lock_timeout,
+        owner,
     })
+}
+
+/// Where the state of the alerts is (26.1a, 26.1b). C41, C44, C45 and C46 made sure that the file names exactly
+/// one place: the database of the PostgreSQL store, the key `alerting.state_path`, the block `alerting.postgres`, or
+/// the default file of a writable volume.
+fn state_config(
+    r: &Reader<'_>,
+    checked: &Checked,
+    stage: &Stage2,
+    storage: &StorageConfig,
+) -> Result<StateConfig, ConfigError> {
+    if storage.postgres().is_some() {
+        return Ok(StateConfig::StorePostgres);
+    }
+    if checked.has_block("alerting.postgres") {
+        return Ok(StateConfig::AlertingPostgres(postgres_connection(r, "alerting.postgres", stage)?));
+    }
+    if r.opt("alerting.state_path").is_some() {
+        return Ok(StateConfig::Sqlite(SqliteState {
+            path: r.path("alerting.state_path")?,
+            source: SqlitePathSource::Key,
+        }));
+    }
+    match storage.volume() {
+        Some(volume) if !storage.read_only => Ok(StateConfig::Sqlite(SqliteState {
+            path: volume.path.join(VOLUME_STATE_FILE),
+            source: SqlitePathSource::VolumeDefault,
+        })),
+        _ => Err(internal("alerting.state_path", "C46 found no place for the state")),
+    }
 }
 
 /// Build the block `alerting` and the `channel` blocks (section 29). The reader is on the top.
@@ -715,17 +718,19 @@ fn alerting_config(
     checked: &Checked,
     stage: &Stage2,
     partial: bool,
+    storage: &StorageConfig,
 ) -> Result<AlertingConfig, ConfigError> {
     if !r.boolean("alerting.enabled")? {
         return Ok(AlertingConfig::Disabled);
     }
+    let state = state_config(r, checked, stage, storage)?;
     let mut channels = Vec::new();
     for name in checked.labels("channel") {
         let c = Reader { checked, label: Some(name), partial };
         let kind = match c.text("channel.type")?.as_str() {
             "portal" => ChannelKind::Portal {
+                plain_http: c.text("channel.base_url")?.starts_with("http://"),
                 base_url: c.text("channel.base_url")?,
-                plain_http: c.boolean("channel.plain_http")?,
                 api_key: c.secret("channel.api_key")?,
                 recipient: match c.opt_text("channel.group")? {
                     Some(group) => PortalRecipient::Group(group),
@@ -733,8 +738,8 @@ fn alerting_config(
                 },
             },
             "webhook" => ChannelKind::Webhook {
+                plain_http: c.text("channel.url")?.starts_with("http://"),
                 url: c.secret("channel.url")?,
-                plain_http: c.boolean("channel.plain_http")?,
                 header_name: c.text("channel.header_name")?,
                 header_value: c.secret("channel.header_value")?,
             },
@@ -757,10 +762,10 @@ fn alerting_config(
             "email" => ChannelKind::Email {
                 smtp_host: c.text("channel.smtp_host")?,
                 smtp_port: c.int16("channel.smtp_port")?,
-                tls: match c.text("channel.tls")?.as_str() {
+                tls: match c.text("channel.tls_mode")?.as_str() {
                     "implicit" => SmtpTls::Implicit,
                     "starttls" => SmtpTls::Starttls,
-                    _ => return Err(internal("channel.tls", "a TLS mode was expected")),
+                    _ => return Err(internal("channel.tls_mode", "a TLS mode was expected")),
                 },
                 user: c.text("channel.user")?,
                 password: c.secret("channel.password")?,
@@ -793,11 +798,7 @@ fn alerting_config(
         public_url: r.text("alerting.public_url")?,
         ca_file: r.opt("alerting.ca_file").map(|_| r.path("alerting.ca_file")).transpose()?,
         ca_pem: r.opt("alerting.ca_file").map(|_| r.ca_pem("alerting.ca_file", stage)).transpose()?.flatten(),
-        postgres: if checked.has_block("alerting.postgres") {
-            Some(postgres_connection(r, "alerting.postgres", stage)?)
-        } else {
-            None
-        },
+        state,
         channels,
     }))
 }
@@ -814,11 +815,10 @@ fn mysql_source_config(m: &Reader<'_>, id: SourceId, stage: &Stage2) -> Result<M
         "disable" => MySqlTlsMode::Disable,
         _ => return Err(internal("mysql.tls_mode", "a tls mode was expected")),
     };
-    // C70 gives the block `tls` exactly when the mode is `verify-full`. A partial read mode that did not read
-    // the file gives no bytes.
-    let label = m.label.unwrap_or_default();
-    let tls_ca_pem = match m.checked.block_in(label, "mysql.tls") {
-        Some(_) => Some(m.ca_pem("mysql.tls.ca_file", stage)?.unwrap_or_default()),
+    // The engine gives the key `ca_file` exactly when the mode is `verify-full`. A partial read mode that did not
+    // read the file gives no bytes.
+    let tls_ca_pem = match m.opt("mysql.ca_file") {
+        Some(_) => Some(m.ca_pem("mysql.ca_file", stage)?.unwrap_or_default()),
         None => None,
     };
     Ok(MySqlSourceConfig {
@@ -832,16 +832,7 @@ fn mysql_source_config(m: &Reader<'_>, id: SourceId, stage: &Stage2) -> Result<M
         auth_plugin,
         tls_mode,
         tls_ca_pem,
-        connect_timeout: m.duration("mysql.connect_timeout")?,
-        max_execution_time: m.duration("mysql.max_execution_time")?,
-        max_result_rows: m.int("mysql.max_result_rows")?,
-        max_result_bytes: m.int("mysql.max_result_bytes")?,
         max_query_size: m.int("mysql.max_query_size")?,
-        max_concurrent: m.int32("mysql.max_concurrent")?,
-        queue_wait: m.duration("mysql.queue_wait")?,
-        max_concurrent_per_subject: m
-            .opt("mysql.max_concurrent_per_subject")
-            .map(|_| m.int32("mysql.max_concurrent_per_subject"))
-            .transpose()?,
+        limits: source_limits(m, "mysql")?,
     })
 }

@@ -75,7 +75,7 @@ impl Server {
         let password = dir.join("password");
         std::fs::write(&password, format!("{}\n", block.password)).expect("password");
         let tls = if block.tls {
-            format!("  tls_mode = \"verify-full\"\n  tls {{\n    ca_file = \"{}\"\n  }}\n", block.ca_file)
+            format!("  tls_mode = \"verify-full\"\n  ca_file = \"{}\"\n", block.ca_file)
         } else {
             "  tls_mode = \"disable\"\n".to_owned()
         };
@@ -101,9 +101,10 @@ telemetry {{
 }}
 
 storage {{
-  volume "main" {{
+  read_only = false
+
+  volume {{
     path            = "{volume}"
-    primary         = true
     rescan_interval = "5s"
     history_keep    = 100
   }}

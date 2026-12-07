@@ -178,7 +178,7 @@ web/
                              xyzchart.js: the canvas, the card and the controls of the type `xyzchart` (9.19o)
                              annotate.js: the canvas of the marks, the card, the keys and the note of the annotations of a time series (9.19d)
     list.js                  list page (9.7)
-    stores.js                the stores of the page, the groups of the dashboards by folder and by store, and the order of the titles (9.7, 9.8)
+    stores.js                the texts of a refused write and of a stale file, and the groups of the dashboards by folder (9.7, 9.8)
     export_file.js           the download of a text as a file, and the export of a dashboard (10.12). The dashboard page loads it, not `list.js`.
     editor/                  modules of section 10, loaded only on demand
       edit_mode.js  panel_editor.js  json_editor.js  layout.js  draft.js  save.js
@@ -498,9 +498,6 @@ The selector of the dashboards follows the host selector of ClickHouse Dash and 
 - The folder of the current dashboard is open at the first open of the menu. The page keeps the choice of the person until the page loads again.
 - When the user sees one folder, the menu lists the dashboards with no folder row. This is the rule of the list page for the folder title (9.7).
 - A dashboard with no folder (`folder` is `null`, 6.12) is a line of the menu on its own, with no row. These lines come first, in title order, before the folder rows. With a dashboard with no folder and one folder, the folder keeps its row, so the two are not mixed.
-- A read-only store is a row with a folder icon and its title. A click opens or closes the list under it. The list holds the dashboards of the store with no folder first, then its folders as rows, or its dashboards for one folder.
-- The rows at the root are the folders of the primary and the read-only stores. With one root group that is a store, the menu lists its folders, or its dashboards for one folder.
-- The store of the current dashboard is open at the first open of the menu, as its folder is.
 - With `alerting.enabled = true` in the session (6.10), the menu ends with the root row "Alerts", with the bell icon. A choice of the row opens the alerts page (30a.2, 30a.3). The leave warning of 10.2a applies. With `alerting.enabled = false`, the menu has no such row.
 - The current dashboard has the selected fill, its edge and a check mark. A choice of another dashboard opens it as a link of the page does. The leave warning of 10.2a applies.
 - The menu reads the folders and the dashboards at each open. It shows the last answer at once. At the first open it shows the disabled line `Loading…` until the answer comes. The new answer fills the menu again, and the focus stays on the same row.
@@ -586,24 +583,22 @@ The badge of the last change:
 - The `title` attribute of the badge holds the absolute time in the browser zone. The hook is `data-testid="card-change-<uid>"`.
 - Hune knows a change only when it records one. A system that cannot record changes has no last change. The date of a file is not a change.
 - The badge shows only when all these conditions are true. `editing` is `true` (6.10). The item has a `version` of 1 or more (6.12). The member `updated_by` is a text, and it is not `external` and not empty. The time is a valid time.
-- A dashboard that comes from a read-only volume or from git has `version` 0 or the author `external` (5.2). A dashboard that a person changed outside Hune has the author `external`. These cards have no badge.
+- A dashboard that comes from a read-only instance or from git has `version` 0 or the author `external` (5.2). A dashboard that a person changed outside Hune has the author `external`. These cards have no badge.
 - In mode `open`, the author of a save is `-`. This is a recorded change, so the card has the badge.
 Folders:
 
 - A folder title shows above its cards only when the user sees two groups or more. It is the folder icon and the name, in small muted capitals. It spans the whole row.
 - With one group, or with no folder, the page shows no folder title. An empty folder shows the text "This folder is empty." under its title.
-- The dashboards with no folder (`folder` is `null`) form the root group of their store. The root group never has a title. It counts as a group, so the folders below it keep their titles. The hook is `data-testid="root-<store>"`, and `root-primary` when the server gives no store.
-- The root groups come first, then the folders in the order of this section. The root group of the primary is the top of the page. The sort "Z–A" reverses the folders and the cards, and the root groups stay first.
+- The dashboards with no folder (`folder` is `null`) form the root group. The root group never has a title. It counts as a group, so the folders below it keep their titles. The hook is `data-testid="root"`.
+- The root group comes first, then the folders in the order of this section. The root group is the top of the page. The sort "Z–A" reverses the folders and the cards, and the root group stays first.
 - With `editing` `true` and `access.write` on a folder, the title has a menu with "Rename" and "Delete" (10.7). A user who sees one folder only has no title, and so has no menu of the folder. "New folder" is in the header (below).
 
-Stores:
+Read-only instance:
 
-- The server has one primary store and read-only stores (6.10). The member `stores` of the session lists them. The folders of the primary show at the root, as above.
-- A read-only store is one root group. Its title is the `title` of the store, with a folder icon, in small capitals. The hook is `data-testid="store-<id>"`.
-- The root group of a read-only store is the first group under its title, before its folders. The folders of a read-only store show under its title. They have an indent of 16 px, and their title is smaller. Their hooks are the same as for the folders of the primary.
-- The groups at the root are the root group of the primary, the folders of the primary and the read-only stores. The title of a folder or of a store shows only when there are two groups or more.
-- When the title of the only root group is a store, its folders show their titles for two groups or more. Its own root group counts as one group.
-- The read-only stores come after the folders of the primary, in title order. The sort "Z–A" reverses the order of the stores.
+- The session has `read_only` and `backend` (6.10). It has no member `stores`. An item and a folder have no member `store`.
+- A read-only instance shows its folders at the root, as a writable instance does. It has no wrapper folder, no store title and no second store.
+- The page has no badge, no lock and no note for the read-only instance. An action that the instance cannot do is not on the page: there is no "New", no card menu and no switch "Edit".
+- The title of a folder shows only when there are two groups or more. One folder alone has no title, and the root group never has a title.
 - The page has no visible title. It has one `h1` with the text "Dashboards" for assistive technology, hidden with `visually-hidden`.
 
 Marks on a card:
@@ -613,7 +608,7 @@ Marks on a card:
 - A card whose item has a `stale` code shows a warning mark. Its name and its tooltip are "The file is not valid. The last valid version is shown.". The hook is `data-testid="card-stale-<uid>"`.
 - A stale card is a valid card: it keeps its title, its link and its tags. The mark never shows a path or a message of the parser.
 - Each mark is a picture 20 px high, so a card has the same height with and without it. The mark of a file that is not valid uses the token `--warning`.
-- "New dashboard", "Move" and "Import" list only the folders of the primary: they list the folders with `access.write` set to `true`.
+- "New dashboard", "Move" and "Import" list only the folders with `access.write` set to `true`.
 
 The grid:
 
@@ -703,10 +698,10 @@ The page loads in this order:
 3. It shows the header with its controls (9.9), the row with the variables bar (9.10), and the grid, with no data.
 4. It loads the variable options (9.10), then it plans the panel queries.
 
-Stores:
+Read-only instance:
 
-- The answer of step 1 has `read_only` and, for a file that is not valid now, `stale` (6.14). These members come from the store of the dashboard.
-- A dashboard with `read_only` set to `true` shows no lock and no other mark in the header. It has no switch "Edit". The time control is then the last control of the page, before the theme button.
+- The answer of step 1 has `read_only` and, for a file that is not valid now, `stale` (6.14). These members come from the store of the instance.
+- A dashboard with `read_only` set to `true` shows no lock, no badge and no other mark in the header. It has no switch "Edit". The time control is then the last control of the page, before the theme button.
 - A read-only dashboard has no switch "Edit", because its `access.write` is `false`. It is the path of a user who has no right to write. A link with `edit=1` opens no editor.
 - A dashboard with `stale` shows one warning notice after the load. Its text is "The file of this dashboard is not valid. The last valid version is shown.". The hook is `data-notice="stale"`.
 - The notice shows once for each page load, and it moves no part of the page. The views JSON and Inspect stay readable.
@@ -1066,7 +1061,7 @@ The button shows only when the menu has at least one item. A control with nothin
 
 - Up to 900 px: "Shift the time range back", "Shift the time range forward" and "Zoom out", then a separator. The buttons of these actions hide at this width.
 - In edit mode: the actions of 10.2, then a separator. They are "Revert all changes" (`data-testid="discard-menu"`, up to 640 px only), "Dashboard JSON" and "Settings". The menu of the button "Add" has "Add panel" and "Add section" (10.2).
-- "History" (`data-testid="history-button"`). It shows only when `access.history` is `true`. A dashboard of a read-only store has no history, so it never shows there.
+- "History" (`data-testid="history-button"`). It shows only when `access.history` is `true`. A dashboard of a read-only instance has no history, so it never shows there.
 - "Export" (`data-testid="export-button"`). It shows only when `access.export` is `true`.
 - A separator, then "Delete" (`data-testid="delete-button"`). It shows with `editing` true and `access.write`. It opens the dialog of 10.13, so the delete always asks first.
 
@@ -5316,7 +5311,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
   - a minifier.
 - The measure counts the bytes before compression, and it stays so. With `server.compress_static = true` (9.3), the browser gets fewer bytes. On 2026-11-15, the 997,047 bytes of the measure gave 333,765 bytes with the gzip of Hune (33.5 %).
 - The measure counts each module that the page can load, also with `import()`, except the editor. The modules of section 10 load only on demand.
-- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 627 KB at most (642,048 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
+- The alerts page has its own budget (30a.20). `alert/page.js` and its static closure, with the chart engine, are 626 KB at most (641,024 bytes). The feature is complete, so the limit is the measure plus 4 KiB, rounded up to a whole KiB.
 - No module of the dashboard page imports a module of `alert/` (30a.1). The test `static_rules.test.mjs` checks it.
 - The registry of the previews (9.11) loads each family module with `import()` and a quoted path, so the measure counts the 12 modules. The load on demand does not lower the measure.
   - The static closure of `dashboard.js` no longer holds the families. It has 62 files and 806,386 bytes, in place of 82 files and 1,036,040 bytes.
@@ -5472,7 +5467,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 | `api.js` | 207 | The member `retry_after` of an error, from the header `Retry-After` (30a.20) |
 | `panels/timeseries.js` | 145 | The option `regions` of the engine, which only the alert pages give (30a.8) |
 
-- `alert/page.js` and its static closure, with the chart engine, have 637,091 bytes in 41 files: the limit of 30a.20 is 627 KB (642,048 bytes). The modules of `alert/` have 241,336 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
+- `alert/page.js` and its static closure, with the chart engine, have 636,718 bytes in 41 files: the limit of 30a.20 is 626 KB (641,024 bytes). The modules of `alert/` have 240,963 bytes of these. The functions of FE-209 are in `alert/model.js` (32.15), so they are in this measure.
 - The tab Builder (30a.9 to 30a.15) adds no byte to the page and to the static closure. `alert/workspace.js` loads `alert/builder.js` with `import()` only, and the editor modules load on demand.
 - `alert/builder.js` and its static closure have 915,053 bytes in 73 files. Of these, 755,121 bytes in 58 files are not in the closure of `alert/page.js`.
 - The changes of the service graph and of the treemap (D180 to D184) add 18,738 bytes to the page with their comments. They add 343 bytes to the static closure. The modules of the two types load with `import()`, so only two shared modules are in the closure.
@@ -7387,7 +7382,7 @@ The store keeps the canonical bytes of the imported document (4.38), not the byt
 |---|---|
 | `access.history = false` (no history in the store, `server.history` is `false`, or the PDP refuses `dashboard.history`) | No "History" entry. The page of 10.11 shows the refusal page of 9.6 when a user opens its URL by hand. |
 | `access.export = false` (`server.export` is `false`, or the PDP refuses `dashboard.export`) | No "Export" entry and no "Download" entry on the card. No "Export this version" on a version view. |
-| `read_only = true` on a dashboard or a folder (the store is read-only, 5.42) | No lock. The card has no three dots, and the header has no switch "Edit". The editor opens read-only. The page offers "New dashboard", "New folder" and "Move" only in the primary store. A write that the page sends gets `403 read_only_store`, and the page shows its message. |
+| `read_only = true` on a dashboard or a folder (the instance is read-only, 5.42) | No lock and no badge. The card has no three dots, and the header has no switch "Edit". The editor opens read-only. The page offers no "New dashboard", no "New folder" and no "Move". A write that the page sends gets `403 read_only_store`, and the page shows "This instance is read-only. It cannot be changed." |
 | `stale = "file_invalid"` on a dashboard (5.44) | A warning on the card and in the header of the dashboard: the page shows the last valid state, and the file of the volume is not valid now. The text never holds a path or a message of the parser. |
 | `access.write = false` for a dashboard or a folder, or `access.create = false` (mode `authzen`, 11.25) | The same controls are absent for this dashboard or this folder. "New folder" is absent without `access.create`. |
 | A source of the dashboard is not in `GET api/sources` | Edit mode opens, with the notice "A save needs the query right on the source <id>." (6.9). "Run" is absent for this source. |

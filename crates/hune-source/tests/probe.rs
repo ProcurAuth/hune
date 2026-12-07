@@ -182,7 +182,7 @@ async fn concurrent_queries_on_an_unknown_source_share_one_probe() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.queue_wait = Duration::from_secs(3);
+    cfg.limits.queue_wait = Duration::from_secs(3);
     let src = source(cfg);
     let mut hs = Vec::new();
     for _ in 0..5 {
@@ -219,7 +219,7 @@ async fn the_wait_for_the_first_probe_is_bounded_by_queue_wait() {
     }))
     .await;
     let mut cfg = config(server.addr);
-    cfg.queue_wait = Duration::from_millis(100);
+    cfg.limits.queue_wait = Duration::from_millis(100);
     let src = source(cfg);
     let t = std::time::Instant::now();
     let e = src.query(sql("SELECT 1"), limits(), ctx()).await.unwrap_err();
@@ -233,7 +233,7 @@ async fn the_probe_takes_no_permit() {
         FakeServer::start(handler(|rec| probe_answer(rec, "26.8.1.1", "2", GOOD).unwrap_or_else(|| vec![Step::Hang])))
             .await;
     let mut cfg = config(server.addr);
-    cfg.max_concurrent = 1;
+    cfg.limits.max_concurrent = 1;
     let src = source(cfg);
     src.probe().await;
     let s2 = src.clone();

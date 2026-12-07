@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Case K29 of 16.5: the key `auth` of a block `clickhouse "<id>"` (13.12), the keys `client_cert_file` and
-//! `client_key`, their checks of 13.13, the contradictions C46 to C48 and the lines of `print-config`.
+//! `client_key`, their checks of 13.13, the contradictions C23 to C25 and the lines of `print-config`.
 //!
 //! Each test starts from the example file LOCAL. Its block `clickhouse "prod"` has an `https` URL and
 //! `auth = "password"`. The certificate and the key of the example paths exist in the test directory.
@@ -83,7 +83,7 @@ fn k29_the_password_method_is_unchanged_and_refuses_the_certificate_keys() {
             "clickhouse \"prod\".password = <hidden>  # file:/run/secrets/clickhouse/password",
         ]
     );
-    // C46: a key of the other method is a mode error of the engine, with its own line.
+    // C23: a key of the other method is a mode error of the engine, with its own line.
     for (line, attr) in [
         (format!("  client_cert_file = {}", quoted(&fx.path("chc-tls.crt"))), "client_cert_file"),
         (format!("  client_key_file = {}", quoted(&fx.path("chc-tls.key"))), "client_key"),
@@ -144,7 +144,7 @@ fn k29_the_certificate_method_loads_the_two_files_and_prints_their_sources() {
 }
 
 #[test]
-fn k29_c46_the_certificate_method_refuses_the_password_and_needs_both_keys() {
+fn k29_c23_the_certificate_method_refuses_the_password_and_needs_both_keys() {
     let fx = Fx::new();
     let base = cert_file(&fx);
     let line = format!("  password_file = {}", quoted(&fx.path("ch-pw")));
@@ -265,9 +265,9 @@ fn k29_the_checks_of_13_13_name_the_fault_and_never_show_the_key() {
 }
 
 #[test]
-fn k29_c47_the_certificate_method_needs_an_https_url() {
+fn k29_c24_the_certificate_method_needs_an_https_url() {
     let fx = Fx::new();
-    let text = remove_block(&cert_file(&fx), "  tls {");
+    let text = remove(&cert_file(&fx), "clickhouse.ca_file");
     let text = set(&text, "clickhouse.url", "\"http://127.0.0.1:8123\"");
     assert_eq!(
         fx.errors(&text),
@@ -275,13 +275,13 @@ fn k29_c47_the_certificate_method_needs_an_https_url() {
             "clickhouse \"prod\".auth, clickhouse \"prod\".url: `clickhouse \"prod\".auth` (\"client_certificate\") sends the certificate in the TLS handshake, and `clickhouse \"prod\".url` has the scheme \"http\"; give an https URL"
         ]
     );
-    // The same block with the password is valid: C47 is the rule of the certificate only.
-    let text = remove_block(&fx.local(), "  tls {");
+    // The same block with the password is valid: C24 is the rule of the certificate only.
+    let text = remove(&fx.local(), "clickhouse.ca_file");
     assert!(fx.load(&set(&text, "clickhouse.url", "\"http://127.0.0.1:8123\"")).is_ok());
 }
 
 #[test]
-fn k29_c48_the_key_matches_the_first_certificate() {
+fn k29_c25_the_key_matches_the_first_certificate() {
     let fx = Fx::new();
     let base = cert_file(&fx);
     let path = file_with(&fx, "other.key", OTHER_KEY);
@@ -318,9 +318,10 @@ fn k29_no_key_turns_the_check_of_the_server_off() {
     let fx = Fx::new();
     for attr in ["insecure_skip_verify = true", "verify = false", "skip_verify = true", "verification_mode = \"none\""]
     {
-        let text = replace_once(&cert_file(&fx), "    server_name = ", &format!("    {attr}\n    server_name = "));
+        let text = replace_once(&cert_file(&fx), "  database ", &format!("  {attr}\n  database "));
         let e = fx.one(&text);
-        assert!(e.starts_with("clickhouse \"prod\".tls.") && e.contains(": unknown attribute"), "{attr}: {e}");
+        let name = attr.split(' ').next().unwrap();
+        assert!(e.starts_with(&format!("clickhouse \"prod\".{name}: unknown attribute")), "{attr}: {e}");
     }
     let text = replace_once(&cert_file(&fx), "  database ", "  insecure = true\n  database ");
     assert!(fx.one(&text).contains("clickhouse \"prod\".insecure: unknown attribute"));
@@ -364,7 +365,7 @@ fn k29_the_user_only_method_loads_with_no_secret_and_prints_the_user() {
 }
 
 #[test]
-fn k29_c46_the_user_only_method_refuses_each_key_of_a_secret() {
+fn k29_c23_the_user_only_method_refuses_each_key_of_a_secret() {
     let fx = Fx::new();
     for (line, attr) in [
         ("  password_file = \"/run/secrets/clickhouse/password\"".to_string(), "password"),
@@ -387,8 +388,8 @@ fn k29_c46_the_user_only_method_refuses_each_key_of_a_secret() {
 #[test]
 fn k29_the_user_only_method_allows_http_and_warns_for_a_host_that_is_not_a_loopback_address() {
     let fx = Fx::new();
-    let base = remove_tls_block_of_clickhouse(&user_only_file(&fx));
-    // W4 and then W37, one line each, for the same block.
+    let base = remove_ca_file_of_clickhouse(&user_only_file(&fx));
+    // W4 and then W21, one line each, for the same block.
     let remote = set(&base, "clickhouse.url", "\"http://clickhouse:8123\"");
     let warnings = fx.load(&remote).unwrap().warnings;
     let keys: Vec<&str> = warnings.iter().map(|w| w.key.as_str()).collect();
@@ -401,7 +402,7 @@ fn k29_the_user_only_method_allows_http_and_warns_for_a_host_that_is_not_a_loopb
     let local = set(&base, "clickhouse.url", "\"http://127.0.0.1:8123\"");
     let keys: Vec<String> = fx.load(&local).unwrap().warnings.iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["access.mode"]);
-    // Another method gives no W37, with an https URL or not.
+    // Another method gives no W21, with an https URL or not.
     let password = set(&fx.local(), "clickhouse.url", "\"https://clickhouse:8443\"");
     let keys: Vec<String> = fx.load(&password).unwrap().warnings.iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["access.mode"]);

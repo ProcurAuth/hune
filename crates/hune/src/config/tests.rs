@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Unit tests of the configuration: the nine rules of 13.2, the error forms of 13.14, the
-//! contradictions C1 to C13, the warnings W1 to W6, the stage 2 checks and the outputs.
+//! contradictions C1 to C9, the warnings W1 to W7, the stage 2 checks and the outputs.
 
 use std::collections::HashMap;
 
@@ -27,16 +27,20 @@ const CLIENT_KEY: &str = include_str!("../../../../tests/fixtures/config/client.
 const CLIENT_PEM: &str = include_str!("../../../../tests/fixtures/config/client-cert-key.pem");
 const REFERENCE_DOC: &str = include_str!("../../../../docs/configuration-reference.md");
 
-/// The local file with its volume as a read-only store: no primary store, a title, no history.
+/// The local file with `storage.read_only = true`: no `history_keep`, no `server.history` (a read-only store refuses both). The alert module of the
+/// local file is off, so the file needs no place for the state.
 fn stores_read_only_main(text: &str) -> String {
-    let t = replace_once(text, "    primary         = true\n", "    title           = \"Main\"\n");
-    replace_once(&t, "    history_keep    = 100\n", "")
+    let t = replace_once(text, "  read_only = false\n", "  read_only = true\n");
+    let t = replace_once(&t, "    history_keep    = 100\n", "");
+    replace_once(&t, "  history                 = true\n", "")
 }
 
-/// The distributed file with its PostgreSQL store as a read-only store.
+/// The distributed file with `storage.read_only = true`: no `history_keep`, no `server.history`. The state of the alerts
+/// stays in the database of `storage.postgres`.
 fn stores_read_only_postgres(text: &str) -> String {
-    let t = replace_once(text, "    primary             = true\n", "    title               = \"Archive\"\n");
-    replace_once(&t, "    history_keep        = 100\n", "")
+    let t = replace_once(text, "  read_only = false\n", "  read_only = true\n");
+    let t = replace_once(&t, "    history_keep        = 100\n", "");
+    replace_once(&t, "  history                 = true\n", "")
 }
 
 /// The secret files that the example files name, and the test files that replace them.
@@ -295,7 +299,7 @@ fn alerting_off(text: &str) -> String {
 }
 
 /// The head of LOCAL, then `counts[0]` blocks `clickhouse` and `counts[i]` blocks of the kind i of `kind_examples`, in the
-/// order of the table (C14), then the block `alerting`. Each label is the first two letters of its kind and a number, so no
+/// order of the table (C10), then the block `alerting`. Each label is the first two letters of its kind and a number, so no
 /// two blocks share a label.
 fn seven_kinds_file(fx: &Fx, counts: [usize; 7]) -> String {
     let local = fx.local();
@@ -348,8 +352,9 @@ fn check_table_order(fx: &Fx, own: &str) -> LoadedConfig {
     loaded
 }
 
-fn remove_tls_block_of_clickhouse(text: &str) -> String {
-    remove_block(text, "  tls {")
+/// The text without the key `ca_file` of the block `clickhouse` (an `http` URL has none, B3).
+fn remove_ca_file_of_clickhouse(text: &str) -> String {
+    remove(text, "clickhouse.ca_file")
 }
 
 // ---------------------------------------------------------------------------------------
@@ -405,9 +410,7 @@ fn k13_the_reference_document_equals_the_output() {
 #[test]
 fn the_reference_document_has_a_row_for_each_key() {
     for key in SCHEMA.keys {
-        let shown = if key.path.starts_with("storage.volume.") {
-            key.path.replacen("storage.volume", "storage.volume \"<id>\"", 1)
-        } else if key.path.starts_with("clickhouse.") {
+        let shown = if key.path.starts_with("clickhouse.") {
             key.path.replacen("clickhouse", "clickhouse \"<id>\"", 1)
         } else if key.path.starts_with("postgres.") {
             key.path.replacen("postgres", "postgres \"<id>\"", 1)
@@ -455,7 +458,7 @@ fn print_config_of_the_distributed_file_shows_the_other_sources() {
         "access.identity.max_age = \"5m\"  # file",
         "access.pdp.timeout = \"500ms\"  # file",
         "clickhouse \"prod\".max_concurrent_per_subject = 6  # file",
-        "storage.postgres.tls.server_name = \"hune-pg-rw\"  # file",
+        "storage.postgres.server_name = \"hune-pg-rw\"  # default",
     ] {
         assert!(out.lines().any(|l| l == line), "{line}\n{out}");
     }
@@ -477,8 +480,6 @@ fn print_config_lists_keys_in_the_order_of_the_key_table() {
         let path = entry.key.clone();
         let schema_path = if path.starts_with("clickhouse \"prod\"") {
             path.replacen("clickhouse \"prod\"", "clickhouse", 1)
-        } else if path.starts_with("storage.volume \"main\"") {
-            path.replacen("storage.volume \"main\"", "storage.volume", 1)
         } else if let Some(rest) = path.strip_prefix("channel \"") {
             // Each `channel` block starts again at the first key of the block, in the order of the file (29.2).
             let (label, key) = rest.split_once("\".").unwrap();
@@ -511,7 +512,7 @@ fn the_typed_config_holds_the_values_of_the_local_file() {
     let c = fx.load(&fx.local()).unwrap().config;
     assert_eq!(c.server.listen.to_string(), "0.0.0.0:8080");
     assert_eq!(c.server.ops_listen.port(), 9090);
-    assert!(c.storage.primary().is_some());
+    assert!(c.storage.volume().is_some());
     assert_eq!(c.server.max_connections, 1024);
     assert_eq!(c.server.idle_timeout, Duration::from_secs(75));
     assert_eq!(c.server.shutdown_grace, Duration::from_secs(30));
@@ -520,10 +521,9 @@ fn the_typed_config_holds_the_values_of_the_local_file() {
     assert_eq!(c.log.level, LogLevel::Info);
     assert!(matches!(c.telemetry, TelemetryConfig::Disabled));
     assert!(matches!(c.access, AccessConfig::Open));
-    assert!(c.storage.postgres.is_none());
-    assert_eq!(c.storage.volumes.len(), 1);
-    let v = &c.storage.volumes[0];
-    assert_eq!((v.id.as_str(), v.primary, v.title.as_deref()), ("main", true, None));
+    assert!(c.storage.postgres().is_none());
+    assert!(!c.storage.read_only);
+    let v = c.storage.volume().unwrap();
     assert_eq!(v.path, std::path::PathBuf::from("/var/lib/hune/dashboards"));
     assert_eq!(v.rescan_interval, Duration::from_secs(5));
     assert_eq!(v.history_keep, Some(100));
@@ -538,27 +538,28 @@ fn the_typed_config_holds_the_values_of_the_local_file() {
     let tls = ch.tls.as_ref().unwrap();
     assert_eq!(tls.server_name, "clickhouse");
     assert_eq!(tls.ca_pem, CA_A.as_bytes());
-    assert_eq!(ch.connect_timeout, Duration::from_secs(5));
-    assert_eq!(ch.max_execution_time, Duration::from_secs(60));
-    assert_eq!(ch.max_result_rows, 100_000);
-    assert_eq!(ch.max_result_bytes, 33_554_432);
+    assert_eq!(ch.limits.connect_timeout, Duration::from_secs(5));
+    assert_eq!(ch.limits.max_execution_time, Duration::from_secs(60));
+    assert_eq!(ch.limits.max_result_rows, 100_000);
+    assert_eq!(ch.limits.max_result_bytes, 33_554_432);
     assert_eq!(ch.max_query_size, 1_048_576);
-    assert_eq!(ch.max_concurrent, 16);
-    assert_eq!(ch.queue_wait, Duration::from_secs(5));
-    assert_eq!(ch.max_concurrent_per_subject, None);
+    assert_eq!(ch.limits.max_concurrent, 16);
+    assert_eq!(ch.limits.queue_wait, Duration::from_secs(5));
+    assert_eq!(ch.limits.max_concurrent_per_subject, None);
 }
 
 #[test]
 fn the_typed_config_holds_the_values_of_the_distributed_file() {
     let fx = Fx::new();
     let c = fx.load(&fx.distributed()).unwrap().config;
-    assert!(c.storage.volumes.is_empty());
-    let Some(p) = &c.storage.postgres else { panic!("postgres expected") };
-    assert!(p.primary && p.title.is_none());
+    assert!(c.storage.volume().is_none());
+    let Some(p) = c.storage.postgres() else { panic!("postgres expected") };
+    assert!(p.seed_path.is_none());
     let (n, p) = (&p.connection, p);
     assert_eq!((n.host.as_str(), n.port, n.database.as_str(), n.user.as_str()), ("hune-pg-rw", 5432, "hune", "app"));
     assert_eq!(n.password.expose(), "pgpass", "one line end \\r\\n is removed");
     assert_eq!(n.sslmode, SslMode::VerifyFull);
+    assert_eq!(n.tls.as_ref().unwrap().server_name, "hune-pg-rw", "A2: the host is the default name");
     assert_eq!(n.tls.as_ref().unwrap().ca_pem, CA_B.as_bytes());
     assert_eq!(n.tls.as_ref().unwrap().ca_file, std::path::PathBuf::from(fx.path("pg-ca.crt")));
     assert_eq!((n.max_connections, p.history_keep), (8, Some(100)));
@@ -578,7 +579,7 @@ fn the_typed_config_holds_the_values_of_the_distributed_file() {
     assert_eq!(a.pdp.timeout, Duration::from_millis(500));
     assert_eq!(a.pdp.cache_ttl, Duration::from_secs(30));
     assert_eq!(a.pdp.max_connections, 4);
-    assert_eq!(c.clickhouse[0].max_concurrent_per_subject, Some(6));
+    assert_eq!(c.clickhouse[0].limits.max_concurrent_per_subject, Some(6));
 }
 
 #[test]
@@ -599,14 +600,14 @@ fn start_log_objects_follow_13_22() {
     let config: serde_json::Value = serde_json::from_str(&start_log_config_json(&loaded)).unwrap();
     assert_eq!(config["server.listen"], "0.0.0.0:8080");
     assert_eq!(config["server.max_connections"], 1024);
-    assert_eq!(config["storage.volume \"main\".primary"], true);
+    assert_eq!(config["storage.read_only"], false);
     assert_eq!(config["server.idle_timeout"], "75s");
     assert_eq!(config["clickhouse \"prod\".password"], "<hidden>");
     assert_eq!(config.as_object().unwrap().len(), loaded.effective.len());
     let sources = fx.back(&start_log_sources_json(&loaded));
     assert_eq!(
         sources,
-        r#"{"server.query_inspect":"default","server.repeat_max_per_panel":"default","server.repeat_max_per_section":"default","server.repeat_max_per_dashboard":"default","server.compress_static":"default","server.transform_max_cells":"default","server.list_filters_min_dashboards":"default","server.lookup_max_keys":"default","clickhouse \"prod\".password":"file:/run/secrets/clickhouse/password"}"#
+        r#"{"server.query_inspect":"default","server.repeat_max_per_panel":"default","server.repeat_max_per_section":"default","server.repeat_max_per_dashboard":"default","server.compress_static":"default","server.transform_max_cells":"default","server.list_filters_min_dashboards":"default","server.lookup_max_keys":"default","clickhouse \"prod\".password":"file:/run/secrets/clickhouse/password","clickhouse \"prod\".server_name":"default"}"#
     );
     // A list is a JSON array.
     let dist = fx.load(&fx.distributed()).unwrap();
@@ -632,17 +633,6 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
         || path == "mysql.max_concurrent_per_subject"
         || path == "redis.max_concurrent_per_subject";
     let mut text = if distributed { fx.distributed() } else { fx.local() };
-    // A title is only in a read-only store: the reference files have none.
-    if path == "storage.volume.title" {
-        text = stores_read_only_main(&text);
-    }
-    if path == "storage.postgres.title" {
-        text = stores_read_only_postgres(&text);
-    }
-    // `storage.read_only` is in a file with no primary store.
-    if path == "storage.read_only" {
-        text = replace_once(&stores_read_only_main(&text), "storage {\n", "storage {\n  read_only = true\n");
-    }
     if path.starts_with("postgres.") {
         let authzen = path == "postgres.max_concurrent_per_subject";
         text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&postgres::block(authzen)));
@@ -671,6 +661,18 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
     if path.starts_with("redis.") {
         let authzen = path == "redis.max_concurrent_per_subject";
         text = append(&if authzen { fx.distributed() } else { fx.local() }, &fx.substitute(&redis::block(authzen)));
+    }
+    // The reference files hold no block `owner`: the key table has the block, so the file gets one (B6).
+    if path.starts_with("storage.postgres.owner.") {
+        text = owner::dist(fx);
+    }
+    // The reference files do not set `server_name`, which the host gives (A2): the file gets the key after `ca_file`.
+    if let Some(block) = path.strip_suffix(".server_name") {
+        let at = locate(&text, block, "ca_file").unwrap_or_else(|| panic!("{path}"));
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let indent: String = lines[at].chars().take_while(|c| *c == ' ').collect();
+        lines.insert(at + 1, format!("{indent}server_name = \"pg.example\""));
+        text = lines.join("\n") + "\n";
     }
     // The reference files do not set the optional keys that have a default.
     if let Some(attr) = path.strip_prefix("server.").filter(|a| {
@@ -709,7 +711,7 @@ fn base_text_for(fx: &Fx, key: &hclconf::KeyDesc) -> String {
         );
     }
     // A key of the block `alerting.postgres`: the file with `storage.read_only = true` of 29.11, the only kind of file
-    // that has the block (C101).
+    // that has the block (C41).
     if path.starts_with("alerting.postgres.") {
         text = fx.read_only();
     }
@@ -775,9 +777,7 @@ fn k01_each_numeric_key_accepts_its_minimum_and_maximum_and_refuses_the_values_o
             let text = set(&base, &attr_key, &value);
             let errors = stage1(&text);
             assert_eq!(errors.len(), 1, "{} = {value}: {errors:?}", key.path);
-            let shown = if key.path.starts_with("storage.volume.") {
-                key.path.replacen("storage.volume", "storage.volume \"main\"", 1)
-            } else if key.path.starts_with("clickhouse.") {
+            let shown = if key.path.starts_with("clickhouse.") {
                 key.path.replacen("clickhouse", "clickhouse \"prod\"", 1)
             } else if key.path.starts_with("postgres.") {
                 key.path.replacen("postgres", "postgres \"metrics\"", 1)
@@ -1164,7 +1164,7 @@ fn rule2_an_unquoted_text_with_operator_characters_is_a_syntax_error() {
 }
 
 // ---------------------------------------------------------------------------------------
-// K06 and K07: the modes of the engine (C1 to C4, C6, C13) and the contradictions.
+// K06 and K07: the modes of the engine (C1 to C4 and C9) and the contradictions.
 // ---------------------------------------------------------------------------------------
 
 const IDENTITY_BLOCK: &str = "  identity {\n    header = \"X-Identity-Token\"\n  }\n";
@@ -1182,7 +1182,7 @@ fn c1_the_blocks_identity_and_pdp_exist_only_in_the_mode_authzen() {
         )
     );
     let text =
-        replace_once(&local, "  mode = \"open\"\n", "  mode = \"open\"\n\n  pdp {\n    plain_http = false\n  }\n");
+        replace_once(&local, "  mode = \"open\"\n", "  mode = \"open\"\n\n  pdp {\n    timeout = \"500ms\"\n  }\n");
     assert!(fx.one(&text).starts_with("access.pdp: not permitted when `access.mode` is \"open\""));
     // K07: a necessary block that is absent.
     let dist = fx.distributed();
@@ -1238,105 +1238,160 @@ fn c3_the_keys_of_telemetry_exist_only_with_enabled_true() {
 }
 
 #[test]
-fn c4_the_block_tls_of_postgres_exists_only_with_verify_full() {
+fn c4_ca_file_of_postgres_exists_only_with_verify_full() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    let text = replace_once(&dist, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"");
+    let text = replace_once(&dist, "tls_mode            = \"verify-full\"", "tls_mode            = \"disable\"");
     assert_eq!(
         fx.one(&text),
         format!(
-            "storage.postgres.tls: not permitted when `storage.postgres.sslmode` is \"disable\"; the key is only for `storage.postgres.sslmode` = \"verify-full\" (line {})",
-            line_of(&text, "    tls {")
+            "storage.postgres.ca_file: not permitted when `storage.postgres.tls_mode` is \"disable\"; the key is only for `storage.postgres.tls_mode` = \"verify-full\" (line {})",
+            line_of(&text, "ca_file ")
         )
     );
-    let (before, rest) = dist.split_once("\n    tls {").unwrap();
-    let (_, after) = rest.split_once("    }\n").unwrap();
-    let text = format!("{before}{after}");
-    assert!(fx.one(&text).starts_with(
-        "storage.postgres.tls: missing block; expected when `storage.postgres.sslmode` is \"verify-full\""
-    ));
-    // sslmode = disable with no block is valid, with the warning W5.
-    let text = replace_once(
-        &format!("{before}{after}"),
-        "sslmode             = \"verify-full\"",
-        "sslmode             = \"disable\"",
+    let no_ca = remove(&dist, "storage.postgres.ca_file");
+    assert_eq!(
+        fx.one(&no_ca),
+        format!(
+            "storage.postgres.ca_file: missing attribute; expected an absolute path of 1 to 4096 bytes (line {})",
+            line_of(&no_ca, "  postgres {")
+        )
     );
+    // The key server_name follows the same mode.
+    let text = replace_once(
+        &remove(&dist, "storage.postgres.ca_file"),
+        "tls_mode            = \"verify-full\"",
+        "tls_mode            = \"disable\"\n    server_name         = \"hune-pg-rw\"",
+    );
+    assert!(
+        fx.one(&text)
+            .starts_with("storage.postgres.server_name: not permitted when `storage.postgres.tls_mode` is \"disable\"")
+    );
+    // tls_mode = disable with no ca_file is valid, with the warning W5.
+    let text = replace_once(&no_ca, "tls_mode            = \"verify-full\"", "tls_mode            = \"disable\"");
     let loaded = fx.load(&text).unwrap();
-    assert!(loaded.warnings.iter().any(|w| w.key == "storage.postgres.sslmode"));
+    assert!(loaded.warnings.iter().any(|w| w.key == "storage.postgres.tls_mode"));
 }
 
 #[test]
-fn c5_plain_http_and_the_scheme_of_the_pdp_url() {
+fn c5_the_scheme_of_the_pdp_url_is_the_choice_of_tls() {
     let fx = Fx::new();
     let dist = fx.distributed();
     let text = set(&dist, "access.pdp.url", "\"http://pdp.example:4182\"");
     assert_eq!(
         fx.one(&text),
-        "access.pdp.plain_http, access.pdp.url: `access.pdp.plain_http` (false) needs the scheme https, but `access.pdp.url` has the scheme \"http\""
+        "access.pdp.url, access.pdp.ca_file: `access.pdp.url` (\"http://pdp.example:4182\") has the scheme http and forbids `access.pdp.ca_file` (\"/run/secrets/pdp/ca.pem\")"
     );
-    let text = remove(&set(&dist, "access.pdp.plain_http", "true"), "access.pdp.ca_file");
+    let text = remove(&dist, "access.pdp.ca_file");
     assert_eq!(
         fx.one(&text),
-        "access.pdp.plain_http, access.pdp.url: `access.pdp.plain_http` (true) needs the scheme http, but `access.pdp.url` has the scheme \"https\""
+        "access.pdp.url, access.pdp.ca_file: `access.pdp.url` (\"https://pdp.example:4182\") has the scheme https and needs `access.pdp.ca_file`"
     );
-    // Both agree: plain_http true with an http URL and no CA file, with the warning W3.
-    let text = remove(
-        &set(&set(&dist, "access.pdp.plain_http", "true"), "access.pdp.url", "\"http://pdp.example:4182\""),
-        "access.pdp.ca_file",
-    );
+    // The scheme http with no CA file is valid, with the warning W3 (B3).
+    let text = remove(&set(&dist, "access.pdp.url", "\"http://pdp.example:4182\""), "access.pdp.ca_file");
     let loaded = fx.load(&text).unwrap();
-    assert!(loaded.warnings.iter().any(|w| w.key == "access.pdp.plain_http"
-        && w.message == "access.pdp.plain_http is true: the PDP token and the questions go without TLS."));
+    assert!(loaded.warnings.iter().any(|w| w.key == "access.pdp.url"
+        && w.message == "access.pdp.url has the scheme http: the PDP token and the questions go without TLS."));
     let AccessConfig::Authzen(a) = loaded.config.access else { panic!() };
     assert!(a.pdp.plain_http && a.pdp.ca_file.is_none() && a.pdp.ca_pem.is_none());
 }
 
 #[test]
-fn c6_ca_file_exists_only_with_plain_http_false() {
+fn b3_plain_http_is_not_a_key_any_more() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    let text = set(&set(&dist, "access.pdp.plain_http", "true"), "access.pdp.url", "\"http://pdp.example:4182\"");
+    for value in ["true", "false"] {
+        let text = replace_once(
+            &dist,
+            "    url             = \"https://pdp.example:4182\"\n",
+            &format!("    url             = \"https://pdp.example:4182\"\n    plain_http      = {value}\n"),
+        );
+        let e = fx.one(&text);
+        assert!(e.starts_with("access.pdp.plain_http: unknown attribute"), "{e}");
+    }
+}
+
+#[test]
+fn c5_an_https_url_needs_ca_file_in_the_block_clickhouse() {
+    let fx = Fx::new();
+    let local = fx.local();
+    let text = remove_ca_file_of_clickhouse(&local);
     assert_eq!(
         fx.one(&text),
-        format!(
-            "access.pdp.ca_file: not permitted when `access.pdp.plain_http` is true; the key is only for `access.pdp.plain_http` = false (line {})",
-            line_of(&text, "ca_file         =")
-        )
-    );
-    let text = remove(&dist, "access.pdp.ca_file");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "access.pdp.ca_file: missing attribute; expected an absolute path of 1 to 4096 bytes (line {})",
-            line_of(&text, "pdp {")
-        )
+        "clickhouse \"prod\".url, clickhouse \"prod\".ca_file: `clickhouse \"prod\".url` (\"https://clickhouse:8443\") has the scheme https and needs `clickhouse \"prod\".ca_file`"
     );
 }
 
 #[test]
-fn c7_an_https_url_needs_the_block_tls_and_an_http_url_forbids_it() {
+fn c5_an_https_url_needs_ca_file_and_an_http_url_forbids_it() {
     let fx = Fx::new();
     let local = fx.local();
-    let text = remove_tls_block_of_clickhouse(&local);
-    assert_eq!(
-        fx.one(&text),
-        "clickhouse \"prod\".url, clickhouse \"prod\".tls: `clickhouse \"prod\".url` (\"https://clickhouse:8443\") needs the block tls"
-    );
     let text = set(&local, "clickhouse.url", "\"http://clickhouse:8123\"");
     assert_eq!(
         fx.one(&text),
-        "clickhouse \"prod\".url, clickhouse \"prod\".tls: `clickhouse \"prod\".url` (\"http://clickhouse:8123\") has the scheme http and forbids the block tls"
+        "clickhouse \"prod\".url, clickhouse \"prod\".ca_file: `clickhouse \"prod\".url` (\"http://clickhouse:8123\") has the scheme http and forbids `clickhouse \"prod\".ca_file` (\"/run/secrets/clickhouse/ca.pem\")"
     );
-    // http without tls is valid, with the warning W4.
-    let text = set(&remove_tls_block_of_clickhouse(&local), "clickhouse.url", "\"http://clickhouse:8123\"");
+    // http without ca_file is valid, with the warning W4.
+    let text = set(&remove_ca_file_of_clickhouse(&local), "clickhouse.url", "\"http://clickhouse:8123\"");
     let loaded = fx.load(&text).unwrap();
     assert!(loaded.warnings.iter().any(|w| w.key == "clickhouse \"prod\".url"
         && w.message == "clickhouse \"prod\".url has no TLS to a host that is not a loopback address."));
     assert!(loaded.config.clickhouse[0].tls.is_none());
+    // server_name is optional and follows the scheme too: forbidden with http (A2).
+    let text = replace_once(
+        &set(&remove_ca_file_of_clickhouse(&local), "clickhouse.url", "\"http://clickhouse:8123\""),
+        "  database           = \"analytics\"\n",
+        "  database           = \"analytics\"\n  server_name        = \"ch.example\"\n",
+    );
+    let e = fx.one(&text);
+    assert!(e.starts_with("clickhouse \"prod\".url, clickhouse \"prod\".server_name: `clickhouse \"prod\".url` (\"http://clickhouse:8123\") has the scheme http and forbids"), "{e}");
+}
+
+/// The eight families with a key `ca_file` that the 0.9 format had in a block `tls`: the display of the block, the text
+/// of a valid file, and the opening line of the block.
+fn tls_families(fx: &Fx) -> Vec<(String, String, String)> {
+    let with = |text: String, block: &str| append(&text, &fx.substitute(block));
+    let pair = |display: &str, text: String, opening: &str| (display.to_string(), text, opening.to_string());
+    vec![
+        pair("storage.postgres", fx.distributed(), "  postgres {\n"),
+        pair("alerting.postgres", fx.read_only(), "  postgres {\n"),
+        pair("clickhouse \"prod\"", fx.local(), "clickhouse \"prod\" {\n"),
+        pair("postgres \"metrics\"", with(fx.local(), &postgres::block(false)), "postgres \"metrics\" {\n"),
+        pair("kafka \"events\"", with(fx.local(), &kafka::block(false)), "kafka \"events\" {\n"),
+        pair("prometheus \"metrics\"", with(fx.local(), &prometheus::block(false)), "prometheus \"metrics\" {\n"),
+        pair("mysql \"shop\"", with(fx.local(), &mysql::block(false)), "mysql \"shop\" {\n"),
+        pair("redis \"cache\"", with(fx.local(), &redis::block(false)), "redis \"cache\" {\n"),
+    ]
 }
 
 #[test]
-fn c8_the_scheme_of_the_otlp_endpoint_and_its_ca_file() {
+fn a2_the_old_block_tls_stops_the_start_and_the_error_names_the_block() {
+    let fx = Fx::new();
+    let families = tls_families(&fx);
+    assert_eq!(families.len(), 8);
+    for (display, text, opening) in families {
+        assert!(fx.errors(&text).is_empty(), "{display}: {:?}", fx.errors(&text));
+        let old = replace_once(&text, &opening, &format!("{opening}  tls {{\n    ca_file = \"/x\"\n  }}\n"));
+        let e = fx.one(&old);
+        assert_eq!(e, format!("{display}.tls: unknown block (line {})", line_of(&old, "  tls {")), "{display}");
+    }
+}
+
+#[test]
+fn a3_the_old_key_sslmode_stops_the_start_and_the_error_names_the_key() {
+    let fx = Fx::new();
+    for (display, text, opening) in tls_families(&fx) {
+        if !["storage.postgres", "alerting.postgres", "postgres \"metrics\""].contains(&display.as_str()) {
+            continue;
+        }
+        let old = replace_once(&text, &opening, &format!("{opening}  sslmode = \"verify-full\"\n"));
+        let e = fx.one(&old);
+        assert_eq!(e, format!("{display}.sslmode: unknown attribute (line {})", line_of(&old, "sslmode")), "{display}");
+    }
+}
+
+#[test]
+fn c5_the_scheme_of_the_otlp_endpoint_and_its_ca_file() {
     // Stage 2 refuses `telemetry.enabled = true` in this build, so the check runs on the
     // result of stage 1 here.
     let fx = Fx::new();
@@ -1371,7 +1426,7 @@ fn c8_the_scheme_of_the_otlp_endpoint_and_its_ca_file() {
             "telemetry.otlp_endpoint, telemetry.ca_file: `telemetry.otlp_endpoint` (\"https://otel-collector:4318\") has the scheme https and needs `telemetry.ca_file`"
         ]
     );
-    // http without ca_file is valid, and W6 warns for a host that is not a loopback address.
+    // http without ca_file is valid, and W7 warns for a host that is not a loopback address.
     let text = text.replace("https://", "http://");
     let checked = hclconf::check_text(&text, &SCHEMA, &CapturedEnvironment::default()).unwrap();
     let mut stage = Stage2::default();
@@ -1384,14 +1439,14 @@ fn c8_the_scheme_of_the_otlp_endpoint_and_its_ca_file() {
         key: "telemetry.otlp_endpoint".into(),
         message: "telemetry.otlp_endpoint has no TLS to a host that is not a loopback address.".into()
     }));
-    // W6 stays silent for a loopback host.
+    // W7 stays silent for a loopback host.
     let mut stage = Stage2::default();
     stage.urls.insert("telemetry.otlp_endpoint".to_string(), parse_http_url("http://127.0.0.1:4318", false).unwrap());
     assert!(!rules::warnings(&checked, &stage).iter().any(|w| w.key == "telemetry.otlp_endpoint"));
 }
 
 #[test]
-fn c9_the_two_listeners_use_different_ports_or_hosts_that_do_not_overlap() {
+fn c6_the_two_listeners_use_different_ports_or_hosts_that_do_not_overlap() {
     let fx = Fx::new();
     let local = fx.local();
     let with = |listen: &str, ops: &str| {
@@ -1420,56 +1475,12 @@ fn c9_the_two_listeners_use_different_ports_or_hosts_that_do_not_overlap() {
 }
 
 #[test]
-fn c11_the_memory_budget_is_at_least_two_times_the_result_bytes_of_each_source() {
+fn c7_the_check_runs_for_each_source() {
     let fx = Fx::new();
     let local = fx.local();
-    let text = set(&local, "server.max_result_memory_bytes", "33554432");
-    assert_eq!(
-        fx.one(&text),
-        "server.max_result_memory_bytes, clickhouse \"prod\".max_result_bytes: `server.max_result_memory_bytes` (33554432) is less than 2 x `clickhouse \"prod\".max_result_bytes` (33554432)"
-    );
-    assert!(fx.errors(&set(&local, "server.max_result_memory_bytes", "67108864")).is_empty());
-    // The check runs for each source.
     let second = format!("\nclickhouse \"second\" {{{}", split_clickhouse(&local).1);
     let text = set(&format!("{local}{second}"), "server.max_result_memory_bytes", "33554432");
     assert_eq!(fx.errors(&text).len(), 2);
-}
-
-#[test]
-fn c12_the_value_for_each_subject_is_at_most_max_concurrent() {
-    let fx = Fx::new();
-    let text = set(&fx.distributed(), "clickhouse.max_concurrent_per_subject", "20");
-    assert_eq!(
-        fx.one(&text),
-        "clickhouse \"prod\".max_concurrent_per_subject, clickhouse \"prod\".max_concurrent: `clickhouse \"prod\".max_concurrent_per_subject` (20) is more than `clickhouse \"prod\".max_concurrent` (16)"
-    );
-    assert!(fx.errors(&set(&fx.distributed(), "clickhouse.max_concurrent_per_subject", "16")).is_empty());
-}
-
-#[test]
-fn c13_max_concurrent_per_subject_exists_only_in_the_mode_authzen() {
-    let fx = Fx::new();
-    let local = fx.local();
-    let text = replace_once(
-        &local,
-        "  queue_wait         = \"5s\"\n",
-        "  queue_wait         = \"5s\"\n  max_concurrent_per_subject = 4\n",
-    );
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "clickhouse \"prod\".max_concurrent_per_subject: not permitted when `access.mode` is \"open\"; the key is only for `access.mode` = \"authzen\" (line {})",
-            line_of(&text, "max_concurrent_per_subject")
-        )
-    );
-    let text = remove(&fx.distributed(), "clickhouse.max_concurrent_per_subject");
-    assert_eq!(
-        fx.one(&text),
-        format!(
-            "clickhouse \"prod\".max_concurrent_per_subject: missing attribute; expected an integer from 1 to 1024 (line {})",
-            line_of(&text, "clickhouse \"prod\" {")
-        )
-    );
 }
 
 #[test]
@@ -1567,7 +1578,7 @@ fn the_limit_of_clickhouse_blocks_is_one_to_sixty_four() {
     assert_eq!(loaded.config.clickhouse[0].id, "s0");
     assert_eq!(loaded.config.clickhouse[63].id, "s63");
     assert_eq!(fx.one(&many(65)), "clickhouse: expected 0 to 64 blocks `clickhouse \"<label>\"`, found 65");
-    // C14: no source block of any kind.
+    // C10: no source block of any kind.
     assert_eq!(
         fx.one(&format!("{head}{tail}")),
         "clickhouse, postgres, mongodb, kafka, prometheus, mysql, redis: expected 1 to 64 blocks `clickhouse \"<label>\"`, `postgres \"<label>\"`, `mongodb \"<label>\"`, `kafka \"<label>\"`, `prometheus \"<label>\"`, `mysql \"<label>\"` or `redis \"<label>\"` in all, found 0"
@@ -1608,7 +1619,7 @@ fn url_rules() {
     let local = fx.local();
     for ok in ["https://clickhouse:8443", "http://127.0.0.1:8123", "https://ch.example", "http://[::1]:8123"] {
         let text = set(&local, "clickhouse.url", &quoted(ok));
-        let text = if ok.starts_with("http:") { remove_tls_block_of_clickhouse(&text) } else { text };
+        let text = if ok.starts_with("http:") { remove_ca_file_of_clickhouse(&text) } else { text };
         assert!(fx.errors(&text).is_empty(), "{ok}: {:?}", fx.errors(&text));
     }
     for bad in [
@@ -1658,10 +1669,7 @@ fn values_from_env_and_file_get_the_same_checks() {
     let text = rename(&set(&dist, "access.pdp.url", &quoted(&fx.path("url-file"))), "access.pdp.url", "url_file");
     let e = fx.errors(&text);
     assert_eq!(e.len(), 1, "{e:?}");
-    assert!(
-        e[0].starts_with("access.pdp.plain_http, access.pdp.url:"),
-        "the value of the file is checked by C5: {e:?}"
-    );
+    assert!(e[0].starts_with("access.pdp.url, access.pdp.ca_file:"), "the value of the file is checked by C5: {e:?}");
 }
 
 #[test]
@@ -1706,11 +1714,11 @@ fn volume_path_must_be_canonical_and_absolute() {
     for bad in ["/var/lib/", "/var//lib", "/var/../lib", "/var/./lib"] {
         let e = fx.one(&set(&local, "storage.volume.path", &quoted(bad)));
         assert!(e.contains("expected an absolute canonical path"), "{bad}: {e}");
-        assert!(e.starts_with("storage.volume \"main\".path: "), "{bad}: {e}");
+        assert!(e.starts_with("storage.volume.path: "), "{bad}: {e}");
     }
     let e = fx.one(&set(&local, "storage.volume.path", "\"relative\""));
     assert!(
-        e.starts_with("storage.volume \"main\".path: expected an absolute path of 1 to 4096 bytes, found \"relative\""),
+        e.starts_with("storage.volume.path: expected an absolute path of 1 to 4096 bytes, found \"relative\""),
         "{e}"
     );
 }
@@ -1719,20 +1727,42 @@ fn volume_path_must_be_canonical_and_absolute() {
 fn postgres_host_name_and_server_name_rules() {
     let fx = Fx::new();
     let dist = fx.distributed();
+    let named = |text: &str| {
+        replace_once(
+            text,
+            "    tls_mode            = \"verify-full\"\n",
+            "    tls_mode            = \"verify-full\"\n    server_name         = \"pg.example\"\n",
+        )
+    };
     for ok in ["10.0.0.5", "db.example", "::1"] {
-        assert!(fx.errors(&set(&dist, "storage.postgres.host", &quoted(ok))).is_empty(), "{ok}");
+        assert!(fx.errors(&named(&set(&dist, "storage.postgres.host", &quoted(ok)))).is_empty(), "{ok}");
     }
     for bad in ["bad host", "-x", "a_b"] {
         assert_eq!(fx.errors(&set(&dist, "storage.postgres.host", &quoted(bad))).len(), 1, "{bad}");
     }
-    assert_eq!(fx.errors(&set(&dist, "storage.postgres.tls.server_name", "\"10.0.0.5_x\"")).len(), 1);
+    let with_name = |text: &str, name: &str| {
+        replace_once(
+            text,
+            "    tls_mode            = \"verify-full\"\n",
+            &format!("    tls_mode            = \"verify-full\"\n    server_name         = {name}\n"),
+        )
+    };
+    assert_eq!(fx.errors(&with_name(&set(&dist, "storage.postgres.host", "\"10.0.0.5\""), "\"10.0.0.5_x\"")).len(), 1);
+    // A2 and C49: an IP address as host needs a server_name; a DNS host takes the host as the name.
+    let e = fx.one(&set(&dist, "storage.postgres.host", "\"10.0.0.5\""));
+    assert!(
+        e.starts_with("storage.postgres.server_name: missing attribute; expected a DNS name that the certificate holds, because the host of `storage.postgres.host` (\"10.0.0.5\") is an IP address"),
+        "{e}"
+    );
+    let ok = with_name(&set(&dist, "storage.postgres.host", "\"10.0.0.5\""), "\"hune-pg.example\"");
+    assert!(fx.errors(&ok).is_empty());
 }
 
 // ---- CA files ----
 
 fn ca_text(fx: &Fx, content: &[u8]) -> String {
     crate::config::test_support::write_file(fx.dir.path().join("ca-test.pem"), content).unwrap();
-    set(&fx.local(), "clickhouse.tls.ca_file", &quoted(&fx.path("ca-test.pem")))
+    set(&fx.local(), "clickhouse.ca_file", &quoted(&fx.path("ca-test.pem")))
 }
 
 #[test]
@@ -1743,7 +1773,7 @@ fn ca_file_checks_of_13_13() {
     assert!(fx.errors(&ca_text(&fx, format!("{CA_A}\n{CA_B}").as_bytes())).is_empty(), "two certificates");
     assert!(fx.errors(&ca_text(&fx, CA_A.repeat(64).as_bytes())).is_empty(), "64 certificates");
 
-    let key = "clickhouse \"prod\".tls.ca_file";
+    let key = "clickhouse \"prod\".ca_file";
     let line = |t: &str| line_of(t, "ca_file ");
     let text = ca_text(&fx, CA_A.repeat(65).as_bytes());
     assert_eq!(
@@ -1761,19 +1791,19 @@ fn ca_file_checks_of_13_13() {
     assert!(fx.one(&text).contains("a PEM block that is not CERTIFICATE"));
     let text = ca_text(&fx, &vec![b'#'; 1_048_577]);
     assert!(fx.one(&text).contains("the file has more than 1048576 bytes"));
-    let text = set(&fx.local(), "clickhouse.tls.ca_file", "\"/nonexistent/ca.pem\"");
+    let text = set(&fx.local(), "clickhouse.ca_file", "\"/nonexistent/ca.pem\"");
     assert_eq!(
         fx.one(&text),
         format!("{key}: cannot read the file /nonexistent/ca.pem: No such file or directory (line {})", line(&text))
     );
-    let text = set(&fx.local(), "clickhouse.tls.ca_file", "\"relative.pem\"");
+    let text = set(&fx.local(), "clickhouse.ca_file", "\"relative.pem\"");
     assert!(fx.one(&text).contains("expected an absolute path of 1 to 4096 bytes, found \"relative.pem\""));
     // A symbolic link is not followed (13.6).
     let link = fx.dir.path().join("ca-link.pem");
     std::os::unix::fs::symlink(fx.dir.path().join("ch-ca.pem"), &link).unwrap();
-    let text = set(&fx.local(), "clickhouse.tls.ca_file", &quoted(&link.display().to_string()));
+    let text = set(&fx.local(), "clickhouse.ca_file", &quoted(&link.display().to_string()));
     assert!(fx.one(&text).contains("the path is a symbolic link"));
-    let text = set(&fx.local(), "clickhouse.tls.ca_file", &quoted(&fx.dir.path().display().to_string()));
+    let text = set(&fx.local(), "clickhouse.ca_file", &quoted(&fx.dir.path().display().to_string()));
     assert!(fx.one(&text).contains("the path is not a regular file"));
 }
 
@@ -1781,7 +1811,7 @@ fn ca_file_checks_of_13_13() {
 fn each_ca_file_key_is_checked() {
     let fx = Fx::new();
     let dist = fx.distributed();
-    for key in ["storage.postgres.tls.ca_file", "access.pdp.ca_file", "clickhouse.tls.ca_file"] {
+    for key in ["storage.postgres.ca_file", "access.pdp.ca_file", "clickhouse.ca_file"] {
         let text = set(&dist, key, "\"/nonexistent/ca.pem\"");
         assert!(fx.errors(&text).iter().any(|e| e.contains("cannot read the file /nonexistent/ca.pem")), "{key}");
     }
@@ -1832,23 +1862,21 @@ fn public_keys_checks_of_11_9() {
 #[test]
 fn w4_a_loopback_host_gives_no_warning_and_w5_too() {
     let fx = Fx::new();
-    let text = set(&remove_tls_block_of_clickhouse(&fx.local()), "clickhouse.url", "\"http://localhost:8123\"");
+    let text = set(&remove_ca_file_of_clickhouse(&fx.local()), "clickhouse.url", "\"http://localhost:8123\"");
     assert!(fx.load(&text).unwrap().warnings.iter().all(|w| w.key == "access.mode"));
     let dist = fx.distributed();
-    let (before, rest) = dist.split_once("\n    tls {").unwrap();
-    let (_, after) = rest.split_once("    }\n").unwrap();
-    let base = format!("{before}{after}");
-    let base = replace_once(&base, "sslmode             = \"verify-full\"", "sslmode             = \"disable\"");
+    let base = remove(&dist, "storage.postgres.ca_file");
+    let base = replace_once(&base, "tls_mode            = \"verify-full\"", "tls_mode            = \"disable\"");
     for host in ["127.0.0.1", "localhost", "::1"] {
         let loaded = fx.load(&set(&base, "storage.postgres.host", &quoted(host))).unwrap();
-        assert!(loaded.warnings.iter().all(|w| w.key != "storage.postgres.sslmode"), "{host}");
+        assert!(loaded.warnings.iter().all(|w| w.key != "storage.postgres.tls_mode"), "{host}");
     }
     let loaded = fx.load(&base).unwrap();
     assert!(
         loaded
             .warnings
             .iter()
-            .any(|w| w.message == "storage.postgres.sslmode is disable for a host that is not a loopback address.")
+            .any(|w| w.message == "storage.postgres.tls_mode is disable for a host that is not a loopback address.")
     );
 }
 
@@ -1867,7 +1895,7 @@ fn w2_is_silent_for_a_listen_host_that_is_not_a_wildcard() {
 #[test]
 fn warnings_come_in_the_order_of_13_15() {
     let fx = Fx::new();
-    let text = set(&remove_tls_block_of_clickhouse(&fx.local()), "clickhouse.url", "\"http://clickhouse:8123\"");
+    let text = set(&remove_ca_file_of_clickhouse(&fx.local()), "clickhouse.url", "\"http://clickhouse:8123\"");
     let keys: Vec<String> = fx.load(&text).unwrap().warnings.iter().map(|w| w.key.clone()).collect();
     assert_eq!(keys, ["access.mode", "clickhouse \"prod\".url"]);
 }
@@ -1891,7 +1919,7 @@ fn a_stage_runs_only_when_the_stage_before_it_has_no_error() {
     let text = set(&set(&local, "storage.volume.path", "\"/var//lib\""), "server.ops_listen", "\"0.0.0.0:8080\"");
     let e = fx.errors(&text);
     assert_eq!(e.len(), 1);
-    assert!(e[0].starts_with("storage.volume \"main\".path:"));
+    assert!(e[0].starts_with("storage.volume.path:"));
 }
 
 #[test]
@@ -1987,8 +2015,11 @@ fn the_effective_entries_have_the_three_members() {
     assert_eq!(hidden.value, "<hidden>");
     assert_eq!(hidden.json, "\"<hidden>\"");
     assert_eq!(fx.back(&hidden.source), "file:/run/secrets/clickhouse/password");
-    let primary = loaded.effective.iter().find(|e| e.key == "storage.volume \"main\".primary").unwrap();
-    assert_eq!((primary.value.as_str(), primary.json.as_str(), primary.source.as_str()), ("true", "true", "file"));
+    let read_only = loaded.effective.iter().find(|e| e.key == "storage.read_only").unwrap();
+    assert_eq!(
+        (read_only.value.as_str(), read_only.json.as_str(), read_only.source.as_str()),
+        ("false", "false", "file")
+    );
 }
 
 #[test]
@@ -2045,6 +2076,8 @@ mod prometheus;
 mod redis;
 mod repeat;
 mod rights;
+mod source_family;
+mod state;
 mod static_gzip;
 mod stores;
 mod transform_cells;

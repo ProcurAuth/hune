@@ -36,14 +36,8 @@ pub fn source_config(c: &ClickHouseConfig) -> Result<ClickHouseSourceConfig, Sta
         },
         database: c.database.clone(),
         tls: c.tls.as_ref().map(|t| SourceTls { ca_pem: t.ca_pem.clone(), server_name: t.server_name.clone() }),
-        connect_timeout: c.connect_timeout,
-        max_execution_time: c.max_execution_time,
-        max_result_rows: c.max_result_rows,
-        max_result_bytes: c.max_result_bytes,
         max_query_size: c.max_query_size,
-        max_concurrent: c.max_concurrent,
-        queue_wait: c.queue_wait,
-        max_concurrent_per_subject: c.max_concurrent_per_subject,
+        limits: c.limits.clone(),
     })
 }
 
@@ -391,14 +385,16 @@ mod tests {
             auth_plugin: hune_source::MySqlAuthPlugin::MysqlNativePassword,
             tls_mode: hune_source::MySqlTlsMode::Disable,
             tls_ca_pem: None,
-            connect_timeout: std::time::Duration::from_secs(5),
-            max_execution_time: std::time::Duration::from_secs(60),
-            max_result_rows: 100_000,
-            max_result_bytes: 33_554_432,
             max_query_size: 1_048_576,
-            max_concurrent: 16,
-            queue_wait: std::time::Duration::from_secs(5),
-            max_concurrent_per_subject: None,
+            limits: hune_source::SourceLimits {
+                connect_timeout: std::time::Duration::from_secs(5),
+                max_execution_time: std::time::Duration::from_secs(60),
+                max_result_rows: 100_000,
+                max_result_bytes: 33_554_432,
+                max_concurrent: 16,
+                queue_wait: std::time::Duration::from_secs(5),
+                max_concurrent_per_subject: None,
+            },
         }
     }
 
@@ -429,7 +425,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut config = test_config(dir.path());
         let mut block = mysql_block("shop");
-        // `verify-full` with no CA file: the configuration refuses it first (C70), so this is only a guard.
+        // `verify-full` with no CA file: the configuration refuses it first (C4), so this is only a guard.
         block.tls_mode = hune_source::MySqlTlsMode::VerifyFull;
         config.mysql_sources.push(block);
         let e = build_sources(&config).map(|_| ()).unwrap_err();

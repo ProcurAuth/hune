@@ -354,7 +354,7 @@ pub async fn view_query(ctx: &Ctx, folder: &str, uid: &str, write: bool) -> Resu
 
 /// True when the dashboard `uid` is in a read-only store: nobody has `dashboard.write` on it (5.42).
 fn in_read_only_store(ctx: &Ctx, uid: &str) -> bool {
-    ctx.state.services().is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok_and(|u| s.store.uid_is_read_only(&u)))
+    ctx.state.services().is_some_and(|s| hune_core::ids::Uid::parse(uid).is_ok() && s.store.read_only())
 }
 
 /// The right to see the expanded SQL of a query (`server.query_inspect`). The mode
@@ -474,8 +474,8 @@ pub async fn flags(ctx: &Ctx, folder: &str, uid: &str, read_only: bool) -> Resul
 /// The sources of the list: `source.query` on `S(s)` in one display call (11.25).
 pub async fn visible_sources(ctx: &Ctx, ids: &[String]) -> Result<Option<Vec<bool>>, ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(None) };
-    // With no primary store, the action document has no `source.query`: no source is for the editor, so none shows.
-    if ctx.state.services().is_some_and(|s| s.store.primary_id().is_none()) {
+    // With `storage.read_only = true`, the action document has no `source.query`: no source is for the editor, so none shows.
+    if ctx.state.services().is_some_and(|s| s.store.read_only()) {
         return Ok(Some(vec![false; ids.len()]));
     }
     let perms = ids.iter().map(|s| Permission::new(QUERY, access.tree().source(s))).collect();
@@ -504,9 +504,9 @@ pub async fn filter_folders(
     let visible: Vec<usize> = (0..ids.len()).filter(|&i| seen[i] && !read_only(&ids[i])).collect();
     let mut ops: Vec<Operation> =
         visible.iter().map(|&i| Operation::new(WRITE, access.tree().folder(&ids[i]))).collect();
-    // With no primary store (`storage.read_only = true`) nothing is written: the flag is `false` and Hune asks no
+    // With `storage.read_only = true` nothing is written: the flag is `false` and Hune asks no
     // question for `dashboard.write`, which the action document does not hold.
-    let writable = ctx.state.services().is_some_and(|s| s.store.primary_id().is_some());
+    let writable = ctx.state.services().is_some_and(|s| !s.store.read_only());
     if writable {
         ops.push(Operation::new(WRITE, access.tree().service()));
     }

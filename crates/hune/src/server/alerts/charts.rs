@@ -22,7 +22,7 @@ use hune_core::document::TextEnum;
 use hune_core::ids::is_valid_id;
 use hune_core::time::UtcMillis;
 use hune_store::AlertEntry;
-use hune_store::postgres::alert_api::{Buckets, Examined, FirstLevel, Point, SpanRows};
+use hune_store::state::{Buckets, Examined, FirstLevel, Point, SpanRows};
 use serde::Serialize;
 use serde::ser::SerializeTuple;
 use std::sync::Arc;
@@ -210,10 +210,10 @@ pub async fn values(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let services = common::services(&ctx)?;
     let entry = read_alert(&ctx, services).await?;
     let _permit = chart_permit(&ctx)?;
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let b = buckets(range.0, range.1, max_points);
     let uid = entry.uid().as_str();
-    let (mut ranks, examined) = common::state_result(&ctx, pool.alert_value_ranks(uid, &b).await)?;
+    let (mut ranks, examined) = common::state_result(&ctx, api.alert_value_ranks(uid, &b).await)?;
     // 30.14 rule 3: the highest level, then the distance of the newest point, the largest first, then the key.
     let first = common::valid_alert(&entry).and_then(condition_steps).and_then(|s| s.first()).cloned();
     let dist = |v: f64| first.as_ref().map_or(0.0, |l| distance(l, v));
@@ -226,12 +226,13 @@ pub async fn values(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let more = ranks.len().saturating_sub(max_series);
     ranks.truncate(max_series);
     let keys: Vec<String> = ranks.iter().map(|r| r.key.clone()).collect();
-    let points = common::state_result(&ctx, pool.alert_value_points(uid, &b, &keys).await)?;
+    let points = common::state_result(&ctx, api.alert_value_points(uid, &b, &keys).await)?;
     let now = common::now();
-    let span_rows = common::state_result(
+    let mut span_rows = common::state_result(
         &ctx,
-        pool.alert_span_rows(uid, entry.folder().as_str(), range.0, range.1, now, MAX_VALUE_SPANS as i64).await,
+        api.alert_span_rows(uid, entry.folder().as_str(), range.0, range.1, now, MAX_VALUE_SPANS as i64).await,
     )?;
+    common::state_result(&ctx, services.store.complete_span_toggles(&mut span_rows, uid).await)?;
     let (spans, spans_truncated) =
         spans(&span_rows, range.0, range.1, now, disabled_read_only(services, &entry), MAX_VALUE_SPANS);
     let series = keys
@@ -287,12 +288,12 @@ pub async fn runs(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
     let services = common::services(&ctx)?;
     let entry = read_alert(&ctx, services).await?;
     let _permit = chart_permit(&ctx)?;
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let b = buckets(range.0, range.1, max_points);
     // `slow_ms` is the half of `alerting.max_evaluation_time` (30.14).
     let slow_ms = i32::try_from(crate::alerting::millis(keys.max_evaluation_time) / 2).unwrap_or(i32::MAX);
     let (list, examined): (_, Examined) =
-        common::state_result(&ctx, pool.alert_run_buckets(entry.uid().as_str(), &b, slow_ms).await)?;
+        common::state_result(&ctx, api.alert_run_buckets(entry.uid().as_str(), &b, slow_ms).await)?;
     let buckets = list
         .into_iter()
         .map(|r| BucketOut {
@@ -391,17 +392,18 @@ pub async fn folder_values(ctx: Ctx, _req: Request) -> Result<Response, ApiError
     if visible.is_empty() {
         return Ok(json_response(StatusCode::OK, &empty(more)));
     }
-    let pool = common::state_pool(&ctx)?;
+    let api = common::state_api(&ctx)?;
     let inputs: Vec<(String, Option<FirstLevel>)> =
         visible.iter().map(|e| (e.uid().as_str().to_owned(), first_level(common::valid_alert(e)))).collect();
-    let (points, examined) = common::state_result(&ctx, pool.alert_folder_points(&inputs, &b).await)?;
+    let (points, examined) = common::state_result(&ctx, api.alert_folder_points(&inputs, &b).await)?;
     let now = common::now();
     let mut alerts = Vec::with_capacity(visible.len());
     for e in &visible {
-        let rows = common::state_result(
+        let mut rows = common::state_result(
             &ctx,
-            pool.alert_span_rows(e.uid().as_str(), &folder, range.0, range.1, now, MAX_GROUP_CHART_POINTS as i64).await,
+            api.alert_span_rows(e.uid().as_str(), &folder, range.0, range.1, now, MAX_GROUP_CHART_POINTS as i64).await,
         )?;
+        common::state_result(&ctx, services.store.complete_span_toggles(&mut rows, e.uid().as_str()).await)?;
         let max = usize::try_from(MAX_GROUP_CHART_POINTS).unwrap_or(1_000);
         let (spans, spans_truncated) = spans(&rows, range.0, range.1, now, disabled_read_only(services, e), max);
         alerts.push((e.uid().as_str().to_owned(), spans, spans_truncated));

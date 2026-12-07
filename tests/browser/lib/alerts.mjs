@@ -2,9 +2,12 @@
 // The servers of the alert cases B700 to B794 (32.16): the real `hune` with the alert module on, the shared PostgreSQL 18 of lib/store_pg.mjs, the
 // runner ClickHouse as the source of the alert queries, and the fake receivers of lib/fake_channels.mjs.
 //
-// - `alerts`: a PostgreSQL primary store (database `hune_alerts`), the seed volume as a read-only store with the folder `reports` of two volume
-//   alerts, and the 14 alerts of lib/alert_fixture.mjs, made through the API at the start.
-// - `alertsro`: `storage.read_only = true`, the same volume, and `alerting.postgres` on a second database (26.1a). B794 uses it.
+// One instance has one store (0.10.0).
+// - `alerts`: a writable PostgreSQL store (database `hune_alerts`). `storage.postgres.seed_path` is the seed volume, so the store holds the dashboards
+//   of the volume and the folder `reports` with its two alerts (the files of tests/fixtures/alerts/browser/reports/), made at the start. The 14 alerts
+//   of lib/alert_fixture.mjs are made through the API after the start.
+// - `alertsro`: a second instance. Its store is the same volume, read-only (`storage.read_only = true`), with `alerting.postgres` on a second
+//   database for the state (26.1a). The two alerts of `reports` are files that Hune never writes. The cases of the read-only alerts use it.
 // A case can start a server of its own with `startAlertServer` (a new database in the same container).
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,7 +73,6 @@ export function alertingText({ publicUrl, channels, dir, statePg = null }) {
     '  label        = "Portal on-call"',
     '  timeout      = "5s"',
     `  base_url     = ${JSON.stringify(channels.http)}`,
-    "  plain_http   = true",
     `  api_key_file = ${secret("portal-key", SECRETS.portalKey)}`,
     `  group        = ${JSON.stringify(SECRETS.group)}`,
     "}",
@@ -80,7 +82,6 @@ export function alertingText({ publicUrl, channels, dir, statePg = null }) {
     '  label             = "Billing webhook"',
     '  timeout           = "5s"',
     `  url               = ${JSON.stringify(channels.http + "/hooks/billing")}`,
-    "  plain_http        = true",
     '  header_name       = "X-Api-Key"',
     `  header_value_file = ${secret("webhook-header", SECRETS.webhookHeader)}`,
     "}",
@@ -95,19 +96,20 @@ export function alertingText({ publicUrl, channels, dir, statePg = null }) {
   return lines.join("\n") + "\n";
 }
 
-/** The block `storage`: the PostgreSQL primary store, or `storage.read_only = true` with no PostgreSQL block; and the seed volume as a read-only store. */
+/**
+ * The block `storage`: the writable PostgreSQL store with the seed volume (`seed_path`), or a read-only volume. The key `history_keep` is not
+ * in the block when `server.history = false` (C16).
+ */
 function storageText(pg, database, readOnly, history = true) {
   return (volume) => {
-    const vol = ['  volume "main" {', '    title           = "Transit"', `    path            = ${JSON.stringify(volume)}`, '    rescan_interval = "1s"', "  }"];
-    if (readOnly) return ["storage {", "  read_only = true", "", ...vol, "}"].join("\n");
+    if (readOnly) return ["storage {", "  read_only = true", "", "  volume {", `    path            = ${JSON.stringify(volume)}`, '    rescan_interval = "1s"', "  }", "}"].join("\n");
     const c = pgConnectionLines(pg, database);
-    // With `server.history = false` the store keeps no earlier version and has no `history_keep` (C31).
     const keep = history ? ["    history_keep        = 100"] : [];
-    return ["storage {", "  postgres {", ...c.lines, "    primary             = true", ...keep, "", ...c.owner, "  }", "", ...vol, "}"].join("\n");
+    return ["storage {", "  read_only = false", "", "  postgres {", ...c.lines, ...keep, `    seed_path           = ${JSON.stringify(volume)}`, "", ...c.owner, "  }", "}"].join("\n");
   };
 }
 
-/** Copy the folder `reports` of the fixture into the seed volume. */
+/** Copy the folder `reports` of the fixture into the seed volume (the seed of the store `alerts`, the volume of the instance `alertsro`). */
 export function addVolumeAlerts(volume) {
   const to = join(volume, "reports");
   mkdirSync(to, { recursive: true });
@@ -115,7 +117,7 @@ export function addVolumeAlerts(volume) {
 }
 
 /**
- * Start one alert server. `opts`: `name`, `readOnly` (the deployment of B794), `accessBlock`, `history`, `serverLines`, `volumeAlerts` (false: no
+ * Start one alert server. `opts`: `name`, `readOnly` (the read-only instance of B794: a volume), `accessBlock`, `history`, `serverLines`, `volumeAlerts` (false: no
  * folder `reports`), `prepare(volume)`, `startFn` (another start function with the signature of `startServer`). The result is the server of
  * env.mjs with `database`.
  */
@@ -128,7 +130,8 @@ export async function startAlertServer(ch, pg, channels, opts = {}) {
   const statePg = readOnly ? { pg, database } : null;
   const serverOpts = {
     serverLines: opts.serverLines || ["list_filters_min_dashboards = 0"],
-    history: readOnly ? false : opts.history ?? true,
+    readOnly,
+    history: readOnly ? true : opts.history ?? true,
     storageBlock: storageText(pg, database, readOnly, opts.history ?? true),
     alertingBlock: alertingText({ publicUrl: opts.publicUrl || "http://hune.test", channels, dir, statePg }),
     prepare: (volume) => {
@@ -223,7 +226,7 @@ export async function prepareMetrics(ch) {
 }
 
 /**
- * Seed a primary-store alert server: the folders and the alerts of the fixture, then wait for the states of the fixture. `headers` gives an identity
+ * Seed a writable alert server: the folders and the alerts of the fixture, then wait for the states of the fixture. `headers` gives an identity
  * token in the mode authzen. The harness then lowers `tput` (Back to normal) and silences `ingest-lag`.
  */
 export async function seedAlerts(server, ch, { headers = {}, wait = true } = {}) {
@@ -283,7 +286,7 @@ function grants(service, spec) {
  * The policy of the server `alertsaz` (27.2 to 27.15a). The service id is `actionDocument`'s audience of lib/authzen.mjs.
  * - author: each action on the service.
  * - viewer: `alert.read` and `dashboard.read` only (B735, B767, B774).
- * - limited: `alert.read` on the service; `alert.write` and `alert.control` on the four folders of the primary store; `dashboard.write` on `api`
+ * - limited: `alert.read` on the service; `alert.write` and `alert.control` on the four folders of the fixture (not `reports`); `dashboard.write` on `api`
  *   only (B713); `source.query` on `prod` only (B754); `channel.notify` on each channel but `billing-webhook` (B720, B773).
  * - apionly: `alert.read` on the folder `api` only: the alerts of the other folders are hidden, and `#new` gives the list (B700).
  * - nobody: no grant (B711).

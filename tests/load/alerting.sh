@@ -182,7 +182,7 @@ for scenario in $scenarios; do
     "$node" "$root/tests/load/gen.mjs" "$dir/volume" 45
     echo "== scenario $scenario: configuration"
     "$node" "$root/tests/load/alerting-config.mjs" \
-        --reference "$work/reference.hcl" --out "$dir/hune.hcl" --secrets "$secrets" --volume "$dir/volume" \
+        --reference "$work/reference.hcl" --out "$dir/hune.hcl" --secrets "$secrets" --seed "$dir/volume" \
         --listen "127.0.0.1:$hune_port" --ops "127.0.0.1:$ops_port" --ch-url "http://127.0.0.1:$ch_port" \
         --pg-port "$pg_port" --database "$db" --fake "http://127.0.0.1:$fake_port" \
         --max-concurrent $((viewers * 6 + 16))

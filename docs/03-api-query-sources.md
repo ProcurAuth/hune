@@ -162,10 +162,10 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `ceiling_exceeded` | 403 | false | A query stopped at a limit that a ProcurAuth ceiling lowered (8.5, 11.24). This includes a query of a dry run of an alert (27.12). | `action`, `ceiling`, `limit` |
 | `history_disabled` | 403 | false | A history route (6.17, 6.18) when `server.history` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
 | `export_disabled` | 403 | false | A read with `download=true` (6.14) when `server.export` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
-| `read_only_store` | 403 | false | A write whose target is in a read-only store (5.42, 11.35). Hune asks `dashboard.read` of the target first, and it never asks `dashboard.write`. For an alert, it asks `alert.read` (27.18). | none |
+| `read_only_store` | 403 | false | A write of a dashboard, a folder or an alert, when `storage.read_only` is `true` (5.42, 11.35). Hune asks `dashboard.read` of the target first, and it never asks `dashboard.write`. For an alert, it asks `alert.read` (27.18). A write of the state of an alert is not a write of the store: a silence and a channel target still work. | none |
 | `cross_site_request` | 403 | false | The cross-site guard refused a `POST`, `PUT`, `PATCH` or `DELETE` (12.7, 6.28). | none |
 | `not_found` | 404 | false | An unknown path, uid, folder, version, panel, variable, source, incident, silence or channel. | none |
-| `history_unavailable` | 404 | false | A history route for a dashboard of a read-only store, or for an alert of a volume (22.11, 30.8). Only the primary store has history (5.18, 5.42). Hune asks `dashboard.read` first, so the answer tells nothing to a subject that cannot read the dashboard. | none |
+| `history_unavailable` | 404 | false | A history route for a dashboard or an alert of a read-only store (5.18, 5.42, 30.8). A read-only store keeps no history, and `server.history` is not permitted with `storage.read_only = true`, so `403 history_disabled` comes first (6.18, rule 1). Hune asks `dashboard.read` first, so the answer tells nothing to a subject that cannot read the dashboard. | none |
 | `alerting_disabled` | 404 | false | A path of 30.3 when `alerting.enabled` is `false` (30.19). The answer comes before the token check (30.20). | none |
 | `method_not_allowed` | 405 | false | The path does not take this method. The answer has `Allow`. | none |
 | `request_timeout` | 408 | false | The client did not send the whole body within 30 s (6.27). Hune then closes the connection. | none |
@@ -318,7 +318,7 @@ In mode `authzen`, Hune asks this question at each request, with no kept answer 
 permissions of the route that name only items that exist come first, as for a uid that exists.
 
 The write routes are: `POST`, `PUT` and `DELETE` of folders and dashboards, `restore`, `move` and `preview`. The `POST`, `PUT` and `DELETE` routes of alerts, silences and channels are write routes too, validate and dry run included (30.3). The query,
-options and annotation routes use `POST`, but they are reads. The check for a primary store (6.28, rule 6) does not apply to them.
+options and annotation routes use `POST`, but they are reads. The check for a read-only store (6.28, rule 6) does not apply to them.
 
 ### 6.10 Session
 
@@ -330,17 +330,15 @@ valid identity token (11). The page calls it one time at load (9.6).
   "mode": "authzen",
   "subject": "user:alice",
   "editing": true,
-  "stores": [
-    { "id": "main", "kind": "volume", "title": null, "primary": true, "read_only": false },
-    { "id": "lab", "kind": "volume", "title": "Lab", "primary": false, "read_only": true }
-  ],
+  "read_only": false,
+  "backend": "volume",
   "query_inspect": false,
   "repeat_limits": { "panel": 24, "section": 12, "dashboard": 120 },
   "transform_max_cells": 10000000,
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.9.10",
+  "version": "0.10.0",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -358,8 +356,9 @@ valid identity token (11). The page calls it one time at load (9.6).
 |---|---|
 | `mode` | `open` or `authzen`, the value of `access.mode`. |
 | `subject` | The `sub` of the identity token in mode `authzen`. The text `-` in mode `open`. |
-| `editing` | Always `true`: the start stops unless exactly one store has `primary = true` (13.10). The member stays for the page, and a later version removes it. It does not give the grants of the subject: the `access` objects do (6.11, 6.12, 6.14). |
-| `stores` | The stores, the volumes in file order and then the PostgreSQL store. Each item has five members: `id` (the label of the volume, or `postgres`), `kind` (`volume` or `postgres`), `title` (the name of the root folder of a read-only store, or `null` for the primary store), `primary` and `read_only` (the opposite of `primary`). The values are public. The page shows the title of a read-only store as the name of a root folder, and it offers a new folder and a new dashboard only in the primary store (9.7). |
+| `editing` | The opposite of `read_only`. The member stays for the page, and a later version removes it. It does not give the grants of the subject: the `access` objects do (6.11, 6.12, 6.14). |
+| `read_only` | Boolean. The value of `storage.read_only` (13.10). With `true`, the store accepts no write of a dashboard, of a folder or of an alert, and the page shows no edit control (9.7). The value is public. |
+| `backend` | The kind of the one store: `volume` or `postgres` (13.10). The value is public. |
 | `query_inspect` | Boolean. The value of `server.query_inspect`. The page shows the menu item Inspect only when it is `true` (9.11). |
 | `repeat_limits` | An object with three integers: `panel`, `section` and `dashboard`. They are the values of `server.repeat_max_per_panel`, `server.repeat_max_per_section` and `server.repeat_max_per_dashboard` (13.8). The page checks the copies of a repeat with them (9.8c). The object has no other member. The server never trusts the page: it applies its own limits of 8.8 to each query. |
 | `transform_max_cells` | Integer, 1 to 100000000. The value of `server.transform_max_cells` (13.8). The page checks the cells of a step of a transform with it (`MAX_TRANSFORM_CELLS` of 4.35, 9.21a, rule 13). The page keeps no copy of the number. A session with no such member, or with a value that is not a positive integer, makes each step that makes cells fail with an error (fail closed). |
@@ -380,25 +379,23 @@ of 5.7 bounds the list.
 
 ```json
 { "access": { "create": true },
-  "root": { "access": { "write": true }, "read_only": false, "store": "main" },
-  "items": [ { "id": "general", "title": "General", "access": { "write": true }, "read_only": false, "store": "main" },
-             { "id": "transit", "title": "Transit desk", "access": { "write": false }, "read_only": true, "store": "lab" } ] }
+  "root": { "access": { "write": true }, "read_only": false },
+  "items": [ { "id": "general", "title": "General", "access": { "write": true }, "read_only": false },
+             { "id": "transit", "title": "Transit desk", "access": { "write": false }, "read_only": false } ] }
 ```
 
 | Member | Value |
 |---|---|
 | `access.create` | At the top level. `true` when the subject can create a folder: the display answer for `dashboard.write` on the service (11.25). |
-| `items[].access.write` | On each folder. `true` when the subject can write in this folder: the display answer for `dashboard.write` on the folder (11.25). It is `false` for a folder of a read-only store, with no question to the PDP. |
-| `items[].read_only` | `true` when the store of the folder is read-only (5.42). The page shows a lock and no edit control. |
-| `items[].store` | The id of the store of the folder: the label of a volume, or `postgres`. |
-| `root` | The place for the dashboards without a folder. It is not a folder: it is not in `items`, and it has no id and no title. `root.access.write` is `true` when the subject can create a dashboard without a folder in the primary store: the display answer for `dashboard.write` on the node `_root` (11.25). `root.read_only` is `false`, and `root.store` is the id of the primary store. |
+| `items[].access.write` | On each folder. `true` when the subject can write in this folder: the display answer for `dashboard.write` on the folder (11.25). It is `false` with `storage.read_only = true`, with no question to the PDP. |
+| `items[].read_only` | The value of `storage.read_only` (5.42). The page shows a lock and no edit control when it is `true`. |
+| `root` | The place for the dashboards without a folder. It is not a folder: it is not in `items`, and it has no id and no title. `root.access.write` is `true` when the subject can create a dashboard without a folder in the store: the display answer for `dashboard.write` on the node `_root` (11.25). `root.read_only` is the value of `storage.read_only`. |
 
 In mode `authzen`, the list holds only the folders that the display filter keeps (11.25). In mode `open`, the list
-holds every folder. In mode `open`, `access.create` is `true`, `access.write` is `true` for each folder of the primary store, and `false` for each other folder.
+holds every folder. In mode `open`, `access.create` is `true`, `access.write` is `true` for each folder, unless `storage.read_only` is `true`: then it is `false`.
 
-`POST /api/folders` creates a folder in the primary store. The body is `{"id": "transit", "title": "Transit desk"}`. The id rule is in 4.3
-and the title rule in 4.41. The answer is `201` with the body `{"id", "title"}`. An id that another store holds, or a title that
-a read-only store has as its `title`, gives `409 already_exists` (5.42, rule 7).
+`POST /api/folders` creates a folder in the store. The body is `{"id": "transit", "title": "Transit desk"}`. The id rule is in 4.3
+and the title rule in 4.41. The answer is `201` with the body `{"id", "title"}`. An id that exists gives `409 already_exists` (5.42).
 
 `PUT /api/folders/{id}` renames a folder. The body is `{"title": "Transit desk"}`. The answer is `200` with the body
 `{"id", "title"}`. A rename has no version check: the last rename wins. It changes no dashboard and no etag.
@@ -427,19 +424,19 @@ Errors of the folder routes: `400 bad_request`, `401 unauthenticated`, `403 forb
     { "uid": "nodes", "folder": "transit", "title": "Nodes", "tags": ["chain"],
       "etag": "1b4f0e9870cf6b5e3a5b8c2d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f", "version": 12,
       "updated_at": "2026-11-09T10:15:03.120Z", "updated_by": "-", "state": "valid", "access": { "write": true, "history": true, "export": true },
-      "read_only": false, "store": "main" },
+      "read_only": false },
     { "uid": "broken", "folder": "transit", "title": "broken", "tags": [],
       "etag": "7d1a9c3e5b2f4d6a8c0e1f3b5d7a9c2e4f6b8d0a1c3e5f7b9d2a4c6e8f0b1d3a", "version": 3,
       "updated_at": "2026-11-08T17:02:44.000Z", "updated_by": "external", "state": "invalid",
       "errors": [ { "pointer": "/sections/0/panels/2/type", "code": "bad_format",
                     "message": "type must be a panel type of 4.13; value heatmap", "line": null, "column": null } ],
-      "access": { "write": false, "history": true, "export": true }, "read_only": false, "store": "postgres" }
+      "access": { "write": false, "history": true, "export": true }, "read_only": false }
   ],
   "next": null
 }
 ```
 
-- `read_only` is `true` when the store of the dashboard is read-only (5.42). `store` is the id of this store. For a read-only dashboard, `access.write` is `false` with no question to the PDP.
+- `read_only` is the value of `storage.read_only` (5.42). With `true`, `access.write` is `false` with no question to the PDP.
 - `stale` is present when the dashboard shows its last valid state, because its file in a volume is not valid now (5.44). Its value is `file_invalid`. It never holds a path or a message of the parser. Each subject that can read the dashboard gets it. Only a row of the PostgreSQL store gives the state `invalid`.
 - `state` is `valid`, or `invalid` when the stored bytes break section 4 (5.8, item 5). An `invalid` item has the uid
   as its `title` and an empty `tags` list. Its member `errors` has 20 items at most, in the form of 4.37. Hune does
@@ -449,11 +446,11 @@ Errors of the folder routes: `400 bad_request`, `401 unauthenticated`, `403 forb
   file that came with `git pull` on a volume.
 - `updated_by` is the subject of the last version, `-` in mode `open`, or `external` for a change from outside (5.2).
 - `access` is on each dashboard, with three members: `write`, `history` and `export`.
-  `access.write` is the `access.write` of its folder (11.25). In mode `open`, it is `true` for each dashboard of the
-  primary store.
-- `access.history` is `true` when `server.history` is `true` and the dashboard is in the primary store. In mode
-  `authzen`, the display answer for `dashboard.history` MUST be `true` too (11.25). It is `false` for a dashboard of a
-  read-only store, with no question to the PDP.
+  `access.write` is the `access.write` of its folder (11.25). In mode `open`, it is `true` for each dashboard,
+  unless `storage.read_only` is `true`.
+- `access.history` is `true` when `server.history` is `true`. In mode
+  `authzen`, the display answer for `dashboard.history` MUST be `true` too (11.25). It is `false` with `storage.read_only = true`,
+  with no question to the PDP.
 - `access.export` is `true` when `server.export` is `true`. In mode `authzen`, the display answer for
   `dashboard.export` MUST be `true` too. The page shows the History entry only when `access.history` is `true`. It shows
   the Export entry only when `access.export` is `true` (9.8, 9.11).
@@ -471,11 +468,11 @@ The example cuts the document. The body members are:
 
 | Member | Rule |
 |---|---|
-| `folder` | Necessary. A folder of the primary store that exists, or `null` for a dashboard without a folder. A body with no member `folder` gives `400 bad_request`: there is no default. A folder of a read-only store gives `403 read_only_store` (11.35). |
+| `folder` | Necessary. A folder that exists, or `null` for a dashboard without a folder. A body with no member `folder` gives `400 bad_request`: there is no default. With `storage.read_only = true`, a create gives `403 read_only_store` (11.35). |
 | `message` | Optional. 0 to 500 Unicode characters (`MAX_MESSAGE_CHARS`, 5.7), no control character. |
 | `document` | Necessary. A document of section 4, checked by 4.36 from its own bytes (6.2). Its member `uid` is the uid of the new dashboard. |
 
-A uid that a store holds, also as the uid of a deleted dashboard, gives `409 already_exists` (5.4). A uid of a read-only store gives it too (5.42, rule 7). The subcommand
+A uid that the store holds, also as the uid of a deleted dashboard, gives `409 already_exists` (5.4). The subcommand
 `restore` brings a deleted dashboard back (5.40). The answer is `201`, with `ETag` and
 `Location: dashboards/<uid>` (6.4):
 
@@ -501,13 +498,13 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 ```json
 { "uid": "nodes", "folder": "transit", "etag": "1b4f0e9870cf6b5e3a5b8c2d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f",
   "version": 12, "updated_at": "2026-11-09T10:15:03.120Z", "updated_by": "user:bob", "access": { "write": true, "history": true, "export": true },
-  "read_only": false, "store": "main",
+  "read_only": false,
   "document": { "format_version": 3, "uid": "nodes" },
   "names": { "panels": { "3": [["env", "host"], []] }, "variables": { "host": ["env"] }, "annotations": [["env"]] } }
 ```
 
-- `access.write` is the display answer for `dashboard.write` on `N(uid)` (11.25). In mode `open`, it is `true` when the
-  dashboard is in the primary store. It is `false` for a dashboard of a read-only store, with no question to the PDP.
+- `access.write` is the display answer for `dashboard.write` on `N(uid)` (11.25). In mode `open`, it is `true`,
+  unless `storage.read_only` is `true`: then it is `false`, with no question to the PDP.
   `access.history` and `access.export` are the members of 6.12, with the same rules.
 - `download=true` needs the export right. With `server.export` equal to `false`, the route gives `403 export_disabled`.
   It does this before it reads anything and before any PDP question. Thus the answer is the same for a uid that exists
@@ -515,7 +512,7 @@ Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 read_onl
 - In mode `authzen`, a download asks `dashboard.read` first. Then it asks `dashboard.export` on `N(uid)`. A `false`
   answer gives `403 forbidden` with the member `action` equal to `dashboard.export`.
 - The export rule holds for an `invalid` entry too. A request with no `download` is not concerned.
-- `read_only` and `store` are the members of 6.12. The page opens the editor read-only when `read_only` is `true`.
+- `read_only` is the member of 6.12. The page opens the editor read-only when `read_only` is `true`.
 - `stale` is the member of 6.12. It is present only when the dashboard shows its last valid state (5.44).
 - The member `document` is the document as a JSON value. Its member order is the canonical order, but the bytes of
   this answer are not the canonical bytes. The answer has no layout: no indentation and no white space outside a string.
@@ -655,7 +652,7 @@ Order of the checks of both history routes and of the restore (6.18):
    answer is the same for a uid that exists and for one that does not.
 2. In mode `authzen`, Hune asks `dashboard.read` on `N(uid)` (11.23). A `false` answer, and an unknown uid, give the same
    `403 forbidden`.
-3. A dashboard of a read-only store gives `404 history_unavailable`: only the primary store has history (5.18).
+3. A dashboard of a read-only store gives `404 history_unavailable`: a read-only store keeps no history (5.18). A read-only store has `server.history` equal to `false`, so rule 1 stops the request first.
 4. In mode `authzen`, Hune asks `dashboard.history` on `N(uid)`. A `false` answer gives `403 forbidden` with the member
    `action` equal to `dashboard.history`.
 5. `download=true` on a version needs the history right only. The export right is not for a version, because the
@@ -717,7 +714,7 @@ The answer has the shape of the answer of 6.15. Errors: the errors of 6.15, and 
 ### 6.19 Move a dashboard
 
 `POST /api/dashboards/{uid}/move` moves a dashboard to another folder, or out of its folder. The headers `If-Match` and `Idempotency-Key`
-are necessary. The body is `{"folder": "ops", "message": ""}`, and `message` is optional. The member `folder` is necessary. Its value `null` moves the dashboard to the root of the primary store: it has then no folder.
+are necessary. The body is `{"folder": "ops", "message": ""}`, and `message` is optional. The member `folder` is necessary. Its value `null` moves the dashboard to the root of the store: it has then no folder.
 
 - The store writes a version of the kind `move` (5.2). The document bytes and the etag do not change.
 - A move to the current folder writes nothing and answers `noop: true`. This holds for a move to `null` of a dashboard that has no folder.
@@ -906,7 +903,7 @@ The example cuts the variable and the panel: a real body holds each member of 4.
 - The access questions name `N(uid)` for a saved dashboard, and `folder:<folder>` for a new one (6.9, 11.21).
 - The preview reads the catalog only to find the folder of `uid`. It writes nothing. It uses the engine, the limits and
   the admission of 6.20 (7.2, 8.8).
-- A draft of a dashboard or of a folder of a read-only store gives `403 read_only_store`.
+- With `storage.read_only = true`, a draft of a dashboard or of a folder gives `403 read_only_store`.
 - A draft panel of the type `text` has no query. The request gives `400 bad_request`. The message is "This panel has no query." The editor never sends this request (10.3).
 - A draft panel with the member `data.extra_queries` gives `400 bad_request` with the message "A preview runs one query.". The editor sends the selected query as `data.query` of the draft panel, with the members of the panel (10.3). The route does not change, and the body keeps its limit of 512 KiB (6.27).
 - A draft panel whose `data.query` has a `lookup` (4.25b) is valid, because a lookup is not an extra query. The preview runs the query and its lookup with the steps of 7.93. The use stays `source.query` on S(id), the source of the query.
@@ -1052,7 +1049,7 @@ follows it.
 4. For `POST`, `PUT`, `PATCH` and `DELETE`, it applies the cross-site guard of 12.7 (`403 cross_site_request`). Then
    it checks `Content-Type` (`415`).
 5. In mode `authzen`, it checks the identity token (11.8). A failure gives `401 unauthenticated`.
-6. For a write route (6.9), a write whose target is in a read-only store gives `403 read_only_store` at step 8 (11.35).
+6. For a write route (6.9), a write to a read-only store (`storage.read_only = true`) gives `403 read_only_store` at step 8 (11.35).
 7. It takes a place for a body in flight (6.27, `503 server_busy`). In mode `authzen`, a document body first takes
    a place of its subject (12.16). It reads the body within the limit of the route (`413`, `408`), and checks its
    JSON syntax and its shape (`400`). The document of a create, a save or a `validate_only` request stays bytes.
@@ -4505,7 +4502,7 @@ The memory:
 - The hold of step 4 of 7.93 is 2 × `Frame::approx_bytes` of the frame of A. The admission of B reserves the hold and `2 × max_result_bytes` of S(B) in one reservation of `server.max_result_memory_bytes`, after the permits of B (8.8).
 - The request never holds budget bytes while it waits for a permit or for more budget bytes. Thus a query that holds a permit and waits for memory never waits for a lookup that waits for that permit.
 - The admission of B waits at most `queue_wait` of S(B). Past it, the answer is `503 source_busy` with `source` = S(B) and `part` = `lookup`. A reservation above the whole budget gives this answer at once.
-- A budget of 2 × `max_result_bytes`, the minimum of C11, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
+- A budget of 2 × `max_result_bytes`, the minimum of C7, thus refuses each lookup that has a key. For a lookup, set the budget to at least 3 × `max_result_bytes` of S(B).
 - With zero keys, B does not run. The server reserves the hold, the size of the output and the room of the text in one reservation, after the size check. This reservation has no wait. A budget with no room for it gives `503 source_busy` at once, with `source` = S(A) and `part` = `lookup`. Thus a request waits for budget bytes only in the admission of 8.8, and the cap of 256 queries that wait applies to each wait.
 - The request keeps the reservation of B after B, until it builds the text of the answer. The output is at most the lower `max_result_bytes`, so the frame of B and the output fit in `2 × max_result_bytes` of S(B). The build waits for nothing.
 - The join drops the frame of B and the keys before the server builds the text of the answer. The frame of B can hold columns that `fields` does not name, so it can be near `max_result_bytes` of S(B). Thus the frame of B and the text are never in memory together.
@@ -4693,10 +4690,11 @@ source, now and later. The id is the value of the member `source` in a
 document (4.3, 4.15) and the ProcurAuth node `source:<id>` (11).
 
 This section uses these keys of the block: `url`, `auth`, `user` (or `user_env`, `user_file`), `password_env` or
-`password_file`, `client_cert_file`, `client_key_env` or `client_key_file`, `database`, `label`,
-`tls { ca_file, server_name }`, `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`,
-`max_query_size`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`. Section 13 gives their types, ranges
-and contradictions.
+`password_file`, `client_cert_file`, `client_key_env` or `client_key_file`, `database` and `label`.
+It also uses `ca_file`, `server_name`, `connect_timeout`, `max_execution_time`, `max_result_rows`, `max_result_bytes`,
+`max_query_size`, `max_concurrent`, `queue_wait` and `max_concurrent_per_subject`.
+
+Section 13 gives their types, ranges and contradictions.
 
 The key `auth` chooses the login method of the account. It has no default:
 
@@ -4726,7 +4724,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.10
+User-Agent: hune/0.10.0
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4767,7 +4765,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.9.10
+User-Agent: hune/0.10.0
 ```
 
 | Parameter | Value | Reason |
@@ -4874,9 +4872,9 @@ Hune maps an error by the ClickHouse code, never by the message.
 ### 8.6 TLS
 
 - A `url` with the scheme `https` uses TLS 1.2 or TLS 1.3, by `rustls` with the provider `ring`.
-- The trust roots are only the certificates of `tls.ca_file` (PEM). Hune reads no system store and no
+- The trust roots are only the certificates of `ca_file` (PEM). Hune reads no system store and no
   `SSL_CERT_FILE` (13.2, rule 5).
-- Hune checks the certificate against `tls.server_name`, a necessary key of an `https` source (13.12). It sends the
+- Hune checks the certificate against `server_name`. The key is optional: when it is absent, the name is the host of `url`. It is necessary when the host is an IP address (C49). Hune sends the
   same name in SNI.
 - Hune finds the name only in the extension subjectAltName of the server certificate, as RFC 9525 says. It never
   reads the common name (CN). A certificate that has the name in the CN only fails the check: the source gets
@@ -4886,7 +4884,7 @@ Hune maps an error by the ClickHouse code, never by the message.
 - With `auth = "client_certificate"`, Hune sends a client certificate in the handshake. With `auth = "password"` or
   `auth = "user_only"`, Hune sends no client certificate. A source of another kind never sends one.
 - A `url` with the scheme `http` uses no TLS. Section 13 gives the contradictions and the warning for a host that is
-  not a loopback address. The value `client_certificate` needs an `https` URL (C47).
+  not a loopback address. The value `client_certificate` needs an `https` URL (C24).
 
 The client certificate:
 
@@ -4894,7 +4892,7 @@ The client certificate:
   order of the chain. Hune sends them all in the handshake.
 - The secret `client_key` holds the private key of the first certificate, in one PEM block `PRIVATE KEY` (PKCS #8).
   The key is an ECDSA key on P-256 or P-384, an Ed25519 key or an RSA key of 2048 to 4096 bits.
-- Hune checks both at start (13.13, C48). It does not check the dates of the certificate: ClickHouse checks them at
+- Hune checks both at start (13.13, C25). It does not check the dates of the certificate: ClickHouse checks them at
   each handshake.
 - With TLS 1.3, the server checks the client certificate after the end of the handshake of the client. Thus its
   refusal can come on the first read of the answer. Hune maps it there as in the handshake (8.5).
@@ -5171,13 +5169,13 @@ clickhouse "prod" {
 
 - The key `user` is necessary in this mode too. ClickHouse reads the user from the header `X-ClickHouse-User`, never
   from the certificate. It then checks the names of the certificate against the names of this user (8.3).
-- The keys `password_env` and `password_file` are not permitted in this mode (C46).
+- The keys `password_env` and `password_file` are not permitted in this mode (C23).
 - The HTTPS interface of the server MUST ask for the client certificate and check it. In `openSSL.server` of the
   server configuration, `caConfig` names the CA file of the client certificates. `verificationMode` is `relaxed` or
   `strict`. The value `none` makes each login of this mode fail with the code 516.
 - The settings profile has `readonly = 2`, as for a password. Hune sends its settings in each request (8.3), and
   `readonly = 1` refuses them.
-- The server certificate holds the name of `tls.server_name` in subjectAltName (8.6). Other clients of the same server
+- The server certificate holds the name of `server_name` (or the host of `url`) in subjectAltName (8.6). Other clients of the same server
   can accept a name in the CN only, but Hune does not.
 
 An account with no password (`auth = "user_only"`) has the same profile and the same grants. Only its login
@@ -5205,12 +5203,12 @@ clickhouse "prod" {
 ```
 
 - The key `user` is necessary in this mode. The keys `password_env`, `password_file`, `client_cert_file` and
-  `client_key_file` are not permitted in this mode (C46).
+  `client_key_file` are not permitted in this mode (C23).
 - The user MUST have a `HOST` restriction to the network of Hune (`<networks>` in a file of `users.d`). Without it,
   each host that reaches the HTTP interface can use the account of the user. Hune cannot see the networks of the user and does
   not check them.
 - The URL can have the scheme `http`. This mode has no TLS rule, because it sends no secret. For a host that is not a
-  loopback address, Hune gives the warning W37 at each start (13.15).
+  loopback address, Hune gives the warning W21 at each start (13.15).
 - The settings profile has `readonly = 2`, as for a password.
 
 The test of 16 logs in as the user `hune` and runs these statements:
@@ -5279,12 +5277,12 @@ The kind `postgres` is the second kind of data source. It follows the steps of 8
 
 - The document format does not change. A panel or a variable of a PostgreSQL source has the same member `data.query` or `query` as a ClickHouse source (4.15). The member `source` holds the id of a `postgres` block. There is no new `format_version` (4.42).
 - A PostgreSQL source reads data. It never writes data, never runs code on the server, and never opens a connection other than the one to its `host` and `port`.
-- This kind is not the PostgreSQL store of section 5. The store has its own role, its own keys and its own pool. A source never shares a connection with the store. On the same server, it never uses the role of the store (13.14, C20).
+- This kind is not the PostgreSQL store of section 5. The store has its own role, its own keys and its own pool. A source never shares a connection with the store. On the same server, it never uses the role of the store (13.14, C12).
 - This section is the design for the milestone MPG (18.10a). The security choices of this section are open questions (19.32). Each open question has the default that this section states.
 
 ### 8a.2 Declaration and code
 
-Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `postgres "<id>" { ... }` of the configuration (13.12a). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -5314,10 +5312,10 @@ The read-only rule holds on four sides. The role cannot write. The connection ca
 
 - Hune reads no `PG*` variable, no password file and no service file. It builds the connection from the keys of the block only (13.23).
 - The connection goes to the `host` and the `port` of the block. A DNS name resolves at each new connection. Hune tries each address in order. It never uses a second host, a Unix socket or a proxy.
-- With `sslmode = "verify-full"`, the connection uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against `tls.server_name` and sends the same name in SNI. It sets `channel_binding = require`, so the server MUST use SCRAM-SHA-256 with channel binding. No key skips a check, and Hune sends no client certificate.
-- With `sslmode = "disable"`, the connection has no TLS. Hune cannot refuse a weak method then, and `pg_hba.conf` is the only control (12.13). Section 13 gives the warning for a host that is not a loopback address.
+- With `tls_mode = "verify-full"`, the connection uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `ca_file`. Hune checks the certificate against `server_name`, or against `host` when the key is absent, and sends the same name in SNI. An IP address as `host` needs `server_name` (C49). It sets `channel_binding = require`, so the server MUST use SCRAM-SHA-256 with channel binding. No key skips a check, and Hune sends no client certificate.
+- With `tls_mode = "disable"`, the connection has no TLS. Hune cannot refuse a weak method then, and `pg_hba.conf` is the only control (12.13). Section 13 gives the warning for a host that is not a loopback address.
 - The connection setup, TLS and authentication must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
-- TCP keepalive is on. With `sslmode = "verify-full"` the idle time is 30 s. With `sslmode = "disable"` the idle time is the value of the system.
+- TCP keepalive is on. With `tls_mode = "verify-full"` the idle time is 30 s. With `tls_mode = "disable"` the idle time is the value of the system.
 
 The startup packet holds these parameters. The `options` parameter carries the `-c` items. Each value is a constant, a key, or a value that the grammar of 13.13 checks. Thus no value can hold a space or a quote mark.
 
@@ -5517,7 +5515,7 @@ The advice checks never change the state. Each one that fails writes the log lin
 
 The role of the source is the real security boundary of this kind. This paragraph is the only contract of the role, and 12.19 refers to it. The role MUST have:
 
-- a dedicated login role, which is not the role of the store (13.14, C20);
+- a dedicated login role, which is not the role of the store (13.14, C12);
 - none of the attributes `CREATEROLE`, `CREATEDB`, `REPLICATION` and `BYPASSRLS` (R1), unless the role is a superuser. A superuser passes R1 and skips R2 to R9. The probe then gives the advice A5. This is a known risk: only the grammar and the read-only session then keep a query from a write;
 - no membership, direct or indirect, in a role whose name starts with `pg_`, and none in a role with one of these attributes (R2). This excludes `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program`, `pg_signal_backend` and the other predefined roles. A membership in a plain role is possible. The checks R3 to R8 then apply to this role too, with or without `INHERIT`;
 - no `CREATE` privilege on the database or on a schema (R3);
@@ -5654,7 +5652,7 @@ The kind `mongodb` is the third kind of data source. It follows the steps of 8.1
 
 ### 8b.2 Declaration and code
 
-Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `mongodb "<id>" { ... }` of the configuration (13.12b). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -5681,7 +5679,7 @@ The read-only rule holds on three sides. The user cannot write. The connection s
 | 6 | A value of a variable becomes a typed leaf of the tree. It never becomes a key, an operator, a field path or a collection name. | 7.34, 7.35 |
 | 7 | The result has a hard cap on rows and on bytes, and the query has a time limit on the server and a deadline of the client with a kill of the cursor. | 8b.6, 8b.7 |
 | 8 | No code runs on the server and no other server is reached, as far as a client can make sure. The role and the server settings close the rest. | 7.32, 8b.13, 8b.15 |
-| 9 | The link uses TLS as the URI says, by `rustls`. With `tlsCAFile`, its certificates are the only trust roots, and the driver checks the certificate and the host name. `tlsInsecure` turns the check off and gives the warning W16 at each start. The login is the mechanism of the URI, and the driver never chooses PLAIN. No SRV lookup exists in this build. | 8b.4, 13.15 |
+| 9 | The link uses TLS as the URI says, by `rustls`. With `tlsCAFile`, its certificates are the only trust roots, and the driver checks the certificate and the host name. `tlsInsecure` turns the check off and gives the warning W14 at each start. The login is the mechanism of the URI, and the driver never chooses PLAIN. No SRV lookup exists in this build. | 8b.4, 13.15 |
 | 10 | No query text, value, row or secret goes to a log, a metric or a span. A log line holds the server error code and the SHA-256 of the expanded query only. | 12.15 |
 
 ### 8b.4 Connection and session
@@ -5699,8 +5697,8 @@ The key `uri` of the block holds one MongoDB connection string (13.12b). The URI
 - TLS comes from the options `tls`, `ssl`, `tlsCAFile`, `tlsCertificateKeyFile`, `tlsInsecure` and `tlsAllowInvalidCertificates`. The driver uses TLS 1.2 or TLS 1.3 by `rustls`, and it checks the certificate and the host name of each address.
 - With `tlsCAFile`, the certificates of the file are the only trust roots. With TLS and no `tlsCAFile`, the trust roots are the Mozilla list that the build holds (the crate `webpki-roots`). The driver never reads a certificate store of the system.
 - `rustls` reads a host name only in the subjectAltName of a certificate. A certificate that has the host name only in its Common Name thus fails the name check. The probe then gives `misconfigured` with the reason of the certificate (8b.12).
-- `tlsInsecure=true` or `tlsAllowInvalidCertificates=true` turns off the check of the certificate and of the host name. Hune accepts it, and it writes the warning W16 at each start (13.15). This build has no option `tlsAllowInvalidHostnames`: the driver refuses it.
-- A URI with no option of TLS, or with `tls=false`, gives a link with no TLS. Hune cannot refuse a weak method then. Section 13 gives the warning W8 for a host that is not a loopback address.
+- `tlsInsecure=true` or `tlsAllowInvalidCertificates=true` turns off the check of the certificate and of the host name. Hune accepts it, and it writes the warning W14 at each start (13.15). This build has no option `tlsAllowInvalidHostnames`: the driver refuses it.
+- A URI with no option of TLS, or with `tls=false`, gives a link with no TLS. Hune cannot refuse a weak method then. Section 13 gives the warning W9 for a host that is not a loopback address.
 - `tlsCertificateKeyFile` names one PEM file with the client certificate, its chain and the private key. The driver sends the certificate in the TLS handshake. The key has no password: this build has no option `tlsCertificateKeyFilePassword`.
 - The start reads the files of `tlsCAFile` and `tlsCertificateKeyFile` and checks them (13.13). The driver reads them again for each new client. A file that no longer holds the bytes of the start is refused. Thus the trust and the identity of the link never change in silence.
 - The login is the mechanism of `authMechanism`: SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 or PLAIN. With a user name and no `authMechanism`, the driver asks the server for its mechanisms and uses SCRAM-SHA-256 or SCRAM-SHA-1.
@@ -5720,11 +5718,11 @@ The options of the URI. The driver reads the name of an option with no regard to
 | `authMechanism` | SCRAM-SHA-256, SCRAM-SHA-1, MONGODB-X509 and PLAIN are accepted. MONGODB-OIDC stops the start: the driver reads a token from a file or a host that the configuration does not name. MONGODB-CR stops the start: no supported server has it. The driver of this build refuses GSSAPI and MONGODB-AWS. |
 | `authSource` | Accepted. It is the database of the user (check M1). |
 | `authMechanismProperties` | Refused. No accepted mechanism uses it. |
-| `tls`, `ssl` | Accepted. With no TLS, the warning W8. |
+| `tls`, `ssl` | Accepted. With no TLS, the warning W9. |
 | `tlsCAFile`, `tlsCertificateKeyFile` | Accepted. The path is absolute, and the start checks the file (13.13). |
-| `tlsInsecure`, `tlsAllowInvalidCertificates` | Accepted. The value `true` gives the warning W16 at each start. |
+| `tlsInsecure`, `tlsAllowInvalidCertificates` | Accepted. The value `true` gives the warning W14 at each start. |
 | `directConnection`, `replicaSet`, `loadBalanced` | Accepted. They give the topology (8b.9). |
-| `connectTimeoutMS`, `serverSelectionTimeoutMS` | Accepted with the value of `connect_timeout` only (C49). Hune sets both to `connect_timeout`. |
+| `connectTimeoutMS`, `serverSelectionTimeoutMS` | Accepted with the value of `connect_timeout` only (C26). Hune sets both to `connect_timeout`. |
 | `heartbeatFrequencyMS`, `localThresholdMS`, `maxConnecting`, `serverMonitoringMode` | Accepted. They change only the monitor of the members, the choice of a member and the start of new connections. |
 | `appName` | Refused. Hune sets `hune` (8b.11). |
 | `readPreference`, `readPreferenceTags`, `maxStalenessSeconds` | Refused. The key `read_preference` sets the read preference of each command (8b.5). |
@@ -6034,7 +6032,7 @@ A user with a role other than `read` fails M2. A user that holds `read` and a cu
 - The role `read` gives the actions `collStats`, `dbStats`, `listIndexes` and `listCollections`. A plain client of the same user can read these values. They give no document.
 - With a replica set, the driver can open a monitor connection to a member that the primary announces before the probe sees it. The TLS options of the URI still apply. The operator lists all members in the URI.
 - With `replicaSet` in the URI, the driver drops a member of another set. The source then gives a server selection timeout (`503 source_unavailable`, the state `down`), and not the reason M4.
-- With `tlsInsecure`, a person in the middle of the link can read and change the queries and the results. With PLAIN, that person also reads the password (W16, T138).
+- With `tlsInsecure`, a person in the middle of the link can read and change the queries and the results. With PLAIN, that person also reads the password (W14, T138).
 - The scheme `mongodb+srv` needs a resolver of DNS SRV records. This build has none, so the start refuses the scheme (19.33).
 - The read concern is `local`. On a secondary, a read can show data that a later rollback removes.
 - An error message of the server can hold a value of the data. The page shows the first line of the message (6.7). The log never holds it (12.15).
@@ -6111,7 +6109,7 @@ The kind `kafka` is the fourth kind of data source. It follows the steps of 8.14
 
 ### 8c.2 Declaration and code
 
-Each source is a labelled block `kafka "<id>" { ... }` of the configuration (13.12d). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `kafka "<id>" { ... }` of the configuration (13.12d). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6136,7 +6134,7 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 | 6 | A value of a variable becomes a typed operand of a filter. It never becomes a topic, a group, a partition, a name, a pointer or a time of the range. | 7.45, 7.46 |
 | 7 | A query reads a bounded range of offsets. The range is known before the first fetch, and a range above the cap is refused before the first fetch. The bytes, the batches, the partitions, the rows and the time have caps. | 7.41, 8c.7, 8c.8 |
 | 8 | Hune connects only to the brokers of the key `brokers`. A broker address of an answer that is not on the list stops the query and gives the state `misconfigured` (K1). | 8c.4, 8c.13 |
-| 9 | The link uses TLS with the configured CA file and a name check. The login uses SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN over TLS only (C44). No key skips a check. | 8c.4 |
+| 9 | The link uses TLS with the configured CA file and a name check. The login uses SCRAM-SHA-256, SCRAM-SHA-512, or PLAIN over TLS only (C21). No key skips a check. | 8c.4 |
 | 10 | No query text, value, record, key, header or secret goes to a log, a metric or a span. A log line holds the Kafka error code and the SHA-256 of the expanded query only. | 12.15 |
 
 ### 8c.4 Connection, TLS and login
@@ -6145,8 +6143,8 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 - The key `brokers` is the list of the hosts that Hune can reach. For a request that needs no particular broker, Hune uses a broker of the list. It tries the brokers in the order of the list. For a partition, it connects to the leader that the Metadata answer names. For a group, it connects to the coordinator that the FindCoordinator answer names.
 - An address of an answer is the host and the port of a broker. Hune compares it with each item of `brokers`. The hosts compare without regard to case, and the ports compare exactly. An address that no item holds stops the query with `502 source_misconfigured`, and the state becomes `misconfigured` (K1 of 8c.13). Hune never connects to that address.
 - A DNS name resolves at each new connection. A list of brokers behind one name of a load balancer is not supported, because the answers name each broker.
-- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the host of the address that it connects to, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
-- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W10), and the contradiction for PLAIN (C44).
+- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `ca_file`. Hune checks the certificate against the host of the address that it connects to, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
+- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a broker that is not a loopback address (W8), and the contradiction for PLAIN (C21).
 - The first request on each new connection is ApiVersions (8c.5). An answer whose range does not hold the version of each request of 8c.5 stops the connection with `502 source_misconfigured` (K0).
 - The login follows ApiVersions when `sasl_mechanism` is not `none`. Hune sends SaslHandshake with the mechanism of the key, and then the messages of the mechanism in SaslAuthenticate. It never offers another mechanism. A broker that refuses the mechanism gives `502 source_misconfigured`.
 - PLAIN follows RFC 4616 with an empty authorization identity. SCRAM-SHA-256 and SCRAM-SHA-512 follow RFC 5802 and RFC 7677, with the GS2 header `n,,` and no channel binding. The client nonce has 24 random bytes. Hune checks the server signature of the last message. A broker that cannot prove that it knows the password fails the login.
@@ -6345,7 +6343,7 @@ The account of the source is the real security boundary of this kind. This parag
 - the ACL `Read` on each topic of the key `topics`, and no other ACL on a topic. `Read` gives `Describe`;
 - the ACL `Describe` on each group of the key `groups`, and no other ACL on a group;
 - no ACL on the cluster and no ACL on a transactional id;
-- the mechanism of the key `sasl_mechanism`: SCRAM-SHA-512 or SCRAM-SHA-256 is the advice. PLAIN needs TLS (C44).
+- the mechanism of the key `sasl_mechanism`: SCRAM-SHA-512 or SCRAM-SHA-256 is the advice. PLAIN needs TLS (C21).
 
 The ACLs give these rights and no other. `Read` on a topic lets the account fetch and list offsets. `Describe` on a group lets it find the coordinator and fetch the committed offsets.
 
@@ -6516,7 +6514,7 @@ The kind `prometheus` is the fifth kind of data source. It follows the steps of 
 
 ### 8d.2 Declaration and code
 
-Each source is a labelled block `prometheus "<id>" { ... }` of the configuration (13.12p). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `prometheus "<id>" { ... }` of the configuration (13.12p). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6539,7 +6537,7 @@ The read-only rule holds on three sides. The client sends only the requests of a
 | 5 | A value of a variable enters a query only as a matcher value, inside its quote marks. The property PP proves it on the final text. | 7.53, 7.55 |
 | 6 | Each cost has a cap that Hune checks or sends: the step of 7.51, the `limit` of the series, the bytes of the answer, the rows and the bytes of the frame, the `timeout` of the server and the deadline of the client. | 7.51, 8d.6, 8d.7 |
 | 7 | Hune connects only to the host and the port of `url`. It follows no redirect, and it takes no address from an answer. | 8d.4 |
-| 8 | The link uses TLS with the configured CA file and a name check. A password, a token or the custom header goes only over TLS (C62). No key skips a check. | 8d.4 |
+| 8 | The link uses TLS with the configured CA file and a name check. A password, a token or the custom header goes only over TLS (C28). No key skips a check. | 8d.4 |
 | 9 | No query text, value, label, sample, header value or secret goes to a log, a metric or a span. A log line holds the error type of the server and the SHA-256 of the final text only. | 12.15 |
 | 10 | The operator puts the server where only Hune, or a proxy that allows only the read routes of 8d.5, reaches its port. | 8d.12 |
 
@@ -6548,9 +6546,9 @@ The read-only rule holds on three sides. The client sends only the requests of a
 - Hune reads no environment variable and no proxy setting. It builds the link from the keys of the block only (13.24).
 - The key `url` gives the scheme, the host, the port and an optional path prefix. The path of each request is the prefix and then the path of 8d.5. Example: `https://mimir:8080/prometheus` gives `/prometheus/api/v1/query_range`.
 - The connections, the pool, the TCP keepalive and the one send again of a reused idle connection follow 8.7. A connection whose request Hune dropped closes.
-- TLS follows 8.6: TLS 1.2 or 1.3 by `rustls` with the provider `ring`, and the trust roots of `tls.ca_file` only. The name `tls.server_name` is the name of the check and of SNI. No key turns the check off.
-- The key `auth` gives the authentication. `none` sends no credential. `basic` sends `Authorization: Basic` with the keys `user` and `password` (RFC 7617, UTF-8). `bearer` sends `Authorization: Bearer` with the key `token` (RFC 6750). A password or a token needs an `https` URL (C62).
-- The optional keys `header_name` and `header_value` add one header to each request, for example the tenant header `X-Scope-OrgID` of Mimir or `THANOS-TENANT` of Thanos. The value is a secret, so it comes from `_env` or `_file` only, and it needs an `https` URL (C62). 13.13 gives the names that the key refuses.
+- TLS follows 8.6: TLS 1.2 or 1.3 by `rustls` with the provider `ring`, and the trust roots of `ca_file` only. The name `server_name`, or the host of `url` when the key is absent, is the name of the check and of SNI. An IP address as host needs `server_name` (C49). No key turns the check off.
+- The key `auth` gives the authentication. `none` sends no credential. `basic` sends `Authorization: Basic` with the keys `user` and `password` (RFC 7617, UTF-8). `bearer` sends `Authorization: Bearer` with the key `token` (RFC 6750). A password or a token needs an `https` URL (C28).
+- The optional keys `header_name` and `header_value` add one header to each request, for example the tenant header `X-Scope-OrgID` of Mimir or `THANOS-TENANT` of Thanos. The value is a secret, so it comes from `_env` or `_file` only, and it needs an `https` URL (C28). 13.13 gives the names that the key refuses.
 - Hune follows no redirect. A status 3xx gives `502 source_misconfigured` (8d.8).
 - The connection and TLS must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
 
@@ -6615,7 +6613,7 @@ The decoder stops at once at the row number `R + 1`, at the label name number 25
 
 One query keeps at most `max_result_bytes` of answer text and `max_result_bytes` of decoded answer in memory. The meter of the decoder counts each kept text with its length, each sample with 16 bytes, and each list with its capacity. A list grows to twice its capacity, and the meter counts the new capacity before the list grows. The JSON parser copies a string with an escape into its own buffer, and two parsers can be alive. Thus the meter also counts four times the longest string with an escape, before the parse.
 
-Hune drops the text of the answer before it makes the frame, and the frame has at most `max_result_bytes` counted bytes. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C64).
+Hune drops the text of the answer before it makes the frame, and the frame has at most `max_result_bytes` counted bytes. Thus the admission reserves `2 × max_result_bytes` in the budget `server.max_result_memory_bytes`, as for the other kinds (8.8, C7).
 
 ### 8d.7 Time limits and cancellation
 
@@ -6707,7 +6705,7 @@ What the check P2 proves, and what it cannot prove. The answer of `flags` is the
 - A restart can change the flags between two probes, for 30 s at most.
 - A proxy in front of the server can serve other routes, for example a remote write path of its own.
 - The credential of Hune can be valid on another server or another port.
-- VictoriaMetrics has no `flags` route, and Grafana Mimir answers an empty object. Thanos Query has other flags. For these servers, the block sets `flags_check = "none"`, the start gives the warning W13, and the contract of 8d.12 is the only guard.
+- VictoriaMetrics has no `flags` route, and Grafana Mimir answers an empty object. Thanos Query has other flags. For these servers, the block sets `flags_check = "none"`, the start gives the warning W12, and the contract of 8d.12 is the only guard.
 
 Hune never calls a write route to test it, because a call of a write route is a write.
 
@@ -6809,7 +6807,7 @@ The kind `mysql` is the fifth kind of data source. It follows the steps of 8.14.
 
 ### 8e.2 Declaration and code
 
-Each source is a labelled block `mysql "<id>" { ... }` of the configuration (13.12e). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `mysql "<id>" { ... }` of the configuration (13.12e). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -6842,8 +6840,8 @@ The read-only rule holds on four sides. The account cannot write. The session is
 - The connection goes to the `host` and the `port` of the block. A DNS name resolves at each new connection. Hune tries each address in order. It never uses a second host, a Unix socket, a named pipe or a proxy.
 - The server sends the handshake (protocol version 10). Hune reads the version text, the connection id, the scramble of 20 bytes, the capability flags and the name of the plugin. A protocol version other than 10, or a scramble of another length, stops the connection. At the login, it gives `502 source_misconfigured` and the state `misconfigured`, because the server is not a supported product.
 - The version text gives the product. A text that holds `-MariaDB` is MariaDB. Else the server is MySQL. 8e.15 gives the versions that the probe accepts.
-- With `tls_mode = "verify-full"`, Hune sends `SSLRequest` and makes the TLS session before it sends a byte of the login. It uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`, and only the certificates of `tls.ca_file` as trust roots. Hune checks the certificate against the `host` of the block and sends this name in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate. A server with no TLS stops the connection with `502 source_misconfigured`.
-- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a host that is not a loopback address (W15), and the contradiction for `caching_sha2_password` (C74).
+- With `tls_mode = "verify-full"`, Hune sends `SSLRequest` and makes the TLS session before it sends a byte of the login. It uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`, and only the certificates of `ca_file` as trust roots. Hune checks the certificate against the `host` of the block and sends this name in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate. A server with no TLS stops the connection with `502 source_misconfigured`.
+- With `tls_mode = "disable"`, the link has no TLS. Section 13 gives the warning for a host that is not a loopback address (W8), and the contradiction for `caching_sha2_password` (C30).
 - Hune sends `HandshakeResponse41` with the capability flags `CLIENT_PROTOCOL_41`, `CLIENT_SECURE_CONNECTION`, `CLIENT_PLUGIN_AUTH`, `CLIENT_PLUGIN_AUTH_LENENC_CLIENT_DATA`, `CLIENT_CONNECT_WITH_DB`, `CLIENT_TRANSACTIONS`, `CLIENT_DEPRECATE_EOF`, and `CLIENT_SSL` with TLS. It never sends `CLIENT_LOCAL_FILES`, `CLIENT_MULTI_STATEMENTS`, `CLIENT_MULTI_RESULTS`, `CLIENT_COMPRESS`, `CLIENT_CONNECT_ATTRS` or `CLIENT_QUERY_ATTRIBUTES`. The character set of the handshake is 45 (`utf8mb4_general_ci`). The database is the key `database`. The flags of `SSLRequest` and of `HandshakeResponse41` are equal, because the server reads the flags of the first packet.
 - The login uses the plugin of the key `auth_plugin`, and only this plugin. With `caching_sha2_password`, Hune sends the SHA-256 scramble. When the server asks for the full login (the byte 4), Hune sends the password and a NUL inside TLS. It never asks for the RSA key of the server. With `mysql_native_password`, Hune sends the SHA-1 scramble of the protocol.
 - An `AuthSwitchRequest` to the plugin of the key gets the answer of that plugin. A switch to any other plugin stops the login with `502 source_misconfigured`. Examples of refused plugins: `mysql_clear_password`, `sha256_password`, `dialog`, `client_ed25519`, `parsec`, `authentication_ldap_sasl_client`.
@@ -7169,7 +7167,7 @@ The client is code of Hune in the module `crates/hune-source/src/mysql/`. The me
 | Size of a static musl test program | 1,769,696 bytes more than the same program with `regex` | 155,648 bytes more, for a prototype of about 1,200 lines that ran on four servers |
 | Environment reads | `MYSQL_ASYNC_BUFFER_POOL_CAP`, `MYSQL_ASYNC_BUFFER_SIZE_CAP` and `MYSQL_ASYNC_BUFFER_INIT_CAP` at each connection | None |
 | Capability flags | Always `CLIENT_MULTI_STATEMENTS` and `CLIENT_LOCAL_FILES` | The list of 8e.4 |
-| Trust roots | `webpki-roots` in each build, a ban of `deny.toml` | Only `tls.ca_file` |
+| Trust roots | `webpki-roots` in each build, a ban of `deny.toml` | Only `ca_file` |
 | Other | A Unix socket by default, and limits that it changes with no error | No such behaviour |
 
 The crate would need a local copy with a patch, as `mongodb` has (8b.2), and an exception in `deny.toml`. The client of Hune needs neither, so it is the safer choice.
@@ -7206,7 +7204,7 @@ The kind `redis` is a kind of data source. It follows the steps of 8.14. This se
 
 ### 8f.2 Declaration and code
 
-Each source is a labelled block `redis "<id>" { ... }` of the configuration (13.12r). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C15). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
+Each source is a labelled block `redis "<id>" { ... }` of the configuration (13.12r). The file has 1 to 64 source blocks in all, of each kind of 8.2. An id is unique across the kinds (13.14, C11). The id is the value of the member `source` in a document and the ProcurAuth node `source:<id>` (11.15).
 
 The code follows the rules of 8.1 and 8.14:
 
@@ -7237,8 +7235,8 @@ The read-only rule holds on three sides. The account cannot write. The connectio
 
 - Hune reads no environment variable, no URL of a client and no file of a client. It builds the options of the link in code, from the keys of the block only (13.24).
 - Hune connects to the key `host` at the key `port`, and to no other address. A DNS name resolves at each new connection. Hune supports a standalone server only: no cluster, no Sentinel and no proxy that changes the commands.
-- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `tls.ca_file`. Hune checks the certificate against the key `host`, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
-- With `tls_mode = "disable"`, the link has no TLS. The password and the values then cross the network in clear text. Section 13 gives the warning for a host that is not a loopback address (W19).
+- TLS with `tls_mode = "verify-full"` uses TLS 1.2 or TLS 1.3 by `rustls` with the provider `ring`. The trust roots are only the certificates of `ca_file`. Hune checks the certificate against the key `host`, and it sends this host in SNI. No key sets another name, and no key skips a check. Hune sends no client certificate.
+- With `tls_mode = "disable"`, the link has no TLS. The password and the values then cross the network in clear text. Section 13 gives the warning for a host that is not a loopback address (W8).
 - The first command on each new connection is `AUTH <user> <password>`. The reply MUST be `+OK`. The error prefixes `WRONGPASS` and `NOAUTH` give `502 source_misconfigured`. Another error reply, or a close of the connection, gives `503 source_unavailable`, for example at `maxclients`. A reply of another type gives `502 source_bad_response`. Hune never sends a command before the login, and never sends AUTH with one argument.
 - The connection stays in RESP2: Hune never sends HELLO. A reply of a type of RESP3 gives `502 source_bad_response`.
 - The connection, TLS and the login must end within `connect_timeout`. Past it, the query gives `503 source_unavailable`.
@@ -7530,7 +7528,7 @@ The same test runs the probe against this user and expects the state `up`. It th
 - Redis 7 and later and Valkey show a key rule `%RW~` or `%W~` as `~` in the reply of ACL GETUSER. Check R1 thus cannot see a right to write keys. With no write command in the account, such a rule gives no right.
 - HELLO changes the protocol of a connection, and no ACL rule stops it. Hune never sends HELLO (8f.4).
 - Hune sets one account for all viewers. It filters no key by subject (12.18). The content of a value can be sensitive: the access is `source.query` on the source, the list `keys` and the list `redact` (11.36r).
-- `tls_mode = "disable"` sends the password in clear text (W19).
+- `tls_mode = "disable"` sends the password in clear text (W8).
 
 ### 8f.17 The client interface
 
