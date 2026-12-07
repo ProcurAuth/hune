@@ -116,6 +116,11 @@ tempfile = { version = "=3.27.0", default-features = false }
 mongodb = { path = "vendor/mongodb" }
 libsqlite3-sys = { path = "vendor/libsqlite3-sys" }
 
+# The debug and test builds keep the line tables and no variable information. A full debug build of the workspace tests
+# needs more than the disk of a hosted CI runner. The release profile below is not changed.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = "fat"
