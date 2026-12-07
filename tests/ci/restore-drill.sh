@@ -260,17 +260,17 @@ for v in $VERSIONS; do
             || fail "PostgreSQL $v, step 7: the head version of $UID_DELETED is not a restore in $tree"
     done
     pass "PostgreSQL $v, step 7: restore of $UID_DELETED gives the same etag on both stores"
-    # The deleted alert: PostgreSQL restores it, a volume gives ReadOnly (22.20 item 7).
+    # The deleted alert: both stores restore it, and the restored alert is the same on both (22.20 item 7).
     hune restore -c "$D/postgres.hcl" --alert alert-gone
     printf '%s\n' "$LAST" | grep -q '^version: 3$' || fail "PostgreSQL $v, step 7: the restore of the alert: $LAST"
-    if "$BINARY" restore -c "$D/volume.hcl" --alert alert-gone >"$D/alert-volume.out" 2>&1; then
-        fail "PostgreSQL $v, step 7: a volume restored an alert"
-    fi
-    grep -q 'read-only store' "$D/alert-volume.out" || fail "PostgreSQL $v, step 7: $(cat "$D/alert-volume.out")"
+    hune restore -c "$D/volume.hcl" --alert alert-gone
+    printf '%s\n' "$LAST" | grep -q '^version: 3$' || fail "PostgreSQL $v, step 7: the restore of the alert on the volume: $LAST"
     hune export -c "$D/postgres.hcl" --to "$D/e"
     cmp "$D/a/.history-alert/alert-gone/1.alert.json" "$D/e/ops/alert-gone.alert.json" \
         || fail "PostgreSQL $v, step 7: the restored alert differs from its version 1"
-    pass "PostgreSQL $v, step 7: restore --alert on PostgreSQL, ReadOnly on the volume"
+    cmp "$D/volume/ops/alert-gone.alert.json" "$D/e/ops/alert-gone.alert.json" \
+        || fail "PostgreSQL $v, step 7: the alert restored on the volume differs from the one on PostgreSQL"
+    pass "PostgreSQL $v, step 7: restore --alert gives the same alert on both stores"
     # The import carries no state (22.20 item 11): the ten state tables are empty.
     state=$($DOCKER exec "$CURRENT" psql -U postgres -d hune_drill -At -c \
         "SELECT (SELECT count(*) FROM hune_alert_runs) + (SELECT count(*) FROM hune_alert_run_log)
