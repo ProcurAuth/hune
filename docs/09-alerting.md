@@ -287,7 +287,7 @@ A create, a save, a restore and the validate route check an alert in the steps o
 3. Step 6 runs on the parts that passed step 5. The steps 7 and 8 run only when the steps 2 to 6 give no error, because they read the typed alert.
 4. The list has the order of the walk of 4.36. For each object, the walk takes the members of its table in table order, then the unknown members in input order. The steps 6, 7 and 8 add their errors after it, in the order of the document.
 5. After step 6, a create, a save and a restore check the questions of step 1. Each source and each channel of the valid alert that the configuration declares MUST be in them. An id that the configuration does not declare is a class C fault (22.5), and step 8 gives its `bad_reference`. The dry run checks each source only, because it asks no `channel.notify` (27.9). A gap gives `500 internal_error` with the log line `access.prepass_mismatch`, and Hune writes nothing (11.21).
-6. The validate route runs the steps 2 to 9 after its access question (30.11). The control route runs the steps of 22.18. The leader runs the steps 7 and 8 with the rule of 26.11 rule 10. After step 9, a create refuses the uid `validate` or `dry-run` with `not_permitted` at `/uid` (30.3).
+6. The validate route runs the steps 2 to 9 after its access question (30.11). The control route runs the steps of 22.18. The leader runs the steps 7 and 8 with the rule of 26.11 rule 10. After step 9, a create refuses the uid `validate`, `dry-run` or `run-query` with `not_permitted` at `/uid` (30.3).
 
 ### 22.5 Classes S and C, and what a stored alert must satisfy
 
@@ -343,7 +343,7 @@ The canonical form gives one byte sequence for each alert. Both backends store t
 
 ### 22.9 Identifiers and name spaces
 
-1. The uid of an alert and the id of its folder follow 4.3: `^[a-z0-9][a-z0-9-]{0,39}$`.
+1. The uid of an alert and the id of its folder follow 4.3: `^[a-z0-9][a-z0-9-]{0,39}$`. A create refuses three uids that match this grammar: `validate`, `dry-run` and `run-query`, the last words of three routes (30.3).
 2. The uids of alerts and the uids of dashboards are two name spaces. The files `x.json` and `x.alert.json` can be in one folder. The key of a document in the store is its kind and its uid.
 3. The client gives the uid of a new alert, in the member `uid` of the document. The server never makes a uid (4.3 item 2).
 4. A uid that has a current alert or a version gives `Exists` at a create (5.4 item 1). Only a restore brings back a deleted uid (22.20).
@@ -1255,6 +1255,10 @@ The output of the Threshold: for each item, the value 1 when the item breaches t
 4. The input of a Reduce and of a Resample is a `series`. The input of a Threshold is a `numbers`. Another type gives `wrong_type` at `input`.
 5. A Math reads refs of each type.
 6. Hune never changes a type. A Reduce of a `numbers` value is a save error, not an expression that does nothing. Such an expression would hide a fault of the author.
+7. The `format` of a query gives its type. The member `instant` does not change it.
+8. The message of `wrong_type` at `input` names the ref, what the ref is, and its type. It also says which item gives the type that the input needs. The code and the pointer do not change.
+
+Example. The query `B` has `format` = `table`, so its type is `numbers`. A Reduce with `"input": "B"` gives `wrong_type` at `/expressions/0/input`. The message is `input must name a ref of the type series; ref "B" is a table query, which gives numbers. A time series query gives series.` To fix it, give `"input": "B"` to the Threshold and remove the Reduce. Or change the `format` of `B` to `time_series`, and keep the Reduce.
 
 ### 23.22 The checks at save
 
@@ -1370,7 +1374,7 @@ Each error has the form of 22.6. This is the one table of the validation codes o
 | `bad_format` | Texts with a grammar; enums; `expression`; the SQL lines | A text does not match its grammar: the uid, a ref, a source id, a channel name, a duration, a time text, a unit (22.2), a Math text, or a fault of the text of a query (7.18). An enum value that is not in its list (4.42 item 9). | 5, 6, 7 |
 | `not_unique` | `ref`; a level; a channel | A ref twice (23.2), a severity twice (23.19, C1), a channel two times in `notify` (22.2) | 6 |
 | `bad_reference` | `input`, `expression`, `condition`, `source`, a channel, a SQL line, the folder | A name that names no earlier ref, no ref, no source or no channel of the configuration, or a folder that is gone (22.5). Also item 12 of 7.18. | 6, 7, 8 |
-| `not_permitted` | A query; `kind`; `/uid` | A value that is valid alone but not in an alert: a refused member or value of 23.4, a refused kind (23.13), a second Threshold (23.20), the item PR7 of 7.59. The uid `validate` or `dry-run` at a create (30.3). | 5, 6, 7; after 9 for the uid |
+| `not_permitted` | A query; `kind`; `/uid` | A value that is valid alone but not in an alert: a refused member or value of 23.4, a refused kind (23.13), a second Threshold (23.20), the item PR7 of 7.59. The uid `validate`, `dry-run` or `run-query` at a create (30.3). | 5, 6, 7; after 9 for the uid |
 | `uid_mismatch` | `/uid` | The `uid` differs from the location (22.2). | 5 |
 | `too_many_errors` | The last item | The list stopped at `MAX_ERRORS`. | 5 to 8 |
 | `not_used` | `ref` of a query or an expression | A ref that is not the condition and that no later expression reads (23.2) | 6 |
@@ -1785,6 +1789,8 @@ The dry run is `POST /api/alerts/dry-run` (30.12). It runs a draft once, so that
 7. ATTRIBUTION. The member `kind` is `alert_dry_run`, with `request_id` and `subject` (24.4).
 8. NO STATE. The dry run has no series state and no incident. It applies no failure option and never applies rule 7 of 24.5. Its answer names the option that a run with its class would apply.
 
+The route `POST /api/alerts/run-query` (30.12a) runs one query of a draft with the rules 1, 3, 4, 6 and 7 of this paragraph. It runs no expression and no condition.
+
 30.12 gives the answer and 30a.14 gives the page. The answer gives the class, the code, the ref and the reason text, and the frame or the run code of each query. It gives the items of each expression that ran. For a decided run, it gives the key, the value, the verdict and the level of each series. The size cap `MAX_DRY_RUN_BYTES` leaves out the whole data of a ref with the mark `omitted`, and never cuts it. The rows of the condition always stay (30.12).
 
 ### 24.12 The run codes and the reason texts
@@ -1807,8 +1813,8 @@ The field `code` of the run record, the run log and the dry run holds a run code
 | `internal_error` | A ref, or none | `500 internal_error` of a source client (8b.5), or another fault of Hune. |
 | `no_data` | A query or the condition | 24.5 rules 4 and 6. |
 
-1. The column "Cause" gives the Hune code of the query (8.5, 8a.8, 8b.8, 8c.9, 8d.8, 8e.9, 8f.9). It also gives the state of the source when Hune sends the query (8.11, 8a.12, 8b.12, 8c.13, 8d.11, 8e.13, 8f.13). The map never reads the text of the source.
-2. `403 ceiling_exceeded` has no run code. It occurs in a dry run only, which then answers `403 ceiling_exceeded` (24.11 rule 6).
+1. The column "Cause" gives the Hune code of the query (8.5, 8a.8, 8b.8, 8c.9, 8d.8, 8e.9, 8f.9). It also gives the state of the source when Hune sends the query (8.11, 8a.12, 8b.12, 8c.13, 8d.11, 8e.13, 8f.13). The map never reads the text of the source. The route of 30.12a gives that text to its client in a member that is not a reason.
+2. `403 ceiling_exceeded` has no run code. It occurs in a dry run and in a run query only, which then answer `403 ceiling_exceeded` (24.11 rule 6).
 3. A query that the client left gives no code in a run: a run has no client. A query that Hune drops (24.5 rule 1, 24.3 rule 12) is not a fault.
 
 THE REASON TEXTS. A run that is not decided, and a check of 25.14 rule 2 that fails, have one reason text. The table below is a function: find the rows of the code, then the row of the place of the ref. Each code and place has one row, and the last row holds `internal_error`.
@@ -3278,11 +3284,11 @@ A unit test builds the document with `alerting.enabled = true`, 64 sources and 6
 | Action | Gives | Does not give |
 |---|---|---|
 | `alert.read` | The list and the read of an alert. Its versions, within `server.history`. Its status, its stored values and its run log. Its incidents, their message rows without the results of the sends, and the silences that cover it (27.11). | A change of an alert or of a state. The result of a send (`channel.notify`). |
-| `alert.write` | A create, a save, a move, a restore and a delete of an alert. The validate route. The dry run, with `source.query` on each source (27.12). | A source or a channel in a saved document: a save also needs `source.query` and `channel.notify` (27.7). An enable, a disable or a silence. |
+| `alert.write` | A create, a save, a move, a restore and a delete of an alert. The validate route. The dry run and the run query, with `source.query` on each source (27.12). | A source or a channel in a saved document: a save also needs `source.query` and `channel.notify` (27.7). An enable, a disable or a silence. |
 | `alert.control` | The control route (`enabled` only). The create and the cancel of a silence of the alert, or of the folder when the grant is on the folder (27.10). | A change of another member. A read: the read routes need `alert.read`. |
 | `channel.notify` | The name of the channel in `notify` at a save. The results of the sends of the channel. Its test message (27.12). | A message outside a saved alert. The alert part of a send row (`alert.read`). A choice of the Discord destination (`alert.channel.write`). |
 | `alert.channel.write` | The list of the Discord channels where the bot of the channel can send. The choice of the Discord channel of the channel (27.12). The mark `writable` in the list of channels (30.17). | A send, a test or the results of the sends (`channel.notify`). A change of the keys of the channel: only the operator changes the file. |
-| `source.query` (11.18) | The source in a query of an alert at a save. The queries of a dry run on the source. | A ceiling for the runs: a save refuses a ceiling (27.7). |
+| `source.query` (11.18) | The source in a query of an alert at a save. The queries of a dry run and the query of a run query on the source (30.12a). | A ceiling for the runs: a save refuses a ceiling (27.7). |
 
 ### 27.7 Where Hune checks
 
@@ -3323,6 +3329,7 @@ This table is the table of 11.21 for the alert routes, in the mode `authzen`. It
 | `POST /api/alerts/{uid}/control` | none | `alert.control` on A(uid) | none |
 | `POST /api/alerts/validate` | none | `alert.write` on A(uid) for a body with `uid`; on F(f) for a body with `folder` | none |
 | `POST /api/alerts/dry-run` | `source.query` on S(s) for each source named | `alert.write` on A(uid) for a body with `uid`; on F(f) for a body with `folder` | `max_rows`, `max_duration` of each answer for `source.query`, on the queries of its source |
+| `POST /api/alerts/run-query` | `source.query` on S(s) for each source that the query names | `alert.write` on A(uid) for a body with `uid`; on F(f) for a body with `folder` | `max_rows`, `max_duration` of each answer for `source.query`, on the query |
 | `GET /api/alerts/{uid}/values` | none | `alert.read` on A(uid) | none |
 | `GET /api/alerts/{uid}/runs` | none | `alert.read` on A(uid) | none |
 | `GET /api/alert-values?folder=<f>` | none | the display questions of 27.14 for the alerts of F(f) | none |
@@ -3341,15 +3348,15 @@ This table is the table of 11.21 for the alert routes, in the mode `authzen`. It
 Rules for the table:
 
 - Hune asks the others first, in one Access Evaluations request (P 10.1a). A `false` answer for one of them gives `403 forbidden`, and Hune does not ask the use. Then Hune asks the use. Hune removes each repeated question and each other permission that equals the use.
-- A create, a save, a validate and a dry run ask their questions before the validation of the document (11.20). Thus a `403` comes before a `422`.
+- A create, a save, a validate, a dry run and a run query ask their questions before the checks (11.20). Thus a `403` comes before a `422`.
 - A restore asks the use alone first, before it reads the version. A `false` answer gives `403`, and Hune reads nothing. Then Hune reads the version, validates it, and asks the others and the use of the table (as 11.21).
 - A restore reads a version, and `alert.read` covers the versions. So `alert.read` is another permission of the restore, as `dashboard.history` is for a dashboard (11.21).
 - A move reads no document. It asks no `source.query` and no `channel.notify`: the document does not change, and the identity of the runs stays the service.
 - A move asks no `alert.read`. A subject with `alert.write` on two folders can thus move an alert to the folder where it has `alert.read`, and then read the alert. Give `alert.write` on a folder only to people who may read its alerts.
 - The validate route asks the use only. It runs no query and sends nothing, as `validate_only` (11.21).
 - The two routes of the target ask `alert.channel.write` on C(name) only. They ask no `channel.notify`: a subject can have one right and not the other. A name that the configuration does not hold gives `404 not_found` before the question (27.13 rule 8). Hune asks before it reads the type of the channel, so a subject with no right learns nothing of the type (30.17).
-- The dry run asks no `channel.notify`, because it sends nothing. It asks no `alert.read`, because it reads no state of the alert (24.11).
-- These write routes never use a kept answer (11.27): create, save, delete, restore, move, control, validate, dry run, silence create, silence cancel and test. The choice of a target never uses one. The read routes use the kept answers.
+- The dry run asks no `channel.notify`, because it sends nothing. It asks no `alert.read`, because it reads no state of the alert (24.11). The run query route asks the same questions as the dry run (27.12).
+- These write routes never use a kept answer (11.27). They are create, save, delete, restore, move, control, validate, dry run, run query, silence create, silence cancel and test. The choice of a target never uses one. The read routes use the kept answers.
 - `HEAD` of a `GET` route asks the questions of that `GET` route (6.2). No dashboard route asks an alert action, and no alert route asks a dashboard action.
 - The parameters of a list (`folder`, `uid`, `limit`, `after`) choose the items that Hune examines. They never change the questions for one item (11.21).
 
@@ -3428,7 +3435,7 @@ The answer of `GET /api/incidents/{id}` follows these steps:
 3. After a `true` answer, Hune finds the distinct channels of the message rows of the incident. They are at most 64, the `channel` blocks (29.3). It asks `channel.notify` on C(c) for each one, in one call of `Pep::display`. A channel that the configuration does not hold counts as `false`.
 4. The answer holds the result of each send only for the rows of a channel with `true`.
 
-### 27.12 The channel routes, the validate route and the dry run
+### 27.12 The channel routes, the validate route, the dry run and the run query
 
 The channel routes:
 
@@ -3450,6 +3457,13 @@ The dry run:
 - The ceilings of the answer for S(s) apply to each query of the dry run on S(s), as for the preview (11.24, 7.99). The effective limit is the lower of the ceiling and of the key of the source.
 - A query above an effective limit that a ceiling gave stops the dry run. The answer is `403 ceiling_exceeded` with `action = "source.query"` (6.8, 11.24).
 - A subject thus sees in a dry run only values that the panel preview can give it. The page names the refused sources from `GET /api/sources` (11.25), because the answer of the server names no source (11.30).
+
+The run query route (30.12a):
+
+- It asks the questions of the dry run. The use is `alert.write` on the node of the body: A(uid) or F(f). The others are `source.query` on S(s) for each source that the pre-pass of 27.9 names in the query.
+- It asks no `channel.notify` and no `alert.read`. A subject with `alert.read` only gets `403 forbidden` with `action` equal to `alert.write`. A subject with `source.query` only gets the same answer.
+- The ceilings of the answer for S(s) apply to the query. A query above an effective limit gives `403 ceiling_exceeded` with `action = "source.query"`, as in the dry run.
+- A subject with both rights sees the first rows of the result and, for a refusal of the source, its text (30.12a). The preview of a panel gives the same data and the same text (6.7), so the route gives no new data.
 
 ### 27.13 The unknown-uid rule for alerts
 
@@ -4538,7 +4552,7 @@ channel "portal-oncall" {
 The alert module adds no subcommand. `check-files` (13.19a) checks the alert files of the volume with the dashboards. The table of 13.18 gets these rules:
 
 - `serve`, `check-config` and `print-config` do each check of section 29.
-- `check-files` reads no `_env` value, no `_file` value and no CA file. It reads the alert files of the volume when `alerting.enabled = true`, and it runs their class S checks (22.5). It runs no class C check. It checks the files of `storage.postgres.seed_path` when the file has this key and no volume (13.19a).
+- `check-files` reads no `_env` value, no `_file` value and no CA file. It reads the alert files of the volume when `alerting.enabled = true`, and it runs their class S checks (22.5). It runs no class C check, except K3 of the member `instant` (13.19a item 5). It checks the files of `storage.postgres.seed_path` when the file has this key and no volume (13.19a).
 - `health` reads no `_env` and no `_file` value. The values of these forms in the `channel` blocks show as `<not read>`.
 - The store commands (`copy-store`, `export`, `import`, `restore`) and `import-grafana` read no `_env` and no `_file` value of a `channel` block. These values show as `<not read>`. They do not read the file of `alerting.ca_file`.
 - Each of these commands does the key table checks and the contradictions of 29.8, because each one uses the values of the file only. They skip only the checks of 29.7 that need a value of E or F, or the content of a file.
@@ -4553,12 +4567,12 @@ Section 30 gives the routes of the alert module. It follows section 6. A paragra
 ### 30.1 General rules
 
 1. Each path of this section starts at the root of Hune (6.1). The routes exist only when `alerting.enabled` is `true`. With `false`, each method on each path of 30.3 answers `404 alerting_disabled` at step 3 of 6.28, before the token check (30.19, 30.20). The page route `/alerts` is not a route of 30.3: it serves the shell in both cases (30a.2).
-2. A body is JSON with the rules of 6.2. The member `document` of a create, a save, a validate and a dry run is an alert document (section 22). Hune checks it from its own bytes in the body, in the order of 22.4. Its faults give `422 invalid_document`, with pointers relative to the document (6.8).
+2. A body is JSON with the rules of 6.2. The member `document` of a create, a save, a validate and a dry run is an alert document (section 22). The member `query` of a run query is one query of such a document (30.12a). Hune checks it from its own bytes in the body, in the order of 22.4. Its faults give `422 invalid_document`, with pointers relative to the document (6.8).
 3. Member names use `snake_case`. A time of an event is RFC 3339 text in UTC with milliseconds (6.2). A time range and a point of a chart use integers of epoch milliseconds (7.3). A duration in an answer is an integer of milliseconds, and its name ends in `_ms`.
 4. A route accepts only the query parameters that its paragraph names, each one time at most (6.2). Each `GET` route also answers `HEAD`.
 5. A computed number is a JSON number when it is finite. NaN and the infinities are the texts `"nan"`, `"inf"` and `"-inf"`, as the kind `number` of 7.16. An absent value is `null`.
 6. The state of the alert module is in the tables of 26.3, in the state database (26.1a, 26.1b). A route that reads or writes the state gives `503 alerting_unavailable` when the state database cannot answer (26.15). The list of alerts and the read of one alert do not fail for this reason: their member `status` is `null` (30.4).
-7. No route of this section sends a query to a source, except the dry run (30.12). A visit of the alerts page reads stored values only (24.9).
+7. No route of this section sends a query to a source, except the dry run (30.12) and the run query (30.12a). A visit of the alerts page reads stored values only (24.9).
 8. Each list, text and wait of this section has a bound. 30.21 gives the bounds that are not keys.
 
 ### 30.2 Headers, ETag and idempotency
@@ -4572,7 +4586,7 @@ The etag of an alert is the SHA-256 of its canonical bytes (22.7), as 64 lower-c
 | `PUT /api/alerts/{uid}` | necessary | necessary | yes |
 | `DELETE /api/alerts/{uid}` | necessary | necessary | no |
 | `POST /api/alerts/{uid}/restore`, `/move` and `/control` | necessary | necessary | yes |
-| Each other route of 30.3: validate, dry run, silences, channels, values, runs, incidents, history | no | no | no |
+| Each other route of 30.3: validate, dry run, run query, silences, channels, values, runs, incidents, history | no | no | no |
 
 - An absent necessary header gives `428 precondition_required` (6.8).
 - No route of this section reads `If-None-Match` and no route answers `304`. The read of an alert holds its state, and the state changes with no change of the etag.
@@ -4598,6 +4612,7 @@ The rows have the form of 6.9. `A(uid)`, `F(f)`, `S(s)` and `C(c)` are the nodes
 | `POST` | `/api/alerts/{uid}/control` | Enable or disable | use `alert.control` on `A(uid)` | 200 |
 | `POST` | `/api/alerts/validate` | Check a draft | use `alert.write` on `A(uid)` or `F(f)` | 200 |
 | `POST` | `/api/alerts/dry-run` | Run a draft once | use `alert.write` on `A(uid)` or `F(f)`; others `source.query` on each source of the draft | 200 |
+| `POST` | `/api/alerts/run-query` | Run the query of a draft and give the raw result | use `alert.write` on `A(uid)` or `F(f)`; others `source.query` on the source of the query | 200 |
 | `GET` | `/api/alerts/{uid}/values` | Read the stored values and the state spans | use `alert.read` on `A(uid)` | 200 |
 | `GET` | `/api/alerts/{uid}/runs` | Read the run log | use `alert.read` on `A(uid)` | 200 |
 | `GET` | `/api/alert-values` | Read the merged chart of the alerts of one folder | display questions of 27.14 | 200 |
@@ -4612,9 +4627,9 @@ The rows have the form of 6.9. `A(uid)`, `F(f)`, `S(s)` and `C(c)` are the nodes
 | `GET` | `/api/channels/{name}/targets` | List the Discord channels where the bot of a channel can send | use `alert.channel.write` on `C(name)` | 200 |
 | `PUT` | `/api/channels/{name}/target` | Choose the Discord channel of a channel | use `alert.channel.write` on `C(name)` | 200 |
 
-- The words `validate` and `dry-run` match the uid grammar of 4.3. The router matches `POST /api/alerts/validate` and `POST /api/alerts/dry-run` before the paths with `{uid}`. No route takes `POST /api/alerts/{uid}`, so these two paths hide no route of a uid.
-- The create route refuses the uids `validate` and `dry-run` with `422 invalid_document`, the pointer `/uid` and the code `not_permitted`. Thus no alert that Hune creates has a path that a route word takes. A volume file with such a uid stays readable, because no route of a uid takes `POST` on its bare path.
-- The write routes are the `POST`, `PUT` and `DELETE` routes of 30.3, the validate and the dry run included. They use no kept PDP answer (11.27).
+- The words `validate`, `dry-run` and `run-query` match the uid grammar of 4.3. The router matches `POST /api/alerts/validate`, `POST /api/alerts/dry-run` and `POST /api/alerts/run-query` before the paths with `{uid}`. No route takes `POST /api/alerts/{uid}`, so these three paths hide no route of a uid.
+- The create route refuses the uids `validate`, `dry-run` and `run-query` with `422 invalid_document`, the pointer `/uid` and the code `not_permitted`. Thus no alert that Hune creates has a path that a route word takes. A volume file with such a uid stays readable, because no route of a uid takes `POST` on its bare path. This includes a file with the uid `run-query` that an earlier version accepted.
+- The write routes are the `POST`, `PUT` and `DELETE` routes of 30.3, the validate, the dry run and the run query included. They use no kept PDP answer (11.27).
 - The check of a read-only store (6.28, step 6) applies to each write route, except the silences, the test and the choice of a target. A silence, a test and a choice write no document (27.18). The page route of the alerts is in 30a.2.
 
 ### 30.4 List of alerts
@@ -4816,6 +4831,7 @@ Both routes have the same closed body:
 - With `storage.read_only = true`, a draft of an alert or of a folder gives `403 read_only_store`, as for a preview (6.22).
 - The body limit is `server.max_request_bytes`, and the body takes a place of `MAX_INFLIGHT_DOC_BODIES` (6.27).
 - Hune checks the draft after the access questions, in `spawn_blocking` (6.27, 11.20).
+- The run query route has a body of its own, with the member `query` in place of `document` (30.12a).
 
 The body limit holds any valid draft when `MAX_ALERT_BYTES` plus 65,536 is at most the lowest value of `server.max_request_bytes` (13.8). With `MAX_ALERT_BYTES` of 1,048,576 and the lowest key value `DOC_MAX` plus 65,536, the relation holds. A change of `MAX_ALERT_BYTES` MUST keep it.
 
@@ -4881,6 +4897,57 @@ The size of the answer is at most `MAX_DRY_RUN_BYTES`. These rules keep it withi
 3. Hune never cuts a frame or a list of items. A ref has all its data or none, and the condition rows are never left out. The page shows a fixed text for each ref with `omitted` (30a.14).
 
 A fault of a query or of an expression is a ref with `result` equal to `failed`. It is not an HTTP error, so the errors of a query of 6.20 do not apply, except `403 ceiling_exceeded`. Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 ceiling_exceeded`, `403 read_only_store`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `413 payload_too_large`, `415 unsupported_media_type`, `422 invalid_document`, `503 pdp_unavailable`, `503 server_busy`.
+
+### 30.12a Run query
+
+`POST /api/alerts/run-query` runs the one query of a draft and gives its raw result. The "Run query" button of the editor uses it. The body is closed:
+
+| Member | Rule |
+|---|---|
+| `uid` | The uid of a saved alert under edit, as in 30.10. |
+| `folder` | The folder of a new alert that is not saved, as in 30.10. |
+| `query` | Necessary. One query object of 23.3, as in a member of `queries` of the document. |
+
+1. The body holds exactly one of `uid` and `folder`. Two or none give `400 bad_request`. A member that is not in the table gives `400 bad_request`. So a body with `document` or `expressions` is refused.
+2. The route runs the query and nothing else. It runs no expression and no condition, applies no failure option, and reads no state, no silence and no stored value.
+3. It writes no run record, no run log row, no series state, no incident and no outbox row. It sends no message. It writes the log lines `query.run` and the metrics, as the dry run does (24.11 rule 4). The member `kind` of these lines is `alert_dry_run`.
+4. It runs on the instance that gets the request. It needs no leader. It takes no place of `alerting.max_concurrent_evaluations`.
+5. The concurrency, the permits and the rate limits are those of the dry run (30.12 rule 3, 30.21). It takes a permit of `MAX_INFLIGHT_DRY_RUNS`, and in the mode `authzen` a permit of its subject. It takes a validation permit for its checks (30.20).
+6. The access questions are those of the dry run (27.12). The use is `alert.write` on A(uid) or F(f). The others are `source.query` on the source of the query. A refusal gives `403 forbidden` with `action` equal to `alert.write`, and no query runs. A reader with `alert.read` only gets this `403`.
+7. A store with `storage.read_only = true` gives `403 read_only_store` for a draft, as in 30.10 (33.17).
+8. The query passes the checks of its own members: the class S checks of 23.3 and the class C checks of 22.5 for one query. The class C checks are K1 to K3 of 23.22: the source, the text in the dialect of the kind of the source, and `instant`. The pointers start with `/query`. The checks do not cover the other queries, the expressions or the condition. A fault gives `422 invalid_document` and no query runs. A source that the configuration does not declare gives `bad_reference` at `/query/source`.
+9. The range and the interval of the query come from the time of the request (23.5, 23.6, 24.2). The ceilings of the answer to `source.query` on `S(s)` apply (11.24). A query above an effective limit that a ceiling gave stops the route with `403 ceiling_exceeded` (27.12).
+10. The deadline is `alerting.max_evaluation_time` (24.3). A query that passes it gives the run code `evaluation_timeout`.
+
+The answer is `200`, also when the source refuses the query. This example runs the query `A` of a new alert:
+
+```json
+{ "ref": "A", "source": "prod", "ran_at": "2026-12-07T09:14:07.000Z", "duration_ms": 118, "result": "ok",
+  "code": null, "reason": null, "source_message": null, "from_ms": 1796126047000, "to_ms": 1796126347000,
+  "limits": { "max_rows": 100000, "max_duration_ms": 60000 },
+  "row_count": 2, "truncated": false,
+  "frame": { "query_id": "019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6d", "columns": [ { "name": "host", "type": "String", "kind": "text" }, { "name": "value", "type": "Float64", "kind": "number" } ],
+    "values": [ ["ch-1", "ch-5"], [41.2, 9.8] ], "rows": 2, "stats": { "elapsed_ms": 81, "read_rows": 16, "read_bytes": 2048, "result_bytes": 96 } } }
+```
+
+| Member | Rule |
+|---|---|
+| `ref`, `source` | The ref and the source id of the query. |
+| `ran_at`, `duration_ms` | The start time of the run (the time `t` of 24.2) and its wall time. |
+| `result` | `ok`, or `failed` when the source or Hune refused the query. |
+| `code`, `reason` | `null` for `ok`. For `failed`, the run code of 24.12 and its fixed reason text. The reason never holds a text of the source (24.12). |
+| `source_message` | `null` for `ok`. For `failed`, the text of the refusal of the source (rule 11), or `null`. |
+| `from_ms`, `to_ms` | The range of the query (23.5), or `null` when Hune did not compute it. |
+| `limits` | The effective limits of the query: `max_rows` and `max_duration_ms`, after the ceilings. `null` when the query did not reach the source. |
+| `row_count` | The count of all the rows of the result, or `null` for `failed`. |
+| `truncated` | `true` when `frame` holds fewer rows than `row_count`. |
+| `frame` | The frame of 7.16 without `etag`, as in a dry run: the columns with `name` and `type`, and the first rows. `null` for `failed`. |
+
+11. SOURCE TEXT. This route is the one exception to rule 1 of 24.12 (owner decision of 2026-12-07, 33.18). The source can refuse a query with `422 query_error`, `422 query_memory_limit` or `502 source_access_denied`. Then `source_message` holds the first line of the message of the source, as in 6.7, with at most 1,000 bytes. Hune adds no text, and it puts no password, token or connection string of its configuration in it. A message of the source can quote a value of the query (33.18).
+12. The reason, the run record and the messages of an alert never hold this text (24.12). The text goes to the client of this route only.
+13. THE ROWS. `frame` holds the first `MAX_RUN_QUERY_ROWS` rows (30.21), in the order that the source gave. This bound serves a table of 50 rows and a chart of the page. `row_count` is the true count. Hune also keeps the answer under `MAX_DRY_RUN_BYTES`: a frame that is too large loses its last rows by halves, and `truncated` is then `true`.
+
+A refusal of the source is a `failed` result, not an HTTP error, except `403 ceiling_exceeded`. Errors: `400 bad_request`, `401 unauthenticated`, `403 forbidden`, `403 ceiling_exceeded`, `403 read_only_store`, `403 cross_site_request`, `404 not_found`, `404 alerting_disabled`, `413 payload_too_large`, `415 unsupported_media_type`, `422 invalid_document`, `503 pdp_unavailable`, `503 server_busy`, `503 server_stopping`.
 
 ### 30.13 Pagination and list rules
 
@@ -5151,7 +5218,7 @@ The values are public. The page uses them to check a draft and a silence before 
 
 ### 30.19 Error codes
 
-The routes of this section use 28 codes of 6.8 as they are. These are `bad_request`, `unauthenticated`, `forbidden`, `ceiling_exceeded` (dry run), `history_disabled`, `read_only_store`, `cross_site_request` and `not_found`. Also `method_not_allowed`, `request_timeout`, `conflict`, `already_exists`, `payload_too_large`, `uri_too_long`, `unsupported_media_type`, `invalid_document` and `stored_document_invalid`. Also `not_restorable`, `idempotency_key_reused`, `invalid_time_range`, `precondition_required`, `headers_too_large`, `internal_error`, `pdp_unavailable`, `server_busy`, `server_stopping`, `storage_unavailable` and `storage_full`. The code `approval_cannot_wait` of 11.30 also applies (27.19). The table gives the alert causes of the codes that change, and the seven codes that this section adds to 6.8.
+The routes of this section use 28 codes of 6.8 as they are. These are `bad_request`, `unauthenticated`, `forbidden`, `ceiling_exceeded` (dry run and run query), `history_disabled`, `read_only_store`, `cross_site_request` and `not_found`. Also `method_not_allowed`, `request_timeout`, `conflict`, `already_exists`, `payload_too_large`, `uri_too_long`, `unsupported_media_type`, `invalid_document` and `stored_document_invalid`. Also `not_restorable`, `idempotency_key_reused`, `invalid_time_range`, `precondition_required`, `headers_too_large`, `internal_error`, `pdp_unavailable`, `server_busy`, `server_stopping`, `storage_unavailable` and `storage_full`. The code `approval_cannot_wait` of 11.30 also applies (27.19). The table gives the alert causes of the codes that change, and the seven codes that this section adds to 6.8.
 
 | Code | Status | Retryable | Cause | Extra members | Routes |
 |---|---|---|---|---|---|
@@ -5162,24 +5229,24 @@ The routes of this section use 28 codes of 6.8 as they are. These are `bad_reque
 | `no_destination` | 409 | false | A bot channel has no `channel_id` in the file and no choice in the state database, and a test was sent (28.10 rule 11). | none | `POST /api/channels/{name}/test` |
 | `target_fixed` | 409 | false | The file fixes the Discord channel with `channel_id`, so the page cannot choose it (28.7 rule 12). | none | `GET /api/channels/{name}/targets`, `PUT /api/channels/{name}/target` |
 | `bad_target` | 422 | false | The bot of the channel cannot send to the Discord channel of the body, or Discord has no such channel (28.7 rule 12). | none | `PUT /api/channels/{name}/target` |
-| `invalid_document` | 422 | false | Also an alert document or draft that breaks a rule of sections 22 and 23, and a create with the uid `validate` or `dry-run` (30.3). | `errors`: the errors of 22.6 | create, save, restore, control, dry run |
+| `invalid_document` | 422 | false | Also an alert document or draft that breaks a rule of sections 22 and 23, and a create with the uid `validate`, `dry-run` or `run-query` (30.3). | `errors`: the errors of 22.6 | create, save, restore, control, dry run, run query |
 | `stored_document_invalid` | 422 | false | Also a stored alert or version that no reader of 22.8 can read. | `errors` | read, history, control |
-| `server_busy` | 503 | true | Also no permit of `MAX_INFLIGHT_DRY_RUNS`, `MAX_INFLIGHT_CHART_READS`, `MAX_INFLIGHT_CHANNEL_TESTS` or `MAX_INFLIGHT_CHANNEL_DISCOVERIES`, a test before `TEST_MIN_SPACING`, a read of the targets before `DISCOVERY_MIN_SPACING`, and a `429` of Discord (28.7 rule 14). | none | dry run, values, runs, folder values, test, targets, target, and each route with a body |
-| `forbidden` | 403 | false | The PDP answered `false` (27.8), or the unknown-id rule of 27.13. A dry run without `source.query` on one source also gives it, with `action` equal to `alert.write` (27.12). | `action` (27.19) | each route |
+| `server_busy` | 503 | true | Also no permit of `MAX_INFLIGHT_DRY_RUNS`, `MAX_INFLIGHT_CHART_READS`, `MAX_INFLIGHT_CHANNEL_TESTS` or `MAX_INFLIGHT_CHANNEL_DISCOVERIES`, a test before `TEST_MIN_SPACING`, a read of the targets before `DISCOVERY_MIN_SPACING`, and a `429` of Discord (28.7 rule 14). | none | dry run, run query, values, runs, folder values, test, targets, target, and each route with a body |
+| `forbidden` | 403 | false | The PDP answered `false` (27.8), or the unknown-id rule of 27.13. A dry run or a run query without `source.query` on one source also gives it, with `action` equal to `alert.write` (27.12). | `action` (27.19) | each route |
 
 `alerting_disabled` has the status 404 and not 409. The routes do not exist in this configuration: the router mounts none of them, and the action document does not publish the alert actions (27.2). 409 tells that a change of the request can solve a conflict with the state of the target, and only the operator can change `hune.hcl`. The answer comes before the token check (30.20), and the action document tells the same fact with no token. A client tells this 404 from `not_found` by its code, and the page reads the session first (30.18).
 
 `alerting_unavailable` is not `storage_unavailable`. `storage_unavailable` is the answer of the store of the documents (5.6). `alerting_unavailable` is the answer of the state tables (26.15). An alert can have a readable document and no readable state, so a client needs the two codes.
 
-No route of this section gives `409 dashboard_changed`, `422 variable_value_refused`, `422 sql_invalid`, `403 export_disabled` or `409 folder_not_empty`. A fault of a query in a dry run is a ref with `result` equal to `failed` (30.12), not an HTTP error, except `403 ceiling_exceeded`. The member `action` of `forbidden` has the values of 27.19.
+No route of this section gives `409 dashboard_changed`, `422 variable_value_refused`, `422 sql_invalid`, `403 export_disabled` or `409 folder_not_empty`. A fault of a query in a dry run is a ref with `result` equal to `failed` (30.12), not an HTTP error, except `403 ceiling_exceeded`. A refusal of the source in a run query is a `failed` result too (30.12a). The member `action` of `forbidden` has the values of 27.19.
 
 ### 30.20 Order of the steps of an alert request
 
 Each request of a route of this section passes the steps of 6.28. These rules add to them:
 
 1. Step 3. With `alerting.enabled` equal to `false`, each method on each path of 30.3 gives `404 alerting_disabled`, and never `405` (30.1 rule 1). This step comes before the token check of step 5. With `true`, a method that a path of 30.3 does not list gives `405 method_not_allowed` with `Allow`.
-2. Step 6 is the check of a read-only store of 30.3. In step 7, the body of a create, a save, a validate or a dry run takes a place of `MAX_INFLIGHT_DOC_BODIES`. Each other body takes a place of `MAX_INFLIGHT_SMALL_BODIES`.
-3. Step 8, for a document body: the pre-pass of 27.9, then the lookup of 27.13, then the questions of 27.8. Then the checks of the draft run in `spawn_blocking` with a permit of `MAX_INFLIGHT_VALIDATIONS`. Then comes the effect: the write, the answer of validate, or the run with a permit of `MAX_INFLIGHT_DRY_RUNS`.
+2. Step 6 is the check of a read-only store of 30.3. In step 7, the body of a create, a save, a validate, a dry run or a run query takes a place of `MAX_INFLIGHT_DOC_BODIES`. Each other body takes a place of `MAX_INFLIGHT_SMALL_BODIES`.
+3. Step 8, for a document body: the pre-pass of 27.9, then the lookup of 27.13, then the questions of 27.8. Then the checks of the draft run in `spawn_blocking` with a permit of `MAX_INFLIGHT_VALIDATIONS`. Then comes the effect: the write, the answer of validate, or the run with a permit of `MAX_INFLIGHT_DRY_RUNS`. A run query has no document. Its pre-pass reads the member `query`, and its checks cover that query (30.12a).
 4. A restore follows 6.18 and 27.8, a move has no validation, and a control follows 30.9. A silence cancel, an incident read and a move do the one read by key of 27.13 before the questions.
 5. The reads of the state come after the decision, and the chart reads take a permit of `MAX_INFLIGHT_CHART_READS` (30.14).
 6. The routes of the targets check the body first (`PUT` only), then the name, then the question `alert.channel.write`, then the type of the channel (30.17). A read of Discord comes after these checks and after the permit of 30.21.
@@ -5193,7 +5260,8 @@ These constants are not keys. They bound the memory and the time of the routes, 
 | Constant or bound | Value | Reason | Result past the bound |
 |---|---|---|---|
 | `MAX_DRY_RUN_BYTES` | 33,554,432 bytes | The condition rows of 10,000 series take 12,000,000 bytes at most (30.12 rule 1), under half of the cap. The cap keeps the memory of 4 dry runs at 128 MiB. | The data of refs is left out, `truncated: true` (30.12) |
-| `MAX_INFLIGHT_DRY_RUNS` | 4 for each instance; 1 for each subject in the mode `authzen` | A dry run sends real queries. The cap bounds the load that authors put on the sources. | `503 server_busy` with `Retry-After: 1` |
+| `MAX_INFLIGHT_DRY_RUNS` | 4 for each instance; 1 for each subject in the mode `authzen` | A dry run and a run query send real queries. The cap bounds the load that authors put on the sources. The two routes share it. | `503 server_busy` with `Retry-After: 1` |
+| `MAX_RUN_QUERY_ROWS` | 1,000 rows | A table of the page shows 50 rows. A chart of the page draws 1,000 points at most (`MAX_GROUP_CHART_POINTS`). The bound serves both and keeps the answer small. | The first rows stay, `truncated: true`, and `row_count` gives the count (30.12a) |
 | `MAX_INFLIGHT_CHART_READS` | 8 for each instance | A read of values, runs or folder values examines up to `MAX_VALUE_ROWS_EXAMINED` rows. | `503 server_busy` with `Retry-After: 1` |
 | `MAX_INFLIGHT_CHANNEL_TESTS` | 4 for each instance; 1 for each channel | A test is a real send with the key of the channel. | `503 server_busy` with `Retry-After: 1` |
 | `MAX_INFLIGHT_CHANNEL_DISCOVERIES` | 2 for each instance; 1 for each channel | A read of the targets sends up to 3 requests for each guild to Discord with the token of the bot. | `503 server_busy` with `Retry-After: 1` |
@@ -5213,14 +5281,14 @@ These constants are not keys. They bound the memory and the time of the routes, 
 | `MAX_SILENCES_PER_HOUR` | 60 for each alert and 60 for each folder | It bounds the silences that a loop of creates and cancels keeps for `alerting.incident_retention` (26.9). | `422 invalid_silence`, `too_many` |
 | `MAX_ROWS_EXAMINED` | 5,000 rows | One `false` answer for a folder, or a rare filter value, cannot make a page read the whole table. | The page ends with a `next` value (30.13); the sends stop with fewer items (30.17) |
 | `q` of the list | 1 to 100 bytes | A search text is short. | `400 bad_request` |
-| Body of a create, a save, a validate and a dry run | `server.max_request_bytes` | 30.10 gives the relation with `MAX_ALERT_BYTES`. | `413 payload_too_large` |
+| Body of a create, a save, a validate, a dry run and a run query | `server.max_request_bytes` | 30.10 gives the relation with `MAX_ALERT_BYTES`. | `413 payload_too_large` |
 | Body of a restore, a move, a control, a silence create, a test and a choice of a target | 16,384 bytes | As the small bodies of 6.27. | `413 payload_too_large` |
 | Spacing of the tests of one channel on one instance | `TEST_MIN_SPACING` (26.2) | A test reaches people. | `503 server_busy` with `Retry-After` (30.17) |
 | Spacing of the reads of the targets of one channel on one instance | `DISCOVERY_MIN_SPACING` (26.2) | A read uses the rate limit of the token of the bot, which the sends share. | `503 server_busy` with `Retry-After` (30.17) |
 
 The constants `DISCOVERY_MAX_GUILDS`, `DISCOVERY_MAX_CHANNELS`, `DISCOVERY_RESPONSE_MAX`, `DISCOVERY_BUDGET` and `DISCOVERY_RETRY_AFTER_MAX` of 26.2 bound the read of Discord (28.7 rule 14).
 
-A dry run can keep a connection for `alerting.max_evaluation_time` with no byte in flight. It takes its permit before it runs, and a client that leaves does not free the permit (6.27). Each `503 server_busy` of this table follows 6.8.
+A dry run and a run query can keep a connection for `alerting.max_evaluation_time` with no byte in flight. It takes its permit before it runs, and a client that leaves does not free the permit (6.27). Each `503 server_busy` of this table follows 6.8.
 
 ## 30a. The alerting pages
 
@@ -5378,11 +5446,11 @@ The tabs "Builder" and "History" are under the chart. "History" counts the open 
 - The toolbar is one row over the two columns. At its left are the versions button, the problem count, the chip of the last Dry run and the state of the draft.
 - At the right end of the toolbar are "Discard changes", the switch "JSON", Dry run and Save, in this order. The switch is the last control before Dry run (30a.13, 30a.15).
 - The left column (about 70 %) has the query area (Queries, then Expressions), the JSON area or a diff. The right column (about 30 %) has the options pane: Alert, Evaluation, Failures, Notify.
-- The result of the Dry run is under the two columns.
+- The result of Run query and the result of the Dry run are under the two columns. The result of Run query comes first (30a.14).
 - In the JSON view (30a.13) the options pane is hidden. The JSON area has the whole width and the height of its text, with no scroll bar of its own. The page scrolls, and the result of the Dry run stays under the area.
-- At 1100 px or less the page has one column (30a.20). Its order is the toolbar, the query area or the JSON area, the options pane and the Dry run.
-- A reader with no `access.write` gets the builder in read mode, and a volume alert too. The fields and the JSON stay readable, with no mark, no banner and no note. The toolbar has the versions button and the switch "JSON" only. Dry run, Save and "Discard changes" are absent.
-- In read mode, no control that changes the draft is active. The JSON view, the versions, the eye and the heads of the groups stay active. The switch "Enabled" of a saved alert is active with `access.control`, also in read mode, because it changes no draft (30a.15). A volume alert has no such switch (22.18 rule 7).
+- At 1100 px or less the page has one column (30a.20). Its order is the toolbar, the query area or the JSON area, the options pane and the two result cards (30a.14).
+- A reader with no `access.write` gets the builder in read mode, and a volume alert too. The fields and the JSON stay readable, with no mark, no banner and no note. The toolbar has the versions button and the switch "JSON" only. Dry run, Save and "Discard changes" are absent. The button "Run query" of each query is absent too (30a.14).
+- In read mode, no control that changes the draft is active. The SQL area has no button "Format", no button "Run query" and no drag grip (10.3g). The JSON view, the versions, the eye and the heads of the groups stay active. The switch "Enabled" of a saved alert is active with `access.control`, also in read mode, because it changes no draft (30a.15). A volume alert has no such switch (22.18 rule 7).
 - A new alert starts with the draft `{ "format_version": 1, "queries": [ { "ref": "A", "min_interval": null } ], "expressions": [], "notify": [ {} ] }`. The page adds no other member, so each other mandatory member shows Required (30a.13). `#new=<folder id>` also chooses the folder.
 
 ### 30a.10 The query area
@@ -5390,13 +5458,14 @@ The tabs "Builder" and "History" are under the chart. "History" counts the open 
 The section "Queries" has the count "<n> of 8" and one card for each query (layout `cards`). "Add query" ends it.
 
 1. The card head has the chip of the ref with the eye and, with 2 queries or more, "Delete" (10.3). The head also says the kind of the source and the type of the ref (23.21).
-2. The row of settings has, in this order: Source, Format, Instant (`prometheus` only), Name, Range, Shift, Min interval and Max points. The SQL area of 10.3 to 10.3g follows, then the problems of the card.
+2. The row of settings has, in this order: Source, Format, Instant (`prometheus` only), Name, Range, Shift, Min interval and Max points. The hint of rule 9 and the SQL area of 10.3 to 10.3g follow, then the problems of the card. The SQL area grows with its text: 8 lines at least, and 60 % of the window height at most (10.3g).
 3. Source is the select of 10.3 with "Label (Kind, state)". A source of another kind removes `instant`. Format has no pressed segment until the author chooses one.
 4. Range writes `time_from` and is mandatory. Shift writes `time_shift` and is optional: empty removes the member. Min interval empty writes `null` (1 ms). Max points is mandatory, from 1 to 10,000.
 5. The eye hides the query from the chart of the Dry run only (30a.14). It writes no member: an alert query has no `hide` (23.4). It sends no request.
 6. "Add query" adds `{ "ref": <first free ref>, "min_interval": null }` at the end. The new query has no source, no format and no text. The button has `aria-disabled` at 8 queries.
 7. "Delete" removes the query. The condition goes when it names the removed ref. A rename changes the inputs, the Math texts and the condition that name the ref (`query_ops.js`).
-8. The row has no "Options", no "Run", no "Hide time info", no "Reuse a panel" and no lookup. The Dry run runs the whole alert (30a.14).
+8. The row has no "Options", no "Run", no "Hide time info", no "Reuse a panel" and no lookup. The Dry run runs the whole alert (30a.14). The header of the SQL area has the button "Run query", which runs one query (30a.14 rule 14).
+9. A card with the Format "Table" shows a hint under the row (hook `query-table-hint-<ref>`): "A table query gives numbers. Threshold reads it directly. Reduce and Resample need a time series." The hint follows the pressed segment. It states the rule of 23.21: the `format` gives the type of the ref. A card with another Format, or with no Format, has no hint.
 
 ### 30a.11 The expression cards
 
@@ -5457,6 +5526,20 @@ The Dry run runs the queries and the expressions of the draft one time on the se
 11. The eye of a query (30a.10) removes the query from this chart. The chart draws again from the last answer.
 12. A ref with `omitted` (30.12), or with the `result` `failed` or `not_run`, shows the fixed text of 30a.21 in place of its table. The condition table always shows.
 13. A query with the frame `table` gives one row for each row of the frame. The text columns make the key, and the number column makes the value. A table of a ref shows its numbers with no unit. Only the condition table shows the unit.
+
+Run query shows the raw result of one query. It runs no expression and no condition. It writes no run record and sends no message (30.12a).
+
+14. The button "Run query" has the play icon and the label (`btn btn--sm`). It is in the header of the SQL area of each query card, after the button Format. A read-only alert has no such button (30a.9), as it has no Dry run.
+15. The button needs `alert.write` and `source.query` on the source of its query. A query whose source is not in `GET api/sources` has the button, but it is not active. Its tooltip is "Run query needs source.query on <id>". A click on it sends no request.
+16. A click applies the text of the SQL area to the draft. Then it sends `POST /api/alerts/run-query` (30.12a) with the one query of the draft. The body has `uid` for a saved alert or `folder` for a new alert, and never both. `alert/builder_model.js` builds it.
+17. The page makes no check of the draft before the click. The server checks the query (30.12a rule 8). A `422 invalid_document` gives its errors at the places of the query: the pointer `/query/<member>` becomes `/queries/<index>/<member>`.
+18. The result card is under the two columns, above the result card of the Dry run. Its head has the title "Result", the strip and the tabs "Table" and "Chart". The strip is "<n> rows · <duration> · source <id> · query <ref>, <HH:MM:SS> UTC". The duration is in ms, or in seconds with one decimal from 1 s.
+19. The tab "Table" has a sticky header and 50 rows at most. A time is `YYYY-MM-DD HH:MM:SS` in UTC. A number has thousands separators and a number column is at the right. The line under the table says how many rows exist when `row_count` is above the rows that the table shows. Else it says that all rows show (30a.21).
+20. The tab "Chart" shows when the frame has a time column, a number column and one row or more. It uses the chart of the Dry run (rule 9): 5 series at most, with the key and "+<n> series", and no level. The text columns make one line for each value, as the long-to-wide of 9.22 does. The unit is the unit of the alert. A line under the chart names the columns that it draws.
+21. The line "The query runs with the limits of the source: <rows> rows, <duration>. Dry run checks the conditions on this result." is under the table and under the chart. It takes its numbers from `limits` of the answer. A `limits` that is `null` has no line.
+22. A result with `result` equal to `failed` has no table. It shows a red callout. The callout has "Refused: query <ref> failed.", then the line "Source <id> said: <source_message>", or the fixed `reason` when `source_message` is `null`, then the `code`. The head says "Query <ref>, not run". The line "Nothing ran past the source: no condition, no run record, no message." follows.
+23. While the query runs, its button is not active and has a spinner and `aria-busy`. The old result stays and is dimmed. With no old result, the card says that the query runs (30a.21). A new answer replaces the old result. A change of the draft, or a draw of the builder, keeps the result and the run.
+24. An error answer gives the red callout of 30a.21, in the card. The card then says "Query <ref>, not run". A `422 invalid_document` also shows its problems (rule 17).
 
 ### 30a.15 Save, versions, diff, conflicts and drafts
 
@@ -5596,12 +5679,12 @@ The flags of each list item (27.14) decide which controls show. The server check
 - The keys are those of the selector and the menus (9.6, 9.7). The tabs take the arrows, Home and End. The builder takes F8. Escape closes, in this order, the hover, a menu, the form of a silence, a rename and a confirmation.
 - An element whose tooltip holds data takes the focus, or its accessible name holds the tooltip text. The tooltip shows on focus and on a tap, and Escape or a second tap hides it. The lane and the strip take the arrow keys, from one bar or segment to the next.
 - After a draw, the focus goes back to the same control. After an add, it goes to the first control of the new item: Source, the select of the kind, Severity, After, or the select "Add a channel…". After a removal, it goes to the "Add" button of the same kind, or to the select of the step for a channel.
-- The notices, the problem lists and the result of the Dry run use `aria-live="polite"`.
+- The notices, the problem lists, the result of Run query and the result of the Dry run use `aria-live="polite"`.
 - Budget (9.30): `alert/page.js` and its static closure, with the chart engine, are 626 KB at most (641,024 bytes). This is the measure plus 4 KiB, rounded up to a whole KiB. The editor modules are not in the measure.
 - The root row "Alerts" of the selector of the dashboards (9.6) is code of the dashboard page. Its bytes count in the measure of that page, and a reviewed change raises its limit (9.30).
 - A chart draws when its card comes within one window height. The charts in view share one y gutter, the widest tick label, as `axis_width` (9.24). The page of 16 alerts in 4 groups draws in 300 ms or less after the list answer.
 - The page sends at most 4 reads of values, runs or folder values at a time (30.14). After `503 server_busy`, it waits for `Retry-After` and sends the read one more time.
-- A list of the pages shows its first rows only, and a button of 30a.21 shows the next rows. The band shows 10 rows, the Incidents card 12 and the events 40. A table of the Dry run shows 100 rows, and the versions menu 50.
+- A list of the pages shows its first rows only, and a button of 30a.21 shows the next rows. The band shows 10 rows, the Incidents card 12 and the events 40. A table of the Dry run shows 100 rows, a table of Run query 50 rows, and the versions menu 50.
 
 ### 30a.21 The UI table
 
@@ -5673,10 +5756,12 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 | Eye, delete | name "Hide query <ref> in the chart of the Dry run" / "Show ..." · name "Delete query <ref>" | Tooltips "Hide it from the chart" / "Show it in the chart", and "Delete" (10.3). | 30a.10 |
 | Source | "Choose a source", "<Label> (<Kind>, <state>)", "<id> (not available to you)" | Label for the screen reader. | 10.3 |
 | Format, instant | "Table", "Time series" · "Instant" | Name "Format of query <ref>". Title of Instant "Run an instant query: one value for each series at the end of the range." | 30a.10 |
+| Table hint | "A table query gives numbers. Threshold reads it directly. Reduce and Resample need a time series." | Under the row, for the Format "Table" only. | 30a.10 |
 | Name, min interval | "Name" · "Min interval" | 16 characters, errors of 10.3. Placeholder `1ms`, title of 10.3. | 10.3 |
 | Range, shift | "Range" · "Shift" | Placeholder `now-10m`. Titles "The range of the query: now-10m, now/d" / "Empty: no shift. Or a time shift such as 1d." Errors of "Relative time" and "Time shift" (10.3). | 30a.10 |
 | Max points | "Max points" | No placeholder. Title "Mandatory: 1 to 10000". Error "Use a whole number from 1 to 10000." | 30a.10 |
-| SQL area | name "Query <ref>: SQL" / "PromQL" / "JSON query" | The status line of 10.3g. | 10.3 |
+| SQL area | name "Query <ref>: SQL" / "PromQL" / "JSON query" | The header of 10.3g: the word, the status chip, and the button "Format SQL (Ctrl+Shift+F)". The drag grip "Resize the editor". | 10.3 |
+| Run query | icon and label "Run query" · tooltip "Run query: runs this query on its source and shows the rows. No condition, no run record, no message." / "Run query needs source.query on <id>" | In the header of the SQL area, after Format. Hook `alert-run-query`. Not active: `aria-disabled`, and the name is the tooltip with a full stop. While it runs: `aria-busy` and a spinner in place of the play icon. A read-only alert has no button. | 30a.14 |
 | **Expression cards** | | | |
 | Section | "Expressions" "<n> of 16" / "No expression. Add a Threshold: it is the condition." | Second text with no expression. | 30a.11 |
 | Add row | "Add" + "Reduce", "Math", "Resample", "Threshold" | Group name "Add an expression". Tooltips "16 expressions at most", "One Threshold: the condition". Notices "An alert has 16 expressions at most." / "An alert has one Threshold: its condition." | 30a.11 |
@@ -5704,6 +5789,12 @@ A text in angle brackets is a variable part. An age is "<n> s", "<n> min", "<n> 
 | Messages | "member <name> is given 2 times" (`duplicate_member`), syntax message (`syntax`) · the messages of 23.25 | The page checks with the line and the column (10.4). The other messages as the server gives them. | 23.25 |
 | Check away | "The server does not check the draft now. The problems are from <HH:MM:SS> UTC." | Under the problem count, level `warning`, while the validate requests fail. | 30a.13 |
 | Save by key | notice "Save refused: <n> problem(s)." / "No change to save." | Level `error`, and the focus goes to the first problem / level `info`. | 30a.15 |
+| **Run query** | | | |
+| Card, strip | "Result" + "<n> rows" · "<duration>" · "source <id>" · "query <ref>, <HH:MM:SS> UTC" · tabs "Table" / "Chart" | Hook `alert-run-result`, `aria-live="polite"`. "1 row" for one row. The duration is "<n> ms", or "<n.n> s" from 1 s. The tabs have the role `tab`, and the arrows move between them. "Chart" shows with a time column and a number column. | 30a.14 |
+| Table, notes | `run-table` · "Showing 50 of <n> rows" / "All <n> rows shown." / "The query gave no rows." · "The chart draws the column <time> and the column <number>, one line for each value of <text>." · "The query runs with the limits of the source: <rows> rows, <duration>. Dry run checks the conditions on this result." | Sticky header, 50 rows at most. The numbers come from `limits`: "1 minute", "30 seconds" or "<n> ms" for the duration. The text of the chart names the columns: "columns a and b", "one line for each combination of values of x and y", "one line for each of these columns". | 30a.14 |
+| Refusal of the source | "Result" + "Query <ref>, not run" · "Refused: query <ref> failed." + "Source <id> said: <text of the source>" / "<reason>" + `<code>` · "Nothing ran past the source: no condition, no run record, no message." | Error callout, `role="alert"`. The text of the source is the first line of `source_message` (30.12a). | 30a.14 |
+| Running | "Running query <ref>…" | With no old result. The old result stays and is dimmed. | 30a.14 |
+| Error answers | "Refused: you have no source.query on <id> (query <ref>). Run query shows values that a panel shows: it needs the same right." / "Refused: you have no alert.write on this alert." / "Refused: the query passed a ceiling of your source.query grant." / "The server runs its most queries now. Try again in <n> s." / "The access check does not answer. Try again in a moment." / "Refused: the server found <n> problem(s) in query <ref>." / "Refused: the alert is a read-only file." / "Refused: query <ref> is too large." / "Run query failed: no answer from the server." / "The request failed: <code>." | `403 forbidden` with the action `source.query` or `alert.write`, `403 ceiling_exceeded`, `503 server_busy` (the seconds of `Retry-After`, 1 s without them), `503 pdp_unavailable`, `422 invalid_document` (the problems show at their places), `403 read_only_store`, `413`, no answer, any other code. Error callout, `role="alert"`, hook `run-error`. | 30.12a |
 | **Dry run** | | | |
 | Chip, card | "Dry run: refused" / "Dry run: error" / "Dry run: no data" / "Dry run: <n> in breach" / "Dry run: no breach" · "Dry run" + "At <HH:MM:SS> UTC · <duration> · nothing stored or sent" / "Not run" | The chip takes the focus, with the tooltip "At <HH:MM:SS> UTC[, on an older draft]. Nothing is stored or sent." or the refusal. The card has `aria-live="polite"`. | 30a.14 |
 | Refusals | "Refused: the JSON has a syntax error at line <L>." / "Refused: fix the <n> problem(s) first." / "Refused: you have no source.query on <id> (query <ref>)[, ...]. The Dry run shows values that a panel shows: it needs the same right." | Error callout. The third text also for a `403 forbidden`. | 30a.14 |
@@ -5866,7 +5957,7 @@ The form is the form of 12.4. A residual risk is in the column "Control", after 
 | # | Asset | Threat | Control | Test |
 |---|---|---|---|---|
 | T150 | Data | A save, a restore or a move names a source on which the author has no `source.query`, so the alert reads data that the author may not read. | A save and a restore ask `source.query` on the source of each query (27.7, 27.8). A move asks neither `source.query` nor `channel.notify`: the document does not change (27.8). The pre-pass reads `queries[*].source` and `notify` of the JSON (27.9). After the validation, each declared source and each declared channel of the valid document MUST be in the questions, else `500 internal_error` and no write. | AL-X: a save and a restore without `source.query` on one source of 8 give 403, and a move asks no such question. AL-A: a pre-pass that misses a source gives 500 and no write. |
-| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. Residual risk: a person with both grants reads what a panel preview shows. `validate` and a restore run the class C checks before `source.query` (27.9). A subject with `alert.write` thus learns the kind of a source. For a `mongodb`, `kafka` or `redis` source, it also learns if a database, a collection, a topic, a group or a key is in the lists of the source. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
+| T151 | Data | The dry run reads source data: it runs the queries of a document that is not saved, and it shows the value of each ref and each series. | The dry run asks `alert.write` and `source.query` on each source, as the preview of a panel (27.12). Without one of them, it gives the 403 of the preview and runs no query. It writes no state and sends no message. It has the budgets of a run and the bounds of 30.21. `validate` runs no query. The run query route (30.12a) has the same grants and the same effects. Residual risk: a person with both grants reads what a panel preview shows, and the first line of a refusal of the source, which the route shows in `source_message` (33.18). `validate` and a restore run the class C checks before `source.query` (27.9). A subject with `alert.write` thus learns the kind of a source. For a `mongodb`, `kafka` or `redis` source, it also learns if a database, a collection, a topic, a group or a key is in the lists of the source. | AL-X: a dry run without `source.query` on one source gives 403 and sends no query. AL-A: a dry run writes no row. |
 | T152 | Data | An author sends source data to people who may not read it. The query gives private text columns (`SELECT email AS who, 1 AS v ...`), the labels become series keys, and the messages list them on a channel. | A save asks `source.query` on each source and `channel.notify` on each channel (27.7). A message lists at most `alerting.max_series_listed` keys of 512 bytes at most. Residual risk: an author with both grants can send each datum that the source account permits to the readers of the channel, at the rate of the messages. Give `channel.notify` only to people who may show the data of the sources to the readers of the channel. In the mode `open`, anyone can (T187). | AL-X: a save with a channel without `channel.notify` gives 403. AL-N09: a key reaches the channel as a data text. |
 | T153 | Data | The grants of an author end after the save. The saved alert runs on with the identity of the service. | Access is checked at save (27.7). A revoke does not stop a saved alert. Procedure E of 31.8 finds and disables the alerts of a person. Residual risk: the alert runs until a person disables or deletes it. | AL-X: an alert keeps its runs after a revoke of `source.query`. |
 | T154 | Data | A subject whose `source.query` carries a ceiling (`max_rows`, `max_duration`) saves an alert. A run has no viewer, so no ceiling applies to it. | A create, a save and a restore give `403 forbidden` when the answer for `source.query` carries a ceiling (27.8). Residual risk: an operator who wants alerts from such a subject gives a grant with no ceiling. | AL-X: a save with a ceiling in the answer gives 403. |
@@ -6218,7 +6309,8 @@ AL-A27 and AL-X20 use a second configuration: `storage.read_only = true`, the vo
 | AL-A10 | `POST /api/alerts/{uid}/control` (30.9): only `enabled` changes, with a version `enable` or `disable` and a new etag; `noop` for the same value; an enable with a class C fault gives `422 invalid_document`; a disable of the same alert gives `200`; a body with another member gives `400`. |
 | AL-A11 | `POST /api/alerts/validate` (30.11): `200` with `valid` = `false` and the errors in the order of 22.4; class C errors only with no class S error; `canonical` and `etag` for a valid draft; `too_many_errors` last at `MAX_ERRORS`; a body with `uid` and `folder` gives `400`. |
 | AL-A12 | `POST /api/alerts/dry-run` (30.12): the members of the answer; `condition` in byte order of the key; a failed ref and the refs after it; `omitted` = `answer_size` and `truncated` for frames above `MAX_DRY_RUN_BYTES`, with the condition rows kept; `422 invalid_document` with no query in the query log of ClickHouse; `option` for a run that is not decided; `condition` = `null` for `error` and `[]` for a condition with no item. The row counts of the twelve tables stay, and the fake channels get no request. |
-| AL-A13 | The permits of 30.21. A fifth dry run on one instance, and a second dry run of one subject in the mode `authzen`, give `503 server_busy` with `Retry-After: 1`. So does a ninth read of values, runs or folder values at one time. |
+| AL-A12a | `POST /api/alerts/run-query` (30.12a): the members of the answer; the rights matrix (no right, `alert.read` only, `source.query` only, `alert.write` only, both) with `403` and `action` = `alert.write` for the first four; a body with `document`, with `expressions`, with `uid` and `folder`, or with none gives `400`; `422 invalid_document` for a source that is not declared, for `instant` on a ClickHouse source and for an empty `sql`, with the pointers `/query/...` and no query at the source; `truncated` and `row_count` above `MAX_RUN_QUERY_ROWS`; `source_message` of a refusal of the source cut to 1,000 bytes and to the first line, while the reason and the dry run hold no text of the source; no row in the tables of the alert state, no outbox row, no incident, no event of the alert module and no request to the fake channels. |
+| AL-A13 | The permits of 30.21. A fifth dry run on one instance, and a second dry run of one subject in the mode `authzen`, give `503 server_busy` with `Retry-After: 1`. A run query takes a permit of the same pool. So does a ninth read of values, runs or folder values at one time. |
 | AL-A14 | `GET /api/alerts/{uid}/values` and `.../runs` (30.14): the buckets; the point of the highest level in a bucket; the order and `more` of the series; `truncated` and `read_from_ms` at `MAX_VALUE_ROWS_EXAMINED`; the five span kinds, with `disabled` from a version `disable` to the next version `enable`, and over the range for the disabled volume alert, and `no_run` before the oldest row of the run log; `400` above `MAX_VALUE_SERIES` or `MAX_CHART_POINTS`; `422 invalid_time_range`. |
 | AL-A15 | The incident routes (30.15): the parameters, the order and the pages; the members, the six transition kinds and the messages of one incident, with their totals and the bounds of 30.21; `next_step`; `order=closed` with `open=false`, and `400` without it; an id of a bad form gives `404`. |
 | AL-A16 | The silence routes (30.16): `201`; each `reason` of `422 invalid_silence`; `422 invalid_time_range`; a note of 0 or 501 characters gives `400`. A scope with `MAX_ACTIVE_SILENCES` silences gives `too_many`. Two creates at one time, with one place left in the scope, give one `201` and one `too_many`. `MAX_SILENCES_PER_HOUR` creates in one hour also give `too_many`. A cancel gives `ended`, and a second cancel changes nothing. |
@@ -6286,7 +6378,7 @@ The cases follow K01 to K26 of 16.5. They run in the job `rust`, except AL-K10.
 | AL-K14 | The block `alerting.postgres` (29.3, 29.4a). Each key, its range and its type, as AL-K01. The block present with `storage.postgres` gives the message of C41. The keys `tls_mode`, `ca_file` and `server_name` follow 29.4a, and an IP address as `host` with no `server_name` gives C49. The block `owner` is optional: with no block, the owner connection uses the application role. The forms of 29.6, two forms that give one user (they load), C42, W5 and W6. `print-config` gives the lines of 29.10, with `<hidden>` and the derived line. The read-only example of 29.11 with `alerting.postgres` passes `check-config` with its secret files. |
 | AL-K15 | The subcommands of 29.12 with the block `alerting.postgres`. `health`, the store commands and `import-grafana` show `<not read>` for its values of the forms E and F. No subcommand other than `serve` connects to it, `check-files` included: a fake server on its port gets no connection. |
 | AL-K16 | The scheme of the URL (28.2 rules 11 and 12, 29.5, 29.7). The scheme `http` is accepted for `base_url` of `portal` and `url` of `webhook` only, and a block of the type `telegram` or `discord` with an `http` URL stops the start. C40: a file whose channels all have an `http` URL refuses `alerting.ca_file` with the third message, and one more channel with TLS makes the key necessary again. W20 comes for a host that is not a loopback address, and not for `localhost`, `127.0.0.1` or `::1`. `print-config` gives the line `channel "portal-oncall".base_url = "http://portal.example.svc.cluster.local:4181"  # file`. |
-| AL-K17 | `check-files` with alert files (13.19a, 33.30), on the read-only example of 29.11 with no secret file. With `alerting.enabled = true`, an alert file with class S faults gives one line for each error of 22.6, with the pointer and the code. An alert file at the root of the volume gives `not_permitted`. One uid in two folders gives `not_unique` for both files, and a file above `MAX_ALERT_BYTES` gives `too_large`. Each such case exits with 1. A class C fault, for example a channel that the file does not have, gives no line and exit 0. With `alerting.enabled = false`, each alert file gives the warning of an ignored entry, and the exit code is 0. A fake server on the port of `alerting.postgres` gets no connection. With `storage.postgres.seed_path` and no volume, it checks the files of the seed (13.19a). |
+| AL-K17 | `check-files` with alert files (13.19a, 33.30), on the read-only example of 29.11 with no secret file. With `alerting.enabled = true`, an alert file with class S faults gives one line for each error of 22.6, with the pointer and the code. An alert file at the root of the volume gives `not_permitted`. One uid in two folders gives `not_unique` for both files, and a file above `MAX_ALERT_BYTES` gives `too_large`. Each such case exits with 1. A class C fault, for example a channel that the file does not have, gives no line and exit 0. The exception is K3: `instant` equal to `true` on a query of a declared source that is not a `prometheus` source gives one line and exit 1 (13.19a item 5). With `alerting.enabled = false`, each alert file gives the warning of an ignored entry, and the exit code is 0. A fake server on the port of `alerting.postgres` gets no connection. With `storage.postgres.seed_path` and no volume, it checks the files of the seed (13.19a). |
 | AL-K18 | The bot form of `discord` (28.7, 29.5, C43). The keys `base_url`, `bot_token` and `channel_id`, their types and their ranges. `bot_token` accepts `bot_token_env` and `bot_token_file` and refuses a clear text. `channel_id` matches `^[0-9]{1,20}$`. The block with `webhook_url` and a bot key, a bot block with no `bot_token`, and a bot block with no `base_url` give the messages of C43. The effective configuration shows the source of the token and hides its value. |
 | AL-K19 | The key `alerting.state_path` (29.4, 26.1b). It is absolute and canonical, and its parent directory exists (C48). It is necessary for a read-only volume with no block `alerting.postgres` (C46), and the path is outside the volume (C47). The key with the block `alerting.postgres` gives C44, and the key with `storage.postgres` gives C45. With `alerting.enabled = false`, the key gives C37. `print-config` gives the default path with the source `default` for an editable volume, and `# file` with the key. The second example of 29.11 passes `check-config`. No command other than `serve` creates or locks the file (29.12). |
 
@@ -6632,6 +6724,8 @@ With `storage.read_only = true`, no folder accepts a write. The author then chec
 
 Question: does a dry run show the message of a source for a failed query? Settled by default: no. The answer gives the fixed reason text of 24.12 only (30.12). The other choice adds the first line of the source message of 6.7, as the preview of a panel shows it. Recommended: the default in this version, and the first line when authors ask for it. Reason: the subject has `source.query` and sees the same text in a panel, so the risk is small.
 
+Decided for the route `POST /api/alerts/run-query` (30.12a), by the owner on 2026-12-07: yes. This route shows the first line of the message of the source in the member `source_message`. The rule of 24.12 stays for the dry run, the reasons, the run records and the messages: they never hold the text. The route needs `alert.write` and `source.query`, so its reader has the rights of a panel preview. Residual risk: a message of ClickHouse can quote a value that the query read, and a panel preview shows the same value (6.7). A message holds no password or token of Hune.
+
 ### 33.19 The message of a save
 
 Question: does the builder ask for a message at a save? Decided: no. Save, each control, each move and each restore of the page write at once with the message `""` (30a.15). The page has no field for a message. A client of the API can still send a message (22.19, 30.5). Rejected: a strip under the actions row with the field "Message", "Cancel" and "Save", which adds one click to each save.
@@ -6690,7 +6784,9 @@ Question: how does an operator check an alert file before it reaches a read-only
 
 `check-config` does not change: it never opens a volume (13.18). Rejected: an option of `check-config` that opens the volume, because the command `check-config` then has two meanings. Also rejected: a check on an editable Hune, with the builder and the dry run. A CI job of the files cannot run it.
 
-Still open: a class C fault does not stop the start, so `check-files` does not report it (22.5). Such a fault opens the `error` incident at the first run. Recommended: keep the rule of the start in this version. A check of class C in the command is a later decision of the owner.
+Decided in 0.10.1: `check-files` also runs the checks of the save that read the configuration (13.19a item 5). Thus it gives the same verdict as the save of the page. A dashboard gets the checks of 7.18. An alert gets K3 of 22.5, the check of the member `instant`, from the function that the save calls. The start of `serve` runs none of these checks, because a stored document is valid on each instance (4.3 item 5).
+
+Still open: the other class C checks do not run in the command. These are K1, K2, `every` against `alerting.min_interval`, and the channels of `notify` (22.5). Such a fault opens the `error` incident at the first run. Recommended: run them too, with a note in 29.11 that its example files name sources and channels that the file does not declare. This is a later decision of the owner.
 
 ### 33.31 Plain HTTP to a channel on a private network
 

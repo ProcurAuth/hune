@@ -243,7 +243,7 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let asked = check::asked(&ctx, &named, true);
     let checked = check::check_write(&ctx, req.place.take(), bytes.to_vec(), None, asked, true).await?;
     let valid = check::valid_or_error(&ctx, checked)?;
-    // 30.3: the uids `validate` and `dry-run` are route words, after step 9 of 22.4.
+    // 30.3: the uids `validate`, `dry-run` and `run-query` are route words, after step 9 of 22.4.
     if let Some(fault) = hune_core::alert::create_uid_fault(valid.alert.uid()) {
         return Err(ApiError::invalid_document(&[fault]));
     }

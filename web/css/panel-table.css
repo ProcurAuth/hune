@@ -64,6 +64,46 @@ html[data-theme="light"] .vtable__scroll { --vt-sb: 0 0 0; --vt-link: #1f62e0; }
 }
 .vtable > thead > tr > th:last-child { border-right: 0; }
 
+/* The handle of a column width (9.20): a strip of 8 px at the right edge of the header cell, with the cursor `col-resize`. It shows a line of the colour of the
+   accent (the look of the column handle of the trace viewer of ClickHouse Dash) on hover, on keyboard focus and during a drag. */
+.vtable .vtable__resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: 0;
+  /* The handle is an `hr`: the rules of the browser for `hr` (margin, border, hidden overflow) go. */
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+}
+.vtable .vtable__resize::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 0;
+  bottom: 6px;
+  width: 1px;
+  background: transparent;
+}
+.vtable .vtable__resize:hover::after,
+.vtable .vtable__resize:focus-visible::after,
+.vtable .vtable__resize.is-dragging::after {
+  right: -1px;
+  width: 2px;
+  background: color-mix(in srgb, var(--accent-fill) 72%, var(--border));
+}
+/* During a drag the cursor and the selection stay as they are over the whole table. */
+.vtable__scroll.is-resizing { user-select: none; }
+.vtable__scroll.is-resizing .vtable,
+.vtable__scroll.is-resizing .vtable td,
+.vtable__scroll.is-resizing .vtable th { cursor: col-resize; }
+
 .vtable .dataTable__sort {
   display: inline-flex;
   align-items: center;
@@ -353,6 +393,7 @@ button.cell-link { display: inline-block; max-width: 100%; }
 /* --- narrow panels and touch ------------------------------------------------------------------------------------- */
 
 @media (pointer: coarse) {
+  .vtable .vtable__resize { width: var(--space-16); }
   .vtable__filter { width: var(--hit); height: var(--hit); }
   .vtable > thead > tr > th.has-filter > .dataTable__sort { max-width: calc(100% - var(--hit) - 4px); }
 }

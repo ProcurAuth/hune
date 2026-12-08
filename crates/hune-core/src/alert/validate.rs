@@ -214,7 +214,7 @@ pub fn check_class_c(alert: &Alert, config: &dyn AlertConfig) -> (Vec<Validation
         if report.errors_stopped() {
             break;
         }
-        query_class_c(i, q, config, &mut report);
+        query_class_c(&format!("/queries/{i}"), q, config, &mut report);
     }
     let min = config.min_interval_ms();
     if alert.every.ms() < min {
@@ -245,6 +245,36 @@ pub fn check_class_c(alert: &Alert, config: &dyn AlertConfig) -> (Vec<Validation
     report.into_parts()
 }
 
+/// The class S checks of the member `query` of the body of the route "run query" (30.12a): the member checks of the
+/// alert query (23.3, 23.4) and nothing else. `bytes` is the JSON text of the member. The pointers of the errors start
+/// with `/query`, so they are pointers of the body. The rules across the members of an alert (the refs, the
+/// expressions, the condition) do not apply to one query.
+pub fn class_s_query(bytes: &[u8]) -> Result<QueryData, Vec<ValidationError>> {
+    let text = crate::document::json::check_bytes_max(bytes, MAX_ALERT_BYTES).map_err(|e| vec![e])?;
+    let query = crate::document::json::parse(text).map_err(|e| vec![e])?;
+    // The query sits in a body object, so its fields have the pointers of the body: `/query/sql/0`.
+    let body = Json::Obj(vec![("query".to_owned(), query)]);
+    let mut cx = Ctx::default();
+    let found = Obj::root(&body, "body")
+        .and_then(|mut root| root.get(&mut cx, "query"))
+        .and_then(|field| alert_query(&mut cx, &field).0);
+    match found.filter(|_| cx.errors.is_empty()) {
+        Some(query) => Ok(query),
+        None if cx.errors.is_empty() => {
+            Err(vec![ValidationError::new("/query", ErrorCode::BadFormat, "the query is not valid")])
+        }
+        None => Err(cx.errors),
+    }
+}
+
+/// K1 to K3 of the query of [`class_s_query`] (23.22), with the pointers of the body (`/query/source`,
+/// `/query/sql/<n>`, `/query/instant`). The warnings of the text are not kept.
+pub fn class_c_query(query: &QueryData, config: &dyn AlertConfig) -> Vec<ValidationError> {
+    let mut report = SaveReport::new();
+    query_class_c("/query", query, config, &mut report);
+    report.into_parts().0
+}
+
 /// The error of the leader for a stored alert whose folder is gone (22.5, the last row of the class C table).
 pub fn folder_gone(folder: &str) -> ValidationError {
     ValidationError::new(
@@ -255,9 +285,9 @@ pub fn folder_gone(folder: &str) -> ValidationError {
 }
 
 /// The words of the routes of 30.3 that a create refuses as the uid of an alert.
-pub const ROUTE_WORDS: [&str; 2] = ["validate", "dry-run"];
+pub const ROUTE_WORDS: [&str; 3] = ["validate", "dry-run", "run-query"];
 
-/// The check of a create after step 9 of 22.4: the uid `validate` or `dry-run` gives `not_permitted` at `/uid` (30.3),
+/// The check of a create after step 9 of 22.4: the uid `validate`, `dry-run` or `run-query` gives `not_permitted` at `/uid` (30.3),
 /// because a route word takes its path. A save, a restore and the scan of a volume do not run this check.
 pub fn create_uid_fault(uid: &Uid) -> Option<ValidationError> {
     ROUTE_WORDS.contains(&uid.as_str()).then(|| {
@@ -270,11 +300,12 @@ pub fn create_uid_fault(uid: &Uid) -> Option<ValidationError> {
 }
 
 /// K1 to K3 of one query (23.22). A source that the configuration does not declare gives K1 only (23.7, item 3).
-fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut SaveReport) {
+/// `base` is the pointer of the query: `/queries/<i>` in an alert, `/query` in the body of the route "run query".
+fn query_class_c(base: &str, q: &QueryData, config: &dyn AlertConfig, report: &mut SaveReport) {
     let Some(checks) = config.source(q.source.as_str()) else {
         report.error_with(|| {
             ValidationError::new(
-                format!("/queries/{i}/source"),
+                format!("{base}/source"),
                 ErrorCode::BadReference,
                 format!("source must be a source id of the configuration; value {}", quoted(q.source.as_str())),
             )
@@ -282,7 +313,7 @@ fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut
         return;
     };
     // K2: the checks of the kind with the profile "alert" of 23.4. The alert has no variable (A1).
-    let pointer = format!("/queries/{i}/sql");
+    let pointer = format!("{base}/sql");
     let usage = SqlUse::Alert;
     match checks {
         SourceChecks::Sql(dialect) => {
@@ -307,9 +338,30 @@ fn query_class_c(i: usize, q: &QueryData, config: &dyn AlertConfig, report: &mut
         }
     }
     // K3: `instant` = `true` only on a `prometheus` source (item PR7 of 7.59).
-    if q.instant && !matches!(checks, SourceChecks::Prometheus) {
-        report.error_with(|| crate::prom::instant_fault(&format!("/queries/{i}/instant")));
+    if let Some(e) = instant_fault_of(base, q, checks) {
+        report.error_with(|| e);
     }
+}
+
+/// K3 of one query (item PR7 of 7.59): `instant` = `true` on a source of another kind than `prometheus`.
+fn instant_fault_of(base: &str, q: &QueryData, checks: SourceChecks<'_>) -> Option<ValidationError> {
+    (q.instant && !matches!(checks, SourceChecks::Prometheus))
+        .then(|| crate::prom::instant_fault(&format!("{base}/instant")))
+}
+
+/// The errors of K3 (item PR7 of 7.59) of an alert: the save gives the same errors with the same pointers. A query
+/// whose source the configuration does not declare gives no error here: K1 gives the error for it (23.7).
+/// `check-files` runs this check, because it runs no other check of class C (13.19a).
+pub fn instant_faults(alert: &Alert, config: &dyn AlertConfig) -> Vec<ValidationError> {
+    let mut out = Vec::new();
+    for (i, q) in alert.queries.iter().enumerate() {
+        if let Some(checks) = config.source(q.source.as_str())
+            && let Some(e) = instant_fault_of(&format!("/queries/{i}"), q, checks)
+        {
+            out.push(e);
+        }
+    }
+    out
 }
 
 // ------------------------------------------------------------------ the facts of the walk
@@ -777,6 +829,20 @@ fn cross(cx: &mut Ctx, facts: &Facts<'_>) {
     notify_rules(cx, &facts.notify);
 }
 
+/// The words that say what a ref is, for the message of `wrong_type` (23.21): "a table query", "a Reduce".
+fn origin_words(what: &What) -> &'static str {
+    match what {
+        What::Query(Some(QueryFormat::Table)) => "a table query",
+        What::Query(Some(QueryFormat::TimeSeries)) => "a time series query",
+        What::Query(_) => "a query",
+        What::UnknownKind => "an expression",
+        What::Reduce(_) => "a Reduce",
+        What::Resample(_) => "a Resample",
+        What::Threshold(..) => "a Threshold",
+        What::Math(_) => "a Math",
+    }
+}
+
 /// The rules X1 to X7 of 23.22, on a complete ref order.
 fn ref_rules(cx: &mut Ctx, facts: &Facts<'_>) {
     let items = &facts.items;
@@ -848,14 +914,22 @@ fn ref_rules(cx: &mut Ctx, facts: &Facts<'_>) {
             && let Some(found) = type_of(input)
             && found != needed
         {
+            // The message names the ref, what it is, the type that it has, and the item that gives the type that the input needs.
+            let origin = earlier(input, i).map_or("a ref", |k| origin_words(&items[k].what));
+            let fix = match needed {
+                RefType::Series => "A time series query gives series.",
+                RefType::Numbers => "A table query and a Reduce give numbers.",
+            };
             cx.push(
                 &format!("{}/input", it.ptr),
                 ErrorCode::WrongType,
                 format!(
-                    "input must name a ref of the type {}; value {} of the type {}",
+                    "input must name a ref of the type {}; ref {} is {}, which gives {}. {}",
                     needed.name(),
                     quoted(input),
-                    found.name()
+                    origin,
+                    found.name(),
+                    fix
                 ),
             );
         }

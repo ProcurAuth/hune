@@ -49,6 +49,7 @@ pub fn rule_of(id: RouteId) -> Option<Rule> {
         | RouteId::AlertCreate
         | RouteId::AlertValidate
         | RouteId::AlertDryRun
+        | RouteId::AlertRunQuery
         | RouteId::AlertGet
         | RouteId::AlertSave
         | RouteId::AlertDelete

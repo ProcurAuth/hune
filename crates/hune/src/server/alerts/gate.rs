@@ -69,7 +69,8 @@ pub fn route_action(id: RouteId) -> &'static str {
         | RouteId::AlertRestore
         | RouteId::AlertMove
         | RouteId::AlertValidate
-        | RouteId::AlertDryRun => WRITE,
+        | RouteId::AlertDryRun
+        | RouteId::AlertRunQuery => WRITE,
         RouteId::AlertControl | RouteId::SilenceCreate | RouteId::SilenceCancel => CONTROL,
         RouteId::ChannelSends | RouteId::ChannelTest => NOTIFY,
         RouteId::ChannelTargets | RouteId::ChannelTargetPut => CHANNEL_WRITE,
@@ -91,6 +92,7 @@ pub fn fresh_route(id: RouteId) -> bool {
             | RouteId::AlertControl
             | RouteId::AlertValidate
             | RouteId::AlertDryRun
+            | RouteId::AlertRunQuery
             | RouteId::SilenceCreate
             | RouteId::SilenceCancel
             | RouteId::ChannelTest
@@ -559,6 +561,7 @@ mod tests {
             ("POST /api/alerts/{uid}/move", WRITE),
             ("POST /api/alerts/validate", WRITE),
             ("POST /api/alerts/dry-run", WRITE),
+            ("POST /api/alerts/run-query", WRITE),
             ("POST /api/alerts/{uid}/control", CONTROL),
             ("POST /api/silences", CONTROL),
             ("DELETE /api/silences/{id}", CONTROL),
@@ -589,7 +592,7 @@ mod tests {
         let table_27_8 = section("### 27.8 The questions of each route", "### 27.9");
         let table_30_3 = section("### 30.3 The route table", "### 30.4");
         let alert_routes: Vec<&str> = ROUTES.iter().filter(|r| r.id.is_alert()).map(|r| r.label).collect();
-        assert_eq!(alert_routes.len(), 25);
+        assert_eq!(alert_routes.len(), 26);
         for label in &alert_routes {
             let (method, path) = label.split_once(' ').unwrap();
             // A row names the route, with its parameters in some rows: `GET /api/alert-values?folder=<f>`.

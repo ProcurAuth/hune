@@ -23,6 +23,8 @@ export function frameAdopter({ api, draft, page }) {
     const rec = draft.panels.get(inst.key);
     if (!frame || typeof frame.setPage !== "function" || !frame.el.parentNode || !own || !rec) return false;
     if (own.variable !== rec.variable || own.value !== rec.value) return false;
+    // A width that a viewer dragged lives in the memory of the view only. The draft grid shows the stored document, so it draws this panel again.
+    if (api.pageApi && api.pageApi.columnWidths && api.pageApi.columnWidths.has(inst.key)) return false;
     if (JSON.stringify(api.runtime.stored.get(panel.id)) !== JSON.stringify(panel)) return false;
     const want = frameDataset(panel, inst);
     const has = frame.el.dataset;

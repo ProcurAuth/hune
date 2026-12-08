@@ -426,6 +426,27 @@ test("cards: each control writes its own query; an empty text removes `sql`; Add
   assert.deepEqual(refused.log, ["changed refused -1 "], "no change of the draft");
 });
 
+test("cards: a query with the Format Table shows the hint of the types (23.21) and the hint follows the Format", () => {
+  const { host, draft } = makeCardsHost();
+  const area = createQueryArea(host);
+  const card = area.el.children.filter((n) => n.tag === "section")[0];
+  const hint = byId(card, "query-table-hint-A");
+  assert.equal(hint.hidden, true, "no format: no hint");
+  card.querySelectorAll(".seg__item")[0].dispatch("click");
+  assert.equal(draft.items[0].format, "table");
+  assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, "A table query gives numbers. Threshold reads it directly. Reduce and Resample need a time series.");
+  // The hint is under the row of the card and above the text.
+  assert.equal(card.children.indexOf(hint), card.children.findIndex((n) => n.className === "qbar") + 1);
+  card.querySelectorAll(".seg__item")[1].dispatch("click");
+  assert.equal(draft.items[0].format, "time_series");
+  assert.equal(hint.hidden, true);
+  // A card that starts with the format Table shows the hint at once.
+  const table = makeCardsHost();
+  table.draft.items[0] = { ...table.draft.items[0], format: "table" };
+  assert.equal(byId(createQueryArea(table.host).el, "query-table-hint-A").hidden, false);
+});
+
 test("cards: a rename checks the whole ref space, so a query cannot take the ref of an expression (23.2)", () => {
   const { host, draft, log } = makeCardsHost();
   const area = createQueryArea(host);
@@ -450,4 +471,7 @@ test("cards in read mode: no control that changes the draft is active, and the e
   assert.ok(area.el.querySelectorAll(".seg__item").every((n) => n.disabled === true));
   assert.equal(area.el.querySelectorAll("[data-testid=query-ref]")[0].readOnly, true);
   assert.equal(area.sqls[0].el.querySelector("textarea").readOnly, true);
+  // The mockup of 0.11: a read-only text has no Format and no drag grip.
+  assert.equal(area.sqls[0].el.querySelector("[data-testid=sql-format]").hidden, true);
+  assert.equal(area.sqls[0].el.querySelector("[data-testid=sql-grip]").hidden, true);
 });

@@ -23,7 +23,7 @@ pub mod conformance;
 
 pub use catalog::{Catalog, CatalogStats, PollResult, PollSummary, Source, SyncTransition};
 pub use copy::{TransferError, copy_store, export_to_dir, import_from_dir, verify_equal};
-pub use open_store::{OpenStore, StartIssue, StoreReport};
+pub use open_store::{OpenStore, SaveChecks, StartIssue, StoreReport};
 pub use postgres::{
     MIN_READER, PgOpenError, PgOpenErrorKind, PgOptions, PgOwnerOptions, PgSslMode, PgStore, SCHEMA_VERSION,
     SchemaError, SchemaErrorKind, SchemaEvent, prepare_schema,

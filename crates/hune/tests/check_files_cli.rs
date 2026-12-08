@@ -480,3 +480,86 @@ fn al_k17_with_the_module_off_each_alert_file_is_an_ignored_entry() {
         ]
     );
 }
+
+// ---------------------------------------------------------------------------------------
+// The save checks (7.18, 7.59, 22.5): the same verdict as the save of the page.
+// ---------------------------------------------------------------------------------------
+
+/// Writes the dashboard `queries` of the fixtures in the folder `otel`, with the source `prod` for each query. It is
+/// a `clickhouse` block of the file. With `instant`, the member `instant` is `true` on the query of the panel 1.
+fn queries_dashboard(volume: &Path, instant: bool) {
+    let text =
+        fs::read_to_string(repo("tests/fixtures/dashboards/queries.json")).unwrap().replace("\"conf\"", "\"prod\"");
+    let mut doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    if instant {
+        doc["sections"][0]["panels"][0]["data"]["query"]["instant"] = serde_json::Value::Bool(true);
+    }
+    fs::write(volume.join("otel/queries.json"), serde_json::to_string_pretty(&doc).unwrap() + "\n").unwrap();
+}
+
+#[test]
+fn a_dashboard_with_instant_on_a_clickhouse_query_is_a_fault_as_in_the_save() {
+    let fx = Fx::new();
+    let volume = fx.volume("volume");
+    let config = fx.write("hune.hcl", &fx.local(&volume));
+    // The dashboard passes before the change.
+    queries_dashboard(&volume, false);
+    let out = check_files(&config);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.faults(), Vec::<&str>::new());
+    queries_dashboard(&volume, true);
+    let out = check_files(&config);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(out.stdout, "");
+    // The pointer, the code and the message are those of the save (`instant_fault`).
+    assert_eq!(
+        out.faults(),
+        [format!(
+            "storage.volume: the file {}/otel/queries.json fails the save checks: /sections/0/panels/0/data/query/instant not_permitted: the member instant is valid only on a query of a prometheus source (7.51)",
+            s(&volume)
+        )]
+    );
+}
+
+#[test]
+fn a_dashboard_with_a_source_that_the_file_does_not_declare_is_a_fault_as_in_the_save() {
+    let fx = Fx::new();
+    let volume = fx.volume("volume");
+    let config = fx.write("hune.hcl", &fx.local(&volume));
+    // The fixture names the source `conf`, which `local.hcl` does not declare (item 9 of 7.18).
+    fs::copy(repo("tests/fixtures/dashboards/queries.json"), volume.join("otel/queries.json")).unwrap();
+    let out = check_files(&config);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    let file = format!("storage.volume: the file {}/otel/queries.json fails the save checks: ", s(&volume));
+    let faults = out.faults();
+    assert_eq!(faults.len(), 3, "{faults:#?}");
+    assert!(
+        faults.iter().all(|l| l.starts_with(&file)
+            && l.ends_with("bad_reference: source must be a source id of the configuration; value conf")),
+        "{faults:#?}"
+    );
+}
+
+#[test]
+fn an_alert_with_instant_on_a_clickhouse_query_is_a_fault_as_in_the_save() {
+    let fx = Fx::new();
+    let volume = fx.volume("lab");
+    let path = volume.join("otel/api-errors.alert.json");
+    let alert = fs::read_to_string(&path).unwrap();
+    // The query `A` of the good file is a range query on the source `logs`. Declare the source and set `instant`.
+    let bad = alert.replacen("\"time_from\": \"now-10m\"", "\"instant\": true,\n      \"time_from\": \"now-10m\"", 1);
+    assert_ne!(bad, alert);
+    fs::write(&path, bad).unwrap();
+    let text = fx.read_only(&volume).replace("clickhouse \"prod\"", "clickhouse \"logs\"");
+    assert!(text.contains("clickhouse \"logs\""));
+    let config = fx.write("hune.hcl", &text);
+    let out = check_files(&config);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(
+        out.faults(),
+        [format!(
+            "storage.volume: the file {}/otel/api-errors.alert.json fails the save checks: /queries/0/instant not_permitted: the member instant is valid only on a query of a prometheus source (7.51)",
+            s(&volume)
+        )]
+    );
+}

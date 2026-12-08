@@ -31,13 +31,13 @@ use std::sync::Arc;
 use tokio::sync::OwnedSemaphorePermit;
 
 /// The permits of one dry run (30.21): one of the instance and, in the mode `authzen`, the one of the subject.
-struct DryRunPermit {
+pub(super) struct DryRunPermit {
     _instance: OwnedSemaphorePermit,
     _subject: Option<SubjectSlot>,
 }
 
 /// Takes the permits of a dry run, or gives `503 server_busy` with `Retry-After: 1` (30.21).
-fn permit(ctx: &Ctx) -> Result<DryRunPermit, ApiError> {
+pub(super) fn permit(ctx: &Ctx) -> Result<DryRunPermit, ApiError> {
     let busy = || ApiError::new(Code::ServerBusy, "Too many dry runs are in flight.");
     let subject = if ctx.state.access.is_some() {
         Some(ctx.state.dry_run_subjects.try_take(&ctx.subject).ok_or_else(busy)?)

@@ -134,13 +134,69 @@ try {
   const last = await ev(`window.requests.filter(r => r.name === "save").at(-1)`);
   ok(last && last.body.etag === "k".repeat(64) && last.body.body.document.enabled === false && last.body.body.document.every === "5m", "the next save sends the new etag and keeps enabled");
 
+  // 3b. Run query (30a.14, 30.12a): the button in the header of each SQL area, the result card, and no other route.
+  await open("?case=saved&realchart=1");
+  const runBtn = (ref) => `[data-testid=alert-query-${ref}] [data-testid=alert-run-query]`;
+  ok((await ev(`document.querySelectorAll("[data-testid=alert-run-query]").length`)) === 2, "one Run query button for each query card");
+  ok((await text(runBtn("A"))) === "Run query", "the button has the label Run query");
+  ok(await ev(`${q(runBtn("A"))}.previousElementSibling === ${q("[data-testid=alert-query-A] [data-testid=sql-format]")}`), "the button comes after Format in the header of the SQL area");
+  await click(runBtn("A"), 700);
+  ok((await text("[data-testid=run-strip]")).includes("42 rows") && (await text("[data-testid=run-strip]")).includes("source logs"), "the strip says 42 rows and the source: " + (await text("[data-testid=run-strip]")));
+  ok((await ev(`document.querySelectorAll("[data-testid=run-table] tbody tr").length`)) === 42, "the table has 42 rows");
+  ok((await text("[data-testid=run-rows-note]")) === "All 42 rows shown.", "all rows shown");
+  ok((await text("[data-testid=run-limits]")).includes("100,000 rows, 1 minute"), "the limits note");
+  const rq = await ev(`window.requests.filter(r => r.name === "run-query")`);
+  ok(rq.length === 1 && rq[0].body.uid === "api-errors" && !("folder" in rq[0].body) && rq[0].body.query.ref === "A" && !("document" in rq[0].body), "one run-query request with the uid and the query A only");
+  ok((await reqs("dry-run")) === 0 && (await reqs("create")) === 0 && (await reqs("save")) === 0, "Run query calls no dry-run, no create and no save");
+  await p.screenshot(OUT + "run-table.png");
+  await click("[data-testid=run-tab-chart]", 600);
+  ok(await ev(`!!document.querySelector("[data-testid=run-chart] .achart svg, [data-testid=run-chart] .achart canvas")`), "the tab Chart draws a chart");
+  await p.screenshot(OUT + "run-chart.png");
+  await ev(`(function(){const t=document.querySelector("[data-testid=alert-query-A] [data-testid=sql-input]"); t.focus(); t.value="SELECT max(lagg_s) FROM t"; t.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await click(runBtn("A"), 700);
+  ok((await text("[data-testid=run-refusal]")).includes("Unknown expression identifier `lagg_s`"), "a refusal shows the text of the source");
+  ok(!(await ev(`!!document.querySelector("[data-testid=run-table]")`)), "a refusal has no table");
+  const lastRun = await ev(`window.requests.filter(r => r.name === "run-query").at(-1)`);
+  ok(lastRun.body.query.sql.join("\n").includes("lagg_s"), "the request holds the draft text, not the saved text");
+  await p.screenshot(OUT + "run-refusal.png");
+  await ev(`(function(){const t=document.querySelector("[data-testid=alert-query-A] [data-testid=sql-input]"); t.focus(); t.value="SELECT many_rows"; t.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await click(runBtn("A"), 700);
+  ok((await text("[data-testid=run-rows-note]")) === "Showing 50 of 4,812 rows", "Showing 50 of 4,812 rows");
+  ok((await ev(`document.querySelectorAll("[data-testid=run-table] tbody tr").length`)) === 50, "50 rows drawn");
+  ok((await text("[data-testid=run-strip]")).includes("4,812 rows"), "the strip has the thousands separator");
+  await open("?case=saved&runq=403");
+  await click(runBtn("A"), 600);
+  ok((await text("[data-testid=run-error]")).startsWith("Refused: you have no source.query on logs (query A)."), "a 403 shows the usual error callout");
+  await open("?case=saved&runq=422");
+  await click(runBtn("A"), 600);
+  ok((await text("[data-testid=run-error]")).startsWith("Refused: the server found 1 problem in query A."), "a 422 shows the count");
+  ok((await text("[data-testid=alert-query-A]")).includes("the query text is not valid") && (await text("[data-testid=alert-query-A]")).includes("/queries/0/sql/0"), "a 422 shows its problem in the card of the query");
+  await open("?case=saved&rundelay=1500&realchart=1");
+  await click(runBtn("A"), 200);
+  ok((await ev(`${q(runBtn("A"))}.getAttribute("aria-busy")`)) === "true" && (await ev(`${q(runBtn("A"))}.getAttribute("aria-disabled")`)) === "true", "while the query runs the button is busy and off");
+  await p.screenshot(OUT + "run-running.png");
+  await sleep(1600);
+  await click(runBtn("A"), 100);
+  await sleep(300);
+  await open("?case=nosource");
+  ok((await ev(`${q(runBtn("A"))}.getAttribute("aria-disabled")`)) === "true" && (await ev(`${q(runBtn("A"))}.getAttribute("data-tooltip")`)) === "Run query needs source.query on logs", "a query without source.query: the button is not active, the tooltip says what is missing");
+  await click(runBtn("A"), 300);
+  ok((await reqs("run-query")) === 0, "a click on a button that is not active sends nothing");
+  await p.screenshot(OUT + "run-nosource.png");
+  await open("?case=viewer");
+  ok((await ev(`document.querySelectorAll("[data-testid=alert-run-query]").length`)) === 0, "a reader has no Run query button");
+  await p.screenshot(OUT + "run-viewer.png");
+  await open("?case=new-folder");
+  await click(runBtn("A"), 600);
+  const fq = await ev(`window.requests.filter(r => r.name === "run-query")`);
+  ok(fq.length === 1 && fq[0].body.folder === "api" && !("uid" in fq[0].body), "a new alert sends the folder and no uid");
+
   // 4. Read mode: the volume alert.
   await open("?case=volume");
   ok(!(await ev(`!!document.querySelector("[data-testid=alert-save], [data-testid=alert-dry-run], [data-testid=alert-read-note]")`)), "read mode: no Save, no Dry run, no note");
-  ok((await ev(`${q("[data-testid=alert-dry-run]")}.getAttribute("data-tooltip")`)).startsWith("Dry run is not possible on a read-only file. Copy the JSON"), "the Dry run tooltip of a read-only file");
   ok((await reqs("validate")) === 0, "read mode sends no validate");
   await open("?case=readonly-deploy");
-  ok((await ev(`${q("[data-testid=alert-dry-run]")}.getAttribute("data-tooltip")`)).endsWith("Check the alert on a Hune with a PostgreSQL primary store."), "the second tooltip with editing = false");
+  ok(!(await ev(`!!document.querySelector("[data-testid=alert-dry-run]")`)), "a store that cannot be edited draws no Dry run button");
 
   // 5. Validation away.
   await open("?case=saved&validate=down");

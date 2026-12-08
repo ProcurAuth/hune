@@ -144,7 +144,7 @@ async fn al_a02_to_a11_the_document_routes() {
     // AL-A02: a uid that the store holds, the route words, a null folder and an unknown folder.
     let again = write(&h, "POST", "/api/alerts", None, &body, None).await;
     assert_eq!((again.status, again.code()), (409, "already_exists".to_owned()));
-    for word in ["validate", "dry-run"] {
+    for word in ["validate", "dry-run", "run-query"] {
         let r =
             write(&h, "POST", "/api/alerts", None, &json!({"folder": FOLDER, "document": doc(word, "W", true)}), None)
                 .await;
@@ -847,6 +847,7 @@ async fn sec_a_f3_an_undeclared_source_or_channel_gives_422_and_no_prepass_misma
     source["queries"][0]["source"] = json!("nope");
     let mut channel = doc("x", "X", true);
     channel["notify"][0]["channels"][0] = json!("pager");
+    let source_query = source["queries"][0].clone();
     let mut saved_source = doc("saved", "Saved", true);
     saved_source["queries"][0]["source"] = json!("nope");
     let cases: Vec<(&str, &str, Option<&str>, Value, &str)> = vec![
@@ -854,6 +855,7 @@ async fn sec_a_f3_an_undeclared_source_or_channel_gives_422_and_no_prepass_misma
         ("POST", "/api/alerts", None, json!({"folder": FOLDER, "document": channel}), "/notify/0/channels/0"),
         ("PUT", "/api/alerts/saved", Some(&etag), json!({"document": saved_source}), "/queries/0/source"),
         ("POST", "/api/alerts/dry-run", None, json!({"folder": FOLDER, "document": source}), "/queries/0/source"),
+        ("POST", "/api/alerts/run-query", None, json!({"folder": FOLDER, "query": source_query}), "/query/source"),
     ];
     for (method, path, etag, body, pointer) in &cases {
         let r = write(&h, method, path, *etag, body, tok).await;

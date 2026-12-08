@@ -559,7 +559,7 @@ async function runB172(t) {
       await sleep(250);
       let s = await state(p);
       t.eq(s.value.split("\n").length, lines, `${tag}: the result has ${lines} lines`);
-      t.eq(s.status, native ? "Formatted." : "Formatted. The undo history of the browser is cleared.", `${tag}: status after the format`);
+      t.eq(s.status, native ? "Formatted" : "Formatted. The undo history of the browser is cleared.", `${tag}: status after the format`);
       t.eq(s.undoButton, !native, `${tag}: the button Undo format shows only above 500 lines`);
       t.eq([s.a, s.b], [s.a, s.a], `${tag}: a collapsed caret remains`);
       t.eq(nonBlankBefore(s.value, s.a), nonBlankBefore(text, caret), `${tag}: the caret keeps its count of non-blank characters`);
@@ -573,7 +573,7 @@ async function runB172(t) {
       else await formatKey(p, ["ctrl", "shift"]);
       await sleep(120);
       s = await state(p);
-      t.eq([s.value === formatted, s.status], [true, "Nothing to change."], `${tag}: a second format says "Nothing to change."`);
+      t.eq([s.value === formatted, s.status], [true, "Nothing to change"], `${tag}: a second format says "Nothing to change"`);
       t.eq(s.undoButton, !native, `${tag}: the second format does not touch the own undo entry`);
       if (native) {
         // One undo step and one redo step.
@@ -848,7 +848,7 @@ async function runB173(t) {
     await waitTree(p);
     await caretAt(p, "SELECT '(".length);
     t.eq((await state(p)).pairs.length, 0, `${theme}: a bracket in a string has no mark`);
-    // A bracket with no partner: the mark of an error, and the text of the tool row.
+    // A bracket with no partner: the mark of an error, and the text of the header.
     for (const [text, caret, text2] of [["SELECT (1 + 2\nFROM t", "SELECT (".length, "("], ["SELECT 1)\nFROM t", "SELECT 1)".length, ")"]]) {
       await setText(p, text);
       await waitTree(p);
@@ -856,7 +856,7 @@ async function runB173(t) {
       s = await state(p);
       marks = await pairOffsets(p);
       t.eq(marks.map((m) => [m.text, m.lone]), [[text2, true]], `${theme}: a bracket with no match gets one mark of an error: ${JSON.stringify(text)}`);
-      t.assert(s.info.includes("This bracket has no match."), `${theme}: the tool row says that the bracket has no match: ${s.info}`);
+      t.assert(s.info.includes("This bracket has no match."), `${theme}: the header says that the bracket has no match: ${s.info}`);
       const danger = await p.eval(`(() => { const e = document.createElement("i"); document.body.append(e); e.style.color = "var(--danger)"; const c = getComputedStyle(e).color; e.remove(); return c; })()`);
       t.eq(marks[0].outline, danger, `${theme}: the lone mark is drawn in --danger`);
       await partnerKey(p);
@@ -1160,12 +1160,12 @@ async function runB175(t) {
       const q = (s) => document.querySelector('[data-testid="' + s + '"]');
       const i = q("sql-input");
       const keys = document.getElementById(i.getAttribute("aria-describedby"));
-      return { keyshortcuts: i.getAttribute("aria-keyshortcuts"), keys: keys && keys.textContent, keysTestid: keys && keys.dataset.testid, live: q("sql-status").getAttribute("aria-live"), format: q("sql-format").textContent, unfoldAll: q("sql-unfold-all").textContent, undo: q("sql-undo-format").textContent, label: i.getAttribute("aria-label"), ids: [...document.querySelectorAll("[id]")].map((e) => e.id).filter((x, k, all) => all.indexOf(x) !== k) };
+      return { keyshortcuts: i.getAttribute("aria-keyshortcuts"), keys: keys && keys.textContent, keysTestid: keys && keys.dataset.testid, live: q("sql-status").getAttribute("aria-live"), format: q("sql-format").getAttribute("aria-label"), unfoldAll: q("sql-unfold-all").textContent, undo: q("sql-undo-format").textContent, label: i.getAttribute("aria-label"), ids: [...document.querySelectorAll("[id]")].map((e) => e.id).filter((x, k, all) => all.indexOf(x) !== k) };
     })()`);
     t.eq(names.keyshortcuts, "Control+Shift+F Control+Shift+BracketLeft Control+Shift+BracketRight Control+Shift+Backslash", `${theme}: aria-keyshortcuts`);
     t.eq(names.keysTestid, "sql-keys", `${theme}: aria-describedby points to the list of keys`);
     t.assert(/Ctrl\+Shift\+F/.test(names.keys) && /Ctrl\+Shift\+\[/.test(names.keys) && /Ctrl\+Shift\+\]/.test(names.keys) && /Ctrl\+Shift\+\\/.test(names.keys), `${theme}: the list of keys names the four keys`);
-    t.eq([names.live, names.format, names.unfoldAll, names.undo], ["polite", "Format", "Unfold all", "Undo format"], `${theme}: the status is polite, the buttons have names`);
+    t.eq([names.live, names.format, names.unfoldAll, names.undo], ["polite", "Format SQL (Ctrl+Shift+F)", "Unfold all", "Undo format"], `${theme}: the status is polite, the buttons have names`);
     t.eq(names.ids, [], `${theme}: no id is used twice`);
 
     // The area is the only accessible text: the layers, the band and the numbers are aria-hidden, and the markers are named buttons.
@@ -1191,7 +1191,7 @@ async function runB175(t) {
     t.assert(!ax.some((n) => /^… \d+ lines$/.test(n.name || "")), `${theme}: the chips are not in the accessible tree`);
     await p.click(tid("sql-unfold-all"));
 
-    // The messages of the status line, in order (one per action): a recorder reads the text each time it changes.
+    // The messages of the status chip, in order (one per action): a recorder reads the text each time it changes.
     await p.eval(`(() => { window.__said = []; const e = document.querySelector('[data-testid="sql-status"]'); new MutationObserver(() => { if (e.textContent) window.__said.push(e.textContent); }).observe(e, { childList: true, characterData: true, subtree: true }); })()`);
     const inCte = FOLD_TEXT.indexOf("FROM metrics.cpu") + 5;
     await caretAt(p, inCte);
@@ -1211,7 +1211,7 @@ async function runB175(t) {
     await p.click(tid("sql-format"));
     await sleep(100);
     const said = await p.eval(`window.__said`);
-    t.eq(said, ["Folded 1 block, 6 lines.", "Unfolded 1 block.", "Folded 1 block, 6 lines.", "Unfolded all.", "Nothing is folded.", "Nothing to fold here.", "Formatted."], `${theme}: the messages of the status line, in order`);
+    t.eq(said, ["Folded 1 block, 6 lines.", "Unfolded 1 block.", "Folded 1 block, 6 lines.", "Unfolded all.", "Nothing is folded.", "Nothing to fold here.", "Formatted"], `${theme}: the messages of the status chip, in order`);
     t.eq((await state(p)).active, "sql-input", `${theme}: the focus stayed in the text area for a fold, an unfold and a format`);
     // A jump keeps the focus too.
     await caretAt(p, (await state(p)).value.indexOf("(") + 1);
@@ -1263,7 +1263,7 @@ async function runB175(t) {
     await setText(p, FOLD_TEXT);
     await waitTree(p, { markers: 4 });
     const want = expectedFolds(FOLD_TEXT);
-    await p.eval(`(() => { const i = document.querySelector('${SQL}'); i.scrollTop = 0; i.dispatchEvent(new Event("scroll")); i.focus(); window.__anim = 0; window.__animOutside = 0; const count = (e) => { if (e.target.closest && e.target.closest(".sqlbox")) window.__anim++; else window.__animOutside++; }; document.addEventListener("animationstart", count, true); document.addEventListener("transitionstart", count, true); })()`);
+    await p.eval(`(() => { const i = document.querySelector('${SQL}'); i.scrollTop = 0; i.dispatchEvent(new Event("scroll")); i.focus(); window.__anim = 0; window.__animOutside = 0; const count = (e) => { if (e.target.closest && e.target.closest(".sqlbox") && !e.target.closest(".sql__stat")) window.__anim++; else window.__animOutside++; }; document.addEventListener("animationstart", count, true); document.addEventListener("transitionstart", count, true); })()`);
     await caretAt(p, FOLD_TEXT.indexOf("FROM metrics.cpu") + 5);
     await p.click(`${tid("sql-fold")}[data-from="${want[0].open + 1}"]`);
     await press(p, "KeyX", { key: "x" });
@@ -1271,9 +1271,9 @@ async function runB175(t) {
     const info = await p.eval(`(() => {
       const els = [document.querySelector(".sql"), ...document.querySelectorAll(".sql *")];
       const withAnim = els.filter((e) => { const c = getComputedStyle(e); return c.animationName !== "none" || parseFloat(c.transitionDuration) > 0; }).map((e) => e.className || e.tagName);
-      return { withAnim, running: document.querySelector(".sqlbox").getAnimations({ subtree: true }).length, events: window.__anim, outside: window.__animOutside };
+      return { withAnim, running: document.querySelector(".sqlbox").getAnimations({ subtree: true }).filter((a) => !(a.effect && a.effect.target && a.effect.target.closest(".sql__stat"))).length, events: window.__anim, outside: window.__animOutside };
     })()`);
-    // The events are counted for the editor only (.sqlbox), as the two other measures are. The page has other parts that move on their own, for
+    // The fade of the status chip (.sql__stat, 10.3g) is the one animation of the editor: it is not counted. The events are counted for the editor only (.sqlbox), as the two other measures are. The page has other parts that move on their own, for
     // example the three dots of the preview while it loads: they are not the fold, the band or the pair.
     t.note(`B175 motion ${motion}: events outside the editor, not counted: ${info.outside}`);
     t.eq([info.withAnim, info.running, info.events], [[], 0, 0], `motion ${motion}: the fold, the band and the pair use no animation and no transition`);
@@ -1470,11 +1470,11 @@ async function runB177(t) {
   const row = await toolRow(p);
   t.eq([row.hooks.every(Boolean), row.describedby, row.keyshortcuts, row.formatVisible], [true, true, true, true], "ClickHouse panel editor: the tool row");
   const chHash = await behaviour(p, HASH_TEXT);
-  t.eq([chHash.markers, chHash.status], [["Fold lines 2 to 4"], "Formatted."], "ClickHouse: `#` is a comment, the bracket pair folds and the format works");
+  t.eq([chHash.markers, chHash.status], [["Fold lines 2 to 4"], "Formatted"], "ClickHouse: `#` is a comment, the bracket pair folds and the format works");
   const chDollar = await behaviour(p, DOLLAR_TEXT);
   const chLambda = await behaviour(p, "SELECT arrayMap(\n  x -> x,\n  a\n) FROM t");
   t.eq(chLambda.markers, ["Fold lines 1 to 4"], "ClickHouse: a call with a lambda folds");
-  t.eq(chLambda.status, "Formatted.", "ClickHouse: a lambda formats");
+  t.eq(chLambda.status, "Formatted", "ClickHouse: a lambda formats");
   t.assert(chLambda.value.includes("x -> x"), "ClickHouse: the lambda keeps its bytes");
 
   // A change of the source changes the dialect: the same texts under PostgreSQL.
@@ -1484,7 +1484,7 @@ async function runB177(t) {
   t.assert(/^Format needs a complete text: line 1, column 12: a bracket has no match\.$/.test(pgHash.status), `PostgreSQL: \`#\` is an operator, so the bracket of line 1 has no match: ${pgHash.status}`);
   t.assert(chHash.status !== pgHash.status, "the same text gives another answer when the source changes");
   const pgDollar = await behaviour(p, DOLLAR_TEXT);
-  t.eq([pgDollar.markers, pgDollar.status], [["Fold lines 3 to 5"], "Formatted."], "PostgreSQL: a bracket in `$$ ... $$` is text, the pair after it folds and the format works");
+  t.eq([pgDollar.markers, pgDollar.status], [["Fold lines 3 to 5"], "Formatted"], "PostgreSQL: a bracket in `$$ ... $$` is text, the pair after it folds and the format works");
   t.assert(pgDollar.value.includes("$$(\n$$"), "PostgreSQL: the dollar quote keeps its bytes and its line end");
   t.assert(JSON.stringify([chDollar.markers, chDollar.status]) !== JSON.stringify([pgDollar.markers, pgDollar.status]), `the dollar quote gives another result in ClickHouse (${JSON.stringify([chDollar.markers, chDollar.status])})`);
   const pgCast = await behaviour(p, "SELECT   x::Int ,  y::text[]   FROM   t");
@@ -1503,7 +1503,7 @@ async function runB177(t) {
     await sleep(300);
     const mg = await behaviour(p, FACET);
     t.eq(mg.markers, expectedFolds(FACET).map((f) => `Fold lines ${f.line + 1} to ${f.endLine + 1}`), "MongoDB: the objects and the arrays of the pipeline fold, `$facet` too");
-    t.eq(mg.status, "Formatted.", "MongoDB: the JSON text formats");
+    t.eq(mg.status, "Formatted", "MongoDB: the JSON text formats");
     t.assert(mg.value.includes('"$facet": {') && mg.value.replace(/\s+/g, "") === FACET.replace(/\s+/g, ""), "MongoDB: the format keeps the tokens and writes `: `");
     t.eq((await toolRow(p)).hooks.every(Boolean), true, "MongoDB panel editor: the tool row");
     const sqlText = await behaviour(p, "SELECT 1 # (\n, (\n2\n) FROM t");
@@ -1518,7 +1518,7 @@ async function runB177(t) {
   await sleep(300);
   const kf = await behaviour(p, KAFKA);
   t.eq(kf.markers, expectedFolds(KAFKA).map((f) => `Fold lines ${f.line + 1} to ${f.endLine + 1}`), "Kafka: the objects and the arrays of the query fold");
-  t.eq(kf.status, "Formatted.", "Kafka: the JSON text formats");
+  t.eq(kf.status, "Formatted", "Kafka: the JSON text formats");
   t.assert(kf.value.includes('"messages": {') && kf.value.replace(/\s+/g, "") === KAFKA.replace(/\s+/g, ""), "Kafka: the format keeps the tokens and writes `: `");
   t.eq((await toolRow(p)).hooks.every(Boolean), true, "Kafka panel editor: the tool row");
   const kfSql = await behaviour(p, "SELECT 1 # (\n, (\n2\n) FROM t");
@@ -1548,7 +1548,7 @@ async function runB177(t) {
   await sleep(300);
   t.eq((await state(p)).value.replace(/\s+/g, ""), HASH_TEXT.replace(/\s+/g, ""), "query B keeps its own text");
   const b2 = await behaviour(p, DOLLAR_TEXT);
-  t.eq([b2.markers, b2.status], [["Fold lines 3 to 5"], "Formatted."], "query B: PostgreSQL after a change of chip");
+  t.eq([b2.markers, b2.status], [["Fold lines 3 to 5"], "Formatted"], "query B: PostgreSQL after a change of chip");
 
   // The SQL of a variable and the SQL of an annotation have the same area.
   await backToDashboard(p);
@@ -1561,7 +1561,7 @@ async function runB177(t) {
   t.eq([varRow.hooks.every(Boolean), varRow.describedby, varRow.keyshortcuts], [true, true, true], "the SQL of a variable: the tool row");
   t.eq(await p.eval(`document.querySelector('${SQL}').getAttribute("aria-label")`), "Variable SQL", "the area of the variable");
   const v = await behaviour(p, "SELECT node FROM (\n  SELECT 1 AS node\n) AS x");
-  t.eq([v.markers, v.status], [["Fold lines 1 to 3"], "Formatted."], "the SQL of a variable folds and formats");
+  t.eq([v.markers, v.status], [["Fold lines 1 to 3"], "Formatted"], "the SQL of a variable folds and formats");
   await p.click(p.tid("variable-back"));
   await p.click(p.tid("settings-tab-annotations"));
   await p.waitSel(p.tid("annotation-add"));
@@ -1571,7 +1571,7 @@ async function runB177(t) {
   t.eq([annRow.hooks.every(Boolean), annRow.describedby, annRow.keyshortcuts], [true, true, true], "the SQL of an annotation: the tool row");
   t.eq(await p.eval(`document.querySelector('${SQL}').getAttribute("aria-label")`), "Annotation SQL", "the area of the annotation");
   const n = await behaviour(p, "SELECT now() AS time,\n  (\n    SELECT 'x'\n  ) AS title");
-  t.eq([n.markers, n.status], [["Fold lines 2 to 4"], "Formatted."], "the SQL of an annotation folds and formats");
+  t.eq([n.markers, n.status], [["Fold lines 2 to 4"], "Formatted"], "the SQL of an annotation folds and formats");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

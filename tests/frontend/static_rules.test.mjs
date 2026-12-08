@@ -110,7 +110,7 @@ test("only the editor loader imports with a template string (the 9.30 measure fo
   assert.deepEqual(offenders.map((f) => relative(WEB, f)), []);
 });
 
-test("relative imports resolve to files, and the dashboard page stays under 1521 KB (9.30)", () => {
+test("relative imports resolve to files, and the dashboard page stays under 1528 KB (9.30)", () => {
   const seen = new Map();
   // The alert pages have their own budget (9.30, 30a.20): main.js loads alert/page.js with import() on the route `alerts` only, and the test
   // below measures them. The dashboard page measure stops at the folder alert/.
@@ -131,7 +131,9 @@ test("relative imports resolve to files, and the dashboard page stays under 1521
   // (122 files), so the limit is 1,514 KB (1,550,336 bytes). A new feature raises the limit in a reviewed change. The alert pages raised it
   // by 1,190 bytes: the root row "Alerts" of the selector, the route `alerts` of main.js, `Retry-After` in api.js and the option
   // `regions` of panels/timeseries.js (30a.20). The service graph and the treemap (D180 to D184) raised it by 18,738 bytes.
-  assert.ok(total < 1521 * 1024, `${total} bytes`);
+  // The drag resize of a table column (9.20) raised it by 12,347 bytes: the module panels/table_resize.js and the model of the width. The measure is now
+  // 1,560,856 bytes (125 files), so the limit is 1,528 KB (1,564,672 bytes).
+  assert.ok(total < 1528 * 1024, `${total} bytes`);
   assert.ok(![...seen.keys()].some((f) => f.includes("/editor/")), "the editor must load on demand only");
 });
 

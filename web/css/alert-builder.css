@@ -65,7 +65,10 @@
 }
 .qcard__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: var(--control-h-sm); }
 .qcard .qchip__name { display: inline-flex; align-items: center; min-width: var(--space-24); min-height: var(--space-24); padding: 0 var(--space-8); font-size: var(--fs-sm); }
-.qcard .sql { height: calc(var(--ab-lines, 3) * var(--space-20) + var(--space-24)); }
+/* The text area of a card grows with its text: 8 lines at least, 60 % of the window at most. Then the text scrolls inside. `--sql-n` is the number of lines (sql_editor.js). */
+.qcard .sql { height: clamp(calc(8 * var(--space-20) + var(--space-24)), calc(var(--sql-n, 1) * var(--space-20) + var(--space-24)), 60dvh); }
+.qcard__hint { margin: 0; }
+.qcard__hint[hidden] { display: none; }
 .ab-type { color: var(--muted); font-size: var(--fs-sm); }
 .ab-kind { width: auto; min-width: 120px; height: var(--control-h-sm); }
 .ab-range .input, .ab-shift .input { width: 96px; }
@@ -182,6 +185,25 @@
 .ab-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ab-callout--error { border-left-color: var(--danger); background: var(--danger-bg); }
 .ab-callout--error .icon { color: var(--danger); }
+
+/* Run query (30a.14): the button in the header of the SQL area, and the result card under the two columns. The card keeps the look of the Dry run card.
+   While the query runs, the old result stays and is dimmed. */
+.ab-runbtn { flex: none; }
+.ab-runbtn .btn__icon-slot { display: inline-flex; }
+.run-note { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+.ab-run .ab-dry__head { align-items: center; }
+.ab-run.is-running { opacity: 0.55; pointer-events: none; }
+.ab-run__strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-4) var(--space-8); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ab-run__strip b { color: var(--text); font-weight: var(--fw-semibold); }
+.ab-run__sep::before { content: "\00b7"; }
+.ab-run__tabs { margin-left: auto; }
+.ab-run .ab-table { align-items: stretch; }
+.ab-run .ab-table__scroll { max-height: calc(var(--space-80) * 3 + var(--space-20)); overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.ab-run .table thead th { position: sticky; top: 0; z-index: var(--z-sticky); box-shadow: 0 1px 0 var(--border); }
+.ab-run .table td.num, .ab-run .table th.num { text-align: right; }
+.ab-run__chart { border: 1px solid var(--border); border-radius: var(--r-md); }
+.ab-run__chart .achart { height: calc(var(--space-80) * 2 + var(--space-40)); }
+.ab-run__none { padding: var(--space-12); }
 
 /* Narrow screens (30a.20): no horizontal scroll at 390 px; a table scrolls inside its card. */
 @media (max-width: 699px) {

@@ -295,6 +295,23 @@ impl Data {
         Ok(())
     }
 
+    /// A copy of the first `rows` cells.
+    fn head(&self, rows: usize) -> Data {
+        match self {
+            Data::Text { buf, ends, nulls } => {
+                let n = rows.min(ends.len());
+                let end = if n == 0 { 0 } else { ends[n - 1] as usize };
+                Data::Text {
+                    buf: buf[..end].to_owned(),
+                    ends: ends[..n].to_vec(),
+                    nulls: nulls.as_ref().map(|v| v[..n].to_vec()),
+                }
+            }
+            Data::Bool(v) => Data::Bool(v[..rows.min(v.len())].to_vec()),
+            Data::Null(n) => Data::Null((*n).min(rows)),
+        }
+    }
+
     fn shrink(&mut self) {
         match self {
             Data::Text { buf, ends, nulls } => {
@@ -376,6 +393,17 @@ impl Column {
     /// Iterates over the values of the column.
     pub fn values(&self) -> impl Iterator<Item = FrameValue<'_>> + '_ {
         (0..self.len()).filter_map(|i| self.value(i))
+    }
+
+    /// A copy of the column with the first `rows` values only.
+    pub fn head(&self, rows: usize) -> Column {
+        Column {
+            name: self.name.clone(),
+            type_text: self.type_text.clone(),
+            kind: self.kind,
+            form: self.form,
+            data: self.data.head(rows),
+        }
     }
 
     /// Gives the heap memory of the values, in bytes.
@@ -832,6 +860,19 @@ impl Frame {
         self.columns.iter().map(|c| c.heap_bytes() + c.name.len() + c.type_text.len()).sum()
     }
 
+    /// A copy of the frame with the first `rows` rows only. The statistics stay as they are, and `etag` is `None`.
+    pub fn head(&self, rows: usize) -> Frame {
+        Frame {
+            etag: None,
+            query_id: self.query_id.clone(),
+            interval_ms: self.interval_ms,
+            columns: self.columns.iter().map(|c| c.head(rows)).collect(),
+            rows: self.rows.min(rows),
+            stats: self.stats,
+            delta: false,
+        }
+    }
+
     /// Writes the compact JSON of 7.16 at the end of `out`.
     pub fn write_json(&self, out: &mut String) {
         out.push('{');
@@ -1123,5 +1164,35 @@ mod tests {
             write_json_string(&mut out, &t);
             assert_eq!(json_string_len(&t), out.len() as u64, "{t:?}");
         }
+    }
+
+    #[test]
+    fn head_keeps_the_first_rows_of_a_frame() {
+        let mut b = FrameBuilder::new(
+            vec!["t".into(), "name".into(), "n".into()],
+            vec!["DateTime".into(), "Nullable(String)".into(), "Nullable(Float64)".into()],
+        )
+        .unwrap();
+        b.push_cells([Some("1700000000"), Some("a"), Some("1.5")]).unwrap();
+        b.push_cells([Some("1700000060"), None, None]).unwrap();
+        b.push_cells([Some("1700000120"), Some("c\"d"), Some("3")]).unwrap();
+        let frame = b.finish("q".into(), FrameStats::default());
+        assert_eq!(frame.rows, 3);
+        let two = frame.head(2);
+        assert_eq!(two.rows, 2);
+        assert!(two.columns.iter().all(|c| c.len() == 2));
+        let mut full = String::new();
+        let mut cut = String::new();
+        two.write_json(&mut cut);
+        frame.write_json(&mut full);
+        assert!(cut.contains("\"rows\":2"), "{cut}");
+        assert!(cut.contains("[\"a\",null]"), "{cut}");
+        assert!(!cut.contains("c\\\"d"), "{cut}");
+        assert!(full.contains("c\\\"d"), "{full}");
+        // A head past the end is the whole frame, and a head of 0 rows has the columns and no value.
+        assert_eq!(frame.head(10).rows, 3);
+        let none = frame.head(0);
+        assert_eq!((none.rows, none.columns.len()), (0, 3));
+        assert!(none.columns.iter().all(|c| c.is_empty()));
     }
 }

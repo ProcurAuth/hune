@@ -21,7 +21,7 @@ Section 14.12 of the specification has the details.
 
 Before the first start, run `hune check-config -c <file>`. It finds each error that `serve` finds. Then run `hune print-config -c <file>`. It shows the value and the source of each key, and it hides secrets.
 
-With a volume, also run `hune check-files -c <file>`. It reads the files of the volume with the checks of the start, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it on the files of a commit. Mount the files at `storage.volume.path`. The exit code is 0 when each file is valid, and 1 for a fault. With a PostgreSQL store, the command checks the directory `storage.postgres.seed_path` in the same way.
+With a volume, also run `hune check-files -c <file>`. It reads the files of the volume with the checks of the start and of the save, and it writes each fault with its file. It reads no secret, writes nothing and uses no network, so a CI job can run it. Mount the files at `storage.volume.path`. The exit code is 0 when each file is valid, and 1 for a fault. A PostgreSQL store gets the same checks on its seed directory.
 
 ## One instance for each volume
 
@@ -414,7 +414,7 @@ The alert module works with a volume store and with a PostgreSQL store. The stat
 - With `alerting.postgres`, each start of `serve` makes or upgrades the schema of that database with its owner role. The work never delays `/readyz`: the dashboards serve while it waits. No Job does this work.
 - With `storage.read_only = false`, people create and change alerts in the page, on a volume and on PostgreSQL. With `storage.read_only = true`, the alerts are read-only. To change an alert, change its file and deploy it. The leader applies the change after one `rescan_interval`. Keep the files in `git`.
 - A read-only volume needs a place for the state: the key `alerting.state_path`, with a path outside the volume, or the block `alerting.postgres`.
-- Before a deploy of alert files, run `hune check-files -c <file>` on them. A file that is not valid stops the start of each pod, and the command finds it first.
+- Before a deploy of alert files, run `hune check-files -c <file>` on them. A file that is not valid stops the start of each pod, and the command finds it first. The command also finds a file that the save of the page refuses, for example `instant` on a ClickHouse query.
 - The default SQLite file is `<storage.volume.path>/.hune/state.sqlite3`. A `git clean` or a restore of the volume can remove it. `print-config` shows the path that applies. Give `alerting.state_path` a path outside the volume when git manages the volume.
 - Anyone with `alert.write` on a folder can save an alert there, also on a writable volume. The alert runs its queries with the account of the source. Give the right with care.
 - A `portal` or `webhook` channel can reach a service of the same cluster in plain HTTP. Give an `http` URL: the scheme is the choice. Hune then sends the key and the messages with no TLS. The start writes a warning for a host that is not a loopback address. A file whose channels all use plain HTTP has no `alerting.ca_file`. Let only the pods of Hune reach the port of the service, for example with a NetworkPolicy.

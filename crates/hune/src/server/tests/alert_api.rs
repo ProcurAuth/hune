@@ -148,10 +148,11 @@ fn silence_body() -> Value {
 }
 
 /// The routes of 30.3 with one sample path each, with each method of 6.2.
-const PATHS: [&str; 18] = [
+const PATHS: [&str; 19] = [
     "/api/alerts",
     "/api/alerts/validate",
     "/api/alerts/dry-run",
+    "/api/alerts/run-query",
     "/api/alerts/disk-free",
     "/api/alerts/disk-free/history",
     "/api/alerts/disk-free/history/1",
@@ -268,6 +269,11 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
         ("POST", format!("/api/alerts/{UID}/control"), json!({"enabled": false})),
         ("POST", "/api/alerts/validate".into(), json!({"uid": UID, "document": doc["document"]})),
         ("POST", "/api/alerts/dry-run".into(), json!({"folder": FOLDER, "document": doc["document"]})),
+        (
+            "POST",
+            "/api/alerts/run-query".into(),
+            json!({"folder": FOLDER, "query": json!({"ref": "A", "source": "prod", "format": "table", "sql": ["SELECT 1"], "time_from": "now-5m", "min_interval": null, "max_data_points": 1})}),
+        ),
     ];
     for (method, path, body) in &cases {
         let r = send(&h, method, path, None, body).await;
@@ -407,6 +413,12 @@ async fn al_x13_al_x20_a_write_into_a_read_only_store_asks_alert_read_only() {
         ("POST", format!("/api/alerts/{UID}/control"), json!({"enabled": false}), "alert.control"),
         ("POST", "/api/alerts/validate".into(), json!({"uid": UID, "document": doc}), "alert.write"),
         ("POST", "/api/alerts/dry-run".into(), json!({"uid": UID, "document": doc}), "alert.write"),
+        (
+            "POST",
+            "/api/alerts/run-query".into(),
+            json!({"uid": UID, "query": json!({"ref": "A", "source": "prod", "format": "table", "sql": ["SELECT 1"], "time_from": "now-5m", "min_interval": null, "max_data_points": 1})}),
+            "alert.write",
+        ),
         ("POST", format!("/api/alerts/{UID}/move"), json!({"folder": FOLDER}), "alert.write"),
     ];
     for (method, path, body, action) in &cases {
@@ -605,6 +617,13 @@ async fn sec_a_f2_an_unknown_item_of_a_read_only_deployment_gives_the_refusal_of
             json!({"folder": "nope", "document": doc("n1")}),
             "/api/alerts/dry-run",
             json!({"folder": FOLDER, "document": doc("n1")}),
+        ),
+        (
+            "POST",
+            "/api/alerts/run-query",
+            json!({"folder": "nope", "query": json!({"ref": "A", "source": "prod", "format": "table", "sql": ["SELECT 1"], "time_from": "now-5m", "min_interval": null, "max_data_points": 1})}),
+            "/api/alerts/run-query",
+            json!({"folder": FOLDER, "query": json!({"ref": "A", "source": "prod", "format": "table", "sql": ["SELECT 1"], "time_from": "now-5m", "min_interval": null, "max_data_points": 1})}),
         ),
         (
             "POST",

@@ -143,3 +143,41 @@ export function fakeDryRun(doc, at = "2026-12-01T12:03:00.000Z") {
   }
   return { at, duration_ms: 214, class: "decided", code: null, ref: null, reason: null, option: null, truncated: false, condition: condition || [], refs };
 }
+
+/**
+ * A fake Run query (30.12a). The text of the query chooses the answer: `lagg_s` is refused by the source, `no_time` has no time column,
+ * `many_rows` has 4,812 rows and gives 1,000 of them, `no_message` is refused with no text of the source. Else 14 minutes of 3 pipelines.
+ */
+export function fakeRunQuery(query, ran = "2026-12-07T09:14:07.000Z") {
+  const sql = Array.isArray(query.sql) ? query.sql.join("\n") : "";
+  const base = { ref: query.ref, source: query.source, ran_at: ran, duration_ms: 118, from_ms: Date.parse(ran) - 600000, to_ms: Date.parse(ran), limits: { max_rows: 100000, max_duration_ms: 60000 } };
+  if (sql.includes("lagg_s")) {
+    return { ...base, result: "failed", code: "query_error", reason: `Query ${query.ref} failed: query_error`, source_message: "Unknown expression identifier `lagg_s` in scope SELECT toStartOfMinute(inserted_at) AS time, pipeline, max(lagg_s) AS lag FROM sales.transactions.",
+      row_count: null, truncated: false, frame: null };
+  }
+  if (sql.includes("no_message")) {
+    return { ...base, result: "failed", code: "evaluation_timeout", reason: `Query ${query.ref} failed: evaluation_timeout`, source_message: null, row_count: null, truncated: false, frame: null };
+  }
+  const t0 = Date.parse("2026-12-07T09:00:00.000Z") / 1000;
+  const pipelines = ["ingest", "index", "export"];
+  const total = sql.includes("many_rows") ? 4812 : 42;
+  const rows = Math.min(total, sql.includes("many_rows") ? 1000 : 42);
+  const time = [];
+  const pipeline = [];
+  const lag = [];
+  for (let i = 0; i < rows; i++) {
+    const step = Math.floor(i / 3);
+    const k = i % 3;
+    time.push(t0 + step * 60);
+    pipeline.push(pipelines[k]);
+    lag.push(Math.round((12 / (k + 1)) * (1 + (step * step) / 6)));
+  }
+  const columns = [{ name: "time", type: "DateTime", kind: "time" }, { name: "pipeline", type: "String", kind: "text" }, { name: "lag", type: "Float64", kind: "number" }];
+  let values = [time, pipeline, lag];
+  if (sql.includes("no_time")) {
+    columns.shift();
+    values = [pipeline, lag];
+  }
+  return { ...base, duration_ms: total > 1000 ? 1400 : 118, result: "ok", code: null, reason: null, source_message: null, row_count: total, truncated: rows < total,
+    frame: { query_id: "019a6b3c-6f1e-7d2a-9b4c-1e2f3a4b5c6f", columns, values, rows, stats: { elapsed_ms: 81, read_rows: rows, read_bytes: rows * 24, result_bytes: rows * 24 } } };
+}

@@ -129,6 +129,9 @@ export const validateAlert = (body, signal) => request("POST", "api/alerts/valid
 /** `POST /api/alerts/dry-run` (30.12): `{ uid or folder, document }`. */
 export const dryRunAlert = (body, signal) => request("POST", "api/alerts/dry-run", { body, signal, timeoutMs: 0 });
 
+/** `POST /api/alerts/run-query` (30.12a): `{ uid or folder, query }`. The answer is `200` also when the source refuses the query. */
+export const runQuery = (body, signal) => request("POST", "api/alerts/run-query", { body, signal, timeoutMs: 0 });
+
 // --- values and runs (30.14) ----------------------------------------------------------------------------------------------------------------
 
 /** `GET /api/alerts/{uid}/values` (30.14), through the queue of the chart reads. */

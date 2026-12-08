@@ -160,6 +160,20 @@ type Answer = Result<Frame, Fault>;
 /// the kind `alert`. A dry run sends it with its request id and its subject, the kind `alert_dry_run`. The drop of the
 /// future closes the connection to the source and writes `query.run` with `cancelled` (24.3 rule 14).
 async fn send(sender: Sender, q: Ready) -> Answer {
+    let (result, at_send) = send_raw(&sender, q).await;
+    match result {
+        Ok(frame) => Ok(frame),
+        // A run has no client, so no query of a run ends with "the client left" (24.12 rule 3).
+        Err(Failure::ClientLeft) => Err(Fault::Code(RunCode::InternalError)),
+        // 24.11 rule 6: a query of a dry run above an effective limit that a ceiling gave stops the dry run.
+        Err(Failure::Api(e)) if e.code == Code::CeilingExceeded && sender.request.is_some() => Err(Fault::Ceiling(e)),
+        Err(Failure::Api(e)) => Err(run_code(e.code, at_send).map_or(Fault::Dropped, Fault::Code)),
+    }
+}
+
+/// The step of [`send`] that talks to the source: the frame or the failure, with the state of the source when Hune
+/// sent the query (8.11).
+async fn send_raw(sender: &Sender, q: Ready) -> (Result<Frame, Failure>, SourceState) {
     let origin = Origin {
         state: &sender.state,
         request: sender.request.as_ref().map(|(id, subject)| (id.as_str(), subject.as_str())),
@@ -179,14 +193,59 @@ async fn send(sender: Sender, q: Ready) -> Answer {
         lookup: false,
     };
     let at_send = q.source.state();
-    match run_query_from(&origin, &q.source, &info, q.expanded, q.limits, None).await {
+    (run_query_from(&origin, &q.source, &info, q.expanded, q.limits, None).await, at_send)
+}
+
+/// The fault of the one query of the route "run query" (30.12a): the run code of 24.12, and the text that the source
+/// gave for its refusal.
+pub struct OneFault {
+    /// The run code of the fault (24.12).
+    pub code: RunCode,
+    /// The text of the refusal of the source: the first line of its message, at most 1,000 bytes, with no secret and no
+    /// row of data (6.7, 8.5). It is `Some` for `query_error`, `query_memory_limit` and `source_access_denied`. 24.12
+    /// rule 1 and the reasons of the alerts never hold it: only the route "run query" gives it (30.12a).
+    pub source_message: Option<String>,
+}
+
+/// The answer of the one query of the route "run query" (30.12a).
+pub struct OneAnswer {
+    /// `from_ms` and `to_ms` of the range (23.5), when Hune computed it.
+    pub range: Option<(i64, i64)>,
+    /// The effective limits of the query: the rows and the time of the key of the source, lowered by the ceilings of
+    /// the answer for `source.query`. `None` when the query did not get to the source.
+    pub limits: Option<(u64, std::time::Duration)>,
+    /// The frame, or the fault.
+    pub result: Result<Frame, OneFault>,
+}
+
+/// Runs the one query of the route "run query" (30.12a) with the steps of a dry run: the range of 23.5 and the interval
+/// of 23.6 at the time `t`, the expansion of 7.2, the engine of the sources with the admission of 8.8, and the ceilings
+/// of `sender`. It runs no expression and writes nothing. The ends are those of [`queries`].
+pub async fn one_query(sender: &Sender, query: &QueryData, t: UtcMillis) -> Result<OneAnswer, QueriesEnd> {
+    let none = Ceilings::default();
+    let ceilings = sender.ceilings.get(query.source.as_str()).unwrap_or(&none);
+    let (ready, range) = match prepare(&sender.state, query, t, ceilings) {
+        Ok(prepared) => prepared,
+        Err((code, range)) => {
+            let result = Err(OneFault { code, source_message: None });
+            return Ok(OneAnswer { range, limits: None, result });
+        }
+    };
+    let limits = Some((ready.limits.max_result_rows, ready.limits.max_execution_time));
+    let (result, at_send) = send_raw(sender, ready).await;
+    let result = match result {
         Ok(frame) => Ok(frame),
-        // A run has no client, so no query of a run ends with "the client left" (24.12 rule 3).
-        Err(Failure::ClientLeft) => Err(Fault::Code(RunCode::InternalError)),
-        // 24.11 rule 6: a query of a dry run above an effective limit that a ceiling gave stops the dry run.
-        Err(Failure::Api(e)) if e.code == Code::CeilingExceeded && sender.request.is_some() => Err(Fault::Ceiling(e)),
-        Err(Failure::Api(e)) => Err(run_code(e.code, at_send).map_or(Fault::Dropped, Fault::Code)),
-    }
+        Err(Failure::ClientLeft) => Err(OneFault { code: RunCode::InternalError, source_message: None }),
+        Err(Failure::Api(e)) if e.code == Code::CeilingExceeded && sender.request.is_some() => {
+            return Err(QueriesEnd::Ceiling(e));
+        }
+        Err(Failure::Api(e)) => {
+            let Some(code) = run_code(e.code, at_send) else { return Err(QueriesEnd::Dropped) };
+            let from_source = matches!(e.code, Code::QueryError | Code::QueryMemoryLimit | Code::SourceAccessDenied);
+            Err(OneFault { code, source_message: from_source.then(|| hune_source::first_line(&e.message)) })
+        }
+    };
+    Ok(OneAnswer { range: Some(range), limits, result })
 }
 
 /// The result of one run.

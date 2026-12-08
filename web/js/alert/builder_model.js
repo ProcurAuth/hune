@@ -477,3 +477,146 @@ export function versionsText({ alert, compare = null, unknown = false, file = tr
 
 /** The question of a restore (30a.21). `changed`: the draft has changes, which the restore loses. */
 export const restoreQuestion = (n, m, changed) => `Restore version ${n} as version ${m}?${changed ? " The changes of the draft are lost." : ""}`;
+
+// --- Run query (30a.14, 30.12a) ------------------------------------------------------------------------------------------------------------
+
+/** The rows of the table of a result: 50 at most (30a.14). The route gives 1,000 rows at most (30.12a). */
+export const RUN_ROWS_SHOWN = 50;
+
+/** The body of `POST /api/alerts/run-query` (30.12a): the uid of a saved alert or the folder of a new alert, never both, and the one query. */
+export const runQueryBody = ({ uid = null, folder = null, query }) => (uid ? { uid, query } : { folder, query });
+
+/** A whole number with thousands separators: "4,812". The locale is fixed, so the text does not depend on the browser. */
+export const groupDigits = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 6 });
+
+/** "1 row" or "42 rows". */
+export const rowsWord = (n) => `${groupDigits(n)} ${n === 1 ? "row" : "rows"}`;
+
+/** A wall time: "118 ms" under 1 s, then seconds with one decimal ("1.4 s"). */
+export const runDuration = (ms) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+/** A limit of time in words: "1 minute", "30 seconds", else milliseconds. */
+export function limitDuration(ms) {
+  if (ms >= 60000 && ms % 60000 === 0) return `${ms / 60000} ${ms === 60000 ? "minute" : "minutes"}`;
+  if (ms >= 1000 && ms % 1000 === 0) return `${ms / 1000} ${ms === 1000 ? "second" : "seconds"}`;
+  return `${ms} ms`;
+}
+
+/** The right of the button Run query (30a.14 rule 14): { drawn, active, tip }. The button is absent in read mode, as Dry run is (30a.9). */
+export function runQueryButton({ canWrite, query, sources = null, running = false }) {
+  if (!canWrite) return { drawn: false, active: false, tip: "" };
+  if (running) return { drawn: true, active: false, tip: "Running the query", busy: true };
+  const source = isObject(query) && typeof query.source === "string" ? query.source : "";
+  if (source && sources && !sources.some((s) => s.id === source)) return { drawn: true, active: false, tip: `Run query needs source.query on ${source}` };
+  return { drawn: true, active: true, tip: "Run query: runs this query on its source and shows the rows. No condition, no run record, no message." };
+}
+
+/** The strip of a result (30a.21): the words in order, "42 rows" first, then the time, the source and the query. */
+export function runStrip(answer) {
+  return { rows: rowsWord(answer.row_count ?? 0), time: runDuration(answer.duration_ms), source: answer.source, at: `query ${answer.ref}, ${clockTime(answer.ran_at)} UTC` };
+}
+
+/** The text of a cell by the kind of its column (7.16): a time is in UTC, a number has thousands separators, "null" is a null. */
+export function cellText(kind, cell) {
+  if (cell === null || cell === undefined) return "null";
+  if (kind === "time") {
+    const ms = Number(cell) * 1000;
+    if (!Number.isFinite(ms)) return String(cell);
+    return new Date(ms).toISOString().replace("T", " ").slice(0, ms % 1000 === 0 ? 19 : 23);
+  }
+  if (kind === "number") {
+    if (typeof cell === "string") return cell === "nan" ? "NaN" : cell === "inf" ? "+Inf" : cell === "-inf" ? "-Inf" : cell;
+    return groupDigits(cell);
+  }
+  return String(cell);
+}
+
+/** The table of a frame: { columns: [{ name, num }], rows: [[text]], shown, total }. `shown` is the count of rows drawn, 50 at most. */
+export function runTable(frame, limit = RUN_ROWS_SHOWN) {
+  const columns = arr(frame && frame.columns);
+  const values = arr(frame && frame.values);
+  const total = Number.isInteger(frame && frame.rows) ? frame.rows : arr(values[0]).length;
+  const shown = Math.min(total, limit);
+  const rows = [];
+  for (let r = 0; r < shown; r++) rows.push(columns.map((c, k) => cellText(c.kind, arr(values[k])[r])));
+  return { columns: columns.map((c) => ({ name: c.name, num: c.kind === "number" || c.kind === "number_text" })), rows, shown, total };
+}
+
+/** The line under the table (30a.21): "Showing 50 of 4,812 rows" when the result has more rows than the table, else "All 42 rows shown.". */
+export function runRowsNote(answer, shown) {
+  const count = answer.row_count ?? shown;
+  if (count > shown) return `Showing ${groupDigits(shown)} of ${groupDigits(count)} rows`;
+  if (count === 0) return "The query gave no rows.";
+  return `All ${rowsWord(count)} shown.`;
+}
+
+/** The tab Chart shows when the frame has a time column and a number column, and it has a row (30a.14 rule 12). */
+export function runCanChart(frame) {
+  const columns = arr(frame && frame.columns);
+  return columns.some((c) => c.kind === "time") && columns.some((c) => c.kind === "number") && arr(arr(frame && frame.values)[0]).length > 0;
+}
+
+const andList = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** The line under the chart (30a.21): the columns that it draws and the columns that split it into lines. */
+export function runChartNote(frame) {
+  const columns = arr(frame && frame.columns);
+  const time = columns.find((c) => c.kind === "time");
+  const numbers = columns.filter((c) => c.kind === "number").map((c) => c.name);
+  const texts = columns.filter((c) => c.kind === "text").map((c) => c.name);
+  if (!time || !numbers.length) return "";
+  const drawn = `The chart draws the column ${time.name} and the ${numbers.length === 1 ? "column" : "columns"} ${andList(numbers)}`;
+  if (texts.length) return `${drawn}, one line for each ${texts.length === 1 ? "value" : "combination of values"} of ${andList(texts)}.`;
+  return numbers.length > 1 ? `${drawn}, one line for each of these columns.` : `${drawn}.`;
+}
+
+/** The limits note (30a.21). The numbers come from `limits` of the answer. "" when the query did not reach the source (`limits` is null). */
+export function runLimitsNote(limits) {
+  if (!isObject(limits)) return "";
+  return `The query runs with the limits of the source: ${groupDigits(limits.max_rows)} rows, ${limitDuration(limits.max_duration_ms)}. Dry run checks the conditions on this result.`;
+}
+
+/** The text of a refusal of the source (30a.21): { head, detail, code }. The text of the source comes from the source, never from Hune. */
+export function runRefusal(answer) {
+  const detail = typeof answer.source_message === "string" && answer.source_message !== ""
+    ? `Source ${answer.source} said: ${answer.source_message}`
+    : answer.reason || `Query ${answer.ref} failed.`;
+  return { head: `Refused: query ${answer.ref} failed.`, detail, code: answer.code || "" };
+}
+
+/** The state of a result card (30a.14 rule 13): "running", "result", "refused", "error", or "" when there is nothing to show. */
+export function runState(state) {
+  if (state.running && !state.answer && !state.error) return "running";
+  if (state.error) return "error";
+  if (!state.answer) return "";
+  return state.answer.result === "failed" ? "refused" : "result";
+}
+
+/** The text of an error answer of Run query (30a.21). `ref` and `source` are those of the query that ran. */
+export function runQueryErrorText(error, { ref = "", source = "" } = {}) {
+  const code = error && error.code;
+  const extra = (error && error.extra) || {};
+  if (code === "forbidden") {
+    if (extra.action === "alert.write") return "Refused: you have no alert.write on this alert.";
+    return `Refused: you have no source.query on ${source || "the source"} (query ${ref}). Run query shows values that a panel shows: it needs the same right.`;
+  }
+  if (code === "ceiling_exceeded") return "Refused: the query passed a ceiling of your source.query grant.";
+  if (code === "server_busy") {
+    const s = Number(extra.retry_after);
+    return `The server runs its most queries now. Try again in ${Number.isFinite(s) && s > 0 ? s : 1} s.`;
+  }
+  if (code === "pdp_unavailable") return "The access check does not answer. Try again in a moment.";
+  if (code === "invalid_document") {
+    const n = arr(extra.errors).length;
+    return `Refused: the server found ${n} problem${n === 1 ? "" : "s"} in query ${ref}.`;
+  }
+  if (code === "read_only_store") return "Refused: the alert is a read-only file.";
+  if (code === "payload_too_large") return `Refused: query ${ref} is too large.`;
+  if (!error || error.status === 0 || code === "network_error" || code === "request_timeout") return "Run query failed: no answer from the server.";
+  return `The request failed: ${code}.`;
+}
+
+/** The errors of a `422 invalid_document` of Run query at the pointers of the draft: `/query/sql/0` is `/queries/<index>/sql/0` (30.12a rule 8). */
+export function queryProblems(errors, index) {
+  return arr(errors).map((e) => ({ ...e, pointer: typeof e.pointer === "string" && (e.pointer === "/query" || e.pointer.startsWith("/query/")) ? `/queries/${index}${e.pointer.slice("/query".length)}` : e.pointer }));
+}

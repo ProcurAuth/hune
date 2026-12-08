@@ -49,6 +49,22 @@ pub fn prepass(document: &[u8], sources: &[&str], channels: &[&str]) -> Named {
     Named { sources: keep(found.sources, sources), channels: keep(found.channels, channels) }
 }
 
+/// Runs the pre-pass on the bytes of the member `query` of the body of the route "run query" (30.12a). It reads the
+/// member `source` of the query and, as the pre-pass of a document does, the member `source` of a member `lookup`. It
+/// keeps the ids that the configuration declares, each one time, in the order of their first value.
+pub fn prepass_query(query: &[u8], sources: &[&str]) -> Vec<String> {
+    let mut found = Found::default();
+    let mut de = serde_json::Deserializer::from_slice(query);
+    let _ = Any { found: &mut found, at: Place::Query }.deserialize(&mut de);
+    let mut out: Vec<String> = Vec::new();
+    for id in found.sources {
+        if sources.contains(&id.as_str()) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 /// The place of a value in the document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -168,6 +184,17 @@ mod tests {
         let n = prepass(doc, SOURCES, CHANNELS);
         assert_eq!(n.sources, ["logs", "prod"]);
         assert_eq!(n.channels, ["mail", "ops"]);
+    }
+
+    #[test]
+    fn a_query_alone_gives_its_source_and_the_source_of_its_lookup_each_one_time() {
+        let query = br#"{"ref":"A","source":"logs","lookup":{"source":"prod"},"sql":["SELECT 1"]}"#;
+        assert_eq!(prepass_query(query, SOURCES), ["logs", "prod"]);
+        assert_eq!(prepass_query(br#"{"source":"secret-db"}"#, SOURCES), Vec::<String>::new());
+        assert_eq!(prepass_query(br#"{"source":"prod","source":"prod"}"#, SOURCES), ["prod"]);
+        // A body that is not a query gives nothing, and never a panic.
+        assert!(prepass_query(b"[1,2", SOURCES).is_empty());
+        assert!(prepass_query(br#"{"queries":[{"source":"prod"}]}"#, SOURCES).is_empty());
     }
 
     #[test]

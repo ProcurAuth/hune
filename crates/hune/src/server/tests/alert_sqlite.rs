@@ -24,13 +24,13 @@ use std::time::Duration;
 const FOLDER: &str = "ops";
 
 /// The folder `ops` of a volume, with one dashboard (a read-only volume must hold a document).
-fn ops_folder(root: &Path) {
+pub(super) fn ops_folder(root: &Path) {
     std::fs::create_dir_all(root.join(FOLDER)).unwrap();
     std::fs::write(root.join(FOLDER).join("_folder.json"), hune_core::document::folder_file_bytes("Ops")).unwrap();
     std::fs::write(root.join(FOLDER).join("d.json"), super::api::doc_text("d", "D")).unwrap();
 }
 
-fn channel(name: &str, base_url: &str) -> ChannelConfig {
+pub(super) fn channel(name: &str, base_url: &str) -> ChannelConfig {
     ChannelConfig {
         name: name.to_owned(),
         label: name.to_owned(),
@@ -41,7 +41,7 @@ fn channel(name: &str, base_url: &str) -> ChannelConfig {
 
 /// The alert module with the state in a SQLite file. The path is the default of a writable volume when `path` is
 /// `None`, and `alerting.state_path` with the path otherwise.
-fn sqlite_alerting(c: &mut Config, path: Option<&Path>, channels: Vec<ChannelConfig>) {
+pub(super) fn sqlite_alerting(c: &mut Config, path: Option<&Path>, channels: Vec<ChannelConfig>) {
     let state = match path {
         Some(p) => SqliteState { path: p.to_owned(), source: SqlitePathSource::Key },
         None => SqliteState {
@@ -108,6 +108,11 @@ async fn the_sqlite_leader_leads_at_once_evaluates_and_sends_one_message_through
     eventually("the message is sent", Duration::from_secs(20), || async { http.requests().len() == 1 }).await;
     let rs = http.requests();
     assert!(rs[0].json()["title"].as_str().unwrap().contains("FIRING"), "{}", rs[0].json());
+    // The fake channel sees the request before the module logs the event: wait for the event.
+    eventually("the event notification.sent", Duration::from_secs(10), || async {
+        named(&h, "notification.sent").len() == 1
+    })
+    .await;
     let sent = named(&h, "notification.sent");
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!((sent[0]["channel"].as_str(), sent[0]["status"].as_u64()), (Some("ops"), Some(201)));

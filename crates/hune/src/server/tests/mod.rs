@@ -4,6 +4,7 @@
 mod adhoc_filters;
 pub(crate) mod alert_api;
 mod alert_api_pg;
+mod alert_run_query;
 mod alert_sqlite;
 mod alerting_channels;
 mod alerting_dispatch;

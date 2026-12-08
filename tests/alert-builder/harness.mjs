@@ -2,10 +2,10 @@
 // The harness of the tab Builder: a fake workspace that mounts `web/js/alert/builder.js` with the fake routes of fake_api.mjs. The fake
 // routes have the names of web/js/alert/api.js, the member `api` of the host (the head of builder.js gives the interface).
 // Use: node tests/alert-builder/serve.mjs, then open http://127.0.0.1:<port>/?case=<case>. Cases: new, new-folder, saved, errors, volume,
-// viewer, readonly-deploy. Options: conflict=1 (the next save gives 409), json=1 (the JSON view), dry=1 (a Dry run at the load).
+// viewer, readonly-deploy. Options: conflict=1 (the next save gives 409), json=1 (the JSON view), dry=1 (a Dry run at the load), runq=403|503|422 (the error of Run query), rundelay=<ms>.
 // Not shipped: the page of Hune never loads this file.
 
-import { fakeDryRun, fakeValidate } from "./fake_api.mjs";
+import { fakeDryRun, fakeRunQuery, fakeValidate } from "./fake_api.mjs";
 
 const params = new URLSearchParams(location.search);
 const kase = params.get("case") || "saved";
@@ -99,6 +99,16 @@ const api = {
     log("dry-run", body);
     await sleep(150);
     return fakeDryRun(body.document);
+  },
+  async runQuery(body, signal) {
+    log("run-query", body);
+    await sleep(Number(params.get("rundelay") || 150));
+    if (signal && signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
+    const bad = params.get("runq");
+    if (bad === "403") throw fail(403, "forbidden", "no right", { action: "source.query" });
+    if (bad === "503") throw fail(503, "server_busy", "busy", { retry_after: "2" });
+    if (bad === "422") throw fail(422, "invalid_document", "invalid", { errors: [{ pointer: "/query/sql/0", code: "bad_format", message: "the query text is not valid", line: null, column: null }] });
+    return fakeRunQuery(body.query);
   },
   async createAlert(body) {
     log("create", body);
@@ -217,6 +227,25 @@ const { mountBuilder } = await import("../../web/js/alert/builder.js");
 const { app } = await import("../../web/js/config.js");
 app.session = { ...session, transform_max_cells: 1000000 };
 await loadSprite();
+// `?realchart=1` draws the chart of a Dry run and of Run query with the chart engine of Hune, as the workspace does (alert/workspace.js).
+let realDraw = null;
+if (params.get("realchart") === "1") {
+  const { loadSheet } = await import("../../web/js/panel_sheet.js");
+  await Promise.all(["css/alerting.css", "css/panel-chart.css", "css/vendor/chdash/chart.css"].map(loadSheet));
+  const { drawPlot, seriesKey } = await import("../../web/js/alert/chart.js");
+  const { MAX_DRAWN, keyText, moreSeries } = await import("../../web/js/alert/model.js");
+  const { el } = await import("../../web/js/ui.js");
+  realDraw = (node, input) => {
+    const series = input.series.slice(0, MAX_DRAWN).map((x) => ({ key: x.key, name: keyText(x.key), width: 1, points: x.points }));
+    const times = series.flatMap((x) => x.points.map((p) => p[0]));
+    const host = el("div", { class: "achart panel__plot" });
+    const key = el("div", { class: "legend-row" }, ...series.map((x, i) => seriesKey(x.key, i)));
+    const more = moreSeries(input.series.length - series.length);
+    if (more) key.append(el("span", { class: "chartCore__legendItem", text: more.text }));
+    node.append(host, key);
+    drawPlot(host, { title: `Query ${input.ref}`, key: "dry-run", range: { from: Math.min(...times), to: Math.max(...times) }, unit: input.unit, mode: "values", series, levels: input.steps });
+  };
+}
 const workspaceChart = document.getElementById("ws-chart");
 let builder = null;
 function mount(alert) {
@@ -229,7 +258,7 @@ function mount(alert) {
     session,
     folders: FOLDERS,
     api,
-    chart: { draw: drawChart },
+    chart: { draw: realDraw || drawChart },
     onDryRun: (input) => {
       workspaceChart.replaceChildren();
       if (input) drawChart(workspaceChart, input);

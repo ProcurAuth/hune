@@ -4,12 +4,13 @@ import { darkenSpin, fillOf, gradientFrom, resolveFill, thresholdColor } from ".
 import { grafanaValue } from "../frame.js";
 import { makeDisplay } from "../display.js";
 import { buildLink, numericOf } from "../links.js";
-import { footerAllowed, footerLayout, footerName, distinctTexts, initialSort, inspectText, INSPECT_CAP, legibleColor, rowOrder, subsetField } from "../table_model.js";
+import { COL_RESIZE_MAX, COL_RESIZE_MIN, clampColumnWidth, footerAllowed, footerLayout, footerName, distinctTexts, initialSort, inspectText, INSPECT_CAP, legibleColor, rowOrder, subsetField, widthAfterKey } from "../table_model.js";
 import { reduceField } from "../reduce.js";
 import { barGradient, thresholdStops } from "./bargauge.js";
 import { clear, copyText, el, icon, notify, openDialog, openMenu, uniqueId } from "../ui.js";
 import { table as chTable } from "../vendor/chdash/app_ui_table.js";
 import { calcUnit, cellInk } from "./items.js";
+import { attachResize } from "./table_resize.js";
 import { floorUnit, innerSize } from "./box.js";
 
 const ROW_PX = 36;
@@ -20,6 +21,9 @@ const MIN_COL = 150; // the least width of an automatic column (Grafana parity, 
 const DISTINCT_CAP = 5000;
 const POPUP_W = 248;
 const POPUP_GAP = 4;
+// The handle that the keyboard just used (the key of the panel and the name of the column). A change of the draft draws the table again, so
+// the new handle takes the focus back (the first draw after the change).
+let refocus = null;
 
 // The text of a `json` cell (9.20): a text that is valid JSON gives its compact form, else the text stays as it is.
 export function jsonCellText(text) {
@@ -64,6 +68,8 @@ export function openInspect(name, value) {
 
 export function render(host, ctx) {
   const { panel, fields, names, zone } = ctx;
+  // The name that a width override matches (4.17): the base display name, which a `name` matcher always finds.
+  const baseNames = ctx.baseNames || names;
   const showHeader = panel.options.show_header !== false;
   const count = fields[0] ? fields[0].values.length : 0;
   const displays = fields.map((f) => makeDisplay(f, { zone }));
@@ -136,6 +142,88 @@ export function render(host, ctx) {
     scroll.style.setProperty("--vtable-view", `${avail}px`);
   }
 
+  // --- column resize ----------------------------------------------------------------------------------
+
+  // The width (px) that the layout gives to a column now.
+  const colWidth = (i) => {
+    const col = colgroup.children[shown.indexOf(i)];
+    return col ? parseFloat(col.style.width) : MIN_COL;
+  };
+  const handles = new Map(); // field index -> the handle of its header cell
+  const resizers = [];
+
+  // A new width of one column: the layout runs again with it, so the other automatic columns share the rest, as they do after a reload.
+  function setWidth(i, w) {
+    fields[i].config.width = w;
+    layoutColumns();
+    syncHandle(i);
+  }
+
+  function syncHandle(i) {
+    const handle = handles.get(i);
+    if (handle) handle.setAttribute("aria-valuenow", String(Math.round(colWidth(i))));
+  }
+
+  // The width that shows the whole content of the column: the widest cell of the header, of the rows now drawn and of the footer, with its
+  // padding. A copy of each cell, out of the flow of its row, gives the width of its content on one line.
+  function fitWidth(i) {
+    const at = shown.indexOf(i);
+    const cells = [...tableEl.querySelectorAll("thead > tr > th, tbody > tr[data-row] > td, tfoot > tr > td")].filter((c) => c.cellIndex === at);
+    let widest = 0;
+    for (const cell of cells) {
+      const probe = cell.cloneNode(true);
+      probe.querySelectorAll(".vtable__resize").forEach((n) => n.remove());
+      probe.removeAttribute("title");
+      probe.style.cssText = "position:absolute;visibility:hidden;top:0;left:0;width:max-content;max-width:none;height:auto;overflow:visible;white-space:nowrap;";
+      cell.parentElement.append(probe);
+      widest = Math.max(widest, probe.getBoundingClientRect().width);
+      probe.remove();
+    }
+    return clampColumnWidth(Math.ceil(widest) + 1);
+  }
+
+  function resizeHandle(i) {
+    // An `hr` is a separator that has no text. A `div` as handle puts a line end after the name of the column in the text of a selection (B263).
+    const handle = el("hr", {
+      class: "vtable__resize",
+      role: "separator",
+      "aria-orientation": "vertical",
+      "aria-label": `Resize column ${names[i]}`,
+      "aria-valuemin": String(COL_RESIZE_MIN),
+      "aria-valuemax": String(COL_RESIZE_MAX),
+      tabIndex: 0,
+      dataset: { testid: `resize-${panel.id}-${i}` },
+    });
+    let orig = null; // the width of the document before a drag: a number, or null for an automatic column
+    resizers.push(attachResize(handle, {
+      width: () => colWidth(i),
+      begin: () => {
+        orig = fields[i].config.width;
+      },
+      preview: (w) => setWidth(i, w),
+      revert: () => {
+        fields[i].config.width = orig;
+        layoutColumns();
+        syncHandle(i);
+      },
+      commit: (w, { fromKey }) => {
+        // A gauge cell draws its cells for the width that it had.
+        if (fields.some((f) => f.config.cell && f.config.cell.type === "gauge")) paintRows(true);
+        if (typeof ctx.onColumnWidth !== "function") return;
+        if (fromKey) refocus = { key: ctx.key, name: baseNames[i], at: Date.now() };
+        ctx.onColumnWidth(baseNames[i], w);
+      },
+      fit: () => fitWidth(i),
+      dragging: (on) => {
+        scroll.classList.toggle("is-resizing", on);
+        handle.classList.toggle("is-dragging", on);
+      },
+    }));
+    handles.set(i, handle);
+    syncHandle(i);
+    return handle;
+  }
+
   // --- header -----------------------------------------------------------------------------------------
 
   function sortDir(index) {
@@ -158,6 +246,8 @@ export function render(host, ctx) {
   function renderHeader() {
     clear(thead);
     headCells.clear();
+    handles.clear();
+    resizers.splice(0).forEach((r) => r.destroy());
     const tr = el("tr");
     for (const i of shown) {
       const f = fields[i];
@@ -175,11 +265,19 @@ export function render(host, ctx) {
         });
         th.append(filterButton);
       }
+      th.append(resizeHandle(i));
       headCells.set(i, { th, filterButton });
       tr.append(th);
     }
     thead.append(tr);
     markHeader();
+    // The draft changed after a key on a handle: the new table gives the focus back to the same handle.
+    if (refocus && (refocus.key !== ctx.key || Date.now() - refocus.at > 1500)) refocus = null;
+    if (refocus) {
+      const at = shown.find((i) => baseNames[i] === refocus.name);
+      refocus = null;
+      if (at !== undefined && handles.has(at)) handles.get(at).focus({ preventScroll: true });
+    }
   }
 
   function markHeader() {
@@ -685,6 +783,7 @@ export function render(host, ctx) {
   return {
     destroy() {
       closeExpanded();
+      for (const r of resizers) r.destroy();
       observer.disconnect();
       roving.destroy();
       closeFilter(false);

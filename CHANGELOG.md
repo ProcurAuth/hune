@@ -4,6 +4,31 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.10.1 - 2026-12-08
+
+This release makes the alert builder easier to use and gives the tables of a dashboard a resizable column. It adds the route `POST /api/alerts/run-query`. It makes `hune check-files` give the same verdict as the save of a page.
+
+### Added
+
+- The button "Run query" is in the SQL area of each query of the alert builder. It runs the query on its source and shows the rows, a chart and the limits of the source. It runs no condition, writes no run record and sends no message.
+- The route `POST /api/alerts/run-query` runs the one query of a draft. It gives the columns, the first 1,000 rows, `row_count`, `truncated` and the time of the run. It needs `alert.write` and `source.query`. It writes no state.
+- When the source refuses the query, the answer of this route gives the first line of the message of the source in `source_message`. The dry run and the alerts do not give it.
+- A user can drag the right edge of a table header to set the width of a column. The handle has the cursor `col-resize`, and it takes the focus. The keys Left and Right change the width by 10 px, and with Shift by 50 px. A double click fits the column to its content, and Escape cancels a drag. A width is between 50 px and 4,000 px.
+- In edit mode, the new width goes to the draft as the override of the column. In a view, the width stays in the memory of the page. The format and the API do not change.
+
+### Changed
+
+- The SQL area of the alert builder grows with its text. It has 8 lines at least and 60 % of the window height at most. A drag grip at its bottom-right corner sets the height by hand.
+- The SQL area has a header above the text. The header has a Format button with an icon and a status chip. The chip shows the result of Format and fades after 3 s. The line of keys under the area is gone, and its text stays as the description of the area.
+- A query of the alert builder with the format `table` shows a hint. The hint says that a table query gives numbers and that Threshold reads it directly.
+- The message of the error `wrong_type` names the ref, what the ref is and the type that it gives. The code and the pointer do not change.
+- The create route of an alert refuses the uid `run-query`. A file of a volume with this uid stays readable.
+- The page budget of the front is 1,528 KB.
+
+### Fixed
+
+- `hune check-files` accepts `instant` on a query of a source that is not a Prometheus source, but the save of a page refuses it. Now `hune check-files` gives the same verdict.
+
 ## 0.10.0 - 2026-12-07
 
 This release changes the storage model and the format of the configuration file. An instance has one store: a volume or PostgreSQL. Both stores keep dashboards and alerts, and both can be editable. A configuration file of 0.9.x does not start. Read "Rewrite a 0.9 file" in `docs/CONFIGURATION.md`.

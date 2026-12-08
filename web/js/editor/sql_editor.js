@@ -4,7 +4,7 @@
 // The tree is never a security check. A fault of the tree never stops a save, a run, a preview or a change of the draft.
 // The text area keeps the text and the focus for a fold: the folded view is a visual layer (sql_fold_view.js).
 
-import { clear, el } from "../ui.js";
+import { clear, el, icon } from "../ui.js";
 import { MAX_AST_DEPTH, MAX_AST_INPUT_BYTES, MAX_AST_NODES, MAX_FOLD_MARKERS } from "./ast/nodes.js";
 import { formatJson, formatSql } from "./ast/format.js";
 import { parseJson } from "./ast/json_tree.js";
@@ -23,7 +23,8 @@ export const NATIVE_FORMAT_LINES = 500;
 const PARSE_DELAY_MS = 150;
 const IDLE_TIMEOUT_MS = 500;
 const CARET_DELAY_MS = 50;
-const MESSAGE_MS = 6000;
+// A message shows for 3 s and then fades for 160 ms (the keyframes `sql-stat-fade` in editor.css, 10.3g).
+const MESSAGE_MS = 3160;
 
 /** The gutter draws the rows that are visible and these rows above and below, the least number of visible rows, and the margin that draws the rows again. */
 const GUTTER_BUFFER = 100;
@@ -33,7 +34,14 @@ const GUTTER_MARGIN = 30;
 /** The keys that end the folded view and then move the caret natively (10.3e). */
 const MOVE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
-/** The messages of the status line (10.3g). */
+/** The height of the editor that the drag grip sets: at least 4 lines, at most 90 % of the window (10.3g). A key moves it by one line. */
+const GRIP_MIN = 4 * 20 + 24;
+const GRIP_MAX_RATIO = 0.9;
+const GRIP_STEP = 20;
+/** The number of lines that the height of an alert card follows (`--sql-n`). A longer text is above the largest height of the field in any window. */
+const LINES_CAP = 400;
+
+/** The messages of the status chip (10.3g). */
 const NUMBER = (n) => n.toLocaleString("en-US");
 const CAP_NOTICES = {
   too_large: () => `Format and folds are off: the text has more than ${NUMBER(MAX_AST_INPUT_BYTES)} bytes.`,
@@ -42,6 +50,7 @@ const CAP_NOTICES = {
 };
 const PROMQL_FORMAT_NOTICE = "The format has no rules for PromQL.";
 const FAULT_NOTICE = "Format and folds stopped: an error occurred in the structure code. The text is not changed.";
+const FORMAT_TIP = "Format SQL (Ctrl+Shift+F, Cmd+Shift+F on macOS)";
 const KEYS_TEXT = "Keys: Ctrl+Shift+F formats the text (Cmd+Shift+F on macOS). Ctrl+Shift+[ folds or unfolds the block at the caret. Ctrl+Shift+] unfolds all. Ctrl+Shift+\\ jumps to the partner of a bracket.";
 
 let counter = 0;
@@ -49,16 +58,23 @@ let counter = 0;
 // options: { lines, label, onChange(lines) (300 ms after the last key), onRun() (optional: the SQL of a variable has no "Run"),
 //   dialect: "clickhouse" | "postgres" | "mysql" | "mongodb" | "kafka" | "prometheus" | "redis", or a function that gives it (10.3c; read at each parse, so a change of the source works),
 //   variables: the names of the variables of the document, or a function that gives them (the JSON reader needs them),
-//   tools: nodes (buttons) that the tool row shows after "Unfold all" (10.3g) }
+//   tools: nodes (buttons) that the header shows after "Unfold all" and before the status chip (10.3g) }
 export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect = "clickhouse", variables = [], tools = [] }) {
   counter += 1;
   const keysId = `sql-keys-${counter}`;
+  // The word of the header: the text of a Prometheus source is PromQL, and the text of a MongoDB, Kafka or Redis source is a JSON query.
+  const headWord = () => {
+    const d = typeof dialect === "function" ? dialect() : dialect;
+    return d === "prometheus" ? "PromQL" : d === "mongodb" || d === "kafka" || d === "redis" ? "JSON query" : "SQL";
+  };
   // The gutter is a frame with a fixed height. The numbers are in `nums`, which moves with the scroll position of the text area.
   const nums = el("div", { class: "sql__nums", "aria-hidden": "true" });
   const gutterGapTop = el("div");
   const gutterGapBottom = el("div");
   let gutterRows = null;
   let gutterDigits = 0;
+  // The value of `--sql-n` now: the number of lines of the text. The card of an alert takes its height from it (alert-builder.css).
+  let lineVar = 0;
   // The scroll positions and the height that a fold read before it changed the page. A read after a change makes the browser lay out the page.
   let known = null;
   // The scroll position and the height of the text area, read in its scroll event (the layout is clean then). A key reads them from here:
@@ -92,20 +108,24 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   colour.onDraw = () => view.redrawPair();
   const gutter = el("div", { class: "sql__gutter" }, view.marks, nums);
   const area = el("div", { class: "sql", dataset: { testid: "sql-editor" } }, gutter, el("div", { class: "sql__body" }, view.band, pre, input, view.folded));
-  // The tool row (10.3g): the buttons, the status line (live) and the text of the block (not live).
-  const formatButton = el("button", { type: "button", class: "btn btn--sm", dataset: { testid: "sql-format" }, on: { click: () => runFormat(), mousedown: (event) => event.preventDefault() } }, "Format");
-  const unfoldButton = el("button", { type: "button", class: "btn btn--sm", dataset: { testid: "sql-unfold-all" }, on: { click: () => unfoldAll(), mousedown: (event) => event.preventDefault() } }, "Unfold all");
-  const undoButton = el("button", { type: "button", class: "btn btn--sm", hidden: true, dataset: { testid: "sql-undo-format" }, on: { click: () => ownStep(true), mousedown: (event) => event.preventDefault() } }, "Undo format");
-  const status = el("p", { class: "sql__status", "aria-live": "polite", dataset: { testid: "sql-status" } });
+  // The header of the editor (10.3g): the word, the text of the block, "Undo format" and "Unfold all", the tools of the caller, the status chip and the button Format.
+  // The header is above the text area and has a fixed height. A change of the text of the chip or of the block makes the browser lay out this row only, not the text area.
+  const formatButton = el("button", { type: "button", class: "sql__fmt", "aria-label": "Format SQL (Ctrl+Shift+F)", "aria-keyshortcuts": "Control+Shift+F Meta+Shift+F", "data-tooltip": FORMAT_TIP, "data-tooltip-align": "end", dataset: { testid: "sql-format" }, on: { click: () => runFormat(), mousedown: (event) => event.preventDefault() } }, icon("format", 16));
+  const unfoldButton = el("button", { type: "button", class: "sql__quiet", dataset: { testid: "sql-unfold-all" }, on: { click: () => unfoldAll(), mousedown: (event) => event.preventDefault() } }, "Unfold all");
+  const undoButton = el("button", { type: "button", class: "sql__quiet", hidden: true, dataset: { testid: "sql-undo-format" }, on: { click: () => ownStep(true), mousedown: (event) => event.preventDefault() } }, "Undo format");
+  // The chip is a live region that is always in the page, so a screen reader says each new text. With no text it has no size (editor.css).
+  const status = el("span", { class: "sql__stat", role: "status", "aria-live": "polite", dataset: { testid: "sql-status" } });
   const info = el("span", { class: "sql__info", dataset: { testid: "sql-info" } });
-  // The status line and the text of the block are in an absolute box with a fixed height: a change of their text makes the browser lay out only this box.
-  // A change of text in the flow of the page makes it lay out the text area again (about 140 ms for 262,144 bytes). "Unfold all" is the last button and shows
-  // with the style `visibility`, for the same reason: it keeps its place when it is not shown.
-  const live = el("div", { class: "sql__live" }, status, info);
-  const toolsRow = el("div", { class: "sql__tools" }, formatButton, ...tools, undoButton, unfoldButton, live);
+  const title = el("span", { class: "sql__title", "data-tooltip": KEYS_TEXT, "data-tooltip-align": "start", text: headWord() });
+  // "Unfold all" is the last button before the chip and shows with the style `visibility`: it keeps its place when it is not shown.
+  const head = el("div", { class: "sql__head" }, title, info, undoButton, unfoldButton, ...tools, status, formatButton);
   setUnfoldShown(false);
-  const keys = el("p", { class: "sql__keys", id: keysId, dataset: { testid: "sql-keys" }, text: KEYS_TEXT });
-  const root = el("div", { class: "sqlbox" }, area, toolsRow, keys);
+  // The keys of the editor: the text area names this text as its description, and the word of the header shows it as a tooltip.
+  const keys = el("p", { class: "visually-hidden", id: keysId, dataset: { testid: "sql-keys" }, text: KEYS_TEXT });
+  // The drag grip at the bottom-right corner sets the height of the editor by hand (10.3g).
+  const grip = el("button", { type: "button", class: "sql__grip", "aria-label": "Resize the editor", title: "Drag to resize", dataset: { testid: "sql-grip" } });
+  area.append(grip);
+  const root = el("div", { class: "sqlbox" }, head, area, keys);
 
   let errorLines = new Set();
   let timer = 0;
@@ -124,7 +144,11 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
   let writing = false;
   let ownEntry = null;
   let message = "";
+  let messageTone = "";
   let messageTimer = 0;
+  let shownText = "";
+  let shownTone = "";
+  let fading = false;
   let standing = "";
   let tracking = false;
   let destroyed = false;
@@ -198,22 +222,47 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     return d === "json" ? parseJson(text, { variables: variableNames() }) : parseSql(text, d);
   }
 
-  // --- the status line ---------------------------------------------------------------------------------------------
+  // --- the status chip ---------------------------------------------------------------------------------------------
 
-  function showStatus() {
+  // The chip shows the message, or else the standing notice. A message fades after 3 s. A notice of a cap or of a fault stays and has the tone `warn`.
+  function showStatus(restart = false) {
     const text = message || standing;
-    if (status.textContent !== text) status.textContent = text;
+    const tone = message ? messageTone : standing ? "warn" : "";
+    if (text !== shownText || tone !== shownTone) {
+      shownText = text;
+      shownTone = tone;
+      clear(status);
+      if (tone === "ok") status.append(icon("check", 14));
+      if (text) status.append(document.createTextNode(text));
+      if (tone) status.setAttribute("data-tone", tone);
+      else status.removeAttribute("data-tone");
+    }
+    // A new message plays the fade again: the class `is-again` changes the name of the animation, so the browser starts it again.
+    // The code reads no box here. A read of the box makes the browser lay out the text area (about 140 ms for 262,144 bytes).
+    if (fading && restart) {
+      if (status.classList.contains("is-again")) status.classList.remove("is-again");
+      else status.classList.add("is-again");
+    }
+    if (!!message !== fading) {
+      fading = !!message;
+      if (fading) status.classList.add("is-fading");
+      else {
+        status.classList.remove("is-fading");
+        status.classList.remove("is-again");
+      }
+    }
   }
 
-  // A message that is not a cap goes away after 6 s, or at the next message (10.3g).
-  function say(text) {
+  // A message that is not a cap goes away after 3 s, or at the next message (10.3g).
+  function say(text, tone = "") {
     clearTimeout(messageTimer);
     message = text;
+    messageTone = tone;
     messageTimer = setTimeout(() => {
       message = "";
       showStatus();
     }, MESSAGE_MS);
-    showStatus();
+    showStatus(true);
   }
 
   // A notice of a cap or of a fault stays while it holds.
@@ -267,6 +316,11 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     const from = Math.max(0, Math.min(rows - 1, first - GUTTER_BUFFER));
     const to = Math.max(from + 1, Math.min(rows, first + gutterVisible() + GUTTER_BUFFER));
     // The width of the gutter: the marker column (24 px), the digits of the largest line number, the room at the right (8 px) and the border (1 px), at least 80 px.
+    const lineCount = Math.min(count, LINES_CAP);
+    if (lineCount !== lineVar) {
+      lineVar = lineCount;
+      area.style.setProperty("--sql-n", String(lineCount));
+    }
     const digits = String(count).length;
     if (digits !== gutterDigits) {
       gutterDigits = digits;
@@ -678,7 +732,7 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
       return;
     }
     if (res.reason) {
-      say(refusal(res, d));
+      say(refusal(res, d), "warn");
       if ((res.reason === "error_node" || res.reason === "unclosed") && res.at >= 0 && res.at <= text.length) {
         input.focus({ preventScroll: true });
         input.setSelectionRange(res.at, res.at);
@@ -686,14 +740,14 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
       return;
     }
     if (!res.changed || res.text === text) {
-      say("Nothing to change.");
+      say("Nothing to change");
       return;
     }
     const rep = res.replace || { from: 0, to: text.length, text: res.text };
     const focusEnd = input.selectionDirection === "backward" ? a : b;
     const caret = offsetAfterNonBlank(res.text, nonBlankBefore(text, focusEnd));
     const own = writeFormat(text, res.text, rep, caret, [a, b]);
-    say(own ? "Formatted. The undo history of the browser is cleared." : "Formatted.");
+    say(own ? "Formatted. The undo history of the browser is cleared." : "Formatted", "ok");
   }
 
   // Puts the result in the text area. Up to 500 lines: execCommand (one undo step). Above, or when it fails: setRangeText and an own
@@ -930,6 +984,45 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
     clearCaretMarks();
   });
 
+  // The drag grip (10.3g): the pointer or an arrow key sets the height in px. The inline height replaces the height that the style sheet gives.
+  // The colour layer and the gutter read the new height of the text area.
+  function setHeight(px) {
+    const max = Math.max(GRIP_MIN, Math.round(window.innerHeight * GRIP_MAX_RATIO));
+    area.style.height = `${Math.max(GRIP_MIN, Math.min(max, Math.round(px)))}px`;
+    readScroll();
+    sync();
+  }
+  let drag = null;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag = { y: event.clientY, height: area.getBoundingClientRect().height };
+    try {
+      grip.setPointerCapture(event.pointerId);
+    } catch {
+      // A pointer that is gone cannot be captured: the move then stops with the press.
+    }
+  });
+  grip.addEventListener("pointermove", (event) => {
+    if (drag) setHeight(drag.height + event.clientY - drag.y);
+  });
+  const endDrag = () => {
+    drag = null;
+  };
+  grip.addEventListener("pointerup", endDrag);
+  grip.addEventListener("pointercancel", endDrag);
+  grip.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    setHeight(area.getBoundingClientRect().height + (event.key === "ArrowDown" ? GRIP_STEP : -GRIP_STEP));
+  });
+  // A double click gives the height back to the style sheet.
+  grip.addEventListener("dblclick", () => {
+    area.style.removeProperty("height");
+    readScroll();
+    sync();
+  });
+
   function setLines(next) {
     const text = linesToSql(next);
     ownEntry = null;
@@ -969,12 +1062,21 @@ export function createSqlEditor({ lines, label = "SQL", onChange, onRun, dialect
       input.focus();
       input.setSelectionRange(at, at);
     },
-    // Adds a button (or any node) to the tool row, after "Unfold all". The "Examples" menu of a variable plugs in here.
+    // Adds a button (or any node) to the header, after "Unfold all" and before the status chip. The "Examples" menu of a variable plugs in here.
     addTool(node) {
-      toolsRow.insertBefore(node, undoButton);
+      head.insertBefore(node, status);
+    },
+    // The header row of the editor. A caller adds a button after Format with `head.append(node)`.
+    head,
+    // A read-only editor has no Format and no grip: the text cannot change.
+    setReadOnly(on) {
+      input.readOnly = !!on;
+      formatButton.hidden = !!on;
+      grip.hidden = !!on;
     },
     // Tells the editor that the dialect or the variable names changed: the tree is built again.
     refresh() {
+      title.textContent = headWord();
       // The colours depend on the dialect for a PromQL source: a change of the kind of the source paints the text again.
       if (syncPainter()) paint();
       if (current()) return;

@@ -177,7 +177,7 @@ Section 11.21 of the specification has the complete table. The questions are the
 - The pages, the static files and `GET /api/session` need a token and ask nothing.
 - The action document needs no token and asks nothing.
 - A create, a save or a restore of an alert asks `source.query` on each source and `channel.notify` on each channel of the document, then `alert.write`.
-- A dry run asks `source.query` on each source, then `alert.write`. A check of a draft asks `alert.write` only.
+- A dry run asks `source.query` on each source, then `alert.write`. A run query asks the same for the source of its query. A check of a draft asks `alert.write` only.
 - The control route and the silences ask `alert.control`. The sends and the test of a channel ask `channel.notify`. The list of the Discord channels of a bot and the choice of one ask `alert.channel.write`, and never `channel.notify`.
 
 Hune asks the other permissions first, in one request to the PDP. A `false` answer gives `403 forbidden`, and Hune does not ask the use.

@@ -32,6 +32,23 @@ export class FakeNode {
   set innerHTML(_) { throw new Error("innerHTML"); }
   set outerHTML(_) { throw new Error("outerHTML"); }
   get firstChild() { return this.children[0] || null; }
+
+  // The part of `classList` that the pages use: the classes are the words of `className`.
+  get classList() {
+    const node = this;
+    const words = () => node.className.split(/\s+/).filter(Boolean);
+    const set = (list) => { node.className = list.join(" "); };
+    return {
+      add: (...names) => set([...new Set([...words(), ...names])]),
+      remove: (...names) => set(words().filter((w) => !names.includes(w))),
+      contains: (name) => words().includes(name),
+      toggle(name, force) {
+        const on = force === undefined ? !words().includes(name) : Boolean(force);
+        set(on ? [...new Set([...words(), name])] : words().filter((w) => w !== name));
+        return on;
+      },
+    };
+  }
   setAttribute(n, v) { this.attrs.set(n, String(v)); }
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
   removeAttribute(n) { this.attrs.delete(n); }

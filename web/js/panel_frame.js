@@ -12,6 +12,7 @@ import { buildPreview, observePreview } from "./preview/index.js";
 import { KEPT_STATES, rangeKey, sameFrames, WAITING, waitMode } from "./panel_wait.js";
 import { withSheet } from "./panel_sheet.js";
 import { mentionsVariable } from "./repeat.js";
+import { withColumnWidth } from "./table_model.js";
 import { badgeText, failedRefs, failedSlots, firstError, hasExtra, maxRows, slotsOf } from "./queries.js";
 import { preparePanelFrames } from "./transform.js";
 import { app } from "./config.js";
@@ -442,6 +443,28 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
     }
   }
 
+  // The member `fields` that the table draws. In a view of the dashboard, a column that a viewer resized has its width from the memory of the page
+  // (the page keeps it, as Grafana keeps it in the state of the page: a reload of the page drops it). The stored panel does not change.
+  function fieldsNow() {
+    const kept = page.columnWidths ? page.columnWidths.get(key) : null;
+    if (!kept) return panel.fields;
+    let spec = panel.fields;
+    for (const [name, width] of kept) spec = withColumnWidth(spec, name, width) || spec;
+    return spec;
+  }
+
+  // A column width from a drag or a key of the table (9.20). The edit mode writes it to the draft, as the override of the column. A view keeps it in the memory of the page.
+  function setColumnWidth(name, width) {
+    if (typeof page.writeColumnWidth === "function") {
+      page.writeColumnWidth(panel, name, width);
+      return;
+    }
+    if (!page.columnWidths) return;
+    const kept = page.columnWidths.get(key) || new Map();
+    kept.set(name, width);
+    page.columnWidths.set(key, kept);
+  }
+
   async function draw(info) {
     const mine = ++token;
     lastInfo = info;
@@ -456,7 +479,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
       const made = preparePanelFrames(panel, info.items, info.source ? info.source.panel : null, frameRef);
       lists = made.lists;
       frameRef = lists.some((l) => l.ref === frameRef) ? frameRef : lists.length ? lists[0].ref : null;
-      prepared = computeFieldConfig(made.fields, panel.fields, panel.type);
+      prepared = computeFieldConfig(made.fields, fieldsNow(), panel.type);
     } catch (error) {
       showError(error.message, null, info.retryId);
       return;
@@ -515,6 +538,7 @@ export function createPanelFrame({ panel, page, instance: instArg = null, key: k
         onZoom: (a, b) => page.onZoom(a, b),
         linkContext: chartContext,
         key,
+        onColumnWidth: panel.type === "table" ? setColumnWidth : undefined,
         annotationsOf: panel.type === "timeseries" && typeof rt.annotationsFor === "function" ? annotationRecords : undefined,
         // A timeline that breaks a cap (9.19c) tells the frame; the frame has no "Retry" for it.
         setState: (state) => {

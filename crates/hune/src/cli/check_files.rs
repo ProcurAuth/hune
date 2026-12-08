@@ -5,8 +5,10 @@
 //! and no CA file. The files are those of the block `storage.volume`, or those of the directory
 //! `storage.postgres.seed_path` of a PostgreSQL store. The command opens the directory read-only (5.19): no lock, no
 //! directory, no write and no removal. It reads the directory with the scan of `serve` and lists each fault of 5.21
-//! items 1 to 4 and of 5.43 items 2 to 6, where the start stops at the first one. It opens no connection to
-//! PostgreSQL, to a source, to a channel or to the PDP, and it binds no port.
+//! items 1 to 4 and of 5.43 items 2 to 6, where the start stops at the first one. It also runs the checks of the save
+//! that read the configuration (13.19a item 5): for a dashboard, the checks of 7.18 with the sources of the file, and
+//! for an alert, K3 of 22.5. It opens no connection to PostgreSQL, to a source, to a channel or to the PDP, and it
+//! binds no port.
 //!
 //! The standard output stays empty. Each warning and each fault is one line on the standard error. The exit code is 0
 //! when the configuration and each file pass, and 1 otherwise.
@@ -14,10 +16,15 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use hune_store::{AnyStore, OpenStore, StoreEvent, VolumeOptions, VolumeStore};
+use hune_core::alert::AlertConfig;
+use hune_core::error::ValidationError;
+use hune_store::{
+    AnyStore, CanonicalAlert, CanonicalDocument, OpenStore, SaveChecks, StoreEvent, VolumeOptions, VolumeStore,
+};
 
 use super::{EXIT_CONFIG, EXIT_OK};
-use crate::config::{self, AlertingConfig, CapturedEnvironment, StoreConfig};
+use crate::alerting::ConfigChecks;
+use crate::config::{self, AlertingConfig, CapturedEnvironment, Config, StoreConfig};
 
 /// The error of a file with no files to check (13.19a item 2): a PostgreSQL store with no `seed_path`.
 const NO_FILES: &str = "storage: the file has no block `storage.volume` and no key `storage.postgres.seed_path`, so check-files has no file to check";
@@ -95,7 +102,7 @@ pub(super) fn run(path: &std::path::Path, env: &CapturedEnvironment, err: &mut d
             return EXIT_CONFIG;
         }
     };
-    let lines = runtime.block_on(check(target));
+    let lines = runtime.block_on(check(target, &loaded.config));
     for line in &lines.ignored {
         let _ = writeln!(err, "{line}");
     }
@@ -105,8 +112,29 @@ pub(super) fn run(path: &std::path::Path, env: &CapturedEnvironment, err: &mut d
     if lines.faults.is_empty() { EXIT_OK } else { EXIT_CONFIG }
 }
 
+/// The checks of the save with the configuration of the file (13.19a item 5). A dashboard gets the function that the
+/// save of the server and `import-grafana` call. An alert gets K3 of 22.5 from the function that the save calls.
+struct ConfigSaveChecks<'a> {
+    config: &'a Config,
+    /// The view of the configuration for the alert checks. `None` with the module off: the scan reads no alert then.
+    alerts: Option<ConfigChecks<'a>>,
+}
+
+impl SaveChecks for ConfigSaveChecks<'_> {
+    fn dashboard(&self, doc: &CanonicalDocument) -> Vec<ValidationError> {
+        crate::server::save_check_errors(doc.document(), self.config)
+    }
+
+    fn alert(&self, alert: &CanonicalAlert) -> Vec<ValidationError> {
+        match &self.alerts {
+            Some(checks) => hune_core::alert::instant_faults(alert.alert(), checks as &dyn AlertConfig),
+            None => Vec::new(),
+        }
+    }
+}
+
 /// Opens the directory read-only and checks it.
-async fn check(target: Target) -> Lines {
+async fn check(target: Target, config: &Config) -> Lines {
     let Target { shown, options, needs_files } = target;
     let root: PathBuf = options.root.clone();
     let interval = options.rescan_interval;
@@ -121,7 +149,12 @@ async fn check(target: Target) -> Lines {
         Some(rest) if shown != "storage.volume" => format!("{shown}{rest}"),
         _ => text,
     };
-    let faults: Vec<String> = store.check_files().await.into_iter().map(|f| name(f.0)).collect();
+    let alerts = match &config.alerting {
+        AlertingConfig::Enabled(keys) => Some(ConfigChecks::new(config, keys)),
+        AlertingConfig::Disabled => None,
+    };
+    let save = ConfigSaveChecks { config, alerts };
+    let faults: Vec<String> = store.check_files_with(Some(&save)).await.into_iter().map(|f| name(f.0)).collect();
     let root = root.display().to_string();
     let mut ignored: Vec<(String, String)> = volume
         .drain_events()

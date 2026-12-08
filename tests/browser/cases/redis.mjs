@@ -245,7 +245,7 @@ export const cases = [
       await p.click(p.tid("sql-format"));
       await sleep(300);
       const formatted = await area();
-      t.eq(formatted.status, "Formatted.", "the JSON text formats");
+      t.eq(formatted.status, "Formatted", "the JSON text formats");
       t.assert(formatted.value.split("\n").length > 3 && formatted.value.includes('"scan": {'), "the format writes the members on their own lines: " + formatted.value);
       t.eq(JSON.parse(formatted.value), JSON.parse(SCAN), "the format keeps the tokens");
 

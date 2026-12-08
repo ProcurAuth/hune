@@ -62,6 +62,7 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         | RouteId::AlertCreate
         | RouteId::AlertValidate
         | RouteId::AlertDryRun
+        | RouteId::AlertRunQuery
         | RouteId::AlertGet
         | RouteId::AlertSave
         | RouteId::AlertDelete

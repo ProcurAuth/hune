@@ -15,7 +15,7 @@
 // - `session`: the answer of `GET api/session` (6.10, 30.18): `subject`, `editing` and `alerting` (`min_interval_ms`, `parse_limits`).
 // - `folders`: the member `folders` of `GET /api/alerts` (30.4).
 // - `api`: the routes of section 30 with the names of alert/api.js. Each one gives a promise of the answer, or throws the error of 6.7
-//   ({ status, code, message, extra }): validateAlert(body, signal), dryRunAlert(body, signal), createAlert(body, saveId),
+//   ({ status, code, message, extra }): validateAlert(body, signal), dryRunAlert(body, signal), runQuery(body, signal), createAlert(body, saveId),
 //   saveAlert(uid, body, etag, saveId), moveAlert, restoreAlert and controlAlert (uid, body, etag, saveId), alert(uid),
 //   alertVersions(uid, { limit, after }), alertVersion(uid, n), querySources() for `GET api/sources` (6.22), channels() for `GET /api/channels`.
 // - `chart`: { draw(node, input) } draws the chart of a Dry run of a saved alert in the result card (30a.14 rule 10). `input` is { at, ref,
@@ -50,6 +50,7 @@ import { cardOf, errorLine, groupOf, isRequired, parentPlace, pointerParts, prob
 import { optionsPane } from "./options.js";
 import { expressionsSection } from "./expressions.js";
 import { createDryRun } from "./dry_run.js";
+import { createRunQuery } from "./run_query.js";
 
 const fill = (bytes) => crypto.getRandomValues(bytes);
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
@@ -86,6 +87,7 @@ export function mountBuilder(host) {
     canonical: null,
     hidden: new Set(),
     dryRunState: { result: null, older: false, draftAt: "" },
+    runState: { answer: null, error: null, running: null, tab: "table", controller: null, repaint: () => {} },
     compare: null,
     conflict: null,
     uidEdited: false,
@@ -114,6 +116,7 @@ export function mountBuilder(host) {
   let area = null;
   let json = null;
   let dry = null;
+  let runq = null;
   let groups = {};
   let places = new Map();
   let lists = new Map();
@@ -304,6 +307,14 @@ export function mountBuilder(host) {
     paintProblems();
   }
 
+  // The problems of a refused Run query (`422 invalid_document`, pointers `/queries/<index>/...`) replace the problems of that query only.
+  function showQueryProblems(index, errors) {
+    const own = `/queries/${index}`;
+    S.problems = [...S.problems.filter((p) => p.pointer !== own && !String(p.pointer).startsWith(`${own}/`)), ...errors];
+    S.lastAnswerAt = Date.now();
+    paintProblems();
+  }
+
   // --- the stored draft (10.8, 30a.15) -------------------------------------------------------------------------------------------------
 
   function record() {
@@ -377,6 +388,7 @@ export function mountBuilder(host) {
     scheduleStore();
     for (const fn of derivedFns) fn();
     if (dry) dry.stale();
+    if (runq) runq.refresh();
     paintStateFn();
   }
 
@@ -474,6 +486,7 @@ export function mountBuilder(host) {
       },
       variables: () => [],
       onSource: () => {},
+      tools: (q, i) => (runq ? runq.buttons(i) : []),
       head: (q, i) => {
         const words = el("span", { class: "ab-type" });
         const paint = () => {
@@ -486,9 +499,8 @@ export function mountBuilder(host) {
         return [words];
       },
       row: (q, i) => queryRow(q, i),
-      below: (q, i, sql) => {
-        // The text area of a card has the height of its lines, 3 to 12 (the cards of 30a.10 hold several queries on view).
-        sql.el.style.setProperty("--ab-lines", String(Math.min(12, Math.max(3, Array.isArray(q.sql) ? q.sql.length + 1 : 3))));
+      below: (q, i) => {
+        // The text area of a card takes its height from its lines (alert-builder.css): 8 lines at least, 60 % of the window at most (30a.10).
         const list = el("ul", { class: "ab-problems", "aria-live": "polite", hidden: true });
         lists.set(`query/${i}`, list);
         return [list];
@@ -1122,6 +1134,7 @@ export function mountBuilder(host) {
     if (area) for (const sql of area.sqls) sql.destroy();
     if (json) json.area.destroy();
     if (dry) dry.destroy();
+    if (runq) runq.destroy();
     area = null;
     json = null;
     places = new Map();
@@ -1146,6 +1159,19 @@ export function mountBuilder(host) {
       flush: flushAll,
       showServerProblems,
     });
+    runq = createRunQuery({
+      runState: S.runState,
+      host,
+      api,
+      canWrite,
+      isNew: S.isNew,
+      uid: uid(),
+      folder: () => S.folder,
+      draft: () => S.draft,
+      sources: () => S.sources,
+      flush: flushAll,
+      showQueryProblems,
+    });
     const parts = toolbarParts();
     const docList = el("ul", { class: "ab-problems", "aria-live": "polite", hidden: true });
     lists.set("document", docList);
@@ -1161,6 +1187,7 @@ export function mountBuilder(host) {
         el("div", { class: "ab-area-toolbar" }, toolbar(parts), docList),
         el("div", { class: "ab-area-main" }, main),
         el("div", { class: "ab-area-options" }, pane.el)),
+      runq.card,
       dry.card);
     paintProblems();
     restoreFocus(focus, saved);
@@ -1225,6 +1252,7 @@ export function mountBuilder(host) {
       if (area) for (const sql of area.sqls) sql.destroy();
       if (json) json.area.destroy();
       if (dry) dry.destroy();
+      if (runq) runq.abort();
       closeVersions();
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("storage", onStorage);

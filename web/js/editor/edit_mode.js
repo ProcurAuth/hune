@@ -7,7 +7,9 @@ import { createGrid } from "../grid.js";
 import { createPanelFrame } from "../panel_frame.js";
 import { STEPS, maxQuery } from "../header_layout.js";
 import { gridDoc } from "../var_layout.js";
-import { splitLayout } from "./draft.js";
+import { splitLayout, updatePanel } from "./draft.js";
+import { orderSet } from "./props.js";
+import { withColumnWidth } from "../table_model.js";
 import { placedMenu } from "./place.js";
 import { badge, button, clear, el, icon, notify, openDialog, openMenu, dismissNotice } from "../ui.js";
 import { attachDrag } from "./drag.js";
@@ -282,6 +284,8 @@ class Editor {
       noMarks: true, // a frame that the draft grid takes from the base grid draws no mark (9.19d, rule 22)
       viewPanel: () => {},
       onZoom: () => {},
+      // The width that a viewer drags in a table (9.20): one change of the draft, as the override of the column.
+      writeColumnWidth: (panel, name, width) => this.writeColumnWidth(panel.id, name, width),
       extraMenuItems: (panel) => this.panelMenu(panel),
       placedMenu: (name) => placedMenu(this, name),
     };
@@ -769,6 +773,21 @@ class Editor {
   commitLayout(index, panels, info) {
     this.change(splitLayout(this.doc, index, panels));
     if (info && info.kind === "key") this.focusPanel(info.id);
+  }
+
+  // The new width of a table column (9.20): the override of the column, as the table of Grafana writes it. It goes through the same path as a layout change.
+  // It returns the new member `fields`, or null when nothing changed (a refusal shows a notice).
+  columnWidthFields(id, name, width) {
+    const at = locatePanel(this.doc, id);
+    if (!this.record || !at) return null;
+    const fields = withColumnWidth(at.panel.fields, name, width, orderSet);
+    if (!fields) notify({ level: "warning", key: "column-width", text: "A panel has 512 overrides at most. Remove an override to resize this column." });
+    return fields;
+  }
+
+  writeColumnWidth(id, name, width) {
+    const fields = this.columnWidthFields(id, name, width);
+    if (fields) this.change(updatePanel(this.doc, id, (p) => ({ ...p, fields })));
   }
 
   // A change of the draft draws the grid again, so the node with the focus leaves the page (B04). These functions give the focus a new place.

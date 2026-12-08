@@ -341,6 +341,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D176 | A silence is state, not a document: one alert, one folder, or one series of one alert, for at most `alerting.max_silence`. It suppresses the rows `opened`, `raised` and `repeat` at their render, and it is not retroactive. | 25.13 |
 | D177 | The actions are `alert.read`, `alert.write`, `alert.control`, `source.query`, `channel.notify` and `alert.channel.write`. Hune checks them at save, at the dry run and at the routes, and never at run time. | 27.6, 27.7 |
 | D178 | The dry run runs a draft once, writes nothing and sends nothing. It shows the value of each ref and the level of each series, and it needs `source.query` on each source. | 24.11, 30.12 |
+| D178a | The run query route runs the one query of a draft and gives its raw result. It writes nothing, sends nothing and needs the rights of the dry run. It is the one route that shows the text of a refusal of the source. | 30.12a, 33.18 |
 | D179 | One leader holds a session advisory lock. Messages go through an outbox, state first. The block `alerting` is closed and strict, with no default. The run budgets are keys, and the parse limits are constants. | 26.10, 26.13, 29.4 |
 | D180 | A `service_graph` can have one extra query, and its frame is the nodes frame. The nodes frame copies the nodes frame of the Node Graph of Grafana: fixed field names, one mechanism for the title, the group, the column and the value of a node. The list of names is closed, and another name is an error of the panel. | 4.33k, 9.19m |
 | D181 | With a nodes frame, the nodes are its rows: a node with no edge shows, and a node has its own value. An edge that names a node with no row is an error, as in Grafana. The colour field has one name in both frames, so one override colours both. | 9.19m, 9.22a |
@@ -366,7 +367,7 @@ The product is one static binary, `hune`, linked with musl for `x86_64` and `aar
 |---|---|---|
 | `serve` | Run the server: page, API and ops listener | 3.5, 6, 14 |
 | `check-config` | Check the configuration file, print every error, exit | 13 |
-| `check-files` | Check the files of the volume, or of the seed directory, of the file with the checks of the start, print every fault, exit | 13 |
+| `check-files` | Check the files of the volume, or of the seed directory, of the file with the checks of the start and of the save, print every fault, exit | 13 |
 | `print-config` | Check the file, print the value and the source of each key, exit | 13 |
 | `print-reference` | Print a complete configuration file from the key table | 13 |
 | `health` | Call `/livez` on the ops listener (container health check) | 14 |

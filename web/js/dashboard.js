@@ -269,6 +269,8 @@ export async function mount(ctx) {
     },
     linkContext,
     panelUrl,
+    // The column widths that a viewer drags in a table: panel key -> Map(column name -> px). Kept for this page only (the panel frame reads them).
+    columnWidths: new Map(),
     viewPanel: (id) => dispatch("view-panel", id),
     onZoom(fromMs, toMs) {
       // A drag on a time series sets an absolute time range (9.8).

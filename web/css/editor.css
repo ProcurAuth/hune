@@ -357,13 +357,41 @@ fieldset.position { margin: 0; padding: 0; border: 0; }
 .sql__fold { position: absolute; left: 0; width: 24px; height: 20px; margin: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 20px; text-align: center; cursor: pointer; }
 .sql__fold:hover, .sql__fold--folded { color: var(--text); }
 .sql__fold:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
-.sqlbox { display: flex; flex: 0 0 auto; flex-direction: column; gap: var(--space-4); min-width: 0; }
-/* The tool row has the buttons. The status line and the text of the block are in `.sql__live`: an absolute box with a fixed size at the bottom of the row, so a change of their text
-   makes the browser lay out this box only. A change of text in the flow of the page makes it lay out the text area again (about 140 ms for 262,144 bytes). The row has room for the box. */
-.sql__tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); padding-bottom: 38px; }
-.sql__live { position: absolute; left: 0; bottom: 0; width: 100%; height: 38px; overflow: hidden; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 var(--space-8); }
-.sql__status, .sql__info { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.sql__keys { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+.sqlbox { display: flex; flex: 0 0 auto; flex-direction: column; min-width: 0; }
+/* The header of the editor (10.3g) is above the text area. The status chip is out of the flow (see below), so a change of its text makes the browser lay out the chip only.
+   A change of text in the flow of the header makes it lay out the text area again (about 140 ms for 262,144 bytes). */
+.sql__head { display: flex; align-items: center; gap: var(--space-4); position: relative; min-height: 30px; padding-bottom: var(--space-2); }
+.sql__title { flex: none; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.sql__title[data-tooltip]::after { width: max-content; max-width: min(360px, 80vw); }
+/* The text of the current block: it takes the free room of the row and cuts at its end. It is not a live region. */
+.sql__info { order: 1; flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.sql__quiet { flex: none; height: 30px; padding: 0 var(--space-6); border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sql__quiet:hover { color: var(--text); }
+.sql__quiet:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent-fill) 62%, transparent); outline-offset: 1px; }
+/* The button Format has the rules of .formatButton of ClickHouse Dash: 30 x 30 px, no border, no fill, the muted colour, the text colour on hover. */
+.sql__fmt { order: 2; display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: none; width: 30px; min-width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); cursor: pointer; }
+.sql__fmt:hover:not(:disabled) { color: var(--text); }
+.sql__fmt:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent-fill) 62%, transparent); outline-offset: 1px; }
+.sql__fmt:disabled, .sql__fmt[aria-disabled="true"] { color: color-mix(in srgb, var(--muted) 45%, transparent); cursor: default; }
+.sql__fmt[hidden], .sql__grip[hidden] { display: none; }
+.sql__fmt .icon { display: block; }
+/* The status chip: a message of the editor. It fades after 3 s (10.3g). With no text it has no size, but it stays a live region in the page.
+   It is out of the flow, at the right of the header before the button Format. The text of the block (`order: 1`) is the last item before it, so the chip
+   covers this text and no button. A click goes through the chip. */
+.sql__stat { position: absolute; top: 0; right: 34px; z-index: var(--z-raised); pointer-events: none; display: inline-flex; box-sizing: border-box; align-items: center; gap: var(--space-4); max-width: calc(100% - 38px); min-height: 30px; padding: 0 var(--space-8); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--text); font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: default; }
+.sql__stat:empty { width: 0; min-width: 0; padding: 0; border-width: 0; overflow: hidden; opacity: 0; }
+.sql__stat[data-tone="ok"] { border-color: var(--success); background: var(--success-bg); color: var(--success); }
+.sql__stat[data-tone="warn"] { border-color: var(--warning); background: var(--warning-bg); color: var(--warning); }
+.sql__stat.is-fading { animation: sql-stat-fade 3160ms var(--ease) 1 forwards; }
+.sql__stat.is-fading.is-again { animation-name: sql-stat-fade-again; }
+@keyframes sql-stat-fade { 0%, 95% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sql-stat-fade-again { 0%, 95% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sql__stat.is-fading { animation-duration: 3s; } }
+/* The drag grip is at the bottom-right corner, over the end of the scroll bar, as the native handle of a text area. It sets the height only. The target is 24 x 24 px (the least size of a target). The solid fill is 16 x 16 px at the corner, and the visible mark is 8 x 8 px, 4 px from the corner. */
+.sql__grip { position: absolute; right: 0; bottom: 0; z-index: var(--z-sticky); width: 24px; height: 24px; padding: 0; border: 0; background: linear-gradient(var(--editor-solid-bg), var(--editor-solid-bg)) right bottom / 16px 16px no-repeat; color: var(--muted); cursor: ns-resize; touch-action: none; }
+.sql__grip::before { content: ""; position: absolute; right: var(--space-4); bottom: var(--space-4); width: var(--space-8); height: var(--space-8); background: linear-gradient(135deg, transparent 0 42%, currentColor 42% 52%, transparent 52% 68%, currentColor 68% 78%, transparent 78%); }
+.sql__grip:hover { color: var(--text); }
+.sql__grip:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 .sql:focus-within { border-color: var(--accent-fill); outline: 2px solid var(--focus-ring-color); outline-offset: 1px; }
 
 .jsontext { width: 100%; min-height: 220px; padding: var(--space-8) var(--space-10); border: 1px solid var(--control-border); border-radius: var(--r-md); background: var(--editor-solid-bg); color: var(--text); font-family: var(--font-mono); font-size: var(--fs-md); line-height: 18px; white-space: pre; tab-size: 2; }

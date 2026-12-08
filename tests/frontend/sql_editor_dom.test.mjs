@@ -49,9 +49,12 @@ class FakeNode {
   focus() { fakeDocument.activeElement = this; this.fire({ type: "focus" }); }
   blur() { if (fakeDocument.activeElement === this) fakeDocument.activeElement = null; this.fire({ type: "blur" }); }
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  removeAttribute(k) { this.attrs.delete(k); }
+  getBoundingClientRect() { return { height: this.boxHeight || 200 }; }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
   append(...nodes) { for (const n of nodes) { if (n instanceof FakeNode) n.parent = this; this.children.push(n); } }
   insertBefore(n, ref) { n.parent = this; const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, n); }
+  appendChild(n) { this.append(n); return n; }
   removeChild(n) { this.children.splice(this.children.indexOf(n), 1); }
   replaceChildren(...nodes) { this.replaceWrites += 1; this.children = []; this.append(...nodes); }
   replaceWith() {}
@@ -82,6 +85,7 @@ const docListeners = new Map();
 const fakeDocument = {
   activeElement: null,
   createElement: (tag) => new FakeNode(tag),
+  createElementNS: (_ns, tag) => new FakeNode(tag),
   createTextNode: (t) => String(t),
   createDocumentFragment: () => new FakeNode("fragment"),
   createTreeWalker: () => ({ nextNode: () => null }),
@@ -103,7 +107,7 @@ const fakeDocument = {
     return true;
   },
 };
-Object.assign(globalThis, { document: fakeDocument, Node: FakeNode, Element: FakeNode, window: globalThis });
+Object.assign(globalThis, { document: fakeDocument, Node: FakeNode, Element: FakeNode, window: globalThis, innerHeight: 1000 });
 const { createSqlEditor, NATIVE_FORMAT_LINES } = await import("../../web/js/editor/sql_editor.js");
 
 const testid = (editor, id) => editor.el.find((n) => n.dataset.testid === id);
@@ -126,32 +130,126 @@ test.afterEach(() => {
   mock.timers.reset();
 });
 
-test("the tool row has the hooks of 9.29, a live status line and the keys list that the text area names", () => {
+test("the header has the hooks of 9.29, a status chip that is a live region and the keys text that the text area names", () => {
   const { editor, input } = setup();
   const live = testid(editor, "sql-status");
+  assert.equal(live.getAttribute("role"), "status");
   assert.equal(live.getAttribute("aria-live"), "polite");
-  assert.ok(testid(editor, "sql-format"));
+  const format = testid(editor, "sql-format");
+  assert.ok(format);
+  assert.equal(format.getAttribute("aria-label"), "Format SQL (Ctrl+Shift+F)");
+  assert.equal(format.getAttribute("data-tooltip"), "Format SQL (Ctrl+Shift+F, Cmd+Shift+F on macOS)");
+  assert.equal(format.textContent, "", "the button Format has an icon and no text");
   assert.equal(testid(editor, "sql-unfold-all").style.visibility, "hidden");
   assert.equal(testid(editor, "sql-undo-format").hidden, true);
   const keys = testid(editor, "sql-keys");
   assert.equal(input.getAttribute("aria-describedby"), keys.getAttribute("id"));
   assert.equal(input.getAttribute("aria-keyshortcuts"), "Control+Shift+F Control+Shift+BracketLeft Control+Shift+BracketRight Control+Shift+Backslash");
-  assert.match(keys.textContent, /Ctrl\+Shift\+F/);
+  // The knowledge of the fold keys stays: in the description of the text area, with a visual hide, and in the tooltip of the word of the header.
+  for (const key of ["Ctrl+Shift+F", "Ctrl+Shift+[", "Ctrl+Shift+]", "Ctrl+Shift+\\"]) assert.ok(keys.textContent.includes(key), key);
+  assert.equal(keys.className, "visually-hidden");
+  assert.equal(editor.el.find((n) => n.className === "sql__title").getAttribute("data-tooltip"), keys.textContent);
   assert.equal(testid(editor, "sql-folded").style.visibility, "hidden");
   assert.equal(testid(editor, "sql-block").style.visibility, "hidden");
   editor.destroy();
 });
 
-test("the tools slot puts extra buttons in the tool row, after Format and before Undo format", () => {
+test("the editor has no tool row and no visible keys line under the text area: the header is above it", () => {
+  const { editor } = setup();
+  const [head, area, keys] = editor.el.children;
+  assert.equal(head.className, "sql__head");
+  assert.equal(area.className, "sql");
+  assert.equal(keys.className, "visually-hidden");
+  assert.equal(editor.el.children.length, 3);
+  assert.equal(editor.el.find((n) => n.className === "sql__tools"), null);
+  assert.equal(editor.el.find((n) => n.className === "sql__keys"), null);
+  assert.equal(editor.head, head);
+  // Format is the last button of the header, so a caller adds "Run query" after it.
+  assert.equal(head.children[head.children.length - 1], testid(editor, "sql-format"));
+  editor.destroy();
+});
+
+test("the tools slot puts extra buttons in the header, after Unfold all and before the status chip", () => {
   const extra = fakeDocument.createElement("button");
   mock.timers.enable({ apis: ["setTimeout"] });
   const editor = createSqlEditor({ lines: ["SELECT 1"], onChange() {}, tools: [extra] });
   const row = testid(editor, "sql-format").parent;
-  assert.ok(row.children.indexOf(extra) > row.children.indexOf(testid(editor, "sql-format")));
-  assert.ok(row.children.indexOf(extra) < row.children.indexOf(testid(editor, "sql-unfold-all")));
+  const at = (n) => row.children.indexOf(n);
+  assert.ok(at(extra) > at(testid(editor, "sql-unfold-all")));
+  assert.ok(at(extra) < at(testid(editor, "sql-status")));
+  assert.ok(at(testid(editor, "sql-status")) < at(testid(editor, "sql-format")));
   const late = fakeDocument.createElement("button");
   editor.addTool(late);
-  assert.ok(row.children.indexOf(late) < row.children.indexOf(testid(editor, "sql-undo-format")));
+  assert.ok(at(late) > at(testid(editor, "sql-undo-format")));
+  assert.ok(at(late) < at(testid(editor, "sql-status")));
+  editor.destroy();
+});
+
+test("the height of the text area follows its number of lines in --sql-n, up to a cap", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const editor = createSqlEditor({ lines: ["SELECT 1", "FROM t", "WHERE a"], onChange() {} });
+  const area = editor.el.find((n) => n.dataset.testid === "sql-editor");
+  const seen = [];
+  area.style.setProperty = (k, v) => seen.push([k, v]);
+  editor.setLines(["a", "b", "c", "d", "e"]);
+  assert.deepEqual(seen.filter(([k]) => k === "--sql-n"), [["--sql-n", "5"]]);
+  editor.setLines(Array.from({ length: 1000 }, () => "x"));
+  assert.deepEqual(seen.filter(([k]) => k === "--sql-n").pop(), ["--sql-n", "400"]);
+  editor.destroy();
+});
+
+test("the drag grip sets the height of the text area, a key moves it by one line, and a double click gives it back", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const editor = createSqlEditor({ lines: ["SELECT 1"], onChange() {} });
+  const area = editor.el.find((n) => n.dataset.testid === "sql-editor");
+  const grip = testid(editor, "sql-grip");
+  assert.equal(grip.getAttribute("aria-label"), "Resize the editor");
+  const heights = [];
+  area.style = { setProperty() {}, removeProperty: (k) => heights.push(`-${k}`), set height(v) { heights.push(v); } };
+  area.boxHeight = 200;
+  grip.fire({ type: "pointerdown", button: 0, clientY: 300, pointerId: 1, preventDefault() {} });
+  grip.fire({ type: "pointermove", clientY: 360 });
+  grip.fire({ type: "pointerup" });
+  grip.fire({ type: "pointermove", clientY: 500 });
+  assert.deepEqual(heights, ["260px"], "the move after the release does nothing");
+  grip.fire({ type: "pointerdown", button: 0, clientY: 300, pointerId: 1, preventDefault() {} });
+  grip.fire({ type: "pointermove", clientY: 5000 });
+  grip.fire({ type: "pointermove", clientY: -5000 });
+  assert.deepEqual(heights.slice(1), ["900px", "104px"], "the height stays between 4 lines and 90 % of the window");
+  heights.length = 0;
+  const arrow = { type: "keydown", key: "ArrowDown", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  grip.fire(arrow);
+  assert.equal(arrow.defaultPrevented, true);
+  assert.deepEqual(heights, ["220px"]);
+  grip.fire({ type: "dblclick" });
+  assert.deepEqual(heights.slice(1), ["-height"]);
+  editor.destroy();
+});
+
+test("a read-only editor has no Format and no grip, and the text cannot change", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const editor = createSqlEditor({ lines: ["SELECT 1"], onChange() {} });
+  editor.setReadOnly(true);
+  assert.equal(editor.input.readOnly, true);
+  assert.equal(testid(editor, "sql-format").hidden, true);
+  assert.equal(testid(editor, "sql-grip").hidden, true);
+  editor.setReadOnly(false);
+  assert.equal(testid(editor, "sql-format").hidden, false);
+  editor.destroy();
+});
+
+test("the head word follows the kind of the source", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let kind = "clickhouse";
+  const editor = createSqlEditor({ lines: ["x"], onChange() {}, dialect: () => kind });
+  const word = () => editor.el.find((n) => n.className === "sql__title").textContent;
+  assert.equal(word(), "SQL");
+  kind = "prometheus";
+  editor.refresh();
+  assert.equal(word(), "PromQL");
+  kind = "kafka";
+  editor.refresh();
+  assert.equal(word(), "JSON query");
   editor.destroy();
 });
 
@@ -169,7 +267,7 @@ test("the format with Ctrl+Shift+F writes with execCommand, makes one repaint, k
   assert.equal(fakeDocument.commands[0][0], "insertText");
   // The fake fires one `input` event for each line. The editor repaints once, after the write.
   assert.equal(code.replaceWrites - writesBefore, 1);
-  assert.equal(status(editor), "Formatted.");
+  assert.equal(status(editor), "Formatted");
   // The caret keeps the number of non-blank characters before it: "select a,b f" has 10 before the caret at 14.
   assert.equal(input.selectionStart, input.selectionEnd);
   assert.equal(input.value.slice(0, input.selectionStart).replace(/\s/g, ""), "select a,b from t where x=1 and (y=2 or z=3)".slice(0, 14).replace(/\s/g, ""));
@@ -181,7 +279,7 @@ test("the format with Ctrl+Shift+F writes with execCommand, makes one repaint, k
   fakeDocument.commands = [];
   press(FORMAT_KEY);
   assert.deepEqual(fakeDocument.commands, []);
-  assert.equal(status(editor), "Nothing to change.");
+  assert.equal(status(editor), "Nothing to change");
   editor.destroy();
 });
 
@@ -294,15 +392,26 @@ test("the format refuses a text with an error, says where, and moves the caret t
   editor.destroy();
 });
 
-test("a message that is not a cap goes away after 6 s", () => {
+test("a message goes away after 3 s and its fade, the chip has the tone and the fade class, and a new message plays the fade again", () => {
   const { editor, input, press } = setup({ lines: ["select a,b from t"] });
+  const chip = testid(editor, "sql-status");
   input.focus();
   press(FORMAT_KEY);
-  assert.equal(status(editor), "Formatted.");
-  mock.timers.tick(5900);
-  assert.equal(status(editor), "Formatted.");
-  mock.timers.tick(200);
+  assert.equal(status(editor), "Formatted");
+  assert.equal(chip.getAttribute("data-tone"), "ok");
+  assert.ok(chip.classList.contains("is-fading"));
+  assert.ok(chip.children[0] && chip.children[0].tag === "svg", "the success tone has the check icon");
+  mock.timers.tick(3100);
+  assert.equal(status(editor), "Formatted", "the message still shows at 3.1 s: the fade of 160 ms goes on");
+  mock.timers.tick(100);
   assert.equal(status(editor), "");
+  assert.equal(chip.getAttribute("data-tone"), null);
+  assert.equal(chip.classList.contains("is-fading"), false);
+  // A second format changes nothing: a neutral message.
+  press(FORMAT_KEY);
+  assert.equal(status(editor), "Nothing to change");
+  assert.equal(chip.getAttribute("data-tone"), null);
+  assert.ok(chip.classList.contains("is-fading"));
   editor.destroy();
 });
 
@@ -493,7 +602,7 @@ test("FE-145: the kind mysql gives the MySQL rules: `1--1` is code and a double-
   settle(200);
   input.focus();
   press(FORMAT_KEY);
-  assert.equal(status(editor), "Formatted.");
+  assert.equal(status(editor), "Formatted");
   assert.equal(input.value, 'select (1--1), "a("\nfrom t');
   // The same text on a ClickHouse source: `--1), ...` is a comment, so the bracket has no match.
   kind = "clickhouse";

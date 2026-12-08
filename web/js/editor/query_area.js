@@ -30,9 +30,9 @@ const FORMATS = { table: "Table", time_series: "Time series", logs: "Logs" };
 /**
  * The parts of the row of one query that both layouts have (10.3, 30a.10): Source, Format, Instant and Name. `at()` gives the index of the
  * query in the items now, `sql()` its SQL area. `formatLabel` names the group of Format. With `choose`, a query with no source shows the
- * first item "Choose a source", and a query with no format has no pressed segment (30a.10 rule 3).
+ * first item "Choose a source", and a query with no format has no pressed segment (30a.10 rule 3). `onFormat(value)` runs after a change of Format.
  */
-function rowParts(host, q, at, sql, { formatLabel = "Format", choose = false, readOnly = false } = {}) {
+function rowParts(host, q, at, sql, { formatLabel = "Format", choose = false, readOnly = false, onFormat = null } = {}) {
   const { scope } = host;
   // The item shows the kind of the source (6.22): "Label (PostgreSQL, up)".
   const options = choose && typeof q.source !== "string" ? [["", "Choose a source"], ...host.sources().map((s) => [s.id, sourceText(s)])] : sourceOptions(host.sources(), q.source);
@@ -62,7 +62,10 @@ function rowParts(host, q, at, sql, { formatLabel = "Format", choose = false, re
     sql().refresh();
     host.onSource(at());
   });
-  const format = segmentedField(formatLabel, host.formats.map((value) => ({ value, label: FORMATS[value] })), q.format, (value) => host.apply((x) => setAt(x, at(), { format: value })));
+  const format = segmentedField(formatLabel, host.formats.map((value) => ({ value, label: FORMATS[value] })), q.format, (value) => {
+    host.apply((x) => setAt(x, at(), { format: value }));
+    if (onFormat) onFormat(value);
+  });
   // The group of the choices has the name "Format" (aria-label), so the visible label of the field leaves the row.
   format.node.querySelector(".field__label").remove();
 
@@ -195,6 +198,9 @@ export function createQueryArea(host) {
   };
 }
 
+// The hint under the row of a card whose Format is Table (30a.10 rule 7). The type of a ref follows the format only (23.21): a table gives numbers.
+export const TABLE_HINT = "A table query gives numbers. Threshold reads it directly. Reduce and Resample need a time series.";
+
 // The name of the text of a query in its card (30a.21): "Query <ref>: SQL", "PromQL" or "JSON query", from the kind of its source.
 const TEXT_WORDS = { prometheus: "PromQL", mongodb: "JSON query", kafka: "JSON query", redis: "JSON query" };
 
@@ -204,6 +210,7 @@ const TEXT_WORDS = { prometheus: "PromQL", mongodb: "JSON query", kafka: "JSON q
  * - `items()` is the whole ref space (23.2): the queries, then the expressions. `count()` is the number of the queries at its start.
  * - `add(items)`: the items with a new query after the last query (30a.10 rule 6).
  * - `head(q, index)`: the nodes of the card head after the chip and "Delete" (the kind of the source and the type of the ref).
+ * - `tools(q, index)`: optional. The nodes that the header of the SQL area gets after the button Format (the button "Run query", 30a.14).
  * - `changed(what, index, ref)`: the area calls it after "add", "delete" and "eye", and with "refused" for a click on "Add query" that is
  *   not active. The host draws the area again and gives the focus (30a.20).
  * - `readOnly`: no control that changes the draft is active. The eye stays active (30a.9).
@@ -222,7 +229,9 @@ function cardsArea(host) {
     const ref = typeof q.ref === "string" ? q.ref : "";
     const hidden = host.eye.hidden(i);
     let sql = null;
-    const { source, instantItem, format, name, kindOfSource } = rowParts(host, q, () => i, () => sql, { formatLabel: `Format of query ${ref}`, choose: true, readOnly: host.readOnly });
+    // The hint shows while the Format of the query is Table, and follows a change of Format.
+    const hint = el("p", { class: "field__hint qcard__hint", hidden: q.format !== "table", dataset: { testid: `query-table-hint-${ref}` }, text: TABLE_HINT });
+    const { source, instantItem, format, name, kindOfSource } = rowParts(host, q, () => i, () => sql, { formatLabel: `Format of query ${ref}`, choose: true, readOnly: host.readOnly, onFormat: (value) => { hint.hidden = value !== "table"; } });
     const word = () => TEXT_WORDS[kindOfSource(host.items()[i]?.source)] || "SQL";
     sql = createSqlEditor({
       lines: Array.isArray(q.sql) ? q.sql : [""],
@@ -236,7 +245,9 @@ function cardsArea(host) {
         host.apply((x) => setAt(x, i, { sql: next }));
       },
     });
-    if (host.readOnly) sql.input.readOnly = true;
+    if (host.readOnly) sql.setReadOnly(true);
+    // The host adds its buttons after Format in the header of the SQL area (the alert builder adds "Run query").
+    if (host.tools) sql.head.append(...host.tools(q, i));
     sqls.push(sql);
     // The eye hides the query from the chart of the Dry run only (30a.10 rule 5). Its name says what a click does.
     const eye = el("button", { type: "button", class: "qchip__eye", "aria-label": `${hidden ? "Show" : "Hide"} query ${ref} in the chart of the Dry run`, "data-tooltip": hidden ? "Show it in the chart" : "Hide it from the chart", dataset: { testid: `query-hide-${ref}` }, on: { click: () => {
@@ -260,7 +271,7 @@ function cardsArea(host) {
       instantItem,
       el("div", { class: "qbar__item qbar__item--name" }, name.node),
       ...host.row(q, i));
-    return el("section", { class: "qcard", "aria-label": `Query ${ref}`, dataset: { testid: `alert-query-${ref}` } }, head, row, sql.el, ...host.below(q, i, sql));
+    return el("section", { class: "qcard", "aria-label": `Query ${ref}`, dataset: { testid: `alert-query-${ref}` } }, head, row, hint, sql.el, ...host.below(q, i, sql));
   });
   const refusal = host.refusal();
   const add = button("Add query", { dataset: { testid: "query-add" }, "aria-disabled": refusal ? "true" : "false", ...(refusal ? { "data-tooltip": refusal } : {}), on: { click: () => {

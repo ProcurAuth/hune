@@ -196,7 +196,7 @@ web/
                              nodes.js  tokens_ch.js  tokens_pg.js  tokens_promql.js  tokens_my.js  sql_tree.js  json_tree.js  format.js  structure.js
     alert/                   the alert pages (30a.1), loaded only on the route /alerts:
                              page.js  model.js  cards.js  chart.js  workspace.js  builder.js  expressions.js
-                             options.js  dry_run.js  history.js  channels.js  destination.js  api.js
+                             options.js  dry_run.js  run_query.js  history.js  channels.js  destination.js  api.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -4443,6 +4443,20 @@ The new panel has no colour in `fields`, so the mode `palette` of 9.14 applies. 
 - Width: a field with `width` has this width in CSS pixels. The columns with no `width` share the rest of the view in
   equal parts, with 150 px at least. The text of the cells does not change a width. When the sum is wider than the view,
   the table scrolls on the x axis. The width of the view is the width without the vertical scroll bar.
+- Resize (as in Grafana, where a drag on the edge of a header cell writes the override `custom.width`):
+  - Each header cell has a handle at its right edge (`data-testid="resize-<panel id>-<column index>"`). The handle is 8 px wide, and it is 16 px wide on a coarse pointer. Its cursor is `col-resize`.
+  - The handle has `role="separator"`, it takes the focus, and its accessible name is "Resize column <name>". A line of the accent colour shows when the pointer is on the handle, when it has the focus, and during a drag.
+  - A drag on the handle shows the new width at once. The other columns with no `width` share the rest of the view again. The table scrolls on the x axis when the sum is wider than the view.
+  - The width of a drag is a whole number from 50 px to 4,000 px. The least width of 50 px is the least width of the grid of Grafana. A drag stops at these bounds. It never gives an error, but the format refuses a `width` out of its bounds.
+  - The key `Escape` during a drag restores the old width and writes nothing. A click on the handle, and a drag that ends on its first width, write nothing. A click on the handle never sorts the column.
+  - The keys `ArrowLeft` and `ArrowRight` on the handle change the width by 10 px. With `Shift` they change it by 50 px. Each press is one change.
+  - A double click on the handle gives the column the width of its widest content. The page measures the header, the footer and the rows that it draws. Grafana does the same (`max-content`).
+  - The release of a drag, a key and a double click write the width once. In edit mode, the width goes to the draft as the override of the column, as Grafana does. This is one change of the draft: "Save" and "Revert all changes" apply (10.2).
+  - The override has the matcher `name` with the base display name of the column (9.13). When an override with this matcher exists, it gets the member `width` (4.18) and keeps its other members. Else a new override goes at the end of `fields.overrides`.
+  - A panel with 512 overrides refuses a new override and shows a notice. The row "Column width" of the panel editor is `fields.defaults.width`. A drag does not change it. The list of overrides shows the new override.
+  - In the panel editor, the preview takes the same drag. The preview draws again, and the options pane shows the new override. After a key in edit mode, the new table returns the focus to the same handle.
+  - In a view of the dashboard, the width stays in the memory of the page. A reload of the page drops it, and the stored document does not change. Grafana keeps it in the state of the panel.
+  - The edit mode starts from the stored document: a panel with a width from a view draws again, with no such width.
 - Grid look: the table sits inside the padding of the panel (8 px). The header row is 34 px high and a body row is 36 px high. The 1 px rule is inside these heights. A cell has a padding of 6 px.
 - Coarse pointer: the filter button of a header has a target of 40 × 40 px. A header that shows one filter button or more is then 47 px high: 40 px, 6 px of padding and the rule of 1 px. A header with no filter button stays 34 px high. A body row stays 36 px high. With `show_header` = `false`, the header has no height.
 - Each cell has a rule of 1 px at its bottom, and at its right except in the last column. The rules have the grid line colour of the theme.
@@ -5151,8 +5165,8 @@ The primary button is light in the dark theme, so its text is dark (`--on-fill`)
 - The note of an annotation (9.19d, rule 16) has an icon and a text. The page does not announce it.
 - The SQL area keeps the text area as its only accessible text. The folded view, the band and the pair marks are `aria-hidden`. A screen reader reads the full text, also when blocks are folded (10.3e).
 - The fold markers are buttons with a name and `aria-expanded`. They are not in the Tab order (`tabindex="-1"`), because a query can have 2,000 of them. The keys of 10.3g and the button "Unfold all" do the same work.
-- The status line of the SQL area has `aria-live="polite"`. It gives each result of the format and of a fold in one short sentence (10.3g).
-- The band of the current block has 4.5:1 for each token colour in both themes, and its bar has 3:1. The pair mark has 3:1 with the surface and changes no text colour (10.3f). Colour is not the only sign: the status line names an unmatched bracket.
+- The status chip of the SQL area has `role="status"` and `aria-live="polite"`. It gives each result of the format and of a fold in one short sentence (10.3g).
+- The band of the current block has 4.5:1 for each token colour in both themes, and its bar has 3:1. The pair mark has 3:1 with the surface and changes no text colour (10.3f). Colour is not the only sign: the header names an unmatched bracket.
 - The badge of a partial result has `role="img"` and `tabindex="0"`. Its `aria-label` is "Error:" and then one line for each failed query, in the order of the queries. The tooltip shows the same text. A person with a keyboard can read it.
 - The select of a table with several queries (9.22a, rule 9) is a native `<select>` with the label "Query". It is in the Tab order, after the table. The page does not announce a change, because the table shows the choice.
 - A panel with all queries hidden shows "No data" as text. The panel is not in a state that a person must repair.
@@ -5219,7 +5233,7 @@ JavaScript.
 | `data-testid="text-<id>"`, `"text-<id>-note"` | The root of the text of a text panel, and the message of the state `text-limit` (9.19b). |
 | `data-testid="text-content"`, `"text-count"`, `"text-error"`, `"text-no-query"`, `"text-help"` | The text area of the content in the panel editor, the line "<n> of 65,536 bytes", the error under it, the note of the tab "Query" and the help text (10.3). |
 | `data-testid="clock-no-query"` | The note of the tab "Query" of a clock panel: "A clock panel has no query." (10.3). |
-| `data-testid="sql-format"`, `"sql-unfold-all"`, `"sql-undo-format"`, `"sql-status"`, `"sql-info"`, `"sql-keys"` | The buttons "Format", "Unfold all" and "Undo format" of the SQL area, its status line, the text of its block and its list of keys (10.3g). |
+| `data-testid="sql-format"`, `"sql-unfold-all"`, `"sql-undo-format"`, `"sql-status"`, `"sql-info"`, `"sql-keys"`, `"sql-grip"` | The buttons "Format", "Unfold all" and "Undo format" in the header of the SQL area, its status chip, the text of its block, its list of keys and its drag grip (10.3g). |
 | `data-testid="sql-folded"`, `"sql-fold"`, `"sql-chip"`, `"sql-block"`, `"sql-pair"` | The folded view, a fold marker (with `data-from`, the offset of the first folded character), the chip of a fold, the band of the current block (with `data-type`) and a mark of the bracket pair (10.3e, 10.3f). |
 | `data-testid="add-text"`, `"section-<index>-add-text"`, `"type-change-dialog"` | The item "Add text panel" of the menu of "Add", the item "Add text panel here" of the menu "Section actions", and the dialog of a change of the type to or from `text` or `clock` (10.2, 10.3, 10.6). |
 | `data-testid="edit-toggle"`, `"edit-bar"`, `"save-button"`, `"discard-button"`, `"panel-editor"`, `"json-editor"` | The switch "Edit" (`role="switch"`), the group of "Add", "Save" and "Revert", "Save", "Revert" and the editor (10.2 to 10.4). |
@@ -5301,7 +5315,7 @@ The alert pages follow these rules. Section 32 gives their hooks and their brows
 
 - The dashboard of 45 panels shows its grid within 300 ms after the shell loads. The queries are not in this time.
 - While its 45 panels draw, no task of the main thread is longer than 200 ms.
-- The JavaScript of the dashboard page in view mode is 1,521 KB at most (1,557,504 bytes), before compression. The measure is 1,553,336 bytes in 123 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
+- The JavaScript of the dashboard page in view mode is 1,528 KB at most (1,564,672 bytes), before compression. The measure is 1,560,856 bytes in 125 files. The limit is the measure plus 4,096 bytes, rounded up to a whole KiB.
 - The page budget is a measured limit with 4 KiB of room, rounded up to a whole KiB. A new feature raises the limit in a reviewed change. When the feature is complete, the limit goes back to the measure plus 4 KiB. A guard stops the work when the page goes above the limit minus 4,096 bytes before the feature is complete.
 - These ways to stay under the limit are not permitted:
   - a shorter name;
@@ -6054,7 +6068,7 @@ Tab "Variables" (`variables`, 0 to 64 items; hook `settings-variables`):
 - The switch refers to its help text with `aria-describedby`.
 - The save runs the checks of 7.18. A placeholder of an open `custom` variable in a quoted name gives the error `not_permitted` with the line of the SQL. The form shows no other check on this switch.
 - The rule of the default of a `custom` variable depends on the switch (4.11). With the switch off, a default that is not an option gives the error "The default <value> is not an option.". With the switch on, a default can be a typed value. The error is for a text of more than 1,024 bytes or with a control character only. A default of a `query` variable has no such check, with the switch on or off.
-- A `query` variable has a menu `Examples` (`variable-sql-examples`) in the tool row of its SQL area (10.3g). The menu shows for a source of the kind `clickhouse` only. It follows a change of the select `source`. It has three items, from 0 (`variable-sql-example-<n>`). The page loads no file for them and no resource of another host.
+- A `query` variable has a menu `Examples` (`variable-sql-examples`) in the header of its SQL area (10.3g). The menu shows for a source of the kind `clickhouse` only. It follows a change of the select `source`. It has three items, from 0 (`variable-sql-example-<n>`). The page loads no file for them and no resource of another host.
 - An item puts its text in the SQL area. The text goes at the cursor, in place of the selected text. The page uses `execCommand("insertText")`, so the undo of the browser works in one step. If the browser refuses the command, the page writes the text with `setRangeText` and sends the event `input`. The area keeps the focus. The three texts are these:
 
   - Item 0, "Values of the last 3 days, newest first": `SELECT service FROM events WHERE timestamp >= now() - INTERVAL 3 DAY GROUP BY service ORDER BY max(timestamp) DESC LIMIT 1000`, on four lines.
@@ -6153,7 +6167,7 @@ Caps. The caps are constants of `ast/nodes.js`. They are not keys of the configu
 | `MAX_AST_NODES` | 100,000 | The nodes of one tree. | `too_many_nodes` |
 | `MAX_FOLD_MARKERS` | 2,000 | The fold markers that the editor draws. The first 2,000 in the order of the text. | none |
 
-- Above a cap the result has `capped` with `reason` and `at`. The format, the folds, the block and the pair stop, and the status line shows the notice of 10.3g. The colours go on. The save and the run go on.
+- Above a cap the result has `capped` with `reason` and `at`. The format, the folds, the block and the pair stop, and the status chip shows the notice of 10.3g. The colours go on. The save and the run go on.
 - A text of exactly the cap value works. A text of one byte, one level or one node more is capped.
 - The text of a source of the kind `mongodb`, `kafka`, `prometheus` or `redis` has the same caps. The server has its own limits (7.28, 7.39, 7.81). They are not the caps of the tree.
 
@@ -6167,7 +6181,7 @@ Time:
 - A fold of a text of 262,144 bytes makes the browser lay out the page once. The fold reads the scroll position before it changes the page. It sets the scroll position of the folded view last.
 - A layout pass of a page that holds a text of this size takes about 140 ms. The text area causes this cost, and no containment rule of CSS removes it. A fold, a key and a move of the caret start no layout pass. They change only layers that the browser lays out alone (10.3e).
 - One fold takes 100 ms or less (measured: 9 ms for the handler and 33 ms with two frames). The case B176 asserts this. The unit test has a limit of 300 ms for the least of seven runs of the JavaScript of the fold.
-- A fault of the colours (an exception of the highlighter) never stops a change of the draft. At each `input` the editor arms the `onChange` timer and the parse first, and it draws the colours last. After a fault the text stays plain and the status line shows the notice of a fault of the structure code (10.3g).
+- A fault of the colours (an exception of the highlighter) never stops a change of the draft. At each `input` the editor arms the `onChange` timer and the parse first, and it draws the colours last. After a fault the text stays plain and the status chip shows the notice of a fault of the structure code (10.3g).
 - The unit test of the time has a limit of 100 ms for the median of five runs. A loaded runner then does not fail it. The target stays 50 ms. The case B176 measures it in the browser.
 
 The structure functions are in `ast/structure.js`. They are pure, and each one gives `null` or an empty result for a capped result.
@@ -6183,18 +6197,18 @@ The format changes only the blanks of the query text. The person chooses it. Not
 
 Entry:
 
-- The button "Format" (`sql-format`) is under the SQL area. The key `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) does the same (10.3g).
+- The button "Format" (`sql-format`) is in the header above the SQL area (10.3g). The key `Ctrl+Shift+F` (`Cmd+Shift+F` on macOS) does the same.
 - With no selection, the format works on the whole text. With a selection, it works on each statement that the selection touches, and the rest of the text stays as it is. The smallest unit is a statement. A selection inside a subquery formats the whole statement of it.
 - A JSON text (the kind `mongodb`, `kafka` or `redis`) formats as one value. A selection is not used for it.
-- A PromQL text (the kind `prometheus`) has no format. The button and the key change nothing, and the status line says "The format has no rules for PromQL.".
+- A PromQL text (the kind `prometheus`) has no format. The button and the key change nothing, and the status chip says "The format has no rules for PromQL.".
 
-Refusal. The format changes nothing, and the status line says why, when one of these holds:
+Refusal. The format changes nothing, and the status chip says why, when one of these holds:
 
 1. The tree has `capped`. The notice is the one of 10.3g.
-2. The statements that the format reads have an `error` node, or a token with `closed` equal to `false`. The status line says "Format needs a complete text", with the line, the column and the reason. The reason is "a bracket has no match" or "a string, a name or a comment has no end". For a JSON text, the reason can be "the text is not valid JSON". The caret goes to this place.
-3. The check of the result fails (below). The status line says "Format stopped: the check of the result failed. The text is not changed."
+2. The statements that the format reads have an `error` node, or a token with `closed` equal to `false`. The status chip says "Format needs a complete text", with the line, the column and the reason. The reason is "a bracket has no match" or "a string, a name or a comment has no end". For a JSON text, the reason can be "the text is not valid JSON". The caret goes to this place.
+3. The check of the result fails (below). The status chip says "Format stopped: the check of the result failed. The text is not changed."
 4. The statement does not start with `SELECT`, `WITH` or `VALUES`. The format keeps such a statement as it is. A script with only such statements says "Nothing to format."
-5. The new text would have more than 262,144 bytes. The status line says "Format stopped: the result has more than 262,144 bytes. The text is not changed."
+5. The new text would have more than 262,144 bytes. The status chip says "Format stopped: the result has more than 262,144 bytes. The text is not changed."
 
 Properties. The tests check them (16.10a):
 
@@ -6242,11 +6256,11 @@ How the editor puts the result in the text area:
 - The format gives the least change: the range that differs and its new text. The editor writes only this range. The number of lines of this new text chooses the way of the write.
 - A result of 500 lines or less is written with `document.execCommand("insertText")` on the selected range. One undo step, `Ctrl+Z`, then restores the text, and one redo step writes it again. The call is slow for a long text, because each line fires an `input` event (the prototype measured 374 to 443 ms for 500 lines).
 - A result of more than 500 lines goes in with `setRangeText`. This clears the undo history of the browser. The editor then keeps an own entry with the text before and after.
-- While the entry exists, `Ctrl+Z` and `Cmd+Z` restore the text before the format. `Ctrl+Shift+Z`, `Cmd+Shift+Z` and `Ctrl+Y` write the format again. The events `beforeinput` of the types `historyUndo` and `historyRedo` do the same. Any other `input` removes the entry. The status line says "Format undone." and "Format applied again."
-- The tool row then shows the button "Undo format" (`sql-undo-format`) next to the status line. The button stays while the entry exists and the format is not undone. The status line says "Formatted. The undo history of the browser is cleared."
+- While the entry exists, `Ctrl+Z` and `Cmd+Z` restore the text before the format. `Ctrl+Shift+Z`, `Cmd+Shift+Z` and `Ctrl+Y` write the format again. The events `beforeinput` of the types `historyUndo` and `historyRedo` do the same. Any other `input` removes the entry. The status chip says "Format undone." and "Format applied again."
+- The header then shows the button "Undo format" (`sql-undo-format`) before the status chip. The button stays while the entry exists and the format is not undone. The status chip says "Formatted. The undo history of the browser is cleared."
 - The editor sets a flag during the write. The handler of `input` does not paint or schedule a parse for each event. It does this one time after the write.
 - When `execCommand` returns `false`, or the text is not the result, the editor uses the own entry.
-- The status line says "Formatted." after a result of 500 lines or less. It says "Nothing to change." when the result is the text, and then it writes nothing and makes no undo step.
+- The status chip says "Formatted" after a result of 500 lines or less. It says "Nothing to change" when the result is the text, and then it writes nothing and makes no undo step.
 - The change is a normal edit of the draft: the page sends `onChange` 300 ms after it (10.3). A format of a text in the draft does not run the query.
 
 Example of the SQL style:
@@ -6292,7 +6306,7 @@ The text area:
 - The layer is after the text area in the page order and has an opaque background. It covers the caret, the selection and the scroll bar of the text area.
 - A fold changes no style of the text area and no style of the colour layer. A style change of these two elements makes the browser lay out the whole text again.
 - A change of the attribute `hidden` also makes the browser lay out the text area again. So does a change of the style `display` or of a text in the flow of the page. Each costs about 140 ms for 262,144 bytes.
-- The folded view and the band show and hide with the style `visibility` and keep their box. The button "Unfold all" does the same, and it keeps its place at the end of the tool row. The status line and the text of the block are in an absolute box with a fixed height (`sql__live`). The browser lays out this box alone.
+- The folded view and the band show and hide with the style `visibility` and keep their box. The button "Unfold all" does the same, and it keeps its place in the header. The header is above the text area and has a fixed height. A change of the status chip or of the text of the block makes the browser lay out the header alone.
 - A fold moves the caret out of a folded range. The caret goes to the offset just after the open bracket of the range.
 
 The folded view:
@@ -6303,7 +6317,7 @@ The folded view:
 - The folded view scrolls by itself. The text area scroll is kept and used again when the view ends.
 - The folded view and the gutter draw only the rows that are visible and 100 rows above and below. A gap above and a gap below keep the height of the other rows, so the scroll height is the height of all rows. A scroll that comes within 30 rows of the border of the drawn rows draws them again. The colours of the drawn rows come from the colour layer (10.3). A fold of a text of 262,144 bytes takes the same work as a fold of a small text.
 - The page has no marker for a row that is not drawn. The attribute `data-count` of the group of markers has the number of all markers.
-- The button "Unfold all" (`sql-unfold-all`) shows in the tool row only while a fold exists. When it does not show, it has `visibility: hidden` and keeps its place at the end of the row.
+- The button "Unfold all" (`sql-unfold-all`) shows in the header only while a fold exists. When it does not show, it has `visibility: hidden` and keeps its place in the header.
 
 The keys and the mouse:
 
@@ -6321,7 +6335,7 @@ The fold state:
 - The fold state is not part of the draft, the document or the URL. It lives in the editor until the first edit, an external `setLines` or the end of the editor.
 - The state is a set of offsets of open brackets. It is valid only while the text is the same. Any change of the text clears it.
 
-Status messages: "Folded 1 block, 12 lines.", "Unfolded 1 block.", "Unfolded all.", "Nothing to fold here." and "Nothing is folded.". They go to the status line (10.3g).
+Status messages: "Folded 1 block, 12 lines.", "Unfolded 1 block.", "Unfolded all.", "Nothing to fold here." and "Nothing is folded.". They go to the status chip (10.3g).
 
 ### 10.3f The current block and the bracket pair
 
@@ -6330,14 +6344,14 @@ The current block is the innermost node of the type `subquery`, `cte` body or `c
 - The band is a layer under the colour layer. It is `aria-hidden="true"` and has the hook `sql-block` and `data-type`. It covers the whole lines of the block, from its first line to its last line, over the full width.
 - The band has a fill of 4 % of the text colour (`--text`) and a bar of 2 px at its left edge in `--accent-fill`. Each colour of the text has 4.5:1 or more over the fill, in both themes. The lowest measured value is 4.54, for `--sql-comment` in the light theme. The bar has 4.09:1 in the dark theme and 6.04:1 in the light theme with the surface. The fill is only an aid, so it has no 3:1 rule. The bar is the sign.
 - The band shows only when five things hold. The text area has the focus and the caret has no selection. The tree is valid for the text and has no `capped`. The text is not folded. The band moves 50 ms after a caret move (`selectionchange`). It does not show while the person types.
-- The tool row says "Block: subquery, lines 3 to 9." for the current block. For a clause, it adds the name: "Block: clause WHERE, lines 3 to 9." The hook is `sql-info`. This line is not live.
+- The header says "Block: subquery, lines 3 to 9." for the current block. For a clause, it adds the name: "Block: clause WHERE, lines 3 to 9." The hook is `sql-info`. This line is not live.
 - For a JSON text, the current block is the innermost `object` or `array` of two lines or more. A SQL array is not a block.
 
 The bracket pair:
 
 - The pair is the bracket before the caret, else the bracket at the caret, and its partner. Both brackets get a mark. A mark is an outline of 1 px in `--accent-fill` with an offset of -1 px, and no fill. It has 4.09:1 in the dark theme and 6.04:1 in the light theme with the surface, and it changes no text colour.
 - The mark is a `span` with the class `sql__pair` inside the colour layer, made with a `Range` around one character. It has no padding, no border, no margin and no change of weight, so no glyph moves (measured: 0 px). The editor removes it and joins the text nodes again before it draws a new one. The hook is `sql-pair`.
-- A bracket with no partner gets a mark in `--danger`. This is an `error` node with `unmatched`, or a node with no `close`. The tool row then says "This bracket has no match."
+- A bracket with no partner gets a mark in `--danger`. This is an `error` node with `unmatched`, or a node with no `close`. The header then says "This bracket has no match."
 - The pair shows under the same conditions as the band.
 - The key `Ctrl+Shift+\` moves the caret to the partner: after a close bracket, or before an open bracket. In the folded view it ends the folded view first.
 - The marks are in the layer that the case B57 compares with the text area. B57 runs again with a mark and a band. The gap stays under 0.5 px.
@@ -6356,15 +6370,32 @@ The keys work only when the text area has the focus. The editor calls `preventDe
 
 - The keys do not take a key of the browser that a page cannot take back: `Ctrl+N`, `Ctrl+T`, `Ctrl+W` and `Ctrl+Tab`. They do not take the single keys of the screen readers (NVDA and JAWS use `Insert` or `CapsLock`, VoiceOver uses `Ctrl+Option`). They have a modifier, so they follow success criterion 2.1.4 of WCAG. `Cmd+Shift+[` and `Cmd+Shift+]` change tabs in the browsers of macOS, so the fold keys use `Ctrl` there too.
 - The case B170 checks in Chrome that each key reaches the page and that `preventDefault` stops the browser. The check in Firefox and in Safari is a manual check before 1.0.0 (16.19).
-- The text area has `aria-keyshortcuts` with `Control+Shift+F Control+Shift+BracketLeft Control+Shift+BracketRight Control+Shift+Backslash`. It has `aria-describedby` for the list of keys (`sql-keys`). This list is a short text under the area, with the keys of the table above.
+- The text area has `aria-keyshortcuts` with `Control+Shift+F Control+Shift+BracketLeft Control+Shift+BracketRight Control+Shift+Backslash`. It has `aria-describedby` for the list of keys (`sql-keys`). This list is a text with the class `visually-hidden`, with the keys of the table above. The tooltip of the word of the header (below) gives the same text.
 
-The tool row is under the SQL area. It has the buttons "Format" and, while a fold exists, "Unfold all" (`btn btn--sm`).
+The header is above the SQL area. It has a fixed height of 30 px. It has these parts, from the left to the right:
 
-The status line and the text of the block are in a box at the bottom of the row. A form can add buttons to the row (the option `tools` and the function `addTool` of the editor). They come after "Format", and "Undo format" and "Unfold all" come after them. The row does not change the height of the area, so B57 is not affected.
+1. The word of the text: "SQL", "PromQL" or "JSON query", from the kind of the source. Its tooltip (`data-tooltip`) is the list of keys.
+2. The text of the current block (`sql-info`, 10.3f). It takes the free room of the row, and the browser cuts its end. It is not live.
+3. The button "Undo format" while the own undo entry exists (10.3d), and the button "Unfold all" while a fold exists. They are quiet text buttons (`sql__quiet`): no border, no fill, the muted colour.
+4. The buttons of a form: the option `tools` and the function `addTool` of the editor. They come after "Unfold all".
+5. The status chip (`sql-status`).
+6. The button "Format" (`sql-format`). It is the last part, so a page can add a button after it with the element `head` of the editor. The alert builder adds the button "Run query" there (30a.14 of document 09).
 
-At 900 px or less the row wraps.
+The button "Format" has the rules of the button `.formatButton` of ClickHouse Dash. It is 30 px by 30 px, with no border and no fill. It shows the icon `format` of 16 px in the muted colour, and in `--text` on hover. The focus ring is the one of ClickHouse Dash: 2 px of `--accent-fill` at 62 %, with an offset of 1 px.
 
-The status line (`sql-status`) has `aria-live="polite"` and shows one message at a time. The messages are these:
+The name of the button is "Format SQL (Ctrl+Shift+F)". It has `aria-keyshortcuts="Control+Shift+F Meta+Shift+F"`. Its tooltip is "Format SQL (Ctrl+Shift+F, Cmd+Shift+F on macOS)".
+
+A read-only editor has no button "Format" and no drag grip. The alert builder makes its editors read-only in the read mode (30a.9 of document 09). In this mode it adds no button "Run query" either.
+
+The height of the SQL area. The area of a card of the alert builder follows its text: 8 lines at least, and 60 % of the window height (`60dvh`) at most. Above this height, the text scrolls inside the area.
+
+The editor writes the number of lines in the property `--sql-n` of the area, with 400 as the largest value. The style sheet computes the height from this property. The other pages keep their fixed heights.
+
+The drag grip (`sql-grip`) is a button at the bottom-right corner of the area. Its name is "Resize the editor". A drag with the pointer sets the height in px. The keys `ArrowUp` and `ArrowDown` change the height by 20 px, which is one line.
+
+The height stays between 104 px (4 lines) and 90 % of the window height. The value is an inline style, so it replaces the automatic height. A double click on the grip removes the inline style. The grip is over the end of the scroll bar, so it adds no band under the area.
+
+The status chip (`sql-status`) is a `span` with `role="status"` and `aria-live="polite"`. It is always in the page, so a screen reader says each new text. With no text it has no width. It shows one message at a time. The messages are these:
 
 | When | Text |
 |---|---|
@@ -6372,7 +6403,7 @@ The status line (`sql-status`) has `aria-live="polite"` and shows one message at
 | The tree has `too_deep` | "Format and folds are off: the text goes deeper than 128 levels." |
 | The tree has `too_many_nodes` | "Format and folds are off: the text has more than 100,000 nodes." |
 | More than 2,000 fold markers | "Only the first 2,000 blocks can fold." |
-| The format ran | "Formatted.", "Nothing to change.", "Nothing to format." |
+| The format ran | "Formatted", "Nothing to change", "Nothing to format." |
 | The format refused | The messages of 10.3d, refusals 2 and 3. |
 | A fold key ran | The messages of 10.3e. |
 | A jump key ran | "No bracket at the caret.", "This bracket has no match." |
@@ -6380,7 +6411,8 @@ The status line (`sql-status`) has `aria-live="polite"` and shows one message at
 | The structure code threw an exception | "Format and folds stopped: an error occurred in the structure code. The text is not changed." |
 
 - A notice of a cap shows as soon as the parse ends, and it stays while the cap holds. The notice of a fault of the structure code stays until the text changes, and the structure keys do nothing for that text. The colours, the save and the run go on.
-- A message that is not a cap goes away 6 s after it shows, or at the next message. A cap notice has no time-out.
+- A message that is not a cap shows for 3 s and then fades for 160 ms (the keyframes `sql-stat-fade`). The next message replaces it, and the fade starts again. A cap notice has no time-out.
+- The chip of a format that succeeded has the tone `ok` (`data-tone="ok"`) and the icon `check`. The chip of a refusal of the format, of a cap and of a fault has the tone `warn`. Another message has no tone.
 - The page does not announce the band, the pair marks or the markers. The person can read the full text with the screen reader, because the text area holds it.
 
 Accessibility. The rules of 9.26 apply. The text area is the only accessible text. The focus never leaves it for a fold, a format or a jump. The markers are named buttons that are not in the Tab order, and the keys are their equivalent. The fold and the band use no animation.
@@ -6691,7 +6723,7 @@ Groups: Table, Table footer, Cell options. The group "Standard options" gets "Di
 
 Grafana shows "Cell value inspect" only for the cell types auto, JSON, coloured text and coloured background. Hune shows the switch at all times, because the button works with each cell type (9.20).
 
-The row "Cell type" is the control of 10.3a with its select of the mode. It shows the types `auto`, `color_text`, `color_background`, `gauge` and `json`. An empty list of footer calculations removes the member `footer`. An empty column width removes `width`.
+The row "Cell type" is the control of 10.3a with its select of the mode. It shows the types `auto`, `color_text`, `color_background`, `gauge` and `json`. An empty list of footer calculations removes the member `footer`. An empty column width removes `width`. The row "Column width" sets the width of all columns. A drag on a header (9.20) writes the override of one column, and the list of overrides shows it.
 
 ##### heatmap (4.33c, 9.19e)
 

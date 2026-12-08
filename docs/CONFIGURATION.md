@@ -608,7 +608,7 @@ The files `tests/fixtures/config/local.hcl`, `distributed.hcl` and `read-only.hc
 | Command | Function |
 | --- | --- |
 | `hune check-config -c <file>` | Check the file, print each error and exit. It sends nothing on the network. |
-| `hune check-files -c <file>` | Read the files of the volume, or the seed directory of a PostgreSQL store, with the checks of the start. Print each fault and exit. It reads no secret and sends nothing on the network. |
+| `hune check-files -c <file>` | Read the files of the volume, or the seed directory of a PostgreSQL store, with the checks of the start and the checks of the save. Print each fault and exit. It reads no secret and sends nothing on the network. |
 | `hune print-config -c <file>` | Check the file and print the value and the source of each key. |
 | `hune print-reference --format markdown` | Print the configuration reference from the table of keys. |
 | `hune print-reference --format hcl --profile local` | Print a complete file for the topology local or distributed. |

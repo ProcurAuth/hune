@@ -173,7 +173,7 @@ export const cases = [
       t.eq(await p.eval(`document.querySelector('[data-testid="annotation-form-source"]').value`), MG_ID, "the form shows the MongoDB source");
       // The SQL area of the MongoDB annotation reads its text as JSON (10.3c): the format writes `": "` and keeps the tokens.
       const json = await formatArea(p);
-      t.eq(json.status, "Formatted.", "the MongoDB text formats");
+      t.eq(json.status, "Formatted", "the MongoDB text formats");
       t.assert(json.value.includes('"aggregate": [') && json.value.replace(/\s+/g, "") === MG_SQL[0].replace(/\s+/g, ""), `the JSON format keeps the tokens: ${json.value.slice(0, 200)}`);
       // The SQL area of the PostgreSQL annotation reads its text as SQL.
       await p.click(p.tid("annotation-back"));
@@ -181,7 +181,7 @@ export const cases = [
       await p.waitSel(p.tid("annotation-form-name"));
       t.eq(await p.eval(`document.querySelector('[data-testid="annotation-form-source"]').value`), PG_ID, "the form shows the PostgreSQL source");
       const sql = await formatArea(p);
-      t.eq(sql.status, "Formatted.", "the PostgreSQL text formats");
+      t.eq(sql.status, "Formatted", "the PostgreSQL text formats");
       t.assert(/\nFROM node_load\b/.test(sql.value) && sql.value.includes("load::text"), `the SQL format puts FROM on its own line and keeps the cast: ${sql.value.slice(0, 300)}`);
     },
   },

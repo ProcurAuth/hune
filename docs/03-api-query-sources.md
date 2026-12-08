@@ -159,7 +159,7 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `invalid_options_request` | 400 | false | A bad query of `GET /.well-known/procurauth/resources` (11). | none |
 | `unauthenticated` | 401 | false | Mode `authzen`: no identity token, or a token that is not valid (11). | none |
 | `forbidden` | 403 | false | The PDP answered `false`, the rule of 11.23 for an unknown uid, or a route with no rule (11.21). | `action` |
-| `ceiling_exceeded` | 403 | false | A query stopped at a limit that a ProcurAuth ceiling lowered (8.5, 11.24). This includes a query of a dry run of an alert (27.12). | `action`, `ceiling`, `limit` |
+| `ceiling_exceeded` | 403 | false | A query stopped at a limit that a ProcurAuth ceiling lowered (8.5, 11.24). This includes a query of a dry run and of a run query of an alert (27.12). | `action`, `ceiling`, `limit` |
 | `history_disabled` | 403 | false | A history route (6.17, 6.18) when `server.history` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
 | `export_disabled` | 403 | false | A read with `download=true` (6.14) when `server.export` is `false` (13.8). No PDP question, and the answer does not depend on the uid. | none |
 | `read_only_store` | 403 | false | A write of a dashboard, a folder or an alert, when `storage.read_only` is `true` (5.42, 11.35). Hune asks `dashboard.read` of the target first, and it never asks `dashboard.write`. For an alert, it asks `alert.read` (27.18). A write of the state of an alert is not a write of the store: a silence and a channel target still work. | none |
@@ -238,7 +238,7 @@ The extra members of `ceiling_exceeded` are those of 11.24:
 
 | Member | Value |
 |---|---|
-| `action` | The action whose answer gave the ceiling: `dashboard.read` for a panel or an options query, `source.query` for a preview and for a dry run of an alert. |
+| `action` | The action whose answer gave the ceiling: `dashboard.read` for a panel or an options query, `source.query` for a preview, for a dry run and for a run query of an alert. |
 | `ceiling` | `max_rows` or `max_duration`. |
 | `limit` | The effective value that stopped the query: the rows, or the seconds. |
 
@@ -284,6 +284,7 @@ the operation. "Others" are the other permissions (protocol 5.5). Section 11 giv
 | `POST` | `/api/alerts/{uid}/control` | Enable or disable (30.9) | use `alert.control` on `A(uid)` | 200 |
 | `POST` | `/api/alerts/validate` | Check a draft (30.11) | use `alert.write` on `A(uid)`, or on `folder:f` for a new alert | 200 |
 | `POST` | `/api/alerts/dry-run` | Run a draft once (30.12) | use `alert.write` on `A(uid)`, or on `folder:f` for a new alert; others `source.query` on each source of the draft, with its ceilings | 200 |
+| `POST` | `/api/alerts/run-query` | Run the query of a draft and give the raw result (30.12a) | use `alert.write` on `A(uid)`, or on `folder:f` for a new alert; others `source.query` on the source of the query, with its ceilings | 200 |
 | `GET` | `/api/alerts/{uid}/values` | Read the stored values and the state spans (30.14) | use `alert.read` on `A(uid)` | 200 |
 | `GET` | `/api/alerts/{uid}/runs` | Read the run log (30.14) | use `alert.read` on `A(uid)` | 200 |
 | `GET` | `/api/alert-values` | Read the merged chart of the alerts of one folder (30.14) | display questions, `alert.read` (27.14) | 200 |
@@ -317,7 +318,7 @@ gives `403 forbidden` and `true` gives `404 not_found`. This `403` has the statu
 In mode `authzen`, Hune asks this question at each request, with no kept answer (11.27). On a write route, the other
 permissions of the route that name only items that exist come first, as for a uid that exists.
 
-The write routes are: `POST`, `PUT` and `DELETE` of folders and dashboards, `restore`, `move` and `preview`. The `POST`, `PUT` and `DELETE` routes of alerts, silences and channels are write routes too, validate and dry run included (30.3). The query,
+The write routes are: `POST`, `PUT` and `DELETE` of folders and dashboards, `restore`, `move` and `preview`. The `POST`, `PUT` and `DELETE` routes of alerts, silences and channels are write routes too, validate, dry run and run query included (30.3). The query,
 options and annotation routes use `POST`, but they are reads. The check for a read-only store (6.28, rule 6) does not apply to them.
 
 ### 6.10 Session
@@ -338,7 +339,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.10.0",
+  "version": "0.10.1",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -998,14 +999,14 @@ prefix, no identity token, no PDP question and no cross-site guard. No proxy pub
 | Body of a panel query, an options query or an annotation query | 262,144 bytes (256 KiB) | `413 payload_too_large` |
 | Body of a preview | 524,288 bytes (512 KiB) | `413 payload_too_large` |
 | Body of a create, a save or the import of one document (10.12) | `server.max_request_bytes`, which is at least `DOC_MAX` + 65,536 | `413 payload_too_large` |
-| Body of an alert create, save, validate or dry run (30.21) | `server.max_request_bytes` | `413 payload_too_large` |
+| Body of an alert create, save, validate, dry run or run query (30.21) | `server.max_request_bytes` | `413 payload_too_large` |
 | Body of a restore, a move or a folder route | 16,384 bytes (16 KiB) | `413 payload_too_large` |
 | Body of an alert restore, move or control, a silence create or a channel test (30.21) | 16,384 bytes (16 KiB) | `413 payload_too_large` |
 | Body of a `GET` or a `DELETE` | no body | `400 bad_request` |
 | Time to read the body | 30 s | `408 request_timeout`, then Hune closes the connection. |
 | JSON depth of a body | 64 | `400 bad_request` |
 | Open connections | `server.max_connections` | Hune accepts one more connection, answers `503 server_busy` with `Retry-After: 1`, and closes it (12.16). |
-| Bodies in flight of a dashboard create, save or import, and of an alert create, save, validate or dry run (30.20) | `MAX_INFLIGHT_DOC_BODIES` = 8 | `503 server_busy` with `Retry-After: 1` |
+| Bodies in flight of a dashboard create, save or import, and of an alert create, save, validate, dry run or run query (30.20) | `MAX_INFLIGHT_DOC_BODIES` = 8 | `503 server_busy` with `Retry-After: 1` |
 | Other bodies in flight | `MAX_INFLIGHT_SMALL_BODIES` = 256 | `503 server_busy` with `Retry-After: 1` |
 | Validations of a document that run or wait | `MAX_INFLIGHT_VALIDATIONS` = 4; wait `VALIDATION_WAIT` = 5 s | `503 server_busy` with `Retry-After: 1` |
 | Document bodies in flight, and validations, of one subject in mode `authzen` | `MAX_INFLIGHT_PER_SUBJECT` = 2 for each | `503 server_busy` with `Retry-After: 1` |
@@ -1020,7 +1021,7 @@ prefix, no identity token, no PDP question and no cross-site guard. No proxy pub
   constants bound the memory of the bodies: at most 8 × `server.max_request_bytes` plus 256 × 512 KiB. They are not
   configuration keys. Example: the ninth save that arrives while 8 saves read their bodies gets `503 server_busy` at once.
 - Hune validates a document only in `spawn_blocking`, never on an async worker (3.7). A create, a save, a
-  `validate_only` request, a preview, a restore and the plain read of a version (6.17) take a validation permit first. An alert create, save, validate and dry run take one too (30.20).
+  `validate_only` request, a preview, a restore and the plain read of a version (6.17) take a validation permit first. An alert create, save, validate, dry run and run query take one too (30.20).
   No permit within `VALIDATION_WAIT` gives `503 server_busy`.
 - A validation keeps its permit and the place of its body until it ends, also when the client closes the connection.
   The validation of a create or of a save also keeps its place while it waits for its permit. Example: 8 heavy saves
@@ -1125,7 +1126,7 @@ A query with a lookup (4.25b) follows the steps of 7.93. They include these step
   time for each refresh, for all the panels of the page. The server receives only absolute values.
 - `from_ms` and `to_ms` are JSON integers with `0 <= from_ms < to_ms <= 4294967295999`. Another value gives
   `422 invalid_time_range`. The upper bound is the last millisecond of the ClickHouse type `DateTime`.
-- The server never reads its clock to compute a time range. Thus two instances give the same SQL for the same request. An alert run and an alert dry run are the exception. The server takes the start time of the run as `to_ms` (23.5, 24.2).
+- The server never reads its clock to compute a time range. Thus two instances give the same SQL for the same request. An alert run, an alert dry run and a run query are the exception. The server takes the start time of the run as `to_ms` (23.5, 24.2).
 - The dashboard member `timezone` (`browser` or `utc`, 4.6) changes only the display and the date math of the
   browser. The macros use absolute Unix seconds, so the time zone of the browser never changes a filter.
 - The macros `$__dateFilter`, `$__dateTimeFilter` and `$__dt` print calendar dates. They use the UTC date of `from_ms` and of
@@ -3573,6 +3574,8 @@ The checks of 7.18 run for a source of the kind `prometheus` with the items of t
 | PR6 | A raw string with a placeholder whose author text holds a backslash or a backtick: an option of a closed `custom` variable, an `all_value`, or the value of a `constant` (7.53). | `bad_format` |
 | PR7 | The member `instant` with the value `true` on a query whose source has another kind. This check runs for each kind of source. | `not_permitted` |
 
+`hune check-files` runs the item PR7, as it runs each check of 7.18, on each dashboard file (13.19a item 5). Thus it gives the same error as the save.
+
 Warnings, in the member `warnings` of 6.13 and 6.15:
 
 1. A `$name` or `${name}` in a string whose name is not a variable of the document. A `$` with digits only gives no warning.
@@ -4724,7 +4727,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.10.0
+User-Agent: hune/0.10.1
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4765,7 +4768,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.10.0
+User-Agent: hune/0.10.1
 ```
 
 | Parameter | Value | Reason |
@@ -4980,8 +4983,8 @@ When the query gives zero keys, the lookup does not run. The answer then takes i
 |---|---|
 | `app` | `hune`. |
 | `kind` | `panel`, `options`, `annotation`, `preview`, `probe`, `alert` or `alert_dry_run` (24.4). |
-| `uid` | The uid of the dashboard, or of the alert for `alert` and `alert_dry_run`. Absent for `probe`, for the preview of a new dashboard and for the dry run of a new alert. |
-| `folder` | Only for the preview of a new dashboard and for the dry run of a new alert: the `folder` of the body (6.22, 30.12). It comes in place of `uid`. |
+| `uid` | The uid of the dashboard, or of the alert for `alert` and `alert_dry_run`. Absent for `probe`, for the preview of a new dashboard and for the dry run or the run query of a new alert. A run query has the kind `alert_dry_run`. |
+| `folder` | Only for the preview of a new dashboard and for the dry run or the run query of a new alert: the `folder` of the body (6.22, 30.12, 30.12a). It comes in place of `uid`. |
 | `panel` | The panel id, for `panel` and for a preview of a panel. |
 | `ref` | The ref of the query, for `panel`, when the request has a `ref` (6.20), and for `alert` and `alert_dry_run`. Else the member is absent. It comes after `panel`, or after `uid` or `folder` for an alert (24.4). |
 | `lookup` | `true`, only for the query of a lookup (7.97), with the kind `panel` or `preview`. Else the member is absent. It comes after `ref`, or after `panel` when `ref` is absent. |

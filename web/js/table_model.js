@@ -218,3 +218,54 @@ export function inspectText(value, cap = INSPECT_CAP) {
   const cut = text.length > cap;
   return { text: cut ? text.slice(0, /[\uD800-\uDBFF]/.test(text[cap - 1]) ? cap - 1 : cap) : text, cut };
 }
+
+// --- column width (drag resize, 9.20) ---------------------------------------------------------------------------------------------
+
+/** The least width (px) that a drag or a key gives to a column: the minimum of the grid of Grafana (`minWidth: 50`). The format permits 10. */
+export const COL_RESIZE_MIN = 50;
+/** The greatest width (px) that a drag or a key gives: the bound of the member `width` (4.18). */
+export const COL_RESIZE_MAX = 4000;
+/** The most overrides in `fields.overrides` (4.17). */
+export const MAX_OVERRIDES = 512;
+/** The change of the width by one press of Left or Right, and by one press with Shift (px). */
+export const COL_STEP = 10;
+export const COL_STEP_SHIFT = 50;
+
+/**
+ * The width of a column after a drag or a key: the whole number below `px`, held between COL_RESIZE_MIN and COL_RESIZE_MAX. The format
+ * refuses a width out of its bounds, but a drag does not: it stops at the bound, as the table of Grafana does. A value that is no number gives the minimum.
+ */
+export function clampColumnWidth(px) {
+  const n = Math.floor(Number(px));
+  if (!Number.isFinite(n)) return COL_RESIZE_MIN;
+  return Math.min(COL_RESIZE_MAX, Math.max(COL_RESIZE_MIN, n));
+}
+
+/** The width after a press of a key: `ArrowLeft` and `ArrowRight` change it by 10 px, with Shift by 50 px. Another key gives null. */
+export function widthAfterKey(width, key, shift) {
+  const step = shift ? COL_STEP_SHIFT : COL_STEP;
+  // A column that the form made narrower than the minimum does not grow on a press of Left.
+  if (key === "ArrowLeft") return Math.min(Math.floor(width), clampColumnWidth(width - step));
+  if (key === "ArrowRight") return clampColumnWidth(width + step);
+  return null;
+}
+
+/**
+ * The member `fields` of a panel with the width `width` for the column `name`, as the table of Grafana writes it (`onColumnResize`): an
+ * override with the matcher `name` and this name gets the member `width` (4.18). When none has it, a new override goes to the end of the
+ * list, where it wins over the others (4.17, rule 3). Pure: the input does not change. Returns null when a new override would pass the
+ * limit of 512. `order(set)` puts the members of a set in the canonical order (the editor gives `orderSet`).
+ */
+export function withColumnWidth(fields, name, width, order = (set) => set) {
+  const spec = fields || {};
+  const overrides = Array.isArray(spec.overrides) ? spec.overrides : [];
+  const at = overrides.findIndex((o) => o && o.match && o.match.by === "name" && o.match.value === name);
+  let next;
+  if (at >= 0) {
+    next = overrides.map((o, i) => (i === at ? { ...o, set: order({ ...o.set, width }) } : o));
+  } else {
+    if (overrides.length >= MAX_OVERRIDES) return null;
+    next = [...overrides, { match: { by: "name", value: name }, set: { width } }];
+  }
+  return { ...spec, defaults: spec.defaults || {}, overrides: next };
+}

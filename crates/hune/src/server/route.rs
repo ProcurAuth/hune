@@ -41,6 +41,8 @@ pub enum RouteId {
     AlertCreate,
     AlertValidate,
     AlertDryRun,
+    /// `POST /api/alerts/run-query` (30.12a): runs the one query of a draft and shows the raw result.
+    AlertRunQuery,
     AlertGet,
     AlertSave,
     AlertDelete,
@@ -73,6 +75,7 @@ impl RouteId {
                 | RouteId::AlertCreate
                 | RouteId::AlertValidate
                 | RouteId::AlertDryRun
+                | RouteId::AlertRunQuery
                 | RouteId::AlertGet
                 | RouteId::AlertSave
                 | RouteId::AlertDelete
@@ -456,8 +459,8 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
         false,
     ),
-    // The routes of the alert module (30.3). The router matches `POST /api/alerts/validate` and
-    // `POST /api/alerts/dry-run` before the paths with `{uid}`, and no route takes `POST /api/alerts/{uid}`.
+    // The routes of the alert module (30.3). The router matches `POST /api/alerts/validate`, `POST /api/alerts/dry-run`
+    // and `POST /api/alerts/run-query` before the paths with `{uid}`, and no route takes `POST /api/alerts/{uid}`.
     spec(
         R::AlertsList,
         Get,
@@ -496,6 +499,17 @@ pub static ROUTES: &[RouteSpec] = &[
         Post,
         "POST /api/alerts/dry-run",
         &[Lit("api"), Lit("alerts"), Lit("dry-run")],
+        true,
+        B::Doc,
+        Some(NO_PARAMS),
+        false,
+        false,
+    ),
+    spec(
+        R::AlertRunQuery,
+        Post,
+        "POST /api/alerts/run-query",
+        &[Lit("api"), Lit("alerts"), Lit("run-query")],
         true,
         B::Doc,
         Some(NO_PARAMS),
@@ -876,9 +890,9 @@ mod tests {
     #[test]
     fn route_table_has_the_routes_of_6_9() {
         let apis = ROUTES.iter().filter(|r| r.label.contains("/api/") || r.label.contains(".well-known")).count();
-        // 21 routes of 6.9 and the 25 routes of 30.3, and the pages and the static files.
-        assert_eq!(apis, 46);
-        assert_eq!(ROUTES.len(), 51);
+        // 21 routes of 6.9 and the 26 routes of 30.3, and the pages and the static files.
+        assert_eq!(apis, 47);
+        assert_eq!(ROUTES.len(), 52);
         for r in ROUTES {
             assert!(r.label.starts_with(match r.verb {
                 Get => "GET ",
@@ -917,6 +931,7 @@ mod tests {
                 "POST /api/alerts",
                 "POST /api/alerts/validate",
                 "POST /api/alerts/dry-run",
+                "POST /api/alerts/run-query",
                 "PUT /api/alerts/{uid}",
                 "DELETE /api/alerts/{uid}",
                 "POST /api/alerts/{uid}/restore",
@@ -937,6 +952,10 @@ mod tests {
     fn the_route_words_come_before_the_paths_with_a_uid() {
         assert_eq!(id_of(&Method::POST, "api/alerts/validate").unwrap().0, RouteId::AlertValidate);
         assert_eq!(id_of(&Method::POST, "api/alerts/dry-run").unwrap().0, RouteId::AlertDryRun);
+        assert_eq!(id_of(&Method::POST, "api/alerts/run-query").unwrap().0, RouteId::AlertRunQuery);
+        let (id, p) = id_of(&Method::GET, "api/alerts/run-query").unwrap();
+        assert_eq!((id, p.get("uid")), (RouteId::AlertGet, Some("run-query")));
+        assert_eq!(id_of(&Method::PUT, "api/alerts/run-query").unwrap().0, RouteId::AlertSave);
         // A volume alert with the uid `validate` stays readable: no route of a uid takes `POST` (30.3).
         let (id, p) = id_of(&Method::GET, "api/alerts/validate").unwrap();
         assert_eq!((id, p.get("uid")), (RouteId::AlertGet, Some("validate")));

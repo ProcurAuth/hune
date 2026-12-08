@@ -25,3 +25,6 @@ __pycache__/
 *.pyc
 *.swp
 .DS_Store
+
+# Core files that the crash test of the SQLite store leaves when the host writes them in the tree.
+core.*

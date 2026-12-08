@@ -8,7 +8,8 @@ use crate::config::LogLevel;
 use crate::server::ctx::{BodyPlace, Ctx};
 use crate::server::error::ApiError;
 use crate::server::handlers::support::{check_permit, run_check};
-use hune_core::alert::{ValidatedAlert, class_s_write, finish_write};
+use hune_core::alert::{ValidatedAlert, class_c_query, class_s_query, class_s_write, finish_write};
+use hune_core::document::QueryData;
 use hune_core::error::ValidationError;
 use hune_core::ids::Uid;
 use serde_json::Value;
@@ -121,6 +122,72 @@ pub fn valid_or_error(ctx: &Ctx, checked: Checked) -> Result<ValidatedAlert, Api
     }
 }
 
+/// The result of the checks of the one query of the route "run query" (30.12a).
+pub enum QueryChecked {
+    /// The query passed the member checks of 23.3 and K1 to K3 of 23.22.
+    Valid(Box<QueryData>),
+    /// A fault of these checks: `422 invalid_document`.
+    Invalid(Vec<ValidationError>),
+    /// The valid query names a source that the decision did not ask (27.9): a fault of Hune.
+    Gap { source: String },
+}
+
+/// Runs the class S checks of the query, the check of the questions (27.9), then K1 to K3, in `spawn_blocking` with a
+/// permit of `MAX_INFLIGHT_VALIDATIONS` (6.27, 30.20 rule 3). It is [`check_write`] for one query: the same permit, the
+/// same place of the body and the same order of the checks.
+pub async fn check_query(
+    ctx: &Ctx,
+    place: Option<BodyPlace>,
+    bytes: Vec<u8>,
+    asked: Asked,
+) -> Result<QueryChecked, ApiError> {
+    let state = Arc::clone(&ctx.state);
+    let permit = check_permit(&state, &ctx.subject).await?;
+    let st = Arc::clone(&state);
+    run_check(&state, permit, place, move || {
+        let query = match class_s_query(&bytes) {
+            Ok(q) => q,
+            Err(errors) => return QueryChecked::Invalid(errors),
+        };
+        let crate::config::AlertingConfig::Enabled(keys) = &st.config.alerting else {
+            return QueryChecked::Invalid(Vec::new());
+        };
+        if let Asked::Named { named, .. } = &asked {
+            let id = query.source.as_str();
+            let declared = crate::server::source_blocks::blocks(&st.config).iter().any(|b| b.id == id);
+            if declared && !named.sources.iter().any(|n| n == id) {
+                return QueryChecked::Gap { source: id.to_owned() };
+            }
+        }
+        let config = crate::alerting::ConfigChecks::new(&st.config, keys);
+        let errors = class_c_query(&query, &config);
+        if errors.is_empty() { QueryChecked::Valid(Box::new(query)) } else { QueryChecked::Invalid(errors) }
+    })
+    .await
+}
+
+/// The answer of [`check_query`]: the valid query, `422 invalid_document`, or `500 internal_error` with the log line
+/// `access.prepass_mismatch` for a gap of 27.9. Hune then runs no query.
+pub fn valid_query_or_error(ctx: &Ctx, checked: QueryChecked) -> Result<QueryData, ApiError> {
+    match checked {
+        QueryChecked::Valid(q) => Ok(*q),
+        QueryChecked::Invalid(errors) if errors.is_empty() => Err(ApiError::internal()),
+        QueryChecked::Invalid(errors) => Err(ApiError::invalid_document(&errors)),
+        QueryChecked::Gap { source } => {
+            ctx.state
+                .logger
+                .event(LogLevel::Error, "access.prepass_mismatch")
+                .request_id(&ctx.request_id)
+                .field("route", ctx.route.label)
+                .field("uid", "")
+                .field("missing", Value::from(vec![source]))
+                .field("channels", Value::from(Vec::<String>::new()))
+                .emit();
+            Err(ApiError::internal())
+        }
+    }
+}
+
 /// The pre-pass of 27.9 in the mode `authzen`, and nothing in the mode `open` (27.9: "In the mode `open`, Hune runs
 /// no pre-pass and asks nothing").
 pub fn prepass(ctx: &Ctx, document: &[u8], keys: &crate::config::AlertingEnabled) -> Named {
@@ -128,6 +195,15 @@ pub fn prepass(ctx: &Ctx, document: &[u8], keys: &crate::config::AlertingEnabled
         return Named::default();
     }
     super::prepass::prepass(document, &common::source_ids(ctx), &common::channel_names(keys))
+}
+
+/// The pre-pass of the one query of the route "run query" (30.12a), in the mode `authzen`: the declared source that the
+/// text of the query names. It gives nothing in the mode `open`.
+pub fn prepass_query(ctx: &Ctx, query: &[u8]) -> Named {
+    if ctx.state.access.is_none() {
+        return Named::default();
+    }
+    Named { sources: super::prepass::prepass_query(query, &common::source_ids(ctx)), channels: Vec::new() }
 }
 
 /// The value of [`Asked`] for a create, a save (with channels) or a dry run (without).

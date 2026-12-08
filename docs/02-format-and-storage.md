@@ -3674,7 +3674,7 @@ A version with its metadata file stays, also when a crash came before its effect
 3. A `git pull` is visible after one rescan. The next write of a dashboard records the version `external` before its own version. An alert has no `external` version (5.17).
 4. A file with git conflict markers is not valid JSON. It is an invalid entry until a person corrects it.
 5. A change of a file in use by an editor of Hune can conflict with a save (5.14). The save then answers `Conflict`, or, in a small window, the outside change is lost.
-6. Before a deploy, run `hune check-files` on the files of the commit (13.19a). It finds each fault of a file that stops the start (5.43).
+6. Before a deploy, run `hune check-files` on the files of the commit (13.19a). It finds each fault of a file that stops the start (5.43). It also finds each fault that the save of the page gives for a file (13.19a).
 
 ### 5.23 PostgreSQL: connection, TLS and credentials
 

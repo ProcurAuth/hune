@@ -7,7 +7,10 @@ use std::time::Duration;
 
 /// The most bytes of the answer of a dry run (30.12). Past it, the data of a ref is left out with `omitted`.
 pub const MAX_DRY_RUN_BYTES: usize = 33_554_432;
-/// The most dry runs in flight on one instance (30.21).
+/// The most rows that the answer of the route "run query" holds (30.12a). The page shows 50 of them in the table and
+/// draws the others in the chart. `row_count` and `truncated` tell about the rows that the answer leaves out.
+pub const MAX_RUN_QUERY_ROWS: usize = 1_000;
+/// The most dry runs in flight on one instance (30.21). The route "run query" takes a permit of the same pool.
 pub const MAX_INFLIGHT_DRY_RUNS: usize = 4;
 /// The most dry runs of one subject in flight, in the mode `authzen` (30.21).
 pub const MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT: usize = 1;
@@ -70,6 +73,7 @@ mod tests {
         let spec = include_str!("../../../../../docs/09-alerting.md");
         let rows = [
             ("MAX_DRY_RUN_BYTES", "33,554,432 bytes"),
+            ("MAX_RUN_QUERY_ROWS", "1,000 rows"),
             ("MAX_INFLIGHT_DRY_RUNS", "4 for each instance; 1 for each subject"),
             ("MAX_INFLIGHT_CHART_READS", "8 for each instance"),
             ("MAX_INFLIGHT_CHANNEL_TESTS", "4 for each instance; 1 for each channel"),
@@ -96,6 +100,7 @@ mod tests {
         }
         let n = |text: &str| text.replace(',', "").split(' ').next().unwrap_or("").parse::<u64>().unwrap();
         assert_eq!(MAX_DRY_RUN_BYTES as u64, n("33,554,432"));
+        assert_eq!(MAX_RUN_QUERY_ROWS as u64, n("1,000"));
         assert_eq!(MAX_INFLIGHT_DRY_RUNS, 4);
         assert_eq!(MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT, 1);
         assert_eq!(MAX_INFLIGHT_CHART_READS, 8);

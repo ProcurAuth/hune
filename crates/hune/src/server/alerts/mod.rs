@@ -20,6 +20,7 @@ pub mod incidents;
 pub mod limits;
 pub mod list;
 pub mod prepass;
+pub mod run_query;
 pub mod session;
 pub mod silences;
 pub mod status;
@@ -45,6 +46,7 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         RouteId::AlertControl => docs::control(ctx, req).await,
         RouteId::AlertValidate => docs::validate(ctx, req).await,
         RouteId::AlertDryRun => dry_run::dry_run(ctx, req).await,
+        RouteId::AlertRunQuery => run_query::run_query(ctx, req).await,
         RouteId::AlertValues => charts::values(ctx, req).await,
         RouteId::AlertRuns => charts::runs(ctx, req).await,
         RouteId::FolderValues => charts::folder_values(ctx, req).await,

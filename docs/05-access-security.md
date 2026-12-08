@@ -589,7 +589,7 @@ Each request on `server.listen` passes these steps in this order. A step that re
    `validate_only` request stays bytes at this step. Hune checks the JSON syntax of the whole body and reads only the
    other members.
 7. Catalog lookup. An unknown uid or folder id follows 11.23. An unknown source id gets 404 and no question. For a
-   create and a save, the pre-pass of 11.21 reads the sources of the document before this lookup. For an alert, the pre-pass of 27.9 reads the sources and the channels, also for a dry run. Thus an item that
+   create and a save, the pre-pass of 11.21 reads the sources of the document before this lookup. For an alert, the pre-pass of 27.9 reads the sources and the channels, also for a dry run and a run query. Thus an item that
    exists and an item that does not exist get the same work before the decision (11.23).
 8. Decision: the other permissions in one batch, then the use (11.21). Refusal: 403 or 503. A restore asks the use
    alone before it reads the version (11.21).
@@ -777,6 +777,7 @@ The queries that a ceiling bounds:
 | `POST /api/dashboards/{uid}/annotations/{index}/query` | `dashboard.read` on N(uid) | The query of the annotation. The effective `max_result_rows` is also at most `MAX_ANNOTATION_ROWS` (7.37). |
 | `POST /api/sources/{id}/preview` | `source.query` on S(id) | The query of the draft panel, or the options query of the draft variable |
 | `POST /api/alerts/dry-run` | `source.query` on S(s), another permission | The queries of the draft on S(s) (27.12) |
+| `POST /api/alerts/run-query` | `source.query` on S(s), another permission | The query of the draft on S(s), with its raw result and the text of a refusal of the source (27.12, 30.12a) |
 
 The other routes run no query. A ceiling in an answer for such a route has nothing to bound, and Hune accepts the
 answer. This includes `source.query` as another permission of a save. The save of an alert is the exception: a ceiling of `source.query` refuses it, because a run has no viewer (27.7).
@@ -1057,7 +1058,7 @@ layer uses these codes:
 | 401 | `unauthenticated` | No token, a token that is not valid, or two copies of the token header. | `false` |
 | 403 | `forbidden` | A `false` answer (also with `budget_exceeded`), an answer that Hune treats as `false`, or a route with no rule. | `false` |
 | 403 | `approval_cannot_wait` | A `false` answer to a question with a reason of 17.1 (`approval_required`, `approval_pending`, `approval_denied` or `approval_expired`). Hune has no approval flow. The body is `{"error": "approval_cannot_wait"}` and has no other member (P 17.7a). | `false` |
-| 403 | `ceiling_exceeded` | A query above an effective limit that a ceiling gave (11.24), also a query of a dry run of an alert (27.12). The body also has `action`, `ceiling` and `limit`. | `false` |
+| 403 | `ceiling_exceeded` | A query above an effective limit that a ceiling gave (11.24), also a query of a dry run or of a run query of an alert (27.12). The body also has `action`, `ceiling` and `limit`. | `false` |
 | 403 | `history_disabled` | A history route or the restore of a dashboard or of an alert, with `server.history` equal to `false`. No question. | `false` |
 | 403 | `export_disabled` | A read of a dashboard with `download=true`, with `server.export` equal to `false`. No question. | `false` |
 | 404 | `history_unavailable` | A history route for a dashboard or an alert of a read-only store, after `dashboard.read` (6.17) or `alert.read` (27.18). | `false` |
@@ -1977,7 +1978,7 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Body of a restore, a move or a folder route | 16 KiB (16384 bytes) | `413 payload_too_large` |
 | Bodies of a dashboard create, save or import in flight at one time | `MAX_INFLIGHT_DOC_BODIES` = 8. Hune takes a place before it reads the body. | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
 | Other request bodies in flight at one time | `MAX_INFLIGHT_SMALL_BODIES` = 256. Hune takes a place before it reads the body. | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
-| Validations of a document that run or wait at one time: a create, a save, `validate_only`, a preview, a restore, the plain read of a version, and an alert validate or dry run (30.20) | `MAX_INFLIGHT_VALIDATIONS` = 4, in `spawn_blocking`; wait `VALIDATION_WAIT` = 5 s | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
+| Validations of a document that run or wait at one time: a create, a save, `validate_only`, a preview, a restore, the plain read of a version, and an alert validate, dry run or run query (30.20) | `MAX_INFLIGHT_VALIDATIONS` = 4, in `spawn_blocking`; wait `VALIDATION_WAIT` = 5 s | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
 | Document bodies of one subject in flight at one time (`authzen`) | `MAX_INFLIGHT_PER_SUBJECT` = 2. Hune takes the place of the subject before the place of the body. | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
 | Validations of one subject that run or wait at one time (`authzen`) | `MAX_INFLIGHT_PER_SUBJECT` = 2, with no wait | `503 server_busy` with `Retry-After: 1` and `Connection: close` |
 | JSON depth of a request body | 64 | `400 bad_request` |
@@ -2003,9 +2004,9 @@ Hune does not use a keyed hash. The hash must equal the SHA-256 of the member `s
 | Questions and items of one options request | 200 and 50 | A page with a `next` value (11.26) |
 | Dashboards, folders, document size | the constants of section 4 and section 5 | The codes of section 4 and section 5 |
 | Auto refresh of a page | the fixed list `refresh_choices` (6.10, section 9) | The page offers no other refresh. |
-| Body of an alert create, save, validate or dry run | `server.max_request_bytes` (30.21) | `413 payload_too_large` |
+| Body of an alert create, save, validate, dry run or run query | `server.max_request_bytes` (30.21) | `413 payload_too_large` |
 | Body of an alert restore, move or control, a silence create or a channel test | 16 KiB (16384 bytes) (30.21) | `413 payload_too_large` |
-| Dry runs at one time | `MAX_INFLIGHT_DRY_RUNS` = 4, and 1 for each subject (30.21) | `503 server_busy` with `Retry-After: 1` |
+| Dry runs and run queries at one time | `MAX_INFLIGHT_DRY_RUNS` = 4, and 1 for each subject (30.21) | `503 server_busy` with `Retry-After: 1` |
 | Reads of stored values and of the run log at one time | `MAX_INFLIGHT_CHART_READS` = 8 (30.21) | `503 server_busy` with `Retry-After: 1` |
 | Tests of the channels at one time | `MAX_INFLIGHT_CHANNEL_TESTS` = 4, and 1 for each channel; `TEST_MIN_SPACING` = 10 s for one channel on one pod (30.21, 26.2) | `503 server_busy` with `Retry-After` |
 | Runs of alerts at one time | `alerting.max_concurrent_evaluations`, and `MAX_IN_FLIGHT` = 4 queries of one run (24.3) | A run waits for a free slot (26.11). |

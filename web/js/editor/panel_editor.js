@@ -96,6 +96,20 @@ export function createPanelEditor(E, id) {
     paintRun();
   }
 
+  // The page of the preview: the page of the edit mode, with a column width that goes through the draft of this editor (9.20). The preview draws again, and the
+  // options pane shows the new override.
+  const previewPage = Object.create(E.editPage, {
+    writeColumnWidth: {
+      value: (p, name, width) => {
+        scope.flush();
+        const fields = E.columnWidthFields(id, name, width);
+        if (!fields) return;
+        apply((x) => ({ ...x, fields }));
+        renderOptions();
+      },
+    },
+  });
+
   function drawTop() {
     const p = panel();
     // A change that comes after the end of the editor (a late timer) must not make a new frame: nothing would destroy it.
@@ -103,7 +117,7 @@ export function createPanelEditor(E, id) {
     if (topFrame) topFrame.destroy();
     // A type that the page cannot draw (for example from the JSON tab) gets a stub, never an exception.
     // The preview is one panel with the selection of the draft, also for a panel that repeats: it reads the plain record (9.8c, 10.3).
-    topFrame = PANEL_TYPES.includes(p.type) && (!hasQuery(p.type) || p.data) ? createPanelFrame({ panel: p, page: E.editPage, lookup: () => E.draftRt.single(id) }) : stubFrame(p);
+    topFrame = PANEL_TYPES.includes(p.type) && (!hasQuery(p.type) || p.data) ? createPanelFrame({ panel: p, page: previewPage, lookup: () => E.draftRt.single(id) }) : stubFrame(p);
     topFrame.el.style.gridColumn = "";
     topFrame.el.style.gridRow = "";
     topFrame.el.classList.add("panel--view", "panel--editing");

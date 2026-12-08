@@ -122,6 +122,21 @@ fn file_fault(shown: &str, root: &str, file: &str, reason: &str) -> StartIssue {
     StartIssue(format!("{shown}: the file {root}/{file} is not valid: {reason}"))
 }
 
+/// 13.19a item 5: a valid file that a check of the save refuses. The start does not stop for it.
+fn save_check_fault(shown: &str, root: &str, file: &str, reason: &str) -> StartIssue {
+    StartIssue(format!("{shown}: the file {root}/{file} fails the save checks: {reason}"))
+}
+
+/// The checks of the save that read the configuration (7.18 for a dashboard, K3 of 22.5 for an alert). A valid stored
+/// document is valid on each instance (4.3 item 5), so the start does not run them. `check-files` runs them with the
+/// configuration of its file (13.19a item 5), so a file that the save would refuse gives a fault before the deploy.
+pub trait SaveChecks: Sync {
+    /// The errors that the save gives for this dashboard.
+    fn dashboard(&self, doc: &crate::types::CanonicalDocument) -> Vec<ValidationError>;
+    /// The errors that the save gives for this alert.
+    fn alert(&self, alert: &crate::types::CanonicalAlert) -> Vec<ValidationError>;
+}
+
 /// 5.43 item 3: a read-only store with no dashboard and no alert.
 fn empty_store_fault(shown: &str) -> StartIssue {
     StartIssue(format!("{shown} is a read-only store and has no dashboard and no alert"))
@@ -309,15 +324,21 @@ impl OpenStore {
     /// A store that cannot be read gives one fault. Item 2 gives one fault for each error of a file, and the files
     /// come in the byte order of their paths relative to the root. Item 3 comes last.
     pub async fn check_files(&self) -> Vec<StartIssue> {
+        self.check_files_with(None).await
+    }
+
+    /// Like [`OpenStore::check_files`], with the checks of the save for each valid file of a volume (13.19a item 5).
+    /// A file that fails them gives one fault for each error, after the faults of 5.43 item 2 of the same file.
+    pub async fn check_files_with(&self, save: Option<&dyn SaveChecks>) -> Vec<StartIssue> {
         match self.inner.store.load().await {
-            Ok(snap) => self.file_faults_of(&snap),
+            Ok(snap) => self.file_faults_of(&snap, save),
             Err(e) => vec![StartIssue(format!("{}: {e}", self.shown()))],
         }
     }
 
     /// The faults of 5.43 for one snapshot: item 2 for each folder file and each file of a volume that is not valid,
-    /// then item 3.
-    fn file_faults_of(&self, snap: &Snapshot) -> Vec<StartIssue> {
+    /// the checks of the save for each valid file when `save` is given, then item 3.
+    fn file_faults_of(&self, snap: &Snapshot, save: Option<&dyn SaveChecks>) -> Vec<StartIssue> {
         let shown = self.shown();
         let root = self.root_text();
         let mut files: Vec<(String, StartIssue)> = Vec::new();
@@ -342,7 +363,16 @@ impl OpenStore {
         let mut valid = 0;
         for e in &snap.entries {
             match &**e {
-                CatalogEntry::Valid { .. } => valid += 1,
+                CatalogEntry::Valid { current, doc } => {
+                    valid += 1;
+                    if let (true, Some(save)) = (volume, save) {
+                        let file = crate::types::document_file(DocKind::Dashboard, &current.folder, &current.uid);
+                        let errors = save.dashboard(doc);
+                        if !errors.is_empty() {
+                            each(file.clone(), &errors, &|reason| save_check_fault(shown, &root, &file, reason));
+                        }
+                    }
+                }
                 CatalogEntry::Invalid { uid, folder, errors, .. } => {
                     invalid += 1;
                     if volume {
@@ -354,7 +384,16 @@ impl OpenStore {
         }
         for e in &snap.alerts {
             match &**e {
-                CatalogEntry::Valid { .. } => valid += 1,
+                CatalogEntry::Valid { current, doc } => {
+                    valid += 1;
+                    if let (true, Some(save)) = (volume, save) {
+                        let file = crate::types::document_file(DocKind::Alert, &current.folder, &current.uid);
+                        let errors = save.alert(doc);
+                        if !errors.is_empty() {
+                            each(file.clone(), &errors, &|reason| save_check_fault(shown, &root, &file, reason));
+                        }
+                    }
+                }
                 CatalogEntry::Invalid { uid, folder, errors, .. } => {
                     invalid += 1;
                     if volume {

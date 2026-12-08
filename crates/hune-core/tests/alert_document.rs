@@ -669,6 +669,57 @@ fn the_static_types_of_23_21() {
     assert_eq!(errors(&v), [("bad_format".to_owned(), "/queries/0/format".to_owned(), None)]);
 }
 
+/// Gives the message of each error, with its code and pointer.
+fn messages(v: &Value) -> Vec<(String, String, String)> {
+    match check(v) {
+        Ok(_) => Vec::new(),
+        Err(e) => e.into_iter().map(|e| (e.code.as_str().to_owned(), e.pointer, e.message)).collect(),
+    }
+}
+
+#[test]
+fn the_message_of_wrong_type_names_the_ref_what_it_is_and_the_type_that_it_gives() {
+    // A Reduce of a table query: the ref B, "a table query" and the type `numbers`. The code and the pointer do not change.
+    let mut v = base();
+    set(&mut v, "/expressions/0/input", json!("B"));
+    let got: Vec<_> = messages(&v).into_iter().filter(|(c, ..)| c == "wrong_type").collect();
+    assert_eq!(
+        got,
+        [(
+            "wrong_type".to_owned(),
+            "/expressions/0/input".to_owned(),
+            "input must name a ref of the type series; ref \"B\" is a table query, which gives numbers. A time series query gives series.".to_owned()
+        )]
+    );
+    // A Threshold of a time series query: the ref A, "a time series query" and the type `series`.
+    let mut v = base();
+    set(&mut v, "/expressions/2/input", json!("A"));
+    let got: Vec<_> = messages(&v).into_iter().filter(|(c, ..)| c == "wrong_type").collect();
+    assert_eq!(
+        got,
+        [(
+            "wrong_type".to_owned(),
+            "/expressions/2/input".to_owned(),
+            "input must name a ref of the type numbers; ref \"A\" is a time series query, which gives series. A table query and a Reduce give numbers.".to_owned()
+        )]
+    );
+    // A Reduce of an expression: the message says what the ref is.
+    let mut v = base();
+    set(&mut v, "/expressions/0/input", json!("B"));
+    add(
+        &mut v,
+        "/expressions/3",
+        json!({"ref": "F", "kind": "reduce", "input": "C", "function": "last", "mode": "strict"}),
+    );
+    let got = messages(&v);
+    assert!(
+        got.iter().any(|(c, p, m)| c == "wrong_type"
+            && p == "/expressions/3/input"
+            && m.contains("ref \"C\" is a Reduce, which gives numbers")),
+        "{got:?}"
+    );
+}
+
 #[test]
 fn a_math_text_with_no_ref_and_an_empty_text() {
     let mut v = base();
@@ -823,7 +874,7 @@ fn the_constants_equal_the_tables_of_22_22_and_23_23() {
 
 #[test]
 fn a_create_refuses_the_words_of_the_routes_after_step_9() {
-    for word in ["validate", "dry-run"] {
+    for word in ["validate", "dry-run", "run-query"] {
         let mut v = base();
         set(&mut v, "/uid", json!(word));
         let bytes = serde_json::to_vec(&v).unwrap();
@@ -833,4 +884,73 @@ fn a_create_refuses_the_words_of_the_routes_after_step_9() {
         assert_eq!((e.code, e.pointer.as_str()), (ErrorCode::NotPermitted, "/uid"));
     }
     assert_eq!(create_uid_fault(&location()), None);
+}
+
+// ------------------------------------------------------------------ one query alone (30.12a)
+
+/// The query `i` of the fixture alert, as the bytes of the member `query` of the body of the route "run query".
+fn query_bytes(v: &Value, i: usize) -> Vec<u8> {
+    serde_json::to_vec(&v["queries"][i]).unwrap()
+}
+
+#[test]
+fn one_query_alone_passes_the_checks_of_its_members_and_needs_no_expression() {
+    let v = base();
+    // The first query of the fixture is a good query of a declared source.
+    let q = hune_core::alert::class_s_query(&query_bytes(&v, 0)).unwrap();
+    assert_eq!(q.query_ref, "A");
+    assert!(hune_core::alert::class_c_query(&q, &Config::read()).is_empty());
+}
+
+#[test]
+fn one_query_alone_gives_the_errors_of_the_save_with_the_pointers_of_the_body() {
+    let v = base();
+    // Class S: the same members and the same codes as in the alert, under `/query`.
+    let mut bad = v["queries"][0].clone();
+    bad.as_object_mut().unwrap().remove("time_from");
+    bad["hide"] = json!(true);
+    bad["max_data_points"] = Value::Null;
+    let alone = hune_core::alert::class_s_query(&serde_json::to_vec(&bad).unwrap()).unwrap_err();
+    let got: Vec<(&str, &str)> = alone.iter().map(|e| (e.code.as_str(), e.pointer.as_str())).collect();
+    let mut as_alert = v.clone();
+    as_alert["queries"][0] = bad;
+    let in_alert: Vec<(String, String)> = errors(&as_alert)
+        .into_iter()
+        .filter(|(_, p, _)| p.starts_with("/queries/0/"))
+        .map(|(c, p, _)| (c, p.replacen("/queries/0", "/query", 1)))
+        .collect();
+    let got_owned: Vec<(String, String)> = got.iter().map(|(c, p)| ((*c).to_owned(), (*p).to_owned())).collect();
+    assert!(!got.is_empty());
+    for e in &got_owned {
+        assert!(in_alert.contains(e), "{e:?} is not an error of the alert: {in_alert:?}");
+    }
+    // A query that is not an object, and a text that is not JSON.
+    assert_eq!(hune_core::alert::class_s_query(b"[]").unwrap_err()[0].pointer, "/query");
+    assert_eq!(hune_core::alert::class_s_query(b"{").unwrap_err()[0].code, ErrorCode::Syntax);
+}
+
+#[test]
+fn one_query_alone_gives_k1_to_k3_as_the_save_does() {
+    let mut v = base();
+    // K3: `instant` on a source that is not a `prometheus` source. The message is the message of the save.
+    add(&mut v, "/queries/0/instant", json!(true));
+    let q = hune_core::alert::class_s_query(&query_bytes(&v, 0)).unwrap();
+    let alone = hune_core::alert::class_c_query(&q, &Config::read());
+    assert_eq!(alone.len(), 1, "{alone:#?}");
+    assert_eq!((alone[0].code, alone[0].pointer.as_str()), (ErrorCode::NotPermitted, "/query/instant"));
+    let saved = check(&v).unwrap_err();
+    let in_alert = saved.iter().find(|e| e.pointer == "/queries/0/instant").unwrap();
+    assert_eq!(alone[0].message, in_alert.message);
+    // K1: a source that the configuration does not declare.
+    let mut v = base();
+    set(&mut v, "/queries/0/source", json!("nowhere"));
+    let q = hune_core::alert::class_s_query(&query_bytes(&v, 0)).unwrap();
+    let alone = hune_core::alert::class_c_query(&q, &Config::read());
+    assert_eq!((alone[0].code, alone[0].pointer.as_str()), (ErrorCode::BadReference, "/query/source"));
+    // K2: the text breaks the dialect of the source (a PromQL text on a `postgres` source).
+    let mut v = base();
+    set(&mut v, "/queries/0/sql", json!(["SELECT $name"]));
+    let q = hune_core::alert::class_s_query(&query_bytes(&v, 0)).unwrap();
+    let alone = hune_core::alert::class_c_query(&q, &Config::read());
+    assert!(alone.iter().any(|e| e.pointer.starts_with("/query/sql/")), "{alone:#?}");
 }
