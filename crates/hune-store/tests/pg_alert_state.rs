@@ -214,13 +214,13 @@ async fn the_window_read_on_the_lock_session_refuses_a_schema_outside_the_window
     s.check_window().await.unwrap();
     let admin = config().admin(&db).await;
     // A newer binary moved the window above the schema number of this binary (5.30 rule 2).
-    admin.client.batch_execute("UPDATE hune_schema SET version = 6, min_reader = 6").await.unwrap();
+    admin.client.batch_execute("UPDATE hune_schema SET version = 7, min_reader = 7").await.unwrap();
     let e = s.check_window().await.unwrap_err();
     assert_eq!(e.kind, SchemaErrorKind::Refused);
     assert_eq!(e.key, "alerting.postgres.database");
-    assert!(e.message.starts_with("alerting.postgres.database: the schema number 6 has min_reader 6"), "{}", e.message);
+    assert!(e.message.starts_with("alerting.postgres.database: the schema number 7 has min_reader 7"), "{}", e.message);
     // A version row with a min_reader above the schema number is partial: a refusal too.
-    admin.client.batch_execute("UPDATE hune_schema SET version = 5, min_reader = 99").await.unwrap();
+    admin.client.batch_execute("UPDATE hune_schema SET version = 6, min_reader = 99").await.unwrap();
     assert_eq!(s.check_window().await.unwrap_err().kind, SchemaErrorKind::Refused);
 }
 
@@ -361,6 +361,8 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
     let pair = Pair {
         incident: inc,
         channel: "ops".to_owned(),
+        dest: "1103456789012345678".to_owned(),
+        dest_label: Some("Ops \u{203a} #alerts".to_owned()),
         step: 2,
         created_at: ms(1_000),
         repeat_from: None,
@@ -370,6 +372,7 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
         id: row,
         incident: inc,
         channel: "ops".to_owned(),
+        dest: "1103456789012345678".to_owned(),
         seq: 0,
         kind: RowKind::Opened,
         step: 2,
@@ -410,8 +413,18 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
         Write::PutMember(member.clone()),
         Write::InsertPair(pair.clone()),
         Write::InsertRow(outbox.clone()),
-        Write::SetNextSeq { incident: inc, channel: "ops".to_owned(), next_seq: 5 },
-        Write::SetRepeatFrom { incident: inc, channel: "ops".to_owned(), repeat_from: ms(1_500) },
+        Write::SetNextSeq {
+            incident: inc,
+            channel: "ops".to_owned(),
+            dest: "1103456789012345678".to_owned(),
+            next_seq: 5,
+        },
+        Write::SetRepeatFrom {
+            incident: inc,
+            channel: "ops".to_owned(),
+            dest: "1103456789012345678".to_owned(),
+            repeat_from: ms(1_500),
+        },
         Write::SetDue { row, due_at: ms(40_000) },
         Write::SetIncidentLevel { incident: inc, level: Severity::Critical },
         Write::InsertTransition(Transition {
@@ -627,7 +640,7 @@ async fn al_t11_the_retention_deletes_old_rows_in_batches_and_keeps_the_rows_of_
                ('00000000-0000-7000-8000-000000000003', 'a3', 'firing', 'info', '2026-01-01', NULL, 'a3|firing');
              INSERT INTO hune_alert_members VALUES
                ('00000000-0000-7000-8000-000000000001', 'k=1', 'info', 1, NULL, NULL, NULL, '2026-01-01', '2026-01-02', 'recovered');
-             INSERT INTO hune_alert_incident_channels VALUES
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES
                ('00000000-0000-7000-8000-000000000001', 'ops', 1, '2026-01-01', NULL, 1),
                ('00000000-0000-7000-8000-000000000002', 'ops', 1, '2026-01-01', NULL, 1),
                ('00000000-0000-7000-8000-000000000003', 'ops', 1, '2026-01-01', NULL, 40);
@@ -728,6 +741,72 @@ async fn al_t11_the_retention_deletes_old_rows_in_batches_and_keeps_the_rows_of_
     assert!(tx.oldest(RetentionRule::Values).await.unwrap().is_some());
 }
 
+/// AL-T48: the retention (26.9) with two destinations of one bot. A closed incident goes with its pairs and its rows,
+/// children first. An open incident keeps its pairs, and the bounds of the pair rows hold for each destination.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn al_t48_the_retention_deletes_the_pairs_and_the_rows_of_two_destinations_children_first() {
+    let (db, options) = database().await;
+    let admin = config().admin(&db).await;
+    let i1 = "'00000000-0000-7000-8000-000000000001'";
+    let i3 = "'00000000-0000-7000-8000-000000000003'";
+    admin
+        .client
+        .batch_execute(&format!(
+            "INSERT INTO hune_alert_incidents VALUES
+               ({i1}, 'a1', 'firing', 'info', '2026-01-01', '2026-01-02', NULL),
+               ({i3}, 'a3', 'firing', 'info', '2026-01-01', NULL, 'a3|firing');
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq, dest, dest_label) VALUES
+               ({i1}, 'bot', 1, '2026-01-01', NULL, 1, '111', 'Ops'),
+               ({i1}, 'bot', 1, '2026-01-01', NULL, 1, '222', 'Dev'),
+               ({i3}, 'bot', 1, '2026-01-01', NULL, 30, '111', 'Ops'),
+               ({i3}, 'bot', 1, '2026-01-01', NULL, 30, '222', 'Dev');
+             INSERT INTO hune_alert_outbox (id, incident_id, channel, dest, seq, kind, step, level, word, status, created_at,
+               due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
+             SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(d * 1000 + n), 12, '0'))::uuid, {i1}, 'bot', d::text, n,
+                    'opened', 1, 'info', 'FIRING', 'sent', '2026-01-01', '2026-01-01', 1, '2026-01-01', '2026-01-01',
+                    false, NULL, 'x', '2026-01-01'
+               FROM generate_series(111, 222, 111) d, generate_series(0, 0) n;
+             INSERT INTO hune_alert_outbox (id, incident_id, channel, dest, seq, kind, step, level, word, status, created_at,
+               due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
+             SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(d * 1000 + n + 500), 12, '0'))::uuid, {i3}, 'bot', d::text, n,
+                    CASE WHEN n = 0 THEN 'opened' ELSE 'repeat' END, 1, 'info', CASE WHEN n = 0 THEN 'FIRING' ELSE 'REPEAT' END,
+                    'sent', '2026-01-01', '2026-01-01', 1, '2026-01-01', '2026-01-01', false, NULL, 'x', '2026-01-01'
+               FROM generate_series(111, 222, 111) d, generate_series(0, 25) n;"
+        ))
+        .await
+        .unwrap();
+    let mut s = leader(&options).await;
+    let cutoff = system(1_780_000_000_000);
+    // The open incident keeps both pairs, and each pair keeps the opened row, the newest sent row and the 10 newest
+    // repeat rows: 25 repeat rows, so 15 go in each destination.
+    assert_eq!(batch(&mut s, cutoff, RetentionRule::PairRows, 1_000).await, 2 * (25 - 10));
+    for d in ["111", "222"] {
+        let kept =
+            count(&db, &format!("SELECT count(*) FROM hune_alert_outbox WHERE incident_id = {i3} AND dest = '{d}'"))
+                .await;
+        assert_eq!(kept, 1 + 10, "the rows of the destination {d}");
+    }
+    // The closed incident goes with its two pairs and its two rows. The foreign key would refuse a pair that goes first.
+    assert_eq!(batch(&mut s, cutoff, RetentionRule::Incidents, 100).await, 1);
+    assert_eq!(
+        count(&db, &format!("SELECT count(*) FROM hune_alert_incident_channels WHERE incident_id = {i1}")).await,
+        0
+    );
+    assert_eq!(count(&db, &format!("SELECT count(*) FROM hune_alert_outbox WHERE incident_id = {i1}")).await, 0);
+    assert_eq!(
+        count(&db, &format!("SELECT count(*) FROM hune_alert_incident_channels WHERE incident_id = {i3}")).await,
+        2
+    );
+    // The pair is deleted before its incident: a delete of a pair with a row, in the other order, is refused.
+    let e = admin
+        .client
+        .batch_execute(&format!("DELETE FROM hune_alert_incident_channels WHERE incident_id = {i3}"))
+        .await
+        .unwrap_err();
+    assert!(matches!(e.code().map(|c| c.code()), Some("23503" | "23001")), "{e}");
+}
+
 #[tokio::test]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn al_t18_the_hot_reads_use_their_index_on_100000_rows() {
@@ -746,7 +825,7 @@ async fn al_t18_the_hot_reads_use_their_index_on_100000_rows() {
                CASE WHEN n % 100 = 0 THEN 'a' || n || '|firing' END FROM generate_series(1, 100000) n;
              INSERT INTO hune_alert_members SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, 'k=1', \
                'info', 1, NULL, NULL, NULL, now() - interval '1 day', NULL, NULL FROM generate_series(1, 100000) n;
-             INSERT INTO hune_alert_incident_channels SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, \
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) SELECT ('00000000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid, \
                'ops', 1, now(), NULL, 1 FROM generate_series(1, 100000) n;
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, \
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) \
@@ -782,8 +861,8 @@ async fn al_t18_the_hot_reads_use_their_index_on_100000_rows() {
         (format!("SELECT * FROM hune_alert_members WHERE incident_id = {id}"), "hune_alert_members_pkey"),
         (format!("SELECT * FROM hune_alert_incident_channels WHERE incident_id = {id}"), "hune_alert_incident_channels_pkey"),
         (
-            format!("SELECT * FROM hune_alert_outbox WHERE incident_id = {id} ORDER BY channel, seq"),
-            "hune_alert_outbox_incident_id_channel_seq_key",
+            format!("SELECT * FROM hune_alert_outbox WHERE incident_id = {id} ORDER BY channel, dest, seq"),
+            "hune_alert_outbox_incident_id_channel_dest_seq_key",
         ),
         (
             "SELECT * FROM hune_alert_outbox WHERE status = 'pending' AND due_at <= now() ORDER BY due_at LIMIT 64".to_owned(),
@@ -834,7 +913,7 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
     let app = cfg.app_options(&name, 1);
     let mut events = Vec::new();
     prepare_state_schema(&app, &cfg.owner_options(), &mut |e| events.push(e)).await.unwrap();
-    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Created { to: 5, .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, SchemaEvent::Created { to: 6, .. })), "{events:?}");
     // The pool and the checks of 5.29; no catalog.
     let pool = open_state_pool(app.clone()).await.unwrap();
     drop(pool);
@@ -848,7 +927,6 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
         ("hune_alert_incidents", true),
         ("hune_alert_transitions", false),
         ("hune_alert_silences", true),
-        ("hune_alert_channel_targets", true),
     ] {
         let row = admin
             .client
@@ -865,10 +943,18 @@ async fn al_t19_the_state_database_of_alerting_postgres_gets_the_schema_the_righ
             "{table}"
         );
     }
+    // Schema 6 has no table of the choices of a channel (26.3b).
+    let gone: bool = admin
+        .client
+        .query_one("SELECT to_regclass('public.hune_alert_channel_targets') IS NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert!(gone);
     // A second run finds the current schema.
     let mut again = Vec::new();
     prepare_state_schema(&app, &cfg.owner_options(), &mut |e| again.push(e)).await.unwrap();
-    assert!(again.iter().any(|e| matches!(e, SchemaEvent::Current { version: 5, .. })), "{again:?}");
+    assert!(again.iter().any(|e| matches!(e, SchemaEvent::Current { version: 6, .. })), "{again:?}");
     // A database with a table that is not of Hune: a refusal that names the block alerting.postgres (T190).
     let other = backend().fresh_name();
     cfg.empty_database(&other).await;
@@ -914,7 +1000,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
     let mut sql = format!(
         "INSERT INTO hune_alert_incidents VALUES ('{inc}', 'a1', 'firing', 'critical', now() - interval '1 hour', NULL, \
          'a1|firing');
-         INSERT INTO hune_alert_incident_channels SELECT '{inc}', c, 1, now(), NULL, 2 FROM unnest(ARRAY['a', 'b', 'c', 'd']) c;"
+         INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) SELECT '{inc}', c, 1, now(), NULL, 2 FROM unnest(ARRAY['a', 'b', 'c', 'd']) c;"
     );
     // a: an `opened` row at the level warning, then a `raised` row at the level critical that waits for it (rule 2).
     sql.push_str(&row(1, "a", 0, "opened", "warning", "-10 seconds"));
@@ -926,7 +1012,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
     // Two rows of one level and one due time go by the id.
     sql.push_str(&format!(
         "INSERT INTO hune_alert_incidents VALUES ('{}', 'a2', 'firing', 'info', now(), NULL, 'a2|firing');
-         INSERT INTO hune_alert_incident_channels VALUES ('{0}', 'e', 1, now(), NULL, 1), ('{0}', 'f', 1, now(), NULL, 1);
+         INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES ('{0}', 'e', 1, now(), NULL, 1), ('{0}', 'f', 1, now(), NULL, 1);
          INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at,
            attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
            ('{1}', '{0}', 'f', 0, 'opened', 1, 'info', NULL, 'pending', now(), '2000-01-01', 0, NULL, NULL, false, NULL,
@@ -976,7 +1062,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
         .client
         .batch_execute(&format!(
             "INSERT INTO hune_alert_incidents VALUES ('{0}', 'a3', 'firing', 'info', now(), NULL, 'a3|firing');
-             INSERT INTO hune_alert_incident_channels SELECT '{0}', 'z' || n, 1, now(), NULL, 1 FROM generate_series(1, 70) n;
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) SELECT '{0}', 'z' || n, 1, now(), NULL, 1 FROM generate_series(1, 70) n;
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
                SELECT ('00000000-0000-7000-c000-' || lpad(to_hex(n), 12, '0'))::uuid, '{0}', 'z' || n, 0, 'opened', 1,
@@ -1057,7 +1143,7 @@ async fn the_bound_of_the_due_times_moves_each_pending_row_to_its_longest_wait()
             if *attempts > 0 { (format!("'{word}'"), "'t'", "now()") } else { ("NULL".into(), "NULL", "NULL") };
         let finished = if *status == "sent" { "now()" } else { "NULL" };
         sql.push_str(&format!(
-            "INSERT INTO hune_alert_incident_channels VALUES ('{inc}', '{channel}', {step}, now(), NULL, {seq} + 1);
+            "INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES ('{inc}', '{channel}', {step}, now(), NULL, {seq} + 1);
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
                ('{}', '{inc}', '{channel}', {seq}, '{kind}', {step}, 'critical', {word}, '{status}', now(),

@@ -307,6 +307,7 @@ export function createWorkspace(S, hash) {
       newFolder: isNew ? hash.folder : null,
       session: S.session,
       folders: S.list.folders,
+      items: S.list.items,
       api: A,
       chart: { draw: dryRunChart },
       onDryRun(input) {

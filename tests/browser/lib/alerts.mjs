@@ -13,7 +13,7 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, startServer } from "./env.mjs";
 import { ALERTS, FOLDERS, METRIC_DDL, METRIC_TABLE, START_VALUES, metricSql } from "./alert_fixture.mjs";
-import { FAKE_CA, SECRETS } from "./fake_channels.mjs";
+import { FAKE_CA, LOCKED_CHANNEL_ID, SECRETS } from "./fake_channels.mjs";
 import { pgConnectionLines } from "./store_pg.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,8 +27,12 @@ export const ALERTING = {
   incident_retention: "2160h",
 };
 
-/** The block `alerting`, with `alerting.postgres` when `statePg` is given, and the four channel blocks (28.4 to 28.7). */
-export function alertingText({ publicUrl, channels, dir, statePg = null }) {
+/**
+ * The block `alerting`, with `alerting.postgres` when `statePg` is given, and the channel blocks (28.4 to 28.7, 29.5 to 29.11): the four fixed channels,
+ * the bots `ops-bot` (Discord) and `ops-chat` (Telegram) with no lock, the bot `dev-bot` whose token the fake Discord refuses, and the bot `alerts-bot`
+ * with a `channel_id`, which is a fixed channel. Each bot token is a file (`bot_token_file`).
+ */
+export function alertingText({ publicUrl, channels, dir, statePg = null, bots = true }) {
   const secret = (name, value) => {
     const path = join(dir, name);
     writeFileSync(path, value + "\n", { mode: 0o600 });
@@ -93,6 +97,31 @@ export function alertingText({ publicUrl, channels, dir, statePg = null }) {
     `  webhook_url_file = ${secret("discord-url", channels.https + SECRETS.discordPath)}`,
     "}",
   );
+  if (!bots) return lines.join("\n") + "\n";
+  const discordBot = (name, label, token, lock = null) => [
+    "",
+    `channel "${name}" {`,
+    '  type           = "discord"',
+    `  label          = ${JSON.stringify(label)}`,
+    '  timeout        = "5s"',
+    `  base_url       = ${JSON.stringify(channels.https + "/api/v10")}`,
+    `  bot_token_file = ${secret(`${name}-token`, token)}`,
+    ...(lock ? [`  channel_id     = ${JSON.stringify(lock)}`] : []),
+    "}",
+  ];
+  lines.push(
+    ...discordBot("ops-bot", "Ops bot", SECRETS.discordBot),
+    ...discordBot("dev-bot", "Dev bot", SECRETS.discordDevBot),
+    ...discordBot("alerts-bot", "Alerts bot", SECRETS.discordLockedBot, LOCKED_CHANNEL_ID),
+    "",
+    'channel "ops-chat" {',
+    '  type           = "telegram"',
+    '  label          = "Ops Telegram"',
+    '  timeout        = "5s"',
+    `  base_url       = ${JSON.stringify(channels.https)}`,
+    `  bot_token_file = ${secret("ops-chat-token", SECRETS.telegramBot)}`,
+    "}",
+  );
   return lines.join("\n") + "\n";
 }
 
@@ -118,7 +147,7 @@ export function addVolumeAlerts(volume) {
 
 /**
  * Start one alert server. `opts`: `name`, `readOnly` (the read-only instance of B794: a volume), `accessBlock`, `history`, `serverLines`, `volumeAlerts` (false: no
- * folder `reports`), `prepare(volume)`, `startFn` (another start function with the signature of `startServer`). The result is the server of
+ * folder `reports`), `bots` (false: no bot and no locked bot, the four fixed channels only), `prepare(volume)`, `startFn` (another start function with the signature of `startServer`). The result is the server of
  * env.mjs with `database`.
  */
 export async function startAlertServer(ch, pg, channels, opts = {}) {
@@ -133,7 +162,7 @@ export async function startAlertServer(ch, pg, channels, opts = {}) {
     readOnly,
     history: readOnly ? true : opts.history ?? true,
     storageBlock: storageText(pg, database, readOnly, opts.history ?? true),
-    alertingBlock: alertingText({ publicUrl: opts.publicUrl || "http://hune.test", channels, dir, statePg }),
+    alertingBlock: alertingText({ publicUrl: opts.publicUrl || "http://hune.test", channels, dir, statePg, bots: opts.bots !== false }),
     prepare: (volume) => {
       if (opts.volumeAlerts !== false) addVolumeAlerts(volume);
       if (opts.prepare) opts.prepare(volume);
@@ -284,10 +313,10 @@ function grants(service, spec) {
 
 /**
  * The policy of the server `alertsaz` (27.2 to 27.15a). The service id is `actionDocument`'s audience of lib/authzen.mjs.
- * - author: each action on the service.
+ * - author: each action on the service, with `alert.channel.write` (the pickers of the bots, 27.12).
  * - viewer: `alert.read` and `dashboard.read` only (B735, B767, B774).
  * - limited: `alert.read` on the service; `alert.write` and `alert.control` on the four folders of the fixture (not `reports`); `dashboard.write` on `api`
- *   only (B713); `source.query` on `prod` only (B754); `channel.notify` on each channel but `billing-webhook` (B720, B773).
+ *   only (B713); `source.query` on `prod` only (B754); `channel.notify` on `ops-telegram`, `portal-oncall`, `team-discord` and the bot `ops-bot` (B720, B773, B802); no `alert.channel.write`, so `ops-bot` is not writable for it.
  * - apionly: `alert.read` on the folder `api` only: the alerts of the other folders are hidden, and `#new` gives the list (B700).
  * - nobody: no grant (B711).
  */
@@ -297,13 +326,13 @@ export function alertPolicy(actionDocument) {
   return {
     services: [{ id: service, document: actionDocument }],
     subjects: [
-      { id: "author", grants: grants(service, { "dashboard.read": [""], "dashboard.write": [""], "source.query": [""], "alert.read": [""], "alert.write": [""], "alert.control": [""], "channel.notify": [""] }) },
+      { id: "author", grants: grants(service, { "dashboard.read": [""], "dashboard.write": [""], "source.query": [""], "alert.read": [""], "alert.write": [""], "alert.control": [""], "channel.notify": [""], "alert.channel.write": [""] }) },
       { id: "viewer", grants: grants(service, { "dashboard.read": [""], "alert.read": [""] }) },
       {
         id: "limited",
         grants: grants(service, {
           "dashboard.read": [""], "dashboard.write": ["folder:api"], "source.query": ["source:prod"], "alert.read": [""], "alert.write": folders, "alert.control": folders,
-          "channel.notify": ["channel:ops-telegram", "channel:portal-oncall", "channel:team-discord"],
+          "channel.notify": ["channel:ops-telegram", "channel:portal-oncall", "channel:team-discord", "channel:ops-bot"],
         }),
       },
       { id: "apionly", grants: grants(service, { "alert.read": ["folder:api"] }) },

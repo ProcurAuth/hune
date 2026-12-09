@@ -52,7 +52,7 @@ An instance serves one store: the block `storage.volume` or the block `storage.p
 
 - With `read_only = false`, people create, save, move and delete dashboards, alerts and folders. The key `server.history` is necessary, and `history_keep` is necessary when `history` is `true`.
 - With `read_only = true`, Hune accepts no write of a dashboard, an alert or a folder. The keys `server.history`, `server.query_inspect` and `history_keep` are not permitted. A write route answers `403 read_only_store`.
-- The state of the alerts (silences, the choice of a channel, the run state) stays writable with `read_only = true`. It lives in a SQLite file, or in a PostgreSQL database (see the section on the alert module).
+- The state of the alerts (silences and the run state) stays writable with `read_only = true`. It lives in a SQLite file, or in a PostgreSQL database (see the section on the alert module).
 - One Hune instance serves one volume. A second `serve` on the same directory stops at start. This rule holds for a read-only volume too. Several replicas need a PostgreSQL store.
 
 A writable volume:
@@ -512,8 +512,21 @@ channel "ops-telegram" {
 }
 ```
 
+This block has `chat_id`, so it is a fixed channel. A block with no `chat_id` is a bot. The author of an alert then chooses the chat:
+
+```hcl
+channel "team-telegram" {
+  type           = "telegram"
+  label          = "Team Telegram"
+  timeout        = "10s"
+  base_url       = "https://api.telegram.org"
+  bot_token_file = "/run/secrets/telegram/token"
+}
+```
+
 - A secret of a channel accepts only `_env` and `_file`. The secrets are `bot_token`, `webhook_url`, `api_key`, `header_value` and `password`.
-- A `discord` channel has the webhook form (`webhook_url`) or the bot form (`base_url`, `bot_token` and, if the file fixes the channel, `channel_id`). The two forms never come together. With the bot form and no `channel_id`, a person with the right `alert.channel.write` chooses the Discord channel in the page. Hune keeps the choice in the state database. With `channel_id`, the file wins and the page cannot choose.
+- A `discord` channel has the webhook form (`webhook_url`) or the bot form (`base_url`, `bot_token` and, if the file fixes the channel, `channel_id`). The two forms never come together.
+- A block with a bot token is a bot, and the file names only the token. The author of an alert chooses the Discord channel or the Telegram chat in the alert. This needs the right `alert.channel.write`, and the page offers a picker. With `channel_id` or `chat_id`, the file fixes the target. The block is then a fixed channel, and the alert cannot choose another target.
 - The key `url` of a `webhook` channel is not a secret. It accepts `url`, `url_env` and `url_file`. Use `url_env` or `url_file` when the URL holds a token. Hune then hides the value in `print-config` and in the start log.
 - `alerting.ca_file` holds the CA certificates of the hosts of the channels. Hune uses no system CA store. The key is necessary when the file has a channel with TLS, and forbidden when it has none.
 - Each channel uses TLS, except a `portal` or `webhook` channel whose URL has the scheme `http`. The scheme is the choice. An `http` URL sends the key and the messages in clear text, so use it only on a private network. The start writes a warning when the host is not a loopback address.

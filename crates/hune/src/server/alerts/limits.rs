@@ -18,8 +18,10 @@ pub const MAX_INFLIGHT_DRY_RUNS_PER_SUBJECT: usize = 1;
 pub const MAX_INFLIGHT_CHART_READS: usize = 8;
 /// The most channel tests in flight on one instance (30.21).
 pub const MAX_INFLIGHT_CHANNEL_TESTS: usize = 4;
-/// The most reads of the Discord targets in flight on one instance (30.21).
+/// The most reads of the targets of a bot, and finds of a chat, in flight on one instance (30.21).
 pub const MAX_INFLIGHT_CHANNEL_DISCOVERIES: usize = 2;
+/// The most items of `used_by` for one channel in the list of channels (26.2, 30.17).
+pub const MAX_USED_BY: usize = 50;
 /// The most series of the member `series` of a status, and of `members` of an open incident (30.4).
 pub const MAX_STATUS_SERIES: usize = 5;
 /// The largest `max_series` of the values route (30.14).
@@ -122,7 +124,7 @@ mod tests {
         assert!(spec.contains("| `TEST_MIN_SPACING` | 10 s |"));
         assert_eq!(TEST_MIN_SPACING, Duration::from_secs(10));
         // The constants of the discovery (26.2) against the module that holds them.
-        use crate::alerting::channels::discord as d;
+        use crate::alerting::channels::discovery as d;
         for (name, value) in [
             ("DISCOVERY_MAX_GUILDS", "100 guilds"),
             ("DISCOVERY_MAX_CHANNELS", "1,000 channels"),
@@ -130,6 +132,10 @@ mod tests {
             ("DISCOVERY_BUDGET", "30 s"),
             ("DISCOVERY_RETRY_AFTER_MAX", "60 s"),
             ("DISCOVERY_MIN_SPACING", "5 s"),
+            ("DISCOVERY_MAX_CHATS", "200 chats"),
+            ("UPDATES_WINDOW", "24 h"),
+            ("FIND_MIN_SPACING", "2 s"),
+            ("FIND_QUERY_MAX", "64 characters"),
         ] {
             let row = format!("| `{name}` | {value} |");
             assert!(spec.contains(&row), "26.2 has no row {row}");
@@ -139,5 +145,9 @@ mod tests {
         assert_eq!(d::DISCOVERY_BUDGET, Duration::from_secs(30));
         assert_eq!(d::DISCOVERY_RETRY_AFTER_MAX, 60);
         assert_eq!(d::DISCOVERY_MIN_SPACING, Duration::from_secs(5));
+        assert_eq!(d::DISCOVERY_MAX_CHATS, 200);
+        assert_eq!(d::UPDATES_WINDOW, Duration::from_secs(24 * 3_600));
+        assert_eq!(d::FIND_MIN_SPACING, Duration::from_secs(2));
+        assert_eq!(d::FIND_QUERY_MAX, 64);
     }
 }

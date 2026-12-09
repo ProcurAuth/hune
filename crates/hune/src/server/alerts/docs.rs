@@ -6,6 +6,7 @@
 use super::check;
 use super::common::{self, quoted, rfc3339, trim_end};
 use super::gate::{self, Named, Others, Target};
+use super::prepass::{Pair, pairs_of, write_channels};
 use crate::config::LogLevel;
 use crate::server::ctx::{Ctx, Request};
 use crate::server::error::{ApiError, Code};
@@ -214,6 +215,14 @@ async fn lookup(ctx: &Ctx, services: &Services, others: Others<'_>) -> Result<Ar
     Err(gate::unknown(ctx, NO_ALERT, others).await)
 }
 
+/// The destinations of the current version of an alert (27.7): none for a stored document that is not valid.
+fn stored_pairs(entry: &AlertEntry) -> Vec<Pair> {
+    match entry {
+        CatalogEntry::Valid { doc, .. } => pairs_of(doc.alert()),
+        CatalogEntry::Invalid { .. } => Vec::new(),
+    }
+}
+
 /// The node A(uid) of an entry.
 fn target(entry: &AlertEntry) -> Target<'_> {
     Target::Alert { folder: entry.folder().as_str(), uid: entry.uid().as_str() }
@@ -232,7 +241,9 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let services = common::services(&ctx)?;
     // The pre-pass comes before the lookup, so a folder that exists and one that does not get the same work (27.9).
     let named = check::prepass(&ctx, bytes, keys);
-    let others = Named { sources: &named.sources, channels: &named.channels };
+    // A create has no stored version, so each destination is new (27.7).
+    let writes = write_channels(&named.pairs, &[]);
+    let others = Named { sources: &named.sources, channels: &named.channels, writes: &writes };
     if !common::folder_exists(services, &folder) {
         return Err(gate::unknown(&ctx, NO_FOLDER, Others::Named(others)).await);
     }
@@ -240,7 +251,7 @@ pub async fn create(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         return Err(gate::read_only_refusal(&ctx, Target::Folder(folder.as_str())).await);
     }
     gate::write_document(&ctx, Target::Folder(folder.as_str()), others, false).await?;
-    let asked = check::asked(&ctx, &named, true);
+    let asked = check::asked(&ctx, &named, true, &[]);
     let checked = check::check_write(&ctx, req.place.take(), bytes.to_vec(), None, asked, true).await?;
     let valid = check::valid_or_error(&ctx, checked)?;
     // 30.3: the uids `validate`, `dry-run` and `run-query` are route words, after step 9 of 22.4.
@@ -333,14 +344,21 @@ pub async fn save(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let bytes = body.member_bytes(&req.body, "document").ok_or_else(ApiError::internal)?;
     let services = common::services(&ctx)?;
     let named = check::prepass(&ctx, bytes, keys);
-    let others = Named { sources: &named.sources, channels: &named.channels };
-    let entry = lookup(&ctx, services, Others::Named(others)).await?;
+    // An alert that the catalog does not hold has no stored version, so each destination is new (27.7, 27.13).
+    let unknown_writes = write_channels(&named.pairs, &[]);
+    let unknown = Named { sources: &named.sources, channels: &named.channels, writes: &unknown_writes };
+    let entry = lookup(&ctx, services, Others::Named(unknown)).await?;
     let uid = entry.uid().clone();
     if common::alert_is_read_only(services, &uid) {
         return Err(gate::read_only_refusal(&ctx, target(&entry)).await);
     }
+    // The question 4 compares with the stored version of the same uid (27.7). A stored version that is not valid
+    // holds no destination that Hune can trust, so each destination is new.
+    let stored = stored_pairs(&entry);
+    let writes = write_channels(&named.pairs, &stored);
+    let others = Named { sources: &named.sources, channels: &named.channels, writes: &writes };
     gate::write_document(&ctx, target(&entry), others, false).await?;
-    let asked = check::asked(&ctx, &named, true);
+    let asked = check::asked(&ctx, &named, true, &stored);
     let checked = check::check_write(&ctx, req.place.take(), bytes.to_vec(), Some(uid.clone()), asked, true).await?;
     let valid = check::valid_or_error(&ctx, checked)?;
     let if_match = ctx.if_match.ok_or_else(ApiError::internal)?;
@@ -555,7 +573,10 @@ pub async fn restore(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let alert = valid.document().alert();
     let sources: Vec<String> = alert.sources().into_iter().map(str::to_owned).collect();
     let channels: Vec<String> = alert.channels().map(str::to_owned).collect();
-    gate::write_document(&ctx, target(&entry), Named { sources: &sources, channels: &channels }, true).await?;
+    // A restore of a version compares with the current version (27.7).
+    let writes = write_channels(&pairs_of(alert), &stored_pairs(&entry));
+    let named = Named { sources: &sources, channels: &channels, writes: &writes };
+    gate::write_document(&ctx, target(&entry), named, true).await?;
     let if_match = ctx.if_match.ok_or_else(ApiError::internal)?;
     let folder = entry.folder().clone();
     let etag_before = entry.etag().to_hex();

@@ -14,6 +14,7 @@
 
 use hune_core::alert::document::Severity;
 use hune_core::alert::expr::{Outcome, RunCode, RunFault};
+use hune_core::alert::message::ChannelType;
 use hune_core::alert::state::render::Render;
 use hune_core::alert::state::{
     AlertState, Check, CheckFault, IncidentKind, Keys, LeaveReason, Member, Message, OpenIncident, OutboxRow, Pair,
@@ -22,7 +23,7 @@ use hune_core::alert::state::{
     apply_run, finish_attempt, render, repeat_rows, retry_attempt,
 };
 use hune_core::alert::state::{Incident, MAX_SERIES_ROWS_FACTOR, NOTIFY_MAX_ATTEMPTS};
-use hune_core::alert::{Alert, AlertConfig, SourceChecks, check_class_c};
+use hune_core::alert::{Alert, AlertConfig, ChannelFacts, ChannelRole, SourceChecks, check_class_c};
 use hune_core::etag::Etag;
 use hune_core::sql::Dialect;
 use hune_core::time::UtcMillis;
@@ -92,10 +93,10 @@ impl Store {
         self.incidents.iter_mut().find(|i| i.id == id).unwrap_or_else(|| panic!("no incident {id:?}"))
     }
 
-    fn pair_mut(&mut self, incident: RowId, channel: &str) -> &mut Pair {
+    fn pair_mut(&mut self, incident: RowId, channel: &str, dest: &str) -> &mut Pair {
         self.pairs
             .iter_mut()
-            .find(|p| p.incident == incident && p.channel == channel)
+            .find(|p| p.incident == incident && p.channel == channel && p.dest == dest)
             .unwrap_or_else(|| panic!("no pair {incident:?} {channel}"))
     }
 
@@ -168,29 +169,37 @@ impl Store {
             }
             Write::InsertPair(p) => {
                 self.incident(p.incident);
-                assert!(self.pairs.iter().all(|x| !(x.incident == p.incident && x.channel == p.channel)), "pair twice");
+                assert!(
+                    self.pairs
+                        .iter()
+                        .all(|x| !(x.incident == p.incident && x.channel == p.channel && x.dest == p.dest)),
+                    "pair twice"
+                );
                 assert!((1..=4).contains(&p.step) && p.next_seq >= 1);
                 self.pairs.push(p.clone());
             }
-            Write::SetNextSeq { incident, channel, next_seq } => {
-                let p = self.pair_mut(*incident, channel);
+            Write::SetNextSeq { incident, channel, dest, next_seq } => {
+                let p = self.pair_mut(*incident, channel, dest);
                 assert!(*next_seq > p.next_seq, "next_seq does not grow");
                 p.next_seq = *next_seq;
             }
-            Write::SetRepeatFrom { incident, channel, repeat_from } => {
-                self.pair_mut(*incident, channel).repeat_from = Some(*repeat_from);
+            Write::SetRepeatFrom { incident, channel, dest, repeat_from } => {
+                self.pair_mut(*incident, channel, dest).repeat_from = Some(*repeat_from);
             }
             Write::InsertRow(r) => {
                 let pair = self
                     .pairs
                     .iter()
-                    .find(|p| p.incident == r.incident && p.channel == r.channel)
+                    .find(|p| p.incident == r.incident && p.channel == r.channel && p.dest == r.dest)
                     .unwrap_or_else(|| panic!("row with no pair: {r:?}"));
                 assert_eq!(pair.step, r.step);
                 assert_eq!(r.kind == RowKind::Opened, r.seq == 0, "opened and seq 0: {r:?}");
                 assert!(r.kind == RowKind::Opened || r.seq >= pair.next_seq, "seq below next_seq: {r:?}");
                 assert!(
-                    self.rows.iter().all(|x| !(x.incident == r.incident && x.channel == r.channel && x.seq == r.seq)),
+                    self.rows.iter().all(|x| !(x.incident == r.incident
+                        && x.channel == r.channel
+                        && x.dest == r.dest
+                        && x.seq == r.seq)),
                     "row seq twice: {r:?}"
                 );
                 assert!(r.status == RowStatus::Pending && r.attempts == 0 && r.word.is_none());
@@ -321,16 +330,21 @@ impl Store {
             .filter(|p| p.incident == incident)
             .map(|p| PairRows {
                 pair: p.clone(),
-                rows: self.rows.iter().filter(|r| r.incident == incident && r.channel == p.channel).cloned().collect(),
+                rows: self
+                    .rows
+                    .iter()
+                    .filter(|r| r.incident == incident && r.channel == p.channel && r.dest == p.dest)
+                    .cloned()
+                    .collect(),
             })
             .collect()
     }
 
     /// The rows of each pair.
-    pub fn rows_by_pair(&self) -> BTreeMap<(RowId, &str), Vec<&OutboxRow>> {
-        let mut groups: BTreeMap<(RowId, &str), Vec<&OutboxRow>> = BTreeMap::new();
+    pub fn rows_by_pair(&self) -> BTreeMap<(RowId, &str, &str), Vec<&OutboxRow>> {
+        let mut groups: BTreeMap<(RowId, &str, &str), Vec<&OutboxRow>> = BTreeMap::new();
         for r in &self.rows {
-            groups.entry((r.incident, r.channel.as_str())).or_default().push(r);
+            groups.entry((r.incident, r.channel.as_str(), r.dest.as_str())).or_default().push(r);
         }
         groups
     }
@@ -398,7 +412,8 @@ impl Store {
         }
         let groups = self.rows_by_pair();
         for p in &self.pairs {
-            let rows: Vec<&OutboxRow> = groups.get(&(p.incident, p.channel.as_str())).cloned().unwrap_or_default();
+            let rows: Vec<&OutboxRow> =
+                groups.get(&(p.incident, p.channel.as_str(), p.dest.as_str())).cloned().unwrap_or_default();
             assert_eq!(rows.iter().filter(|r| r.kind == RowKind::Opened).count(), 1, "one opened row for each pair");
             assert!(rows.iter().all(|r| r.seq < p.next_seq || r.seq == 0), "seq at or above next_seq");
             for kind in [RowKind::Raised, RowKind::Repeat] {
@@ -429,14 +444,23 @@ impl Store {
 /// missing ones.
 pub struct FakeConfig<'a> {
     pub missing: &'a BTreeSet<String>,
+    /// The blocks that are bots: `None` is a bot with no lock, `Some` is a block with a lock.
+    pub blocks: &'a BTreeMap<String, Option<String>>,
 }
 
 impl AlertConfig for FakeConfig<'_> {
     fn source(&self, id: &str) -> Option<SourceChecks<'_>> {
         (id == "logs").then_some(SourceChecks::Sql(Dialect::ClickHouse))
     }
-    fn has_channel(&self, name: &str) -> bool {
-        !self.missing.contains(name)
+    fn channel(&self, name: &str) -> Option<ChannelFacts> {
+        if self.missing.contains(name) {
+            return None;
+        }
+        Some(match self.blocks.get(name) {
+            None => ChannelFacts { kind: ChannelType::Webhook, role: ChannelRole::Fixed },
+            Some(None) => ChannelFacts { kind: ChannelType::Telegram, role: ChannelRole::Bot },
+            Some(Some(_)) => ChannelFacts { kind: ChannelType::Telegram, role: ChannelRole::Locked },
+        })
     }
     fn min_interval_ms(&self) -> u64 {
         1000
@@ -479,8 +503,13 @@ pub struct Harness {
     pub store: Store,
     pub silences: Vec<Silence>,
     pub missing: BTreeSet<String>,
+    /// The blocks that are bots (28.1): the name, and the lock of the operator, or `None` for a bot with no lock. A
+    /// name that is not here is a fixed channel.
+    pub blocks: BTreeMap<String, Option<String>>,
     pub fails: Vec<SendFail>,
     pub messages: BTreeMap<RowId, Message>,
+    /// The destination of the request of each row that went out: the lock wins over `dest` (28.7 rule 10).
+    pub sent_to: BTreeMap<RowId, String>,
     next_id: u128,
 }
 
@@ -496,8 +525,10 @@ impl Harness {
             store: Store::default(),
             silences: Vec::new(),
             missing: BTreeSet::new(),
+            blocks: BTreeMap::new(),
             fails: Vec::new(),
             messages: BTreeMap::new(),
+            sent_to: BTreeMap::new(),
             next_id: 0,
         }
     }
@@ -542,7 +573,7 @@ impl Harness {
 
     /// A check of 25.14 rule 2 with the fake configuration. Gives `true` when the check passed.
     pub fn check(&mut self, t: UtcMillis) -> bool {
-        let (errors, _) = check_class_c(&self.alert, &FakeConfig { missing: &self.missing });
+        let (errors, _) = check_class_c(&self.alert, &FakeConfig { missing: &self.missing, blocks: &self.blocks });
         let Some(first) = errors.first() else { return true };
         let fault = CheckFault::of(&self.alert, &self.folder, first).expect("a fault of a class C check");
         let snapshot = self.store.snapshot();
@@ -573,6 +604,21 @@ impl Harness {
             .map(|f| SendResult::Failed { class: f.class.clone(), retry: f.retry })
     }
 
+    /// The destination of the request of a row (28.6 rule 10, 28.7 rule 10): the lock of the block wins over `dest`.
+    /// `Some(None)` for a fixed channel, which has no destination. `None` for a bot with no lock when `dest` is not
+    /// the id of a chat: the row ends `failed` with `unknown_channel` (26.13 check 5).
+    pub fn destination(&self, row: &OutboxRow) -> Option<Option<String>> {
+        match self.blocks.get(&row.channel) {
+            None => Some(None),
+            Some(Some(lock)) => Some(Some(lock.clone())),
+            Some(None) => {
+                let digits = row.dest.strip_prefix('-').unwrap_or(&row.dest);
+                let id = (1..=20).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+                id.then(|| Some(row.dest.clone()))
+            }
+        }
+    }
+
     /// One row that is due at `now`: the render and attempt 1, or a retry, then the send.
     fn send(&mut self, id: RowId, now: UtcMillis) {
         let row = self.store.row(id).clone();
@@ -585,7 +631,8 @@ impl Harness {
             let silences = self.silences.clone();
             let uid = self.uid.clone();
             let folder = self.folder.clone();
-            let channel_known = !self.missing.contains(&row.channel);
+            let destination = self.destination(&row);
+            let channel_known = !self.missing.contains(&row.channel) && destination.is_some();
             let input = RenderInput {
                 uid: &uid,
                 folder: &folder,
@@ -603,6 +650,9 @@ impl Harness {
                 Render::Ended { .. } => return,
                 Render::Send(message) => {
                     self.messages.insert(id, message);
+                    if let Some(Some(to)) = destination {
+                        self.sent_to.insert(id, to);
+                    }
                 }
             }
         } else {
@@ -629,7 +679,7 @@ impl Harness {
         let interval = i64::try_from(self.keys.repeat_interval_ms).unwrap();
         for p in &self.store.pairs {
             let open = self.store.incidents.iter().any(|i| i.id == p.incident && i.closed_at.is_none());
-            let rows = groups.get(&(p.incident, p.channel.as_str())).map_or(&[][..], Vec::as_slice);
+            let rows = groups.get(&(p.incident, p.channel.as_str(), p.dest.as_str())).map_or(&[][..], Vec::as_slice);
             let reached = rows.iter().any(|r| {
                 r.kind == RowKind::Opened
                     && (matches!(r.status, RowStatus::Sent | RowStatus::Failed)

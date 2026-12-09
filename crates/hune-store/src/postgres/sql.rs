@@ -92,7 +92,8 @@ pub(super) const P25: &str = r#"SELECT uid FROM (SELECT uid FROM hune_versions U
 pub(super) const P26: &str =
     "SELECT version, kind, folder_id, document, etag, saved_at, saved_by, message, save_id::text
   FROM hune_versions WHERE uid = $1 ORDER BY version";
-/// P27: the store is empty. It counts the rows of the twelve tables of step 4 and of the table of step 5 too, the state included (22.20 item 4).
+/// P27: the store is empty. It counts the rows of the twelve tables of step 4, the state included (22.20 item 4). Step 6
+/// dropped the table of step 5, so it counts no row of it.
 pub(super) const P27: &str = "SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboards)
      + (SELECT count(*) FROM hune_versions) + (SELECT count(*) FROM hune_alerts)
      + (SELECT count(*) FROM hune_alert_versions) + (SELECT count(*) FROM hune_alert_runs)
@@ -100,7 +101,7 @@ pub(super) const P27: &str = "SELECT (SELECT count(*) FROM hune_folders) + (SELE
      + (SELECT count(*) FROM hune_alert_values) + (SELECT count(*) FROM hune_alert_incidents)
      + (SELECT count(*) FROM hune_alert_members) + (SELECT count(*) FROM hune_alert_incident_channels)
      + (SELECT count(*) FROM hune_alert_outbox) + (SELECT count(*) FROM hune_alert_transitions)
-     + (SELECT count(*) FROM hune_alert_silences) + (SELECT count(*) FROM hune_alert_channel_targets)";
+     + (SELECT count(*) FROM hune_alert_silences)";
 /// P30: rights of the role.
 pub(super) const P30: &str = "SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t
@@ -110,8 +111,7 @@ pub(super) const P30: &str = "SELECT r.rolsuper,
                                       'hune_alert_run_log', 'hune_alert_series', 'hune_alert_values',
                                       'hune_alert_incidents', 'hune_alert_members',
                                       'hune_alert_incident_channels', 'hune_alert_outbox',
-                                      'hune_alert_transitions', 'hune_alert_silences',
-                                      'hune_alert_channel_targets')
+                                      'hune_alert_transitions', 'hune_alert_silences')
                   AND pg_has_role(current_user, t.tableowner, 'MEMBER'))
   FROM pg_roles r WHERE r.rolname = current_user";
 /// P32: schema version N and `min_reader` K in one statement, so the two numbers come from one snapshot. A schema
@@ -270,7 +270,7 @@ pub(super) fn of(kind: crate::types::DocKind) -> &'static Statements {
     }
 }
 
-/// The statements of schema 5: the ids and the texts of the DML fixture `tests/fixtures/dml/schema-5.sql`.
+/// The statements of schema 6: the ids and the texts of the DML fixture `tests/fixtures/dml/schema-6.sql`.
 #[cfg(test)]
 pub(super) const ALL: &[(&str, &str)] = &[
     ("P1", P1),
@@ -336,6 +336,7 @@ mod tests {
             } else if let Some((_, lines)) = out.last_mut()
                 && !line.starts_with("-- @param ")
                 && !line.starts_with("-- @result ")
+                && !line.starts_with("-- @gone-in ")
                 && line != "-- @set"
             {
                 lines.push(line);
@@ -344,17 +345,34 @@ mod tests {
         out.into_iter().map(|(id, lines)| (id, lines.join("\n").trim().to_owned())).collect()
     }
 
-    /// The DML fixture of schema 5 holds exactly the statements of the binary. A change of a statement
+    /// The DML fixture of schema 6 holds exactly the statements of the binary. A change of a statement
     /// needs a new fixture file, so that the fixtures of the older schemas stay as the old binaries sent them.
     #[test]
-    fn the_fixture_of_schema_5_is_the_set_of_statements_of_the_binary() {
-        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-5.sql"));
+    fn the_fixture_of_schema_6_is_the_set_of_statements_of_the_binary() {
+        let fixture = entries(include_str!("../../tests/fixtures/dml/schema-6.sql"));
         let mut have: Vec<(String, String)> = fixture.clone();
         have.sort();
         let mut want: Vec<(String, String)> =
             super::ALL.iter().map(|(id, sql)| ((*id).to_owned(), sql.trim().to_owned())).collect();
         want.sort();
         assert_eq!(have, want);
+    }
+
+    /// The DML fixture of schema 5 keeps the statements of the binary of schema 5. It differs from the fixture of
+    /// schema 6 in P27 and P30 only: these two name the table of step 5, which step 6 dropped. The fixture marks them
+    /// with `-- @gone-in 6` (26.17 rule 6, AL-T45).
+    #[test]
+    fn the_fixture_of_schema_5_differs_from_schema_6_in_the_two_statements_of_the_dropped_table() {
+        let five_text = include_str!("../../tests/fixtures/dml/schema-5.sql");
+        let five = entries(five_text);
+        let six = entries(include_str!("../../tests/fixtures/dml/schema-6.sql"));
+        assert_eq!(five.len(), six.len());
+        let differ: Vec<&str> = five.iter().zip(&six).filter(|(a, b)| a != b).map(|(a, _)| a.0.as_str()).collect();
+        assert_eq!(differ, ["P27", "P30"]);
+        for (id, sql) in &five {
+            let marked = five_text.contains(&format!("-- @stmt {id}\n-- @gone-in 6\n"));
+            assert_eq!(marked, sql.contains("hune_alert_channel_targets"), "{id}: the mark of the dropped table");
+        }
     }
 
     /// The DML fixture of schema 4 keeps the statements of the binary of schema 4. It differs from the fixture of

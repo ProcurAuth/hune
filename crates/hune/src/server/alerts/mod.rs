@@ -5,10 +5,12 @@
 //! - [`prepass`]: the pre-pass of 27.9.
 //! - [`check`]: the checks of 22.4 in `spawn_blocking` and the check after the validation.
 //! - [`list`], [`docs`]: the list and the document routes (30.4 to 30.11).
+//! - [`channels`], [`channel_test`], [`targets`]: the channel routes: the list, the sends, the test and the picker (30.17).
 //! - [`status`]: the member `status` of an alert and the member `alerting` (30.4).
 //! - [`limits`]: the bounds of 30.21 that are not keys.
 //! - [`session`]: the member `alerting` of `GET /api/session` (30.18).
 
+pub mod channel_test;
 pub mod channels;
 pub mod charts;
 pub mod check;
@@ -24,6 +26,7 @@ pub mod run_query;
 pub mod session;
 pub mod silences;
 pub mod status;
+pub mod targets;
 pub mod visibility;
 
 use crate::server::ctx::{Ctx, Request};
@@ -57,9 +60,9 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         RouteId::SilenceCancel => silences::cancel(ctx, req).await,
         RouteId::ChannelsList => channels::list(ctx, req).await,
         RouteId::ChannelSends => channels::sends(ctx, req).await,
-        RouteId::ChannelTest => channels::test(ctx, req).await,
-        RouteId::ChannelTargets => channels::targets(ctx, req).await,
-        RouteId::ChannelTargetPut => channels::put_target(ctx, req).await,
+        RouteId::ChannelTest => channel_test::test(ctx, req).await,
+        RouteId::ChannelTargets => targets::targets(ctx, req).await,
+        RouteId::ChannelTargetsFind => targets::find(ctx, req).await,
         _ => Err(ApiError::internal()),
     }
 }

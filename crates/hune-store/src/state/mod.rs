@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The state database of the alerting module (26.1a, 26.1b): the contract of its two backends.
 //!
-//! The state database holds the run state, the incidents, the silences, the outbox and the choice of the channels.
+//! The state database holds the run state, the incidents, the silences and the outbox.
 //! It is one of two backends: the PostgreSQL database of the store or of the block `alerting.postgres`, or one SQLite
 //! file (`crate::sqlite`). The alert definitions are not here: they are documents of the store.
 //!
@@ -49,10 +49,10 @@ use crate::sqlite::{SqliteEnd, SqliteOptions, SqliteSession, SqliteState, Sqlite
 
 pub use error::{StateBlock, StateError};
 pub use types::{
-    Buckets, ChannelLast, ChannelTarget, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentOrder,
-    IncidentQuery, IncidentRow, KeyValue, LeaderFacts, ListedMembers, MAX_PAIR_REPEAT_ROWS, MemberRow, NewSilence,
-    OpenIncidentRows, OpenedRow, OutboxRead, Point, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow, RunSummary,
-    SendRow, SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope, SpanRows, StatusRows,
+    Buckets, ChannelLast, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentOrder, IncidentQuery,
+    IncidentRow, KeyValue, LeaderFacts, ListedMembers, MAX_PAIR_REPEAT_ROWS, MemberRow, NewSilence, OpenIncidentRows,
+    OpenedRow, OutboxRead, Point, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow, RunSummary, SendRow,
+    SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope, SpanRows, StatusRows,
     TransitionRow, id_text, parse_id,
 };
 

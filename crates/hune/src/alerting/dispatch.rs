@@ -15,16 +15,19 @@
 //! The first transaction commits before the send, so a deposed leader cannot send (26.10 rule 8). A crash between the
 //! two transactions leaves a `pending` row with one attempt more: the next leader sends it again (26.14).
 
+use super::channels::telegram::FindQuery;
 use super::channels::{Attempt, Channels, Class, Client, Outgoing};
 use super::write::{Fail, Step, is_data};
 use super::{DISPATCH_BATCH, Lost, LostReason, SessionQueue, Shared, WRITE_RETRY, new_row_id};
 use crate::config::{AlertingEnabled, ChannelConfig, LogLevel};
-use crate::server::alerts::channels::{TestFuture, TestSender};
+use crate::server::alerts::channels::{ChatsFuture, DiscoverFuture, FindFuture, TestFuture, TestSend, TestSender};
 use hune_core::alert::Level;
-use hune_core::alert::message::{AlertFacts, ChannelType, Keys, RowFacts, message_text, test_text};
+use hune_core::alert::message::{
+    AlertFacts, ChannelType, Keys, RowFacts, Templates, render_text, subject_fallback, test_text,
+};
 use hune_core::alert::state::{
-    NOTIFY_MAX_ATTEMPTS, OutboxRow, Render, RenderInput, RowId, RowStatus, SendResult, Write, finish_attempt_with,
-    render, repeat_rows, retry_attempt,
+    EndDetail, NOTIFY_MAX_ATTEMPTS, OutboxRow, Render, RenderInput, RowId, RowStatus, SendResult, Write,
+    finish_attempt_with, render, repeat_rows, retry_attempt, text_too_long,
 };
 use hune_core::alert::validate::MAX_AFTER_MS;
 use hune_core::alert::{ExpressionBody, read_stored_alert};
@@ -130,12 +133,15 @@ fn data_failure(shared: &Shared, _e: &StateError) {
 }
 
 /// The alert of a row at the render (28.3 rule 16): the current document, or the newest version that holds a valid
-/// document for a deleted alert or for a stored alert that fails a class S check.
+/// document for a deleted alert or for a stored alert that fails a class S check. The Message and the Line come from
+/// the same document (28.3 rule 20). A deleted alert has no template, so its row renders the fixed text (28.3 rule 19).
 struct AlertView {
     title: Option<String>,
     folder: Option<String>,
     unit: String,
     levels: Vec<Level>,
+    message: Option<String>,
+    series_line: Option<String>,
 }
 
 impl AlertView {
@@ -144,15 +150,38 @@ impl AlertView {
             Some(ExpressionBody::Threshold { steps, .. }) => steps.clone(),
             _ => Vec::new(),
         };
-        AlertView { title: Some(alert.title.clone()), folder, unit: alert.unit.clone(), levels }
+        AlertView {
+            title: Some(alert.title.clone()),
+            folder,
+            unit: alert.unit.clone(),
+            levels,
+            message: alert.message.clone(),
+            series_line: alert.series_line.clone(),
+        }
+    }
+
+    /// A view with no document: no title, no unit and no template.
+    fn empty(folder: Option<String>) -> AlertView {
+        AlertView { title: None, folder, unit: String::new(), levels: Vec::new(), message: None, series_line: None }
+    }
+
+    /// The view with no template: the alert is gone (28.3 rule 19).
+    fn without_template(mut self) -> AlertView {
+        self.message = None;
+        self.series_line = None;
+        self
     }
 }
 
 async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
     let mut folder: Option<String> = None;
     let Ok(id) = Uid::parse(uid) else {
-        return AlertView { title: None, folder, unit: String::new(), levels: Vec::new() };
+        return AlertView::empty(folder);
     };
+    // An alert that the catalog does not hold is deleted: its row has the title of its newest valid version and no
+    // template. A stored alert that fails a class S check takes the title and the template of its newest valid
+    // version (28.12 AL-N33).
+    let deleted = shared.catalog.alert(&id).is_none();
     if let Some(entry) = shared.catalog.alert(&id) {
         match &*entry {
             CatalogEntry::Valid { current, doc } => {
@@ -174,11 +203,12 @@ async fn alert_view(shared: &Shared, uid: &str) -> AlertView {
                 && let Some(bytes) = version.bytes
                 && let Ok(stored) = read_stored_alert(&bytes, Some(&id))
             {
-                return AlertView::of(stored.alert.alert(), folder);
+                let view = AlertView::of(stored.alert.alert(), folder);
+                return if deleted { view.without_template() } else { view };
             }
         }
     }
-    AlertView { title: None, folder, unit: String::new(), levels: Vec::new() }
+    AlertView::empty(folder)
 }
 
 /// The result of the first transaction of a row.
@@ -188,7 +218,7 @@ enum First {
     /// A check at render ended the row.
     Ended { detail: String, status: RowStatus },
     /// Attempt 1 started with this text.
-    Started { row: OutboxRow, text: String, at: UtcMillis },
+    Started { row: Box<OutboxRow>, text: String, at: UtcMillis, subject: String },
 }
 
 /// What a send needs after its first transaction.
@@ -199,6 +229,8 @@ struct SendJob {
     text: String,
     /// The time `at:` of the text: the start of attempt 1.
     at: UtcMillis,
+    /// The subject of an `email` whose Message gives an empty first line (28.3 rule 29): `[<level>] <WORD> (<uid>)`.
+    subject: String,
 }
 
 impl Dispatcher {
@@ -316,7 +348,7 @@ impl Dispatcher {
                 series: &rr.series,
                 pairs: &rr.pairs,
                 silences: &rr.silences,
-                channel_known: client_ref.is_some(),
+                channel_known: client_ref.is_some_and(|c| c.has_destination(Some(&row.dest))),
             };
             let mut ids = new_row_id;
             let (rendered, mut writes) = render(&row, &input, now, &mut ids);
@@ -334,19 +366,41 @@ impl Dispatcher {
                         first_level: view.levels.first(),
                     };
                     let row_facts = RowFacts { kind: row.kind, incident: &incident, channel: &row.channel, at: now };
-                    let text = message_text(client.channel_type(), &keys, &facts, &row_facts, message);
-                    for w in &mut writes {
-                        if let Write::StartAttempt { body, .. } = w {
-                            *body = Some(text.clone());
+                    let templates =
+                        Templates { message: view.message.as_deref(), series_line: view.series_line.as_deref() };
+                    let rendered = render_text(client.channel_type(), &keys, &facts, &row_facts, message, &templates);
+                    // The test breaks a bound on purpose (AL-C29): the text is then above the limit of its type.
+                    #[cfg(test)]
+                    let rendered = if tests_hook::too_long(&super::leader::tests_hook::key(&shared.db)) {
+                        Err(hune_core::alert::message::TooLong { text: String::new(), limit: 0 })
+                    } else {
+                        rendered
+                    };
+                    match rendered {
+                        Ok(text) => {
+                            for w in &mut writes {
+                                if let Write::StartAttempt { body, .. } = w {
+                                    *body = Some(text.clone());
+                                }
+                            }
+                            let mut started = row.clone();
+                            started.attempts = 1;
+                            started.word = Some(message.word);
+                            started.level = message.level;
+                            started.first_attempt_at = Some(now);
+                            started.last_attempt_at = Some(now);
+                            let subject = subject_fallback(message.level, message.word.as_str(), &cur.uid);
+                            First::Started { row: Box::new(started), text, at: now, subject }
+                        }
+                        // 28.3 rule 31: no cut and no request. The row ends `failed` with no attempt and no body.
+                        Err(_) => {
+                            writes = text_too_long(&row, now, &mut ids);
+                            First::Ended {
+                                status: RowStatus::Failed,
+                                detail: EndDetail::TextTooLong.as_str().to_owned(),
+                            }
                         }
                     }
-                    let mut started = row.clone();
-                    started.attempts = 1;
-                    started.word = Some(message.word);
-                    started.level = message.level;
-                    started.first_attempt_at = Some(now);
-                    started.last_attempt_at = Some(now);
-                    First::Started { row: started, text, at: now }
                 }
                 // `render` ends a row of an unknown channel before a send.
                 (Render::Send(_), None) => return Ok(First::Skip),
@@ -362,12 +416,12 @@ impl Dispatcher {
                 ended_by_check(shared, &due.row, client.as_deref(), status, &detail);
                 Ok(None)
             }
-            Ok(First::Started { row, text, at }) => {
+            Ok(First::Started { row, text, at, subject }) => {
                 #[cfg(test)]
                 if tests_hook::crash(&super::leader::tests_hook::key(&shared.db), tests_hook::Point::AfterFirst) {
                     return Err(Lost { reason: LostReason::WriteFailed, sqlstate: None });
                 }
-                Ok(client.map(|client| SendJob { client, row, text, at }))
+                Ok(client.map(|client| SendJob { client, row: *row, text, at, subject }))
             }
             Err(Fail::Lost(l)) => Err(l),
             Err(Fail::Data(e)) => {
@@ -404,7 +458,7 @@ impl Dispatcher {
                 let writes = finish_attempt_with(&row, &result, now, &backoff, &mut ids);
                 tx.apply(&cur.uid, &writes).await.map_err(Step::Statement)?;
                 tx.commit().await.map_err(Step::Commit)?;
-                return Ok(Some((row, None, class)));
+                return Ok(Some((row, None, class, String::new())));
             }
             let Some(text) = cur.body else {
                 return Err(Step::Statement(StateError::Corrupt("a row with an attempt has no text".to_owned())));
@@ -415,18 +469,20 @@ impl Dispatcher {
             let mut started = row.clone();
             started.attempts += 1;
             started.last_attempt_at = Some(now);
-            Ok(Some((started, Some(text), "")))
+            let word = row.word.map_or("", |w| w.as_str());
+            let subject = subject_fallback(row.level, word, &cur.uid);
+            Ok(Some((started, Some(text), "", subject)))
         })
         .await;
         match result {
             Ok(None) => Ok(None),
-            Ok(Some((row, None, class))) => {
+            Ok(Some((row, None, class, _))) => {
                 ended_by_check(shared, &row, client.as_deref(), RowStatus::Failed, class);
                 Ok(None)
             }
-            Ok(Some((row, Some(text), _))) => {
+            Ok(Some((row, Some(text), _, subject))) => {
                 let at = row.first_attempt_at.unwrap_or(row.created_at);
-                Ok(client.map(|client| SendJob { client, row, text, at }))
+                Ok(client.map(|client| SendJob { client, row, text, at, subject }))
             }
             Err(Fail::Lost(l)) => Err(l),
             Err(Fail::Data(e)) => {
@@ -467,31 +523,19 @@ fn ended_by_check(shared: &Shared, row: &OutboxRow, client: Option<&Client>, sta
     }
 }
 
-/// The Discord channel of a bot channel with no `channel_id` in the file: one indexed read of the table
-/// `hune_alert_channel_targets` for the attempt (28.7 rule 10). `Some(None)` is a channel with no choice, or a channel
-/// that needs no choice. `None` is a state database that cannot answer.
-async fn destination(shared: &Shared, job: &SendJob) -> Option<Option<String>> {
-    if !job.client.needs_state_destination() {
-        return Some(None);
-    }
-    let pool = shared.state.alert_api()?;
-    match pool.alert_channel_target(&job.row.channel).await {
-        Ok(target) => Some(target.map(|t| t.target_id)),
-        Err(_) => None,
-    }
+/// The destination of a row: the `dest` of its pair, which the pair froze at the open (25.8 rule 12). Only a bot with no
+/// lock sends to it: the lock of a block wins over `dest` (28.6 rule 10, 28.7 rule 10), and a fixed channel has no
+/// destination. The empty text gives none. The dispatcher reads no other table (26.13 rule 5).
+fn destination(job: &SendJob) -> Option<&str> {
+    (job.client.is_bot() && !job.row.dest.is_empty()).then_some(job.row.dest.as_str())
 }
 
 /// One send and its second transaction (26.13 rules 5 to 8).
 async fn send(shared: Arc<Shared>, queue: Arc<SessionQueue>, job: SendJob) -> Result<(), Lost> {
     let key = format!("hune-{}", id_text(job.row.id));
     let started = tokio::time::Instant::now();
-    let attempt = match destination(&shared, &job).await {
-        Some(dest) => {
-            job.client.send(&Outgoing { text: &job.text, key: &key, at: job.at, destination: dest.as_deref() }).await
-        }
-        // The state database cannot say where the message goes: the attempt fails and Hune tries it again (28.7).
-        None => Attempt::no_answer(Class::Connect),
-    };
+    let out = Outgoing { text: &job.text, key: &key, at: job.at, destination: destination(&job) };
+    let attempt = job.client.send_with_subject(&out, &job.subject).await;
     let elapsed = started.elapsed();
     shared.state.metrics.alert.notification_duration.observe_duration(&[&job.row.channel], elapsed);
     #[cfg(test)]
@@ -602,27 +646,68 @@ impl ChannelTests {
         })
     }
 
-    /// Sends one test message of the channel `name` with one attempt (28.10 rules 4 to 7): the fixed text, the time
-    /// `at` (`wall()`), the key `hune-test-<UUID v7>` and the `timeout` of the channel. The test writes no state.
-    /// A name with no client is the class `connect`: the route checks the name against the configuration first.
-    pub async fn send_test(&self, name: &str, at: UtcMillis, destination: Option<&str>) -> Attempt {
+    /// Sends one test message of the channel `name` with one attempt (28.10 rules 4 to 7): the fixed text, or the text
+    /// that the route gives, the time `at` (`wall()`), the key `hune-test-<UUID v7>` and the `timeout` of the channel.
+    /// The test writes no state. A name with no client is the class `connect`: the route checks the name against the
+    /// configuration first.
+    pub async fn send_test(&self, name: &str, at: UtcMillis, what: TestSend<'_>) -> Attempt {
         let Some(client) = self.channels.get(name) else { return Attempt::no_answer(Class::Connect) };
         let k = Keys { public_url: &self.public_url, max_series_listed: self.max_series_listed };
-        let text = test_text(client.channel_type(), &k, name, at);
-        let key = format!("hune-test-{}", id_text(RowId(*hune_source::Uuid::now_v7().as_bytes())));
-        client.send(&Outgoing { text: &text, key: &key, at, destination }).await
+        let (fixed, to);
+        let text = match what {
+            TestSend::Fixed => {
+                fixed = test_text(client.channel_type(), &k, name, at);
+                to = None;
+                fixed.as_str()
+            }
+            TestSend::Text { text, to: destination } => {
+                to = destination;
+                text
+            }
+        };
+        send_text(&client, text, at, to).await
     }
 }
 
+/// One test attempt of a frozen text, with the key `hune-test-<UUID v7>` (28.10 rule 8).
+async fn send_text(client: &Client, text: &str, at: UtcMillis, destination: Option<&str>) -> Attempt {
+    send_text_with_subject(client, text, "", at, destination).await
+}
+
+async fn send_text_with_subject(
+    client: &Client,
+    text: &str,
+    subject: &str,
+    at: UtcMillis,
+    destination: Option<&str>,
+) -> Attempt {
+    let key = format!("hune-test-{}", id_text(RowId(*hune_source::Uuid::now_v7().as_bytes())));
+    client.send_with_subject(&Outgoing { text, key: &key, at, destination }, subject).await
+}
+
 impl TestSender for ChannelTests {
-    fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis, destination: Option<&'a str>) -> TestFuture<'a> {
-        Box::pin(self.send_test(&channel.name, at, destination))
+    fn send<'a>(&'a self, channel: &'a ChannelConfig, at: UtcMillis, what: TestSend<'a>) -> TestFuture<'a> {
+        Box::pin(self.send_test(&channel.name, at, what))
     }
 
-    fn discover<'a>(&'a self, channel: &'a str) -> crate::server::alerts::channels::DiscoverFuture<'a> {
+    fn discover<'a>(&'a self, channel: &'a str) -> DiscoverFuture<'a> {
         Box::pin(async move {
             let client = self.channels.get(channel)?;
-            client.discover(&super::channels::discord::Limits::RELEASE).await
+            client.discover(&super::channels::discovery::Limits::RELEASE).await
+        })
+    }
+
+    fn discover_chats<'a>(&'a self, channel: &'a str) -> ChatsFuture<'a> {
+        Box::pin(async move {
+            let client = self.channels.get(channel)?;
+            client.discover_chats(&super::channels::discovery::Limits::RELEASE).await
+        })
+    }
+
+    fn find_chat<'a>(&'a self, channel: &'a str, query: &'a FindQuery) -> FindFuture<'a> {
+        Box::pin(async move {
+            let client = self.channels.get(channel)?;
+            client.find_chat(query, &super::channels::discovery::Limits::RELEASE).await
         })
     }
 }
@@ -644,6 +729,22 @@ pub(crate) mod tests_hook {
 
     /// The state databases whose dispatcher stops at the point, one time each.
     pub static CRASH: Mutex<Vec<(String, Point)>> = Mutex::new(Vec::new());
+
+    /// The state databases whose dispatcher finds the next rendered text above the limit of its type, one time each
+    /// (AL-C29: a bound that the test breaks on purpose).
+    pub static TOO_LONG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// Tells if the next text of this database is above the limit, and disarms the hook.
+    pub fn too_long(database: &str) -> bool {
+        let mut armed = TOO_LONG.lock().unwrap_or_else(PoisonError::into_inner);
+        match armed.iter().position(|d| d == database) {
+            Some(i) => {
+                armed.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
 
     /// Tells if the dispatcher of this database stops at this point, and disarms the hook.
     pub fn crash(database: &str, point: Point) -> bool {

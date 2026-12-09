@@ -1274,7 +1274,7 @@ The case K321 holds for a target of a read-only store. A subject with no right o
 ### 12.1 Scope
 
 This section gives the assets of Hune, its trust boundaries, its threat model and its controls. Each control has a
-test. Section 16 gives the test layers. 12.18 lists what Hune does not protect. Section 31 continues this section for the alert module, with the threats T150 to T199.
+test. Section 16 gives the test layers. 12.18 lists what Hune does not protect. Section 31 continues this section for the alert module, with the threats T150 to T205.
 
 The names of the tests in this section are the layers of section 16:
 
@@ -1491,7 +1491,7 @@ The names of the tests in this section are the layers of section 16:
 | T143 | Integrity, data | The files of the seed directory of a PostgreSQL store are changed before the start, so a dashboard or an alert that nobody reviewed enters the store. | The seed files are part of the image or of a mount that the operator controls. At start, Hune creates only a document that the store never held. It never changes, moves or deletes a document. Each file gets the class S checks of the volume reader. The subject of the version is the reserved text `seed`. `check-files` proves the files before a deploy (13.19a). | API suite and store suite: a seed run makes each document once and touches no change and no delete (`pg_serve`). |
 | T144 | Integrity | A person with `alert.write` on a folder of a writable volume changes an alert, and the file reaches a git tree or a mount that other tools read. | The write goes through the PDP question `alert.write` on the folder (27.8) and through the checks of a save. The file has the mode 0640 and the canonical bytes. The version history keeps the old versions. | API suite: an alert save on a volume asks `alert.write` and writes a version. |
 | T145 | Availability | The scheduler of the alerts on the SQLite state does not move, so no alert runs and no message goes. | A watchdog finds the stuck scheduler. Hune writes the log event `alerting.leader.stuck` and stops the process. A supervisor restarts it (14.13). | Store suite: the watchdog test. |
-| T150 to T199 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
+| T150 to T205 | Alerting | The threats of the alert module. | 31.5 gives each threat with its control. | 31.5 |
 
 ### 12.5 The open mode warning
 

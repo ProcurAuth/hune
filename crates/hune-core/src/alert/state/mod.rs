@@ -25,7 +25,7 @@ pub use machine::{
 pub use reason::{CheckFault, RefPlace, line_text, reason_text};
 pub use render::{
     Listed, Message, Render, RenderInput, SendResult, Silence, StateWord, finish_attempt, finish_attempt_with,
-    message_order, render, repeat_rows, retry_attempt, state_word,
+    message_order, render, repeat_rows, retry_attempt, state_word, text_too_long,
 };
 
 use crate::alert::document::Severity;
@@ -92,10 +92,10 @@ text_enum! {
     }
 }
 text_enum! {
-    /// The detail of a row that a check at render or a close ends (26.13, 25.5 rule 6).
+    /// The detail of a row that a check at render, the text at the send or a close ends (26.13, 28.3 rule 31, 25.5 rule 6).
     pub enum EndDetail {
         IncidentClosed => "incident_closed", Silenced => "silenced", NeverOpened => "never_opened",
-        LevelFell => "level_fell", UnknownChannel => "unknown_channel"
+        LevelFell => "level_fell", UnknownChannel => "unknown_channel", TextTooLong => "text_too_long"
     }
 }
 
@@ -187,13 +187,19 @@ pub struct Member {
     pub left: Option<Leave>,
 }
 
-/// One row of `hune_alert_incident_channels` (26.3): a pair (25.9).
+/// One row of `hune_alert_incident_channels` (26.3, 26.3b): a pair (25.9). The pair is the triple of the incident, the
+/// channel and the destination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pair {
     /// The incident.
     pub incident: RowId,
     /// The channel name.
     pub channel: String,
+    /// The destination that the pair froze at the open of the incident (25.8 rule 12): the id of a Discord channel or
+    /// of a Telegram chat. The empty text for a fixed channel.
+    pub dest: String,
+    /// The label of the destination at the open. `None` when `dest` is empty. Hune never sends to it.
+    pub dest_label: Option<String>,
     /// The escalation step of the channel, from 1.
     pub step: u8,
     /// The time of the open of the incident.
@@ -213,6 +219,8 @@ pub struct OutboxRow {
     pub incident: RowId,
     /// The channel of the pair.
     pub channel: String,
+    /// The destination of the pair (26.3b). Each row of a pair holds the `dest` of the pair.
+    pub dest: String,
     /// The order of the row in its pair: 0 for `opened` (25.9 rule a).
     pub seq: u32,
     /// The kind.
@@ -449,6 +457,8 @@ pub enum Write {
         incident: RowId,
         /// The channel of the pair.
         channel: String,
+        /// The destination of the pair.
+        dest: String,
         /// The new value.
         next_seq: u32,
     },
@@ -458,6 +468,8 @@ pub enum Write {
         incident: RowId,
         /// The channel of the pair.
         channel: String,
+        /// The destination of the pair.
+        dest: String,
         /// The `finished_at` of the row that ended.
         repeat_from: UtcMillis,
     },

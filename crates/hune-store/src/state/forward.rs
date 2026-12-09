@@ -17,9 +17,9 @@ use crate::postgres::alert_state::{LockSession, LockTry};
 use crate::sqlite::{SqliteOpenError, SqliteOptions, SqliteState};
 use crate::state::types::Point;
 use crate::state::types::{
-    Buckets, ChannelLast, ChannelTarget, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentQuery,
-    IncidentRow, LeaderFacts, ListedMembers, NewSilence, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow,
-    SendRow, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SpanRows, StatusRows,
+    Buckets, ChannelLast, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentQuery, IncidentRow,
+    LeaderFacts, ListedMembers, NewSilence, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow, SendRow,
+    SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SpanRows, StatusRows,
 };
 use crate::types::StoreError;
 
@@ -529,30 +529,6 @@ impl AlertApi {
             AlertApi::Sqlite(s) => s.alert_channel_sends(channel, failed_only, limit, max_examined).await,
         }
     }
-
-    /// The chosen target of one channel (28.7).
-    pub async fn alert_channel_target(&self, channel: &str) -> Result<Option<ChannelTarget>, StoreError> {
-        match self {
-            AlertApi::Pg(s) => s.alert_channel_target(channel).await,
-            AlertApi::Sqlite(s) => s.alert_channel_target(channel).await,
-        }
-    }
-
-    /// The chosen targets of some channels.
-    pub async fn alert_channel_targets(&self, names: &[String]) -> Result<Vec<ChannelTarget>, StoreError> {
-        match self {
-            AlertApi::Pg(s) => s.alert_channel_targets(names).await,
-            AlertApi::Sqlite(s) => s.alert_channel_targets(names).await,
-        }
-    }
-
-    /// Sets the chosen target of one channel.
-    pub async fn alert_channel_target_set(&self, new: &ChannelTarget) -> Result<ChannelTarget, StoreError> {
-        match self {
-            AlertApi::Pg(s) => s.alert_channel_target_set(new).await,
-            AlertApi::Sqlite(s) => s.alert_channel_target_set(new).await,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -653,7 +629,7 @@ mod tests {
         let mut sqlite = method_names(SQLITE, "alert_");
         pg.sort();
         sqlite.sort();
-        assert_eq!(pg.len(), 21, "the 21 methods of 30.4 to 30.17: {pg:?}");
+        assert_eq!(pg.len(), 18, "the 18 methods of 30.4 to 30.17: {pg:?}");
         assert_eq!(pg, sqlite, "the two backends have the same methods");
         for name in &pg {
             assert!(defines(FORWARD, name), "no forwarder for {name}");
@@ -713,6 +689,6 @@ mod tests {
                 assert!(t.contains("=>") && t.trim_end().ends_with(','), "an arm with more than one line: {t}");
             }
         }
-        assert!(arms >= 2 * (21 + 13), "{arms} arms");
+        assert!(arms >= 2 * (18 + 13), "{arms} arms");
     }
 }

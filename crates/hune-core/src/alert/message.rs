@@ -12,10 +12,16 @@
 //! | `portal` | The title of 28.4: form A or form B |
 //! | `webhook` | The compact JSON body of 28.5 |
 //!
+//! An alert can set a Message and a Line (28.3 rules 20 to 31). [`render_text`] applies them for the types
+//! `telegram`, `discord` and `email`. A text that is above the limit of its type is never cut: [`render_text`] gives
+//! [`TooLong`], and the row ends `failed` with the class `text_too_long` (28.3 rule 31). [`message_text`] gives the
+//! fixed text of 28.3 only. [`alert_test_text`] gives the text of a test of the alert editor (28.10 rule 6).
+//!
 //! A unit is a UTF-16 code unit (28.1).
 
-use super::document::{Level, Severity};
+use super::document::{Alert, ExpressionBody, Level, Severity};
 use super::state::{IncidentKind, LeaveReason, Listed, Message, RowKind, RowStatus, Word, message_order};
+use super::template::{Member, Part, Template, Variable, parse};
 use crate::document::{TextEnum, number_text, string_text, text_enum};
 use crate::kafka::frame::base64_encode;
 use crate::time::UtcMillis;
@@ -122,22 +128,24 @@ fn escape(ty: ChannelType, s: &str) -> String {
 
 /// The lines of the text of 28.3, before the fit.
 struct Parts {
-    /// The lines before the series lines.
+    /// The lines before the series lines. With a Message, the Message and the lines that stay (28.3 rule 24).
     head: Vec<String>,
-    /// The line `<N> series:` of a `firing` incident.
-    series_line: Option<String>,
+    /// The line `<N> series:` of a `firing` incident. Absent with a Message (28.3 rule 24).
+    count_line: Option<String>,
     /// The series lines that the message can list: at most `alerting.max_series_listed`, in the order of rule 8.
     lines: Vec<String>,
+    /// `true` for a `firing` incident: the line `and <M> more` applies.
+    firing: bool,
     /// `<N>`: the series that the message can list.
     n: usize,
-    /// The line `link:`.
-    link: String,
+    /// The line `link:`. Absent with a Message (28.3 rule 24).
+    link: Option<String>,
 }
 
 impl Parts {
     fn more_line(&self, listed: usize) -> Option<String> {
         let more = self.n.saturating_sub(listed);
-        (self.series_line.is_some() && more >= 1).then(|| format!("and {more} more"))
+        (self.firing && more >= 1).then(|| format!("and {more} more"))
     }
 
     /// The units of the whole text with `listed` series lines, with the line ends.
@@ -149,30 +157,33 @@ impl Parts {
             total += units(s);
         };
         self.head.iter().for_each(|l| add(l));
-        if let Some(l) = &self.series_line {
+        if let Some(l) = &self.count_line {
             add(l);
         }
         self.lines.iter().take(listed).for_each(|l| add(l));
         if let Some(l) = self.more_line(listed) {
             add(&l);
         }
-        add(&self.link);
+        if let Some(l) = &self.link {
+            add(l);
+        }
         total + count.saturating_sub(1)
     }
 
     /// The rule of fit (28.3 rules 14 and 15): the largest count of series lines that keeps the text at the limit or
-    /// below it. The case with no series line always fits.
-    fn fit(&self, limit: Option<usize>) -> usize {
+    /// below it. `None` when the text with no series line is above the limit: a Message can be that long, and Hune
+    /// never cuts it (28.3 rule 31).
+    fn fit(&self, limit: Option<usize>) -> Option<usize> {
         let cap = self.lines.len();
         match limit {
-            None => cap,
-            Some(limit) => (0..=cap).rev().find(|&l| self.units(l) <= limit).unwrap_or(0),
+            None => Some(cap),
+            Some(limit) => (0..=cap).rev().find(|&l| self.units(l) <= limit),
         }
     }
 
     fn text(&self, listed: usize) -> String {
         let mut lines: Vec<&str> = self.head.iter().map(String::as_str).collect();
-        if let Some(l) = &self.series_line {
+        if let Some(l) = &self.count_line {
             lines.push(l);
         }
         lines.extend(self.lines.iter().take(listed).map(String::as_str));
@@ -180,7 +191,9 @@ impl Parts {
         if let Some(l) = &more {
             lines.push(l);
         }
-        lines.push(&self.link);
+        if let Some(l) = &self.link {
+            lines.push(l);
+        }
         lines.join("\n")
     }
 }
@@ -215,16 +228,145 @@ fn value_part(ty: ChannelType, unit: &str, value: Option<f64>) -> String {
     }
 }
 
+/// The variables of a template for one row (28.3 rule 23). The values of the data texts have the escape of the type
+/// (rule 26).
+struct Values<'a> {
+    ty: ChannelType,
+    alert: &'a AlertFacts<'a>,
+    message: &'a Message,
+    word: &'a str,
+    at: UtcMillis,
+    link: &'a str,
+    count: usize,
+    /// The first series of the list (rule 8).
+    first: Option<&'a Listed>,
+}
+
+impl Values<'_> {
+    /// The value text of a series: the text of 28.11, or `no value`.
+    fn value(&self, series: &Listed) -> String {
+        value_part(self.ty, self.alert.unit, series.value)
+    }
+
+    /// The text of a variable. `series` is the series of a Line, or `None` in a Message. A variable of a Line has no
+    /// value in a Message: the check at save refuses it, so this case does not happen.
+    fn get(&self, variable: &Variable<'_>, series: Option<&Listed>) -> String {
+        let ty = self.ty;
+        match (variable, series) {
+            (Variable::Title, _) => self.alert.title.map_or_else(String::new, |t| escape(ty, t)),
+            (Variable::Uid, _) => escape(ty, self.alert.uid),
+            (Variable::Word, _) => self.word.to_owned(),
+            (Variable::Step, _) => format!("{} of {}", self.message.step, self.message.steps),
+            (Variable::Since, _) => self.message.opened_at.to_rfc3339(),
+            (Variable::At, _) => self.at.to_rfc3339(),
+            (Variable::Link, _) => self.link.to_owned(),
+            (Variable::Count, _) => self.count.to_string(),
+            (Variable::Max, _) => self.first.map_or_else(String::new, |s| self.value(s)),
+            (Variable::MaxKey, _) => self.first.map_or_else(String::new, |s| key_text(ty, &s.key)),
+            (Variable::Level, None) => self.message.level.as_str().to_owned(),
+            (Variable::Level, Some(s)) => s.level.map_or_else(String::new, |l| l.as_str().to_owned()),
+            (Variable::Key, Some(s)) => key_text(ty, &s.key),
+            (Variable::Value, Some(s)) => self.value(s),
+            (Variable::Raw, Some(s)) => s.value.map_or_else(String::new, |v| escape(ty, &number_text(v))),
+            (Variable::Unit, Some(_)) => escape(ty, self.alert.unit),
+            (Variable::Label(name), Some(s)) => {
+                labels_of(&s.key).into_iter().find(|(n, _)| n == name).map_or_else(String::new, |(_, v)| escape(ty, &v))
+            }
+            (Variable::Key | Variable::Value | Variable::Raw | Variable::Unit | Variable::Label(_), None) => {
+                String::new()
+            }
+        }
+    }
+
+    /// The text of a template with each variable replaced (28.3 rule 25). The text of the author stays as it is.
+    fn expand(&self, template: &Template<'_>, series: Option<&Listed>) -> String {
+        template
+            .parts
+            .iter()
+            .map(|p| match p {
+                Part::Text(t) => (*t).to_owned(),
+                Part::Variable(v) => self.get(v, series),
+            })
+            .collect()
+    }
+}
+
+/// The templates of an alert (28.3 rules 20 to 28), as the text of the members `message` and `series_line`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Templates<'a> {
+    /// The Message: it replaces the fixed header. An empty text gives the fixed header, as no Message does.
+    pub message: Option<&'a str>,
+    /// The Line of each listed series. An empty text gives the fixed line.
+    pub series_line: Option<&'a str>,
+}
+
+/// A text that the type of the channel cannot hold (28.3 rule 31). Hune never cuts it: the row ends `failed` with the
+/// class `text_too_long`, 0 attempts and no request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooLong {
+    /// The text with no series line, above the limit. A sender that gets it refuses it with the same class.
+    pub text: String,
+    /// The limit of the type in units (28.1).
+    pub limit: usize,
+}
+
+impl TooLong {
+    /// The units of the text.
+    pub fn units(&self) -> usize {
+        units(&self.text)
+    }
+}
+
+/// The template of a member, or `None` for no template. A text that fails the grammar of 28.3 rule 21 is treated as
+/// no template: the save refuses such a text, and a stored alert with it takes the template of its newest valid
+/// version (28.12 AL-N33), so the renderer never gets it.
+fn template_of(text: Option<&str>, member: Member) -> Option<Template<'_>> {
+    text.filter(|t| !t.is_empty()).and_then(|t| parse(t, member).ok())
+}
+
+/// The word of the first line and the kind of the text: a row, or a test of the alert editor.
+#[derive(Clone, Copy)]
+struct Mode<'a> {
+    /// The word of the row, or `TEST`.
+    word: &'a str,
+    /// `true` puts `[TEST] ` before a Message (28.10 rule 6).
+    test: bool,
+}
+
 /// The lines of the text of 28.3 for a row.
-fn parts(ty: ChannelType, keys: &Keys<'_>, alert: &AlertFacts<'_>, row: &RowFacts<'_>, message: &Message) -> Parts {
-    let mut head = vec![first_line(ty, message.level, message.word.as_str(), alert.title, alert.uid)];
-    if row.kind == RowKind::Opened {
-        head.push(format!("step: {} of {}", message.step, message.steps));
+fn parts(
+    ty: ChannelType,
+    keys: &Keys<'_>,
+    alert: &AlertFacts<'_>,
+    row: &RowFacts<'_>,
+    message: &Message,
+    templates: &Templates<'_>,
+    mode: Mode<'_>,
+) -> Parts {
+    let Mode { word, test } = mode;
+    let link = format!("{}/alerts#alert={}", keys.public_url, alert.uid);
+    let series = match message.kind {
+        IncidentKind::Error => Vec::new(),
+        IncidentKind::Firing => ordered(alert, message),
+    };
+    let values =
+        Values { ty, alert, message, word, at: row.at, link: &link, count: series.len(), first: series.first() };
+    let head_template = template_of(templates.message, Member::Message);
+    let mut head = Vec::new();
+    if let Some(t) = &head_template {
+        // 28.3 rule 24: the Message, then the lines that no variable gives.
+        let prefix = if test { "[TEST] " } else { "" };
+        head.push(format!("{prefix}{}", values.expand(t, None)));
+    } else {
+        head.push(first_line(ty, message.level, word, alert.title, alert.uid));
+        if row.kind == RowKind::Opened {
+            head.push(format!("step: {} of {}", message.step, message.steps));
+        }
+        if message.word == Word::Raised {
+            head.push(format!("level: raised to {}", message.level.as_str()));
+        }
+        head.push(format!("since: {}", message.opened_at.to_rfc3339()));
     }
-    if message.word == Word::Raised {
-        head.push(format!("level: raised to {}", message.level.as_str()));
-    }
-    head.push(format!("since: {}", message.opened_at.to_rfc3339()));
     if message.word == Word::Recovered {
         if let Some(t) = message.closed_at {
             head.push(format!("until: {}", t.to_rfc3339()));
@@ -235,30 +377,29 @@ fn parts(ty: ChannelType, keys: &Keys<'_>, alert: &AlertFacts<'_>, row: &RowFact
             Some(LeaveReason::Recovered) | None => {}
         }
     }
-    head.push(format!("at: {}", row.at.to_rfc3339()));
-    let (series_line, lines, n) = match message.kind {
-        IncidentKind::Error => {
-            if let Some(r) = &message.reason {
-                head.push(format!("reason: {}", escape(ty, r)));
+    if head_template.is_none() {
+        head.push(format!("at: {}", row.at.to_rfc3339()));
+    }
+    let firing = message.kind == IncidentKind::Firing;
+    if !firing && let Some(r) = &message.reason {
+        head.push(format!("reason: {}", escape(ty, r)));
+    }
+    let line_template = template_of(templates.series_line, Member::SeriesLine);
+    let cap = series.len().min(usize::try_from(keys.max_series_listed).unwrap_or(usize::MAX));
+    let lines = series
+        .iter()
+        .take(cap)
+        .map(|s| match &line_template {
+            Some(t) => values.expand(t, Some(s)),
+            None => {
+                let level = s.level.map_or(String::new(), |l| format!(" ({})", l.as_str()));
+                format!("- {}: {}{level}", key_text(ty, &s.key), value_part(ty, alert.unit, s.value))
             }
-            (None, Vec::new(), 0)
-        }
-        IncidentKind::Firing => {
-            let series = ordered(alert, message);
-            let cap = series.len().min(usize::try_from(keys.max_series_listed).unwrap_or(usize::MAX));
-            let lines = series
-                .iter()
-                .take(cap)
-                .map(|s| {
-                    let level = s.level.map_or(String::new(), |l| format!(" ({})", l.as_str()));
-                    format!("- {}: {}{level}", key_text(ty, &s.key), value_part(ty, alert.unit, s.value))
-                })
-                .collect();
-            (Some(format!("{} series:", series.len())), lines, series.len())
-        }
-    };
-    let link = format!("link: {}/alerts#alert={}", keys.public_url, alert.uid);
-    Parts { head, series_line, lines, n, link }
+        })
+        .collect();
+    let count_line = (firing && head_template.is_none()).then(|| format!("{} series:", series.len()));
+    let link = head_template.is_none().then(|| format!("link: {link}"));
+    Parts { head, count_line, lines, firing, n: series.len(), link }
 }
 
 /// The title of the type `portal` (28.4 rules 2 and 3): form A when it has 128 units or fewer, else form B.
@@ -267,7 +408,45 @@ fn portal_title(level: Severity, word: &str, title: Option<&str>, id: &str) -> S
     if units(&a) <= PORTAL_LIMIT { a } else { first_line(ChannelType::Portal, level, word, None, id) }
 }
 
-/// The frozen text of a row for a channel of the type `ty` (28.3 to 28.8). The text is the same for each attempt.
+/// The frozen text of a row for a channel of the type `ty` (28.3 to 28.8), with the Message and the Line of the alert
+/// (28.3 rules 20 to 31). The text is the same for each attempt. The types `portal` and `webhook` have no template.
+///
+/// A text above the limit of the type gives [`TooLong`]: Hune never cuts, clamps or repairs a text.
+pub fn render_text(
+    ty: ChannelType,
+    keys: &Keys<'_>,
+    alert: &AlertFacts<'_>,
+    row: &RowFacts<'_>,
+    message: &Message,
+    templates: &Templates<'_>,
+) -> Result<String, TooLong> {
+    render_with_mode(ty, keys, alert, row, message, templates, Mode { word: message.word.as_str(), test: false })
+}
+
+fn render_with_mode(
+    ty: ChannelType,
+    keys: &Keys<'_>,
+    alert: &AlertFacts<'_>,
+    row: &RowFacts<'_>,
+    message: &Message,
+    templates: &Templates<'_>,
+    mode: Mode<'_>,
+) -> Result<String, TooLong> {
+    match ty {
+        ChannelType::Portal => Ok(portal_title(message.level, mode.word, alert.title, alert.uid)),
+        ChannelType::Webhook => Ok(webhook_body(keys, alert, row, message)),
+        ChannelType::Telegram | ChannelType::Discord | ChannelType::Email => {
+            let p = parts(ty, keys, alert, row, message, templates, mode);
+            match (p.fit(ty.limit()), ty.limit()) {
+                (Some(listed), _) => Ok(p.text(listed)),
+                (None, limit) => Err(TooLong { text: p.text(0), limit: limit.unwrap_or(usize::MAX) }),
+            }
+        }
+    }
+}
+
+/// The frozen text of a row for a channel of the type `ty` (28.3 to 28.8), with the fixed text of 28.3 and no
+/// template. The fixed text always fits its type (28.3 rule 15). [`render_text`] applies the template of an alert.
 pub fn message_text(
     ty: ChannelType,
     keys: &Keys<'_>,
@@ -275,14 +454,49 @@ pub fn message_text(
     row: &RowFacts<'_>,
     message: &Message,
 ) -> String {
-    match ty {
-        ChannelType::Portal => portal_title(message.level, message.word.as_str(), alert.title, alert.uid),
-        ChannelType::Webhook => webhook_body(keys, alert, row, message),
-        ChannelType::Telegram | ChannelType::Discord | ChannelType::Email => {
-            let p = parts(ty, keys, alert, row, message);
-            p.text(p.fit(ty.limit()))
-        }
-    }
+    render_text(ty, keys, alert, row, message, &Templates::default()).unwrap_or_else(|e| e.text)
+}
+
+/// The text of the test of the page of a bot (28.10 rule 5). It is the same for `telegram` and `discord`.
+pub const BOT_TEST_TEXT: &str = "Test from Hune";
+
+/// The prefix of the test of a Message (28.10 rule 6).
+pub const TEST_PREFIX: &str = "[TEST] ";
+
+/// The text of the test of the alert editor (28.10 rule 6): the real message of the draft `alert` with its Message and
+/// its Line, the word `TEST`, the level `warning`, and the step `1 of <n>` with `<n>` the escalation steps of the
+/// draft. The message has one sample series: the key `sample=1`, the value 42 and the level `warning`. `since` and
+/// `at` are `at`, and `link` is the page of the alert. A Message gets the prefix [`TEST_PREFIX`].
+///
+/// The types `telegram`, `discord` and `email` have a template. A text above the limit of the type gives
+/// [`TooLong`], as for a row.
+pub fn alert_test_text(alert: &Alert, ty: ChannelType, keys: &Keys<'_>, at: UtcMillis) -> Result<String, TooLong> {
+    let first_level = match alert.condition_expression().map(|e| &e.body) {
+        Some(ExpressionBody::Threshold { steps, .. }) => steps.first(),
+        _ => None,
+    };
+    let facts =
+        AlertFacts { uid: alert.uid.as_str(), title: Some(&alert.title), folder: None, unit: &alert.unit, first_level };
+    let row = RowFacts { kind: RowKind::Opened, incident: "", channel: "", at };
+    let message = Message {
+        word: Word::Firing,
+        level: Severity::Warning,
+        kind: IncidentKind::Firing,
+        step: 1,
+        steps: u8::try_from(alert.notify.len()).unwrap_or(u8::MAX),
+        opened_at: at,
+        closed_at: None,
+        closed_by: None,
+        reason: None,
+        series: vec![Listed {
+            key: "sample=1".to_owned(),
+            value: Some(42.0),
+            level: Some(Severity::Warning),
+            firing: true,
+        }],
+    };
+    let templates = Templates { message: alert.message.as_deref(), series_line: alert.series_line.as_deref() };
+    render_with_mode(ty, keys, &facts, &row, &message, &templates, Mode { word: "TEST", test: true })
 }
 
 /// The frozen text of a test send of the channel `channel` (28.10).
@@ -523,16 +737,34 @@ pub fn email_date(at: UtcMillis) -> String {
     )
 }
 
+/// The subject line of an `email` text (28.3 rule 29): the first line of the text, or `fallback` when this line is
+/// empty. `fallback` is [`subject_fallback`].
+pub fn subject_line<'a>(text: &'a str, fallback: &'a str) -> &'a str {
+    match text.split('\n').next() {
+        Some(first) if !first.is_empty() => first,
+        _ => fallback,
+    }
+}
+
+/// The subject of an `email` whose Message gives an empty first line (28.3 rule 29): `[<level>] <WORD> (<uid>)`.
+pub fn subject_fallback(level: Severity, word: &str, uid: &str) -> String {
+    first_line(ChannelType::Email, level, word, None, uid)
+}
+
 /// The message of the type `email` (28.8 rules 5 to 9), with CRLF line ends: the headers in their order, an empty
 /// line, and the text of 28.3 with CRLF in base64, in lines of 76 characters. `id` is the part of `Message-ID` before
 /// its `@`: `hune-<row id>`, or `hune-test-<uuid>` for a test. Each address of `To` after the first goes on its own
-/// folded line.
+/// folded line. The subject is the first line of the text.
 pub fn email_message(text: &str, from: &str, to: &[String], at: UtcMillis, id: &str) -> String {
-    let first = text.split('\n').next().unwrap_or("");
+    email_message_with(text, "", from, to, at, id)
+}
+
+/// [`email_message`] with the subject `fallback` for a text whose first line is empty (28.3 rule 29).
+pub fn email_message_with(text: &str, fallback: &str, from: &str, to: &[String], at: UtcMillis, id: &str) -> String {
     let mut out = String::with_capacity(text.len() * 2 + 512);
     out.push_str(&format!("From: {from}\r\n"));
     out.push_str(&format!("To: {}\r\n", to.join(",\r\n ")));
-    out.push_str(&email_subject(first));
+    out.push_str(&email_subject(subject_line(text, fallback)));
     out.push_str("\r\n");
     out.push_str(&format!("Date: {}\r\n", email_date(at)));
     out.push_str(&format!("Message-ID: <{id}@{}>\r\n", domain_of(from)));

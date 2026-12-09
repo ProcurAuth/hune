@@ -11,7 +11,7 @@ use crate::config::{
     AlertingConfig, AlertingEnabled, ChannelConfig, ChannelKind, Config, PostgresConnection, PostgresOwnerConfig,
     Secret, SslMode,
 };
-use crate::server::alerts::channels::{TestFuture, TestSender};
+use crate::server::alerts::channels::{TestFuture, TestSend, TestSender};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -123,7 +123,7 @@ impl TestSender for Double {
         &'a self,
         _channel: &'a ChannelConfig,
         _at: hune_core::time::UtcMillis,
-        _destination: Option<&'a str>,
+        _what: TestSend<'a>,
     ) -> TestFuture<'a> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async { Attempt { failure: None, status: Some(200), remote_code: None, targets: None } })
@@ -166,7 +166,7 @@ const PATHS: [&str; 19] = [
     "/api/channels",
     "/api/channels/ops/sends",
     "/api/channels/ops/targets",
-    "/api/channels/ops/target",
+    "/api/channels/ops/targets/find",
     "/api/alerts/x/y/z",
 ];
 
@@ -312,7 +312,10 @@ async fn al_a27_a_read_only_deployment_in_the_mode_open() {
     assert_eq!(names, ["mail", "ops"]);
     assert_eq!(
         channels["items"][1],
-        json!({"name": "ops", "type": "webhook", "label": "Channel ops", "last_send": null})
+        json!({"name": "ops", "type": "webhook", "label": "Channel ops", "role": "fixed", "locked": false,
+            "writable": false, "last_send": null, "used_by": [{"uid": UID, "title": "Disk free",
+            "folder": {"id": FOLDER, "title": "Ops"}, "to": null, "label": null}],
+            "used_by_alerts": 1, "used_by_destinations": 0, "used_by_more": 0})
     );
     assert!(!channels.to_string().contains(CHANNEL_HOST));
     let double = Arc::new(Double(std::sync::atomic::AtomicUsize::new(0)));
@@ -336,7 +339,7 @@ impl TestSender for Failing {
         &'a self,
         _channel: &'a ChannelConfig,
         _at: hune_core::time::UtcMillis,
-        _destination: Option<&'a str>,
+        _what: TestSend<'a>,
     ) -> TestFuture<'a> {
         Box::pin(async {
             Attempt {

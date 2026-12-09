@@ -55,8 +55,13 @@ pub struct LastRun {
 #[derive(Debug, Serialize, Clone)]
 pub struct StepChannel {
     name: String,
+    to: Option<String>,
+    label: Option<String>,
     notified: bool,
 }
+
+/// One item of an escalation step: the channel, and the destination of an object item (22.2). A text item has none.
+type PlanItem = (String, Option<(String, Option<String>)>);
 
 #[derive(Debug, Serialize, Clone)]
 pub struct EscalationStep {
@@ -130,14 +135,24 @@ fn active_at(s: &SilenceRow, t: UtcMillis) -> bool {
 fn escalation(inc: &OpenIncidentRows, alert: Option<&Alert>, keys: &AlertingEnabled, now: UtcMillis) -> Escalation {
     let group_window = i64::try_from(crate::alerting::millis(keys.group_window)).unwrap_or(i64::MAX);
     // The steps of the document, or the steps of the rows when the stored document is not valid.
-    let plan: Vec<(i64, Vec<String>, Option<i64>)> = match alert {
+    let plan: Vec<(i64, Vec<PlanItem>, Option<i64>)> = match alert {
         Some(a) => a
             .notify
             .iter()
             .enumerate()
             .map(|(i, s)| {
                 let after = i64::try_from(s.after.ms()).unwrap_or(i64::MAX);
-                (i64::try_from(i + 1).unwrap_or(i64::MAX), s.channels.clone(), Some(after))
+                (
+                    i64::try_from(i + 1).unwrap_or(i64::MAX),
+                    s.channels
+                        .iter()
+                        .map(|c| {
+                            let to = c.to().map(|to| (to.to_owned(), c.label().map(str::to_owned)));
+                            (c.channel().to_owned(), to)
+                        })
+                        .collect(),
+                    Some(after),
+                )
             })
             .collect(),
         None => {
@@ -147,7 +162,15 @@ fn escalation(inc: &OpenIncidentRows, alert: Option<&Alert>, keys: &AlertingEnab
             steps
                 .into_iter()
                 .map(|n| {
-                    let channels = inc.opened.iter().filter(|r| r.step == n).map(|r| r.channel.clone()).collect();
+                    let channels = inc
+                        .opened
+                        .iter()
+                        .filter(|r| r.step == n)
+                        .map(|r| {
+                            let to = (!r.dest.is_empty()).then(|| (r.dest.clone(), r.dest_label.clone()));
+                            (r.channel.clone(), to)
+                        })
+                        .collect();
                     (n, channels, None)
                 })
                 .collect()
@@ -170,10 +193,16 @@ fn escalation(inc: &OpenIncidentRows, alert: Option<&Alert>, keys: &AlertingEnab
         };
         let channels = channels
             .into_iter()
-            .map(|name| {
-                let row = inc.opened.iter().find(|r| r.channel == name);
+            .map(|(name, destination)| {
+                // The pair of an item is its channel and its destination (25.9). A fixed channel has `dest` = "".
+                let dest = destination.as_ref().map_or("", |d| d.0.as_str());
+                let row = inc.opened.iter().find(|r| r.channel == name && r.dest == dest && r.step == n);
                 let notified = state != "later" && row.is_some_and(|r| r.status != "suppressed");
-                StepChannel { name, notified }
+                let (to, label) = match destination {
+                    Some((to, label)) => (Some(to), label),
+                    None => (None, None),
+                };
+                StepChannel { name, to, label, notified }
             })
             .collect();
         steps.push(EscalationStep {

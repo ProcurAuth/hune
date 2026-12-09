@@ -168,15 +168,17 @@ pub(crate) struct TextRule {
     pub bytes: bool,
     /// `true`: U+0009 is permitted (a line of SQL).
     pub allow_tab: bool,
+    /// `true`: U+000A is permitted (the member `message` of an alert, 22.2).
+    pub allow_lf: bool,
 }
 
 impl TextRule {
     pub const fn chars(min: usize, max: usize) -> Self {
-        TextRule { min, max, bytes: false, allow_tab: false }
+        TextRule { min, max, bytes: false, allow_tab: false, allow_lf: false }
     }
 
     pub const fn bytes(min: usize, max: usize) -> Self {
-        TextRule { min, max, bytes: true, allow_tab: false }
+        TextRule { min, max, bytes: true, allow_tab: false, allow_lf: false }
     }
 }
 
@@ -244,9 +246,17 @@ impl<'a> Field<'a> {
             self.fail(cx, ErrorCode::WrongType, "must be text");
             return None;
         };
-        let forbidden = |c: char| (c <= '\u{1f}' && !(rule.allow_tab && c == '\t')) || c == '\u{7f}';
+        let forbidden = |c: char| {
+            (c <= '\u{1f}' && !(rule.allow_tab && c == '\t') && !(rule.allow_lf && c == '\n')) || c == '\u{7f}'
+        };
         if let Some(c) = s.chars().find(|&c| forbidden(c)) {
-            let what = if rule.allow_tab { "a control character other than a tab" } else { "a control character" };
+            let what = if rule.allow_tab {
+                "a control character other than a tab"
+            } else if rule.allow_lf {
+                "a control character other than LF"
+            } else {
+                "a control character"
+            };
             cx.push(
                 &self.ptr(),
                 ErrorCode::BadFormat,

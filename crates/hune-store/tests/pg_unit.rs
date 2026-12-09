@@ -83,19 +83,22 @@ async fn prepare_schema_without_server_is_temporary() {
 
 #[test]
 fn schema_constants() {
-    // Steps 4 and 5 only add: the binary has M = 5, and K stays 3 (26.4 rule 1).
-    assert_eq!(postgres::SCHEMA_VERSION, 5);
-    assert_eq!(postgres::MIN_READER, 3);
+    // Step 6 changes two keys and drops a table: the binary has M = 6, and K is 6 (26.4 rule 1, 26.17 rule 13).
+    assert_eq!(postgres::SCHEMA_VERSION, 6);
+    assert_eq!(postgres::MIN_READER, 6);
     assert!(postgres::schema::BASE_SQL.contains("CREATE TABLE public.hune_versions"));
-    assert!(postgres::schema::BASE_SQL.starts_with("-- The Hune schema, version 5, for an empty database.\n"));
+    assert!(postgres::schema::BASE_SQL.starts_with("-- The Hune schema, version 6, for an empty database.\n"));
     let steps: Vec<i32> = postgres::schema::STEP_SQL.iter().map(|s| s.0).collect();
-    assert_eq!(steps, vec![2, 3, 4, 5]);
+    assert_eq!(steps, vec![2, 3, 4, 5, 6]);
     assert!(postgres::schema::STEP_SQL[1].1.contains("ADD COLUMN min_reader integer CHECK (min_reader >= 1)"));
-    // The base holds the statements of step 4 and then those of step 5 after those of step 3 (26.3, 26.3a).
-    assert!(postgres::schema::BASE_SQL.ends_with(postgres::schema::STEP_SQL[3].1));
-    assert!(postgres::schema::BASE_SQL.contains(postgres::schema::STEP_SQL[2].1));
+    // The base is the result of the steps: it has the 16 tables of schema 6 and the keys of step 6 (26.3, 26.3b).
+    let base = postgres::schema::BASE_SQL;
+    assert_eq!(base.matches("CREATE TABLE public.").count(), 16);
+    assert!(!base.contains("hune_alert_channel_targets"));
     assert_eq!(postgres::schema::STEP_SQL[2].1.matches("CREATE TABLE public.").count(), 12);
     assert_eq!(postgres::schema::STEP_SQL[2].1.matches("CREATE INDEX ").count(), 12);
     assert_eq!(postgres::schema::STEP_SQL[3].1.matches("CREATE TABLE public.").count(), 1);
     assert_eq!(postgres::schema::STEP_SQL[3].1.matches("CREATE INDEX ").count(), 0);
+    assert_eq!(postgres::schema::STEP_SQL[4].1.matches("CREATE ").count(), 0);
+    assert_eq!(postgres::schema::STEP_SQL[4].1.matches("DROP TABLE ").count(), 1);
 }

@@ -8,8 +8,7 @@ mod sqlite_support;
 use hune_core::alert::state::RowStatus;
 use hune_store::StoreError;
 use hune_store::state::types::{
-    Buckets, ChannelTarget, FirstLevel, IncidentOrder, IncidentQuery, NewSilence, SilenceCreated, SilenceQuery,
-    SilenceScope,
+    Buckets, FirstLevel, IncidentOrder, IncidentQuery, NewSilence, SilenceCreated, SilenceQuery, SilenceScope,
 };
 use sqlite_support::{Fixture, ms, open, raw, tid};
 
@@ -46,7 +45,7 @@ fn seed(fx: &Fixture) {
            ('{i1}', 'host=z', 'warning', 2.0, NULL, NULL, NULL, {t1}, {t13}, 'recovered'),
            ('{i2}', 'run', 'warning', NULL, 'timeout', 'A', 'Query A failed: timeout', {t5}, {t8}, 'recovered'),
            ('{i3}', 'h=1', 'info', 7.0, NULL, NULL, NULL, {t2m}, NULL, NULL);
-         INSERT INTO hune_alert_incident_channels VALUES
+         INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES
            ('{i1}', 'ops', 1, {t1}, NULL, 2), ('{i1}', 'chat', 2, {t1}, NULL, 1), ('{i3}', 'ops', 1, {t2m}, NULL, 1);
          INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at,
            attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
@@ -519,7 +518,7 @@ async fn the_buckets_of_the_run_log_and_the_spans_of_an_alert() {
 }
 
 #[tokio::test]
-async fn the_last_sends_of_the_channels_and_the_discord_channel_of_the_page() {
+async fn the_last_sends_of_the_channels() {
     let fx = open().await;
     seed(&fx);
     let last = fx.state.alert_channel_last(&["ops".to_owned(), "chat".to_owned(), "none".to_owned()], 5).await.unwrap();
@@ -533,32 +532,4 @@ async fn the_last_sends_of_the_channels_and_the_discord_channel_of_the_page() {
     assert_eq!(sends.len(), 1);
     assert_eq!((sends[0].uid.as_str(), sends[0].row.body.as_deref(), sends[0].row.targets), ("a1", Some("body"), None));
     assert!(fx.state.alert_channel_sends("ops", true, 10, 100).await.unwrap().is_empty());
-    // The choice of the Discord channel.
-    assert!(fx.state.alert_channel_target("ops").await.unwrap().is_none());
-    let one = ChannelTarget {
-        channel: "ops".to_owned(),
-        target_id: "123456789012345678".to_owned(),
-        target_label: "Acme \u{203a} #alerts".to_owned(),
-        changed_by: "user-1".to_owned(),
-        changed_at: ms(1_700_000_000_123),
-    };
-    assert_eq!(fx.state.alert_channel_target_set(&one).await.unwrap(), one);
-    assert_eq!(fx.state.alert_channel_target("ops").await.unwrap(), Some(one.clone()));
-    // The last write wins.
-    let two = ChannelTarget {
-        target_id: "42".to_owned(),
-        changed_by: "user-2".to_owned(),
-        changed_at: ms(1_700_000_001_000),
-        ..one.clone()
-    };
-    assert_eq!(fx.state.alert_channel_target_set(&two).await.unwrap(), two);
-    assert_eq!(fx.state.alert_channel_target("ops").await.unwrap(), Some(two.clone()));
-    let other = ChannelTarget { channel: "chat".to_owned(), ..one.clone() };
-    fx.state.alert_channel_target_set(&other).await.unwrap();
-    let both = fx.state.alert_channel_targets(&["ops".to_owned(), "chat".to_owned(), "none".to_owned()]).await.unwrap();
-    assert_eq!(both, [other, two], "the order of the channel names, and no row for a channel with no choice");
-    assert!(fx.state.alert_channel_targets(&[]).await.unwrap().is_empty());
-    // A value that the table refuses is an error of the store.
-    let bad = ChannelTarget { target_id: "12a".to_owned(), ..one };
-    assert!(matches!(fx.state.alert_channel_target_set(&bad).await, Err(StoreError::Unavailable(_))));
 }

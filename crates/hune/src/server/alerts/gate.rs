@@ -73,14 +73,15 @@ pub fn route_action(id: RouteId) -> &'static str {
         | RouteId::AlertRunQuery => WRITE,
         RouteId::AlertControl | RouteId::SilenceCreate | RouteId::SilenceCancel => CONTROL,
         RouteId::ChannelSends | RouteId::ChannelTest => NOTIFY,
-        RouteId::ChannelTargets | RouteId::ChannelTargetPut => CHANNEL_WRITE,
+        RouteId::ChannelTargets | RouteId::ChannelTargetsFind => CHANNEL_WRITE,
         // The lists ask display questions only: a display question hides an item and never refuses the route.
         _ => "unknown",
     }
 }
 
 /// True for a route whose questions never use a kept answer (27.8): create, save, delete, restore, move, control,
-/// validate, dry run, silence create, silence cancel and test.
+/// validate, dry run, run query, silence create, silence cancel and test, and the two routes of the targets, which
+/// read a remote service.
 pub fn fresh_route(id: RouteId) -> bool {
     matches!(
         id,
@@ -96,7 +97,8 @@ pub fn fresh_route(id: RouteId) -> bool {
             | RouteId::SilenceCreate
             | RouteId::SilenceCancel
             | RouteId::ChannelTest
-            | RouteId::ChannelTargetPut
+            | RouteId::ChannelTargets
+            | RouteId::ChannelTargetsFind
     )
 }
 
@@ -143,6 +145,9 @@ pub struct Named<'a> {
     pub sources: &'a [String],
     /// `channel.notify` on C(c) for each.
     pub channels: &'a [String],
+    /// `alert.channel.write` on C(c) for each: the channels that have a destination that is new or changed (27.7
+    /// rule 4).
+    pub writes: &'a [String],
 }
 
 fn with_named(mut op: Operation, access: &Access, named: Named<'_>) -> Operation {
@@ -151,6 +156,9 @@ fn with_named(mut op: Operation, access: &Access, named: Named<'_>) -> Operation
     }
     for c in named.channels {
         op = op.also(NOTIFY, access.tree().channel(c));
+    }
+    for c in named.writes {
+        op = op.also(CHANNEL_WRITE, access.tree().channel(c));
     }
     op
 }
@@ -180,7 +188,8 @@ fn refuse_source_ceilings(ctx: &Ctx, allowed: &Allowed) -> Result<(), ApiError> 
 // ------------------------------------------------------------------ the uses of the routes (27.8)
 
 /// A create, a save and a restore (27.7, 27.8): `alert.write` on the node as the use, with `source.query` on each
-/// source and `channel.notify` on each channel of the pre-pass as the others. A restore also has `alert.read` on
+/// source, `channel.notify` on each channel and `alert.channel.write` on each channel with a new destination of the
+/// pre-pass as the others. A restore also has `alert.read` on
 /// A(uid) as another permission (`with_read`). A ceiling of `source.query` refuses the write.
 pub async fn write_document(ctx: &Ctx, target: Target<'_>, named: Named<'_>, with_read: bool) -> Result<(), ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(()) };
@@ -247,7 +256,11 @@ pub type DryRunCeilings = HashMap<String, Ceilings>;
 /// apply to the queries of the dry run on that source.
 pub async fn dry_run(ctx: &Ctx, target: Target<'_>, sources: &[String]) -> Result<DryRunCeilings, ApiError> {
     let Some((access, who)) = parts(ctx)? else { return Ok(DryRunCeilings::new()) };
-    let op = with_named(Operation::new(WRITE, node(&access, target)), &access, Named { sources, channels: &[] });
+    let op = with_named(
+        Operation::new(WRITE, node(&access, target)),
+        &access,
+        Named { sources, channels: &[], writes: &[] },
+    );
     let allowed = decide(ctx, &access, &who, op, true).await?;
     let mut out = DryRunCeilings::new();
     for s in sources {
@@ -292,7 +305,8 @@ pub async fn unknown(ctx: &Ctx, message: &str, others: Others<'_>) -> ApiError {
         Others::Named(named) => {
             let sources = if published(&access, QUERY) { named.sources } else { &[] };
             let channels = if published(&access, NOTIFY) { named.channels } else { &[] };
-            op = with_named(op, &access, Named { sources, channels });
+            let writes = if published(&access, CHANNEL_WRITE) { named.writes } else { &[] };
+            op = with_named(op, &access, Named { sources, channels, writes });
         }
         Others::Alert { folder, uid } if published(&access, WRITE) => {
             op = op.also(WRITE, access.tree().alert(folder, uid));
@@ -568,14 +582,16 @@ mod tests {
             ("GET /api/channels/{name}/sends", NOTIFY),
             ("POST /api/channels/{name}/test", NOTIFY),
             ("GET /api/channels/{name}/targets", CHANNEL_WRITE),
-            ("PUT /api/channels/{name}/target", CHANNEL_WRITE),
+            ("GET /api/channels/{name}/targets/find", CHANNEL_WRITE),
         ];
         for (label, action) in expected {
             let spec = ROUTES.iter().find(|r| r.label == label).unwrap();
             assert_eq!(route_action(spec.id), action, "{label}");
         }
+        // The two routes of the targets are `GET` routes that read a remote service: they use no kept answer (27.8).
         for spec in ROUTES.iter().filter(|r| r.id.is_alert()) {
-            assert_eq!(fresh_route(spec.id), spec.write, "{}", spec.label);
+            let targets = matches!(spec.id, RouteId::ChannelTargets | RouteId::ChannelTargetsFind);
+            assert_eq!(fresh_route(spec.id), spec.write || targets, "{}", spec.label);
         }
     }
 

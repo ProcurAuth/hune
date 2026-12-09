@@ -219,6 +219,8 @@ export function createDryRun(ctx) {
       button.removeAttribute("aria-busy");
     }
     paint();
+    // The Message section reads the result for its preview and its label chips (30a.12b).
+    if (ctx.changed) ctx.changed();
     chip.focus();
   }
 

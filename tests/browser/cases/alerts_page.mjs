@@ -51,7 +51,7 @@ export const cases = [
         ["#alert=api-latency", "workspace", async () => { await p.waitSel(p.tid("alert-tab-builder")); t.eq(await p.attr(p.tid("alert-tab-builder"), "aria-selected"), "true", "the tab Builder"); }],
         ["#alert=api-latency&tab=history", "workspace", async () => { await p.waitSel(p.tid("alert-history")); t.eq(await p.attr(p.tid("alert-tab-history"), "aria-selected"), "true", "the tab History"); }],
         ["#new", "workspace", async () => t.eq(await textOf(p, `${p.tid("alert-workspace")} h1.page-name`), "New alert", "#new")],
-        ["#new=api", "workspace", async () => { await p.waitSel(p.tid("alert-folder")); t.eq(await p.eval(`document.querySelector('[data-testid="alert-folder"]').value`), "api", "#new=api chooses the folder"); }],
+        ["#new=api", "workspace", async () => { await p.waitSel(p.tid("alert-folder-chip")); t.eq(await p.eval(`document.querySelector('[data-testid="alert-folder-chip"] .fchip__id, [data-testid="alert-folder-chip"]').textContent.includes("api")`), true, "#new=api chooses the folder"); }],
         ["#channels", "channels", async () => t.eq(await textOf(p, `${p.tid("channels-page")} h1`), "Settings", "#channels")],
         ["#channel=ops-telegram", "channel", async () => { await p.waitSel(`${p.tid("channel-page")} h1`); t.eq(await textOf(p, `${p.tid("channel-page")} h1`), "ops-telegram", "#channel"); }],
       ];
@@ -580,8 +580,8 @@ export const cases = [
       const p = await openAlerts(t);
       t.eq(await p.attr(p.tid("alert-group-api-add"), "href"), "alerts#new=api", "Add alert is a link to #new=api");
       await p.click(p.tid("alert-group-api-add"));
-      await p.waitSel(p.tid("alert-folder"));
-      t.eq([await p.eval("location.hash"), await p.eval(`document.querySelector('[data-testid="alert-folder"]').value`)], ["#new=api", "api"], "Add alert");
+      await p.waitSel(p.tid("alert-folder-chip"));
+      t.eq([await p.eval("location.hash"), await p.eval(`document.querySelector('[data-testid="alert-folder-chip"]').textContent.includes("api")`)], ["#new=api", true], "Add alert");
       await back(p);
       const rename = `${p.tid("alert-group-web")} [data-tooltip="Rename the group Web"]`;
       await p.click(rename);
@@ -973,12 +973,22 @@ export const cases = [
       };
       const state = (p) => p.eval(`(() => { const a = document.querySelector('[data-testid="list-alerts"]'); const n = a.querySelector(".inc-slot__n"); return { href: a.getAttribute("href"), text: a.querySelector(".btn__label").textContent, count: n.textContent.trim(), tip: a.getAttribute("data-tooltip"), width: Math.round(a.getBoundingClientRect().width), next: a.nextElementSibling && a.nextElementSibling.dataset.testid, dot: getComputedStyle(a.querySelector(".inc-slot__dot")).backgroundColor }; })()`);
       const p = await t.page({ width: 1250, height: 700 });
-      await p.goto(t.url(""));
-      await wait(p);
-      const s = await state(p);
+      const page = await t.page({ width: 1250, height: 700 });
+      // The two pages read the open incidents one after the other, and the alerts of the server run on: an incident of an earlier case can close, or one can open, between
+      // the two reads. The count must be the same at one time, so the case reads both pages again (a pause of one run) until the two counts are equal.
+      let s;
+      let band;
+      for (let i = 0; i < 5; i++) {
+        await p.goto(t.url(""));
+        await wait(p);
+        s = await state(p);
+        await openAlerts(t, "", { page });
+        band = await textOf(page, `${page.tid("alerts-band-toggle")} .badge`);
+        if (s.count === band) break;
+        await sleep(6000);
+      }
       t.eq([s.href, s.text, s.next, s.width], ["alerts", "Alerts", "list-new-menu", 160], "a link to alerts, before New, 10 rem wide");
-      const page = await openAlerts(t);
-      t.eq(s.count, await textOf(page, `${page.tid("alerts-band-toggle")} .badge`), "the count of the alerts page");
+      t.eq(s.count, band, "the count of the alerts page");
       t.eq(s.tip, `${s.count} open incidents`, "the tooltip");
       // No incident at all: the count is 0, the dot is green and the width does not change.
       const own = await t.ownAlertServer("homeband", { volumeAlerts: false });

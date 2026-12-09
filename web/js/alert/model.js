@@ -270,7 +270,7 @@ export function channelMarks(item, known, incident = null) {
   const marks = [];
   (item.notify || []).forEach((step, i) => {
     const later = steps !== null && Boolean(steps[i]) && steps[i].state === "later";
-    for (const name of step.channels || []) {
+    for (const name of stepNames(step)) {
       const base = `${name}: step ${i + 1}, after ${step.after}`;
       if (unknown.has(name)) marks.push({ name, step: i + 1, kind: "unknown", icon: UNKNOWN_ICON, later: false, tip: `${base} (not in hune.hcl)` });
       else if (!Object.hasOwn(known, name)) marks.push({ name, step: i + 1, kind: "hidden", icon: HIDDEN_ICON, later, tip: `${name}: you have no channel.notify on it` });
@@ -279,6 +279,9 @@ export function channelMarks(item, known, incident = null) {
   });
   return marks;
 }
+
+// The names of the channels of a step (22.2): an item is a text (a fixed channel) or an object `{ channel, to, label }` (a destination of a bot).
+const stepNames = (step) => (Array.isArray(step && step.channels) ? step.channels : []).map((c) => (typeof c === "string" ? c : c && typeof c === "object" ? c.channel : "")).filter((c) => typeof c === "string" && c !== "");
 
 // --- FE-206: the filters and the address (30a.5, 30a.2) ----------------------------------------------------------------------------------
 
@@ -300,7 +303,7 @@ export function noFilters() {
 function hasValue(item, dim, value) {
   if (dim === "state") return stateOf(item) === value;
   if (dim === "group") return item.folder === value;
-  return (item.notify || []).some((step) => (step.channels || []).includes(value));
+  return (item.notify || []).some((step) => stepNames(step).includes(value));
 }
 
 /**
@@ -335,7 +338,7 @@ export function filterValues(dim, items, folders, filters) {
     values = folders.filter((f) => used.has(f.id)).map((f) => ({ value: f.id, label: f.title }));
   } else {
     const names = new Set();
-    for (const item of items) for (const step of item.notify || []) for (const name of step.channels || []) names.add(name);
+    for (const item of items) for (const step of item.notify || []) for (const name of stepNames(step)) names.add(name);
     values = [...names].sort(byteOrder).map((name) => ({ value: name, label: name }));
   }
   for (const chosen of filters[dim]) if (!values.some((v) => v.value === chosen)) values.push({ value: chosen, label: chosen });
@@ -759,7 +762,8 @@ const index = (seg, list) => (/^(0|[1-9][0-9]*)$/.test(seg || "") && Number(seg)
 /**
  * The place of a problem: the key of the node of the page that shows it (30a.13 rule 3), or the nearest parent that has a place.
  * Keys: `document`, `queries`, `query/<i>`, `query/<i>/<member>`, `expressions`, `expression/<i>`, `expression/<i>/<member>`,
- * `expression/<i>/level/<k>`, `expression/<i>/level/<k>/<member>`, `option/<member>`, `step/<k>`, `step/<k>/after`, `step/<k>/channels`.
+ * `expression/<i>/level/<k>`, `expression/<i>/level/<k>/<member>`, `option/<member>`, `step/<k>`, `step/<k>/after`, `step/<k>/channels`,
+ * `step/<k>/item/<j>` (an item of the channels) and `message/message`, `message/series_line` (the Message section).
  * `isNew`: the field Uid exists for a new alert only. `/folder` is the place of the local problem "a folder".
  */
 export function placeOf(pointer, draft, { isNew = false } = {}) {
@@ -770,10 +774,16 @@ export function placeOf(pointer, draft, { isNew = false } = {}) {
   if (top === "notify") {
     const s = index(i, arr(draft.notify));
     if (i === undefined || s < 0) return "option/notify";
-    if (member === "after" || member === "channels") return `step/${s}/${member}`;
+    if (member === "channels") {
+      const items = arr(draft.notify[s] && draft.notify[s].channels);
+      const j = index(k, items);
+      return j < 0 ? `step/${s}/channels` : `step/${s}/item/${j}`;
+    }
+    if (member === "after") return `step/${s}/after`;
     return `step/${s}`;
   }
   if (OPTION_FIELDS.includes(top)) return `option/${top}`;
+  if (top === "message" || top === "series_line") return `message/${top}`;
   if (top === "queries") {
     const q = index(i, arr(draft.queries));
     if (q < 0) return "queries";
@@ -803,7 +813,10 @@ export function parentPlace(place) {
     if (p[2] === "steps") return `expression/${p[1]}`;
     return p.length > 2 ? `expression/${p[1]}` : "expressions";
   }
-  if (p[0] === "step") return p.length > 2 ? `step/${p[1]}` : "option/notify";
+  if (p[0] === "step") {
+    if (p[2] === "item") return `step/${p[1]}/channels`;
+    return p.length > 2 ? `step/${p[1]}` : "option/notify";
+  }
   return "document";
 }
 
@@ -863,7 +876,8 @@ function rank(place, draft) {
     return [2, n, p[2] ? fields.indexOf(p[2]) : 99];
   }
   if (p[0] === "option") return [3, ...(OPTION_RANK[p[1]] || [9, 0])];
-  if (p[0] === "step") return [3, 3, 2 + n, p[2] === "after" ? 0 : p[2] === "channels" ? 1 : -1];
+  if (p[0] === "step") return [3, 3, 2 + n, p[2] === "after" ? 0 : p[2] === "channels" ? 1 : p[2] === "item" ? 2 : -1, p[2] === "item" ? Number(p[3]) : 0];
+  if (p[0] === "message") return [2, 1000, p[1] === "series_line" ? 1 : 0];
   return [9];
 }
 function compareRanks(a, b) {
@@ -912,9 +926,9 @@ export const errorLine = (item, { pointer = true } = {}) => [item.message, item.
 /**
  * The state of Save (30a.15): { active, lines }. `lines` is the tooltip. The first lines say what Save does or why it waits, with 3 problems
  * at most; the last line gives the rights of the save (27.8).
- * `json`: null, or the syntax error { line, column, message }. `needs`: { folder, sources, channels }.
+ * `json`: null, or the syntax error { line, column, message }. `needs`: { folder, sources, channels, destinations?, newFolder? }: `destinations` lists the bots with a new or changed destination (alert.channel.write, 27.7), `newFolder` is true when the save makes the folder (dashboard.write, 22.17).
  */
-export function saveState({ json = null, problems = [], changed = false, isNew = false, needs = { folder: "", sources: [], channels: [] } }) {
+export function saveState({ json = null, problems = [], changed = false, isNew = false, needs = { folder: "", sources: [], channels: [], destinations: [], newFolder: false } }) {
   const lines = [];
   let active = false;
   if (json) lines.push(`Fix the JSON first: line ${json.line}:${json.column} ${json.message}`);
@@ -929,103 +943,10 @@ export function saveState({ json = null, problems = [], changed = false, isNew =
   const parts = [`alert.write on the group ${needs.folder || "of the alert"}`];
   if (needs.sources.length) parts.push(`source.query on ${needs.sources.join(", ")}`);
   if (needs.channels.length) parts.push(`channel.notify on ${needs.channels.join(", ")}`);
+  if ((needs.destinations || []).length) parts.push(`alert.channel.write on ${needs.destinations.join(", ")}`);
+  if (needs.newFolder) parts.push("dashboard.write to make the folder");
   lines.push(`The save needs: ${parts.join(", ")}.`);
   return { active, lines };
-}
-
-// --- FE-203: the destination of a Discord channel (30a.18) -------------------------------------------------------------------------------
-
-const NOT_SET = "Nothing is sent until a channel is chosen.";
-const CHOOSE_FIRST = "Choose a channel first";
-
-/** The server and the channel of the label of a choice, `<server> › #<channel>` (26.3a), or null. A channel name has no space, so the last " › #" splits it. */
-export function splitTarget(label) {
-  const at = typeof label === "string" ? label.lastIndexOf(" › #") : -1;
-  return at < 0 ? null : { guild: label.slice(0, at), channel: label.slice(at + 4) };
-}
-
-/** The channel of an id in the list of the targets (30.17), as `{ id, guild, channel }`, or null. */
-export function findTarget(guilds, id) {
-  for (const g of guilds || []) for (const c of g.channels || []) if (c.id === id) return { id, guild: g.name, channel: c.name };
-  return null;
-}
-
-/** The targets whose channel name holds the text (no case; a first "#" does not count). A server with no channel left is absent. */
-export function filterTargets(guilds, text) {
-  const q = String(text ?? "").trim().replace(/^#/, "").toLowerCase();
-  if (!q) return guilds || [];
-  return (guilds || []).map((g) => ({ ...g, channels: (g.channels || []).filter((c) => c.name.toLowerCase().includes(q)) })).filter((g) => g.channels.length);
-}
-
-/** The sentence for a failed route of the targets or of the choice (30.17, 30.19). `error` has `code` and `extra` (`status`, `reason`, `retry_after`). */
-export function destinationError(error) {
-  const code = error && error.code;
-  const extra = (error && error.extra) || {};
-  if (code === "channel_failed") {
-    if (extra.status === 401) return "Discord refused the bot token (401)";
-    if (extra.status === 403) return "Discord refused the access of the bot (403)";
-    if (extra.reason === "too_large") return "The Discord server list is too large to read";
-    if (extra.reason === "timeout") return "Discord did not answer in time";
-    if (Number.isFinite(extra.status)) return `Discord answered with status ${extra.status}`;
-    return `Hune cannot reach Discord${extra.reason ? ` (${extra.reason})` : ""}`;
-  }
-  if (code === "server_busy") return `Discord asks Hune to wait. Try again in ${extra.retry_after || 1} s`;
-  if (code === "alerting_unavailable") return "The state database does not answer. Try again later";
-  if (code === "forbidden") return "You cannot change this channel";
-  if (code === "target_fixed") return "The configuration file now sets this channel";
-  if (code === "bad_target") return "The bot cannot send to this channel. Reload the list, then choose again";
-  return `The request failed: ${code || "network_error"}`;
-}
-
-/**
- * What the Destination of a Discord channel shows (30a.18): the state line, the selector, the notes, the buttons and the reason that "Send a test" is off.
- * `destination` is the member of `GET /api/channels` (30.17). `targets` is `{ status: "idle" | "loading" | "ok" | "error", guilds?, error? }`. `draft` is
- * the id that the reader picked and did not save, or null. `stateDown` is true while the alert state database does not answer (30a.19).
- */
-export function destinationView({ destination: d, targets = { status: "idle" }, draft = null, stateDown = false }) {
-  if (d.kind !== "bot") return { mode: "webhook", head: "Discord webhook", badge: { tone: "ok", word: "Ready" }, line: "Messages go to the webhook.", why: null };
-  const place = (s) => (s.guild === null ? s.channel : `${s.guild}, #${s.channel}`);
-  const saved = d.source === "state" ? { id: d.id, ...(splitTarget(d.label) || { guild: null, channel: String(d.label ?? d.id) }) } : null;
-  const when = Date.parse(d.changed_at);
-  const view = {
-    mode: "edit", head: "Discord bot", why: saved ? null : CHOOSE_FIRST, selector: { choice: null, off: false, lock: false, invalid: false }, selectedId: saved ? saved.id : null,
-    badge: saved ? { tone: "ok", word: "Ready" } : { tone: null, word: "Not set" }, line: saved ? `Messages go to ${place(saved)}.` : NOT_SET,
-    fixedId: null, readOnly: false, callout: null, retry: null, dirty: false, note: null,
-    changed: d.changed_by ? `Changed by ${d.changed_by}${Number.isFinite(when) ? `, ${utcText(when, "ymdhm")} UTC` : ""}` : null,
-  };
-  const sel = view.selector;
-  const choice = saved ? { guild: saved.guild, channel: saved.channel, plain: saved.guild === null } : null;
-  if (d.source === "config") {
-    return { ...view, mode: "config", why: null, badge: { tone: "ok", word: "Ready" }, line: "Messages go to the channel set by the configuration file.", fixedId: d.id, changed: null,
-      selector: { ...sel, off: true, lock: true, choice: { text: "Set by the configuration file" } } };
-  }
-  if (!d.writable) {
-    if (stateDown && !saved) return { ...view, mode: "unknown", why: null, badge: { tone: "unknown", word: "Unknown" }, line: "Unknown: the alert state database does not answer.", selector: { ...sel, off: true, choice: { placeholder: "Unknown" } } };
-    return { ...view, mode: "readonly", readOnly: true, selector: { ...sel, off: true, lock: true, choice: choice || { placeholder: "No channel chosen" } } };
-  }
-  if (targets.status === "idle" || targets.status === "loading") return { ...view, mode: "loading", selector: { ...sel, off: true, choice: choice || { placeholder: "Loading the channels…" } } };
-  if (targets.status === "error") {
-    const refused = targets.error && targets.error.code === "channel_failed";
-    const failed = { ...view, mode: "failed", retry: "Retry", callout: { level: refused ? "error" : "warning", text: destinationError(targets.error) }, selector: { ...sel, off: true, choice: { placeholder: "Cannot load the list" } } };
-    return refused ? { ...failed, badge: { tone: "error", word: "Error" }, line: "Hune cannot read the Discord server list.", why: "Fix the destination first" } : failed;
-  }
-  const guilds = targets.guilds || [];
-  const gone = saved !== null && !findTarget(guilds, saved.id);
-  if (gone) Object.assign(view, { badge: { tone: "error", word: "Error" }, line: "Sends to this channel fail." });
-  if (!guilds.length) {
-    return { ...view, mode: "empty", retry: "Reload the list", callout: { level: "warning", text: "The bot is in no server. Invite it, then reload the list." }, selector: { ...sel, off: true, choice: { placeholder: "No server" } } };
-  }
-  const pick = draft !== null ? findTarget(guilds, draft) : null;
-  const dirty = pick !== null && pick.id !== (saved ? saved.id : null);
-  view.dirty = dirty;
-  if (dirty) {
-    view.selectedId = pick.id;
-    view.why = "Save or discard the change first";
-    view.note = gone ? "Not saved. Sends to the old channel still fail." : saved ? `Not saved. Hune still sends to #${saved.channel}.` : "Not saved. Nothing is sent until you save.";
-  }
-  if (gone) view.callout = { level: "error", text: "The chosen channel is gone or the bot lost access. Choose another channel." };
-  view.selector = { ...sel, invalid: gone && !dirty, choice: dirty ? pick : gone ? { placeholder: "Choose another channel" } : choice || { placeholder: "Choose a channel" } };
-  return view;
 }
 
 // --- shared -----------------------------------------------------------------------------------------------------------------------------

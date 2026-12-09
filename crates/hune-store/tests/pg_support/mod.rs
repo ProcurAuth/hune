@@ -26,12 +26,29 @@ fn var(name: &str) -> String {
     })
 }
 
-/// The plan of a binary of schema number 4: the binary of Hune 0.9.x before step 5. Its base is `base.sql` without the
-/// statements of step 5, and it knows the sixteen tables of schema 4 only.
-pub fn plan4() -> hune_store::postgres::schema::SchemaPlan {
+/// The SQL of the full schema 5, for an empty database: the `base.sql` of the binary of schema 5 (Hune 0.10). A
+/// binary of schema 6 keeps no base of schema 5, so the tests keep it here.
+pub const BASE_5: &str = include_str!("../fixtures/schema-bases/base-5.sql");
+
+/// The plan of a binary of schema number 5: the binary of Hune 0.10.x before step 6. Its base is the file of schema 5.
+/// It knows the seventeen tables of schema 5, with `hune_alert_channel_targets`, and its `min_reader` is 3.
+pub fn plan5() -> hune_store::postgres::schema::SchemaPlan {
     let mut plan = hune_store::postgres::schema::SchemaPlan::current();
+    plan.base = BASE_5.to_owned();
+    plan.version = 5;
+    plan.min_reader = 3;
+    plan.steps.retain(|s| s.version <= 5);
+    plan.tables.retain(|t| t.since <= 5);
+    plan.fingerprints.retain(|f| f.since <= 5);
+    plan
+}
+
+/// The plan of a binary of schema number 4: the binary of Hune 0.9.x before step 5. Its base is the file of schema 5
+/// without the statements of step 5, and it knows the sixteen tables of schema 4 only.
+pub fn plan4() -> hune_store::postgres::schema::SchemaPlan {
+    let mut plan = plan5();
     let step5 = hune_store::postgres::schema::STEP_SQL.iter().find(|s| s.0 == 5).expect("step 5").1;
-    let without = plan.base.strip_suffix(step5).expect("base.sql ends with step 5");
+    let without = plan.base.strip_suffix(step5).expect("the base of schema 5 ends with step 5");
     plan.base = format!("{}\n", without.trim_end_matches('\n'));
     plan.version = 4;
     plan.min_reader = 3;

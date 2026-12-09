@@ -4,6 +4,41 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.11.0 - 2026-12-09
+
+This release changes how an alert chooses the place where it sends a message. A configuration block names only the bot token. The alert chooses the server, the category and the channel of Discord, or the chat of Telegram. It changes the schema of the PostgreSQL store to number 6. Read "Upgrade" before an update.
+
+### Added
+
+- A step of an alert can name a destination: `{"channel": "<bot>", "to": "<id>", "label": "<text>"}`. The alert document has the format 2 only when a step holds such an item. Other alerts keep the format 1.
+- The Settings page has the section "Bots" and the section "Channels". A bot has a page. The page shows the state of the bot and the alerts that use it. It has a test. The test sends the text `Test from Hune` to a destination that the user picks.
+- The picker of a destination shows the servers, the categories and the channels of a Discord bot. It keeps the order of the Discord API. For a Telegram bot, it shows the chats in the order of their title. A user can find a Telegram chat by `@name` or by id. The route `GET /api/channels/{name}/targets/find` does this.
+- The alert editor has the section "Message" with the fields Message (500 characters at most) and Line of each series (200 at most). A Message replaces the fixed header of the text.
+- A template has these variables: `{{title}}`, `{{uid}}`, `{{level}}`, `{{word}}`, `{{step}}`, `{{since}}`, `{{at}}`, `{{link}}`, `{{count}}`, `{{max}}` and `{{max_key}}`. The Line of each series has `{{key}}`, `{{value}}`, `{{raw}}`, `{{unit}}`, `{{level}}` and `{{label.<name>}}`. Hune refuses an unknown variable. Hune also refuses a template whose longest text is above the limit of a channel of the alert: 2,000 units for Discord and 4,096 for Telegram.
+- The editor tests a destination with the real text of the alert. The text starts with `[TEST] ` when the alert has a Message. The route `POST /api/channels/{name}/test` takes `{}`, `{"to": ...}` or `{"to": ..., "alert": ...}`. It needs `channel.notify` only.
+- The Folder field of the alert editor is a text with the folders as suggestions. A name that matches no folder makes the folder when the alert is saved. This needs `dashboard.write`.
+- The channel list gives `role`, `writable` and `used_by` for each channel. The sends and the incidents show the destination of each message.
+- The events `alert.channel.discovery_done` and `alert.channel.discovery_failed`, the classes `destination_gone` and `text_too_long`, and the error `chat_not_found`.
+- The keys `channel_id` of Discord and `chat_id` of Telegram are optional. A key that is set locks the channel to its target.
+
+### Changed
+
+- The destination of a message is in the alert and in the row of the outbox. The row keeps its destination until it ends.
+- A text item of a step can name a fixed channel only. Hune refuses a text item that names a bot with `not_permitted`. Hune does not move an old choice into an alert.
+- The right `alert.channel.write` is needed to save an alert with a new or a changed destination.
+- A folder id has no accent: `é` gives `e`.
+- The page budget of the front is 1,528 KB.
+
+### Removed
+
+- The route `PUT /api/channels/{name}/target`, the Destination card of the page of a channel, the event `alert.channel.target_changed` and the table `hune_alert_channel_targets`.
+
+### Upgrade
+
+- The PostgreSQL store goes to schema 6. The step 6 drops the table `hune_alert_channel_targets`. The choices of Discord channels that a person made with 0.9.10 to 0.10.1 are lost. After the update, set the destination of each alert again.
+- A binary of schema 3, 4 or 5 refuses to start on a store of schema 6. Stop every pod of 0.10.x, then start the pods of 0.11.0. An update of one pod at a time is not supported with `alerting.enabled = true`. A rollback needs a restore.
+- A volume has no schema. A volume with an alert of the format 2 does not open with 0.10.x.
+
 ## 0.10.1 - 2026-12-08
 
 This release makes the alert builder easier to use and gives the tables of a dashboard a resizable column. It adds the route `POST /api/alerts/run-query`. It makes `hune check-files` give the same verdict as the save of a page.

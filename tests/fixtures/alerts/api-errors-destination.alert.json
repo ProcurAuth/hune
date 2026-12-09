@@ -1,0 +1,96 @@
+{
+  "format_version": 2,
+  "uid": "api-errors",
+  "title": "API error rate while the API answers",
+  "enabled": true,
+  "unit": "percent",
+  "every": "1m",
+  "queries": [
+    {
+      "ref": "A",
+      "source": "logs",
+      "format": "time_series",
+      "sql": [
+        "SELECT $__timeInterval(ts) AS t, 100 * countIf(status >= 500) / count() AS error_pct",
+        "FROM http_log",
+        "WHERE $__timeFilter(ts) AND service = 'api'",
+        "GROUP BY t ORDER BY t"
+      ],
+      "time_from": "now-10m",
+      "min_interval": "1m",
+      "max_data_points": 60
+    },
+    {
+      "ref": "B",
+      "source": "metrics",
+      "format": "table",
+      "sql": [
+        "min(up{job=\"api\"})"
+      ],
+      "instant": true,
+      "time_from": "now-5m",
+      "min_interval": null,
+      "max_data_points": 60
+    }
+  ],
+  "expressions": [
+    {
+      "ref": "C",
+      "kind": "reduce",
+      "input": "A",
+      "function": "mean",
+      "mode": "drop_non_numeric"
+    },
+    {
+      "ref": "D",
+      "kind": "math",
+      "expression": "$C * ($B == 1)"
+    },
+    {
+      "ref": "E",
+      "kind": "threshold",
+      "input": "D",
+      "steps": [
+        {
+          "severity": "warning",
+          "is": "above",
+          "values": [
+            5
+          ]
+        },
+        {
+          "severity": "critical",
+          "is": "above",
+          "values": [
+            20
+          ]
+        }
+      ]
+    }
+  ],
+  "condition": "E",
+  "fire_after": "3m",
+  "keep_firing_for": "5m",
+  "if_no_data": "error",
+  "if_error": "error",
+  "notify": [
+    {
+      "after": "0m",
+      "channels": [
+        {
+          "channel": "team-discord",
+          "to": "1103456789012345678",
+          "label": "Ops › #api-alerts"
+        }
+      ]
+    },
+    {
+      "after": "30m",
+      "channels": [
+        "portal-oncall"
+      ]
+    }
+  ],
+  "message": "{{title}} is {{word}} ({{level}})",
+  "series_line": "{{key}} = {{value}}"
+}

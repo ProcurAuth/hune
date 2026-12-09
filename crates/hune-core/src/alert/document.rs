@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The alert document of alert format 1 (22.1, 22.2): the typed model, the canonical writer (22.7) and the etag.
+//! The alert document of the alert formats 1 and 2 (22.1, 22.2, 22.8): the typed model, the canonical writer (22.7) and the etag.
 //!
 //! Only the validation of [`super::validate`] makes a [`CanonicalAlert`]. The rest of the code reads the typed
 //! [`Alert`]. Each type has the members of its table, in table order, which is the canonical order.
@@ -10,8 +10,12 @@ use crate::document::{QueryData, TextEnum, text_enum};
 use crate::etag::Etag;
 use crate::ids::Uid;
 
-/// The alert format that this binary reads and writes (22.8). It does not follow the format of a dashboard.
-pub const ALERT_FORMAT_VERSION: u32 = 1;
+/// The highest alert format that this binary reads and writes (22.8). It does not follow the format of a dashboard.
+/// The writer gives the lowest format that holds the document: 2 when an item of `notify` is a destination, else 1.
+pub const ALERT_FORMAT_VERSION: u32 = 2;
+
+/// The alert format of a document that holds no destination (22.8 rule 3).
+pub const ALERT_FORMAT_1: u32 = 1;
 
 text_enum! {
     /// The members `if_no_data` and `if_error` (24.7). No value is preselected.
@@ -150,16 +154,64 @@ pub struct Expression {
     pub body: ExpressionBody,
 }
 
+/// A destination: an object item of `channels` (22.2). It names a bot and the place where the bot sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Destination {
+    /// The name of a bot: a block `channel` of the configuration with no lock (28.1).
+    pub channel: String,
+    /// The id of the Discord channel or of the Telegram chat: `^-?[0-9]{1,20}$`. Never a public name.
+    pub to: String,
+    /// A text for readers, 1 to 100 characters. Hune never uses it to send.
+    pub label: Option<String>,
+}
+
+/// One item of `channels` of an escalation step (22.2): a text, which names a fixed channel, or a destination of a
+/// bot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotifyItem {
+    /// A fixed channel, by its name.
+    Channel(String),
+    /// A destination of a bot. An alert with one such item has the format 2 (22.8).
+    Destination(Destination),
+}
+
+impl NotifyItem {
+    /// The channel name of the item: the fixed channel, or the bot.
+    pub fn channel(&self) -> &str {
+        match self {
+            NotifyItem::Channel(name) => name,
+            NotifyItem::Destination(d) => &d.channel,
+        }
+    }
+
+    /// `to` of a destination, or `None` for a text item. The pair of an incident holds it as `dest` (26.3b).
+    pub fn to(&self) -> Option<&str> {
+        match self {
+            NotifyItem::Channel(_) => None,
+            NotifyItem::Destination(d) => Some(&d.to),
+        }
+    }
+
+    /// `label` of a destination, or `None`.
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            NotifyItem::Channel(_) => None,
+            NotifyItem::Destination(d) => d.label.as_deref(),
+        }
+    }
+}
+
 /// One escalation step: an item of `notify` (22.2, 25.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotifyStep {
     /// `0m` for the escalation step 1. A duration from 1m to 7d for the next steps, later than the step before.
     pub after: DurationText,
-    /// 1 to 8 channel names. A name is in one step only, one time.
-    pub channels: Vec<String>,
+    /// 1 to 8 items. A fixed channel is in one step only, one time. A destination (channel and `to`) occurs one time
+    /// in the alert (22.2 rules 3 and 4).
+    pub channels: Vec<NotifyItem>,
 }
 
-/// A valid alert document of alert format 1 (22.2). The members are in canonical order.
+/// A valid alert document of the alert format 1 or 2 (22.2). The members are in canonical order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Alert {
     /// The uid. It equals the location of the alert (22.9).
@@ -189,6 +241,10 @@ pub struct Alert {
     pub if_error: FailureOption,
     /// 1 to 4 escalation steps.
     pub notify: Vec<NotifyStep>,
+    /// The Message of the alert (22.2, 28.3): 1 to [`MAX_TEMPLATE_CHARS`] characters, or `None`.
+    pub message: Option<String>,
+    /// The line of each series (22.2, 28.3): 1 to [`MAX_SERIES_LINE_CHARS`] characters, or `None`.
+    pub series_line: Option<String>,
 }
 
 impl Alert {
@@ -208,9 +264,25 @@ impl Alert {
         out
     }
 
-    /// The channel names of `notify`, in document order. A name occurs one time in a valid alert (22.2, rule 3).
+    /// The channel name of each item of `notify`, in document order. A fixed channel occurs one time in a valid alert
+    /// (22.2 rule 3). A bot occurs once for each of its destinations, so a name can repeat.
     pub fn channels(&self) -> impl Iterator<Item = &str> {
-        self.notify.iter().flat_map(|s| s.channels.iter().map(String::as_str))
+        self.notify.iter().flat_map(|s| s.channels.iter().map(NotifyItem::channel))
+    }
+
+    /// The items of `notify`, in document order.
+    pub fn items(&self) -> impl Iterator<Item = &NotifyItem> {
+        self.notify.iter().flat_map(|s| s.channels.iter())
+    }
+
+    /// The alert format that the writer gives (22.8 rule 3): 2 if and only if an item of `notify` is a destination,
+    /// else 1.
+    pub fn format_version(&self) -> u32 {
+        if self.items().any(|i| matches!(i, NotifyItem::Destination(_))) {
+            ALERT_FORMAT_VERSION
+        } else {
+            ALERT_FORMAT_1
+        }
     }
 }
 
@@ -254,19 +326,19 @@ impl CanonicalAlert {
         &self.alert
     }
 
-    /// The format version of the canonical bytes: always [`ALERT_FORMAT_VERSION`] in this binary.
+    /// The format version of the canonical bytes: 2 when an item of `notify` is a destination, else 1 (22.8 rule 3).
     pub fn format_version(&self) -> u32 {
-        ALERT_FORMAT_VERSION
+        self.alert.format_version()
     }
 }
 
-/// A stored alert that the reader chain read (22.8): the alert in the current format and the format of the stored
-/// bytes.
+/// A stored alert that the reader chain read (22.8): the alert and the format of the stored bytes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredAlert {
-    /// The alert in the current format ([`ALERT_FORMAT_VERSION`]).
+    /// The alert. Its canonical bytes are in the lowest format that holds it.
     pub alert: CanonicalAlert,
-    /// The format version of the stored bytes. The chain of this release has the format 1 only.
+    /// The format version of the stored bytes: 1 or 2. The chain has no step, because format 1 is a subset of
+    /// format 2 (22.8 rule 7).
     pub format: u32,
 }
 
@@ -336,14 +408,27 @@ fn level(l: &Level) -> Out {
     ])
 }
 
+fn notify_item(i: &NotifyItem) -> Out {
+    match i {
+        NotifyItem::Channel(name) => s(name),
+        NotifyItem::Destination(d) => {
+            let mut m = vec![("channel", s(&d.channel)), ("to", s(&d.to))];
+            if let Some(label) = &d.label {
+                m.push(("label", s(label)));
+            }
+            Out::Obj(m)
+        }
+    }
+}
+
 fn notify_step(n: &NotifyStep) -> Out {
-    Out::Obj(vec![("after", s(n.after.text())), ("channels", texts(&n.channels))])
+    Out::Obj(vec![("after", s(n.after.text())), ("channels", Out::Arr(n.channels.iter().map(notify_item).collect()))])
 }
 
 /// Converts an alert to the value that the writer of 4.38 writes, with the member order of 22.2.
 pub(crate) fn alert_out(a: &Alert) -> Out {
-    Out::Obj(vec![
-        ("format_version", Out::Int(i64::from(ALERT_FORMAT_VERSION))),
+    let mut members = vec![
+        ("format_version", Out::Int(i64::from(a.format_version()))),
         ("uid", s(a.uid.as_str())),
         ("title", s(&a.title)),
         ("enabled", Out::Bool(a.enabled)),
@@ -357,7 +442,14 @@ pub(crate) fn alert_out(a: &Alert) -> Out {
         ("if_no_data", e(a.if_no_data)),
         ("if_error", e(a.if_error)),
         ("notify", Out::Arr(a.notify.iter().map(notify_step).collect())),
-    ])
+    ];
+    if let Some(message) = &a.message {
+        members.push(("message", s(message)));
+    }
+    if let Some(line) = &a.series_line {
+        members.push(("series_line", s(line)));
+    }
+    Out::Obj(members)
 }
 
 /// The length of the canonical bytes of an alert, with no buffer (22.4, step 9).

@@ -120,15 +120,15 @@ const S4: &str = r#"SELECT incident_id::text, series_key, level, last_value, las
   FROM hune_alert_members WHERE incident_id = ANY($1::text[]::uuid[])
  ORDER BY incident_id, series_key COLLATE "C""#;
 /// S5: the pairs of the incidents.
-const S5: &str = r#"SELECT incident_id::text, channel, step, created_at, repeat_from, next_seq
+const S5: &str = r#"SELECT incident_id::text, channel, step, created_at, repeat_from, next_seq, dest, dest_label
   FROM hune_alert_incident_channels WHERE incident_id = ANY($1::text[]::uuid[])
- ORDER BY incident_id, channel COLLATE "C""#;
+ ORDER BY incident_id, channel COLLATE "C", dest COLLATE "C""#;
 /// S6: the rows of the pairs that the machine reads: the `opened` rows and the `pending` rows (26.12 step 1).
 const S6: &str = r#"SELECT id::text, incident_id::text, channel, seq, kind, step, level, word, status, created_at,
-       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at
+       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at, dest
   FROM hune_alert_outbox
  WHERE incident_id = ANY($1::text[]::uuid[]) AND (kind = 'opened' OR status = 'pending')
- ORDER BY incident_id, channel COLLATE "C", seq"#;
+ ORDER BY incident_id, channel COLLATE "C", dest COLLATE "C", seq"#;
 /// S7: the run rows of all alerts, at the start of a leader (26.11 rule 1).
 const S7: &str = r#"SELECT uid, etag, next_run_at FROM hune_alert_runs ORDER BY uid COLLATE "C""#;
 /// S8: the uids that hold state: a run row, a series row or an open incident (26.11 rule 2).
@@ -141,18 +141,18 @@ const S9: &str = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NO
 /// waits while a row of its pair with a lower `seq` is `pending` (rule 2). The read uses `hune_alert_outbox_due`.
 const D1: &str = "SELECT o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
-       o.finished_at, i.uid, o.body
+       o.finished_at, i.uid, o.body, o.dest
   FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
  WHERE o.status = 'pending' AND o.due_at <= $1
    AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox p
-                    WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.status = 'pending'
-                      AND p.seq < o.seq)
+                    WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest
+                      AND p.status = 'pending' AND p.seq < o.seq)
  ORDER BY CASE o.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, o.due_at, o.id
  LIMIT $2";
 /// D2: one row with the uid of its incident and its text, in the first transaction of a send.
 const D2: &str = "SELECT o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
-       o.finished_at, i.uid, o.body
+       o.finished_at, i.uid, o.body, o.dest
   FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
  WHERE o.id = $1::text::uuid";
 /// D3: one incident, open or closed.
@@ -161,10 +161,10 @@ const D3: &str =
 /// D4: the rows of the pairs of one incident that the checks at render read: the `opened` rows, the `pending` rows and
 /// the `sent` rows (26.13: the last `sent` row of a pair and its level).
 const D4: &str = r#"SELECT id::text, incident_id::text, channel, seq, kind, step, level, word, status, created_at,
-       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at
+       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at, dest
   FROM hune_alert_outbox
  WHERE incident_id = $1::text::uuid AND (kind = 'opened' OR status IN ('pending', 'sent'))
- ORDER BY channel COLLATE "C", seq"#;
+ ORDER BY channel COLLATE "C", dest COLLATE "C", seq"#;
 /// D5: the silences of an alert and of its folder that are active at `$3` (25.13 rule 1).
 const D5: &str = "SELECT uid, folder_id, series_key, starts_at, ends_at, cancelled_at IS NOT NULL
   FROM hune_alert_silences
@@ -177,11 +177,13 @@ const D6: &str = "SELECT p.incident_id::text
   FROM hune_alert_incident_channels p JOIN hune_alert_incidents i ON i.id = p.incident_id
  WHERE i.open_key IS NOT NULL AND p.repeat_from IS NOT NULL AND p.repeat_from <= $1
    AND EXISTS (SELECT 1 FROM hune_alert_outbox o
-                WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.kind = 'opened'
+                WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.dest = p.dest
+                  AND o.kind = 'opened'
                   AND (o.status IN ('sent', 'failed') OR (o.status = 'pending' AND o.attempts >= 1)))
    AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox o
-                    WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.status = 'pending')
- ORDER BY p.repeat_from, p.incident_id, p.channel
+                    WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.dest = p.dest
+                      AND o.status = 'pending')
+ ORDER BY p.repeat_from, p.incident_id, p.channel, p.dest
  LIMIT $2";
 /// D7: open incidents by id.
 const D7: &str = "SELECT id::text, kind, level, opened_at, closed_at FROM hune_alert_incidents
@@ -229,17 +231,17 @@ const W_PUT_MEMBER: &str = "INSERT INTO hune_alert_members (incident_id, series_
        last_code = EXCLUDED.last_code, last_ref = EXCLUDED.last_ref, last_reason = EXCLUDED.last_reason,
        joined_at = EXCLUDED.joined_at, left_at = EXCLUDED.left_at, leave_reason = EXCLUDED.leave_reason";
 const W_INSERT_PAIR: &str = "INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at,
-       repeat_from, next_seq)
-  VALUES ($1::text::uuid, $2, $3, $4, $5, $6)";
-const W_SET_NEXT_SEQ: &str =
-    "UPDATE hune_alert_incident_channels SET next_seq = $3 WHERE incident_id = $1::text::uuid AND channel = $2";
-const W_SET_REPEAT_FROM: &str =
-    "UPDATE hune_alert_incident_channels SET repeat_from = $3 WHERE incident_id = $1::text::uuid AND channel = $2";
+       repeat_from, next_seq, dest, dest_label)
+  VALUES ($1::text::uuid, $2, $3, $4, $5, $6, $7, $8)";
+const W_SET_NEXT_SEQ: &str = "UPDATE hune_alert_incident_channels SET next_seq = $4
+ WHERE incident_id = $1::text::uuid AND channel = $2 AND dest = $3";
+const W_SET_REPEAT_FROM: &str = "UPDATE hune_alert_incident_channels SET repeat_from = $4
+ WHERE incident_id = $1::text::uuid AND channel = $2 AND dest = $3";
 const W_INSERT_ROW: &str = "INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word,
        status, created_at, due_at, attempts, first_attempt_at, last_attempt_at, last_status, remote_code,
-       final_failure, targets, detail, body, finished_at)
+       final_failure, targets, detail, body, finished_at, dest)
   VALUES ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, NULL, $15,
-          NULL, $16, NULL, $17)";
+          NULL, $16, NULL, $17, $18)";
 const W_END_ROW: &str = "UPDATE hune_alert_outbox SET status = $2, detail = $3, finished_at = $4, final_failure = $5
  WHERE id = $1::text::uuid AND status = 'pending'";
 const W_SET_DUE: &str = "UPDATE hune_alert_outbox SET due_at = $2 WHERE id = $1::text::uuid AND status = 'pending'";
@@ -719,7 +721,7 @@ impl StateTx<'_> {
                 let pair = open
                     .iter_mut()
                     .find(|o| o.incident.id == r.incident)
-                    .and_then(|o| o.pairs.iter_mut().find(|p| p.pair.channel == r.channel));
+                    .and_then(|o| o.pairs.iter_mut().find(|p| p.pair.channel == r.channel && p.pair.dest == r.dest));
                 match pair {
                     Some(p) => p.rows.push(r),
                     None => return Err(StateError::Corrupt("an outbox row has no pair".to_owned())),
@@ -887,17 +889,20 @@ impl StateTx<'_> {
                         &to_system(p.created_at),
                         &p.repeat_from.map(to_system),
                         &int(p.next_seq)?,
+                        &p.dest,
+                        &p.dest_label,
                     ],
                 )
                 .await?;
             }
-            Write::SetNextSeq { incident, channel, next_seq } => {
-                self.x1(W_SET_NEXT_SEQ, &[&id_text(*incident), channel, &int(*next_seq)?], "set next_seq").await?;
+            Write::SetNextSeq { incident, channel, dest, next_seq } => {
+                self.x1(W_SET_NEXT_SEQ, &[&id_text(*incident), channel, dest, &int(*next_seq)?], "set next_seq")
+                    .await?;
             }
-            Write::SetRepeatFrom { incident, channel, repeat_from } => {
+            Write::SetRepeatFrom { incident, channel, dest, repeat_from } => {
                 self.x1(
                     W_SET_REPEAT_FROM,
-                    &[&id_text(*incident), channel, &to_system(*repeat_from)],
+                    &[&id_text(*incident), channel, dest, &to_system(*repeat_from)],
                     "set repeat_from",
                 )
                 .await?;
@@ -923,6 +928,7 @@ impl StateTx<'_> {
                         &r.final_failure,
                         &r.detail,
                         &r.finished_at.map(to_system),
+                        &r.dest,
                     ],
                 )
                 .await?;
@@ -1049,7 +1055,7 @@ impl StateTx<'_> {
             .collect::<R<_>>()?;
         for r in self.q(D4, &[&id]).await? {
             let o = outbox_row(&r)?;
-            match pairs.iter_mut().find(|p| p.pair.channel == o.channel) {
+            match pairs.iter_mut().find(|p| p.pair.channel == o.channel && p.pair.dest == o.dest) {
                 Some(p) => p.rows.push(o),
                 None => return Err(StateError::Corrupt("an outbox row has no pair".to_owned())),
             }
@@ -1102,7 +1108,7 @@ impl StateTx<'_> {
             let pair = out
                 .iter_mut()
                 .find(|(i, _)| i.id == o.incident)
-                .and_then(|(_, pairs)| pairs.iter_mut().find(|p| p.pair.channel == o.channel));
+                .and_then(|(_, pairs)| pairs.iter_mut().find(|p| p.pair.channel == o.channel && p.pair.dest == o.dest));
             if let Some(p) = pair {
                 p.rows.push(o);
             }
@@ -1196,14 +1202,14 @@ const D_PAIR_ROWS: &str = "WITH open_incidents AS (
   SELECT id FROM hune_alert_incidents WHERE open_key IS NOT NULL
 ), ranked AS (
   SELECT o.id, o.kind,
-         row_number() OVER (PARTITION BY o.incident_id, o.channel, o.kind ORDER BY o.seq DESC) AS n
+         row_number() OVER (PARTITION BY o.incident_id, o.channel, o.dest, o.kind ORDER BY o.seq DESC) AS n
     FROM hune_alert_outbox o
    WHERE o.incident_id IN (SELECT id FROM open_incidents)
      AND o.kind IN ('raised', 'repeat') AND o.status <> 'pending'
 ), newest_sent AS (
-  SELECT DISTINCT ON (incident_id, channel) id FROM hune_alert_outbox
+  SELECT DISTINCT ON (incident_id, channel, dest) id FROM hune_alert_outbox
    WHERE incident_id IN (SELECT id FROM open_incidents) AND status = 'sent'
-   ORDER BY incident_id, channel, seq DESC
+   ORDER BY incident_id, channel, dest, seq DESC
 )
 DELETE FROM hune_alert_outbox WHERE id IN (
   SELECT id FROM ranked
@@ -1231,6 +1237,11 @@ const O_SILENCES: &str = "SELECT min(ends_at) FROM hune_alert_silences";
 
 fn get<'a, T: tokio_postgres::types::FromSql<'a>>(row: &'a Row, i: usize) -> R<T> {
     row.try_get(i).map_err(|e| StateError::Corrupt(format!("column {i}: {e}")))
+}
+
+/// Reads a column by its name. The queries of the outbox put `dest` after their other columns.
+fn named<'a, T: tokio_postgres::types::FromSql<'a>>(row: &'a Row, name: &str) -> R<T> {
+    row.try_get(name).map_err(|e| StateError::Corrupt(format!("column {name}: {e}")))
 }
 
 fn text_enum<T: TextEnum>(row: &Row, i: usize) -> R<T> {
@@ -1377,6 +1388,8 @@ fn pair_row(row: &Row) -> R<Pair> {
         created_at: time(row, 3)?,
         repeat_from: opt_time(row, 4)?,
         next_seq: uint(row, 5)?,
+        dest: get(row, 6)?,
+        dest_label: get(row, 7)?,
     })
 }
 
@@ -1399,6 +1412,7 @@ fn outbox_row(row: &Row) -> R<OutboxRow> {
         final_failure: get(row, 14)?,
         detail: get(row, 15)?,
         finished_at: opt_time(row, 16)?,
+        dest: named(row, "dest")?,
     })
 }
 

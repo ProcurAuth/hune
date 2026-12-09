@@ -114,35 +114,26 @@ async fn a_route_write_waits_for_the_transaction_of_the_leader_and_never_runs_in
     let fx = open().await;
     let mut s = fx.state.session().unwrap();
     let mut tx = s.begin().await.unwrap();
-    tx.test_exec("INSERT INTO hune_alert_channel_targets VALUES ('ops', '1', 'L', 'u', 1)").await.unwrap();
+    tx.test_exec("INSERT INTO hune_alert_run_log (uid, run_at, duration_ms, class, code, ref, effect) VALUES ('a1', 1, 1, 'decided', NULL, NULL, 'decided')").await.unwrap();
     let state = fx.state.clone();
     let write = tokio::spawn(async move { state.alert_silence_create(&silence(1), 10, 10).await });
-    let target = {
+    let second = {
         let state = fx.state.clone();
-        tokio::spawn(async move {
-            state
-                .alert_channel_target_set(&hune_store::state::types::ChannelTarget {
-                    channel: "chat".to_owned(),
-                    target_id: "123".to_owned(),
-                    target_label: "L".to_owned(),
-                    changed_by: "u".to_owned(),
-                    changed_at: ms(5),
-                })
-                .await
-        })
+        tokio::spawn(async move { state.alert_silence_create(&silence(2), 10, 10).await })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!write.is_finished() && !target.is_finished(), "the writes of the routes wait on the gate");
+    assert!(!write.is_finished() && !second.is_finished(), "the writes of the routes wait on the gate");
     // The reads of the routes go on during the transaction, and they see the committed rows only.
-    assert_eq!(fx.state.alert_channel_targets(&["ops".to_owned()]).await.unwrap().len(), 0);
+    assert!(fx.state.alert_channel_last(&["ops".to_owned()], 5).await.unwrap()[0].last.is_none());
     assert!(fx.state.alert_leader().await.unwrap().locked);
     assert_eq!(count(&fx.path, "SELECT count(*) FROM hune_alert_silences"), 0);
     tx.commit().await.unwrap();
     let done = tokio::time::timeout(Duration::from_secs(5), write).await.expect("the write goes on").unwrap();
     assert!(matches!(done.unwrap(), SilenceCreated::Written(_)));
-    tokio::time::timeout(Duration::from_secs(5), target).await.unwrap().unwrap().unwrap();
-    assert_eq!(count(&fx.path, "SELECT count(*) FROM hune_alert_silences"), 1);
-    assert_eq!(count(&fx.path, "SELECT count(*) FROM hune_alert_channel_targets"), 2);
+    let done = tokio::time::timeout(Duration::from_secs(5), second).await.expect("the write goes on").unwrap();
+    assert!(matches!(done.unwrap(), SilenceCreated::Written(_)));
+    assert_eq!(count(&fx.path, "SELECT count(*) FROM hune_alert_silences"), 2);
+    assert_eq!(count(&fx.path, "SELECT count(*) FROM hune_alert_run_log"), 1);
     // The next transaction of the leader waits for a write of a route that is running, and then starts.
     let mut tx = s.begin().await.unwrap();
     assert_eq!(tx.open_incidents().await.unwrap(), 0);
@@ -154,27 +145,17 @@ async fn a_dropped_transaction_gives_the_writer_back_and_the_drop_waits_for_the_
     let mut s = fx.state.session().unwrap();
     for _ in 0..20 {
         let mut tx = s.begin().await.unwrap();
-        tx.test_exec("INSERT INTO hune_alert_channel_targets VALUES ('ops', '1', 'L', 'u', 1)").await.unwrap();
+        tx.test_exec("INSERT INTO hune_alert_run_log (uid, run_at, duration_ms, class, code, ref, effect) VALUES ('a1', 1, 1, 'decided', NULL, NULL, 'decided')").await.unwrap();
         drop(tx);
         // A route write started at once after the drop sees the rollback done: it takes the writer.
-        let t = fx
-            .state
-            .alert_channel_target_set(&hune_store::state::types::ChannelTarget {
-                channel: "ops".to_owned(),
-                target_id: "2".to_owned(),
-                target_label: "L2".to_owned(),
-                changed_by: "u".to_owned(),
-                changed_at: ms(9),
-            })
-            .await
-            .unwrap();
-        assert_eq!(t.target_id, "2");
+        let made = fx.state.alert_silence_create(&silence(1), 10, 10).await.unwrap();
+        assert!(matches!(made, SilenceCreated::Written(_)));
         raw_delete(&fx.path);
     }
 }
 
 fn raw_delete(path: &std::path::Path) {
-    sqlite_support::raw(path).execute_batch("DELETE FROM hune_alert_channel_targets").unwrap();
+    sqlite_support::raw(path).execute_batch("DELETE FROM hune_alert_silences").unwrap();
 }
 
 #[tokio::test]

@@ -1648,6 +1648,825 @@
    "expect": {
     "text": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- host=ch-1: 1.50 KiB (critical)\nlink: https://hune.example.org/alerts#alert=api-errors"
    }
+  },
+  {
+   "id": "AL-N23",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "{{title}}: {{count}} series, worst {{max_key}} at {{max}}",
+    "series_line": "{{key}} is {{value}} ({{level}})"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-telegram",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "text": "API error rate while the API answers: 5 series, worst host=ch-1 at 61.2%\nhost=ch-1 is 61.2% (critical)\nhost=ch-2 is 22% (warning)\nhost=ch-3 is 21.5% (warning)\nand 2 more"
+   }
+  },
+  {
+   "id": "AL-N24",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "editor": {
+    "uid": "orders-backlog",
+    "title": "Orders backlog",
+    "unit": "percent",
+    "steps": 2,
+    "at": "2026-12-01T12:03:30.000Z",
+    "message": "{{title}} ({{uid}}): {{count}} series",
+    "series_line": "{{key}}: {{value}}"
+   },
+   "expect": {
+    "text": "[TEST] Orders backlog (orders-backlog): 1 series\nsample=1: 42%"
+   }
+  },
+  {
+   "id": "AL-N25",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "editor": {
+    "uid": "orders-backlog",
+    "title": "Orders backlog",
+    "unit": "percent",
+    "steps": 2,
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "expect": {
+    "text": "[warning] TEST Orders backlog (orders-backlog)\nstep: 1 of 2\nsince: 2026-12-01T12:03:30.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- sample=1: 42% (warning)\nlink: https://hune.example.org/alerts#alert=orders-backlog"
+   }
+  },
+  {
+   "id": "AL-N26",
+   "type": "discord",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "**{{title}}** at {{max_key}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-discord",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch_1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     }
+    ]
+   },
+   "expect": {
+    "text": "**API error rate while the API answers** at host=ch\\_1\n- host=ch\\_1: 61.2% (critical)"
+   }
+  },
+  {
+   "id": "AL-N27",
+   "type": "discord",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "{{max_key}} {{max_key}} {{max_key}} {{max_key}} {{max_key}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-discord",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "k=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     }
+    ]
+   },
+   "expect": {
+    "too_long": true
+   }
+  },
+  {
+   "id": "AL-N28",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "series_line": "{{label.host}} at {{value}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-telegram",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     }
+    ]
+   },
+   "expect": {
+    "text": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\nch-1 at 61.2%\nlink: https://hune.example.org/alerts#alert=api-errors"
+   }
+  },
+  {
+   "id": "AL-N29",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "series_line": "{{key}} {{raw}} {{unit}} [{{label.team}}]"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-telegram",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     }
+    ]
+   },
+   "expect": {
+    "text": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\nhost=ch-1 61.2 percent []\nlink: https://hune.example.org/alerts#alert=api-errors"
+   }
+  },
+  {
+   "id": "AL-N30",
+   "type": "email",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "Late: {{count}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-email",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "subject": "Subject: =?UTF-8?B?TGF0ZTogNQ==?="
+   }
+  },
+  {
+   "id": "AL-N30",
+   "type": "email",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "\n{{title}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-email",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "subject": "Subject: =?UTF-8?B?W2NyaXRpY2FsXSBGSVJJTkcgKGFwaS1lcnJvcnMp?="
+   }
+  },
+  {
+   "id": "AL-N31",
+   "type": "portal",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "{{title}}: {{count}} series, worst {{max_key}} at {{max}}",
+    "series_line": "{{key}} is {{value}} ({{level}})"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "portal-oncall",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "text": "[critical] FIRING API error rate while the API answers (api-errors)"
+   }
+  },
+  {
+   "id": "AL-N31",
+   "type": "webhook",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "{{title}}: {{count}} series, worst {{max_key}} at {{max}}",
+    "series_line": "{{key}} is {{value}} ({{level}})"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "billing-webhook",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "text": "{\"schema\":\"hune.alert.v1\",\"word\":\"FIRING\",\"kind\":\"firing\",\"channel\":\"billing-webhook\",\"incident_id\":\"0192a1b2-0000-7000-8000-000000000001\",\"alert\":{\"uid\":\"api-errors\",\"title\":\"API error rate while the API answers\",\"folder\":\"api\"},\"level\":\"critical\",\"step\":1,\"steps\":2,\"opened_at\":\"2026-12-01T12:03:00.000Z\",\"closed_at\":null,\"close_reason\":null,\"at\":\"2026-12-01T12:03:30.000Z\",\"series\":[{\"key\":\"host=ch-1\",\"labels\":{\"host\":\"ch-1\"},\"value\":61.2,\"value_text\":\"61.2%\",\"level\":\"critical\"},{\"key\":\"host=ch-2\",\"labels\":{\"host\":\"ch-2\"},\"value\":22,\"value_text\":\"22%\",\"level\":\"warning\"},{\"key\":\"host=ch-3\",\"labels\":{\"host\":\"ch-3\"},\"value\":21.5,\"value_text\":\"21.5%\",\"level\":\"warning\"}],\"more\":2,\"reason\":null,\"url\":\"https://hune.example.org/alerts#alert=api-errors\"}"
+   }
+  },
+  {
+   "id": "AL-N32",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "bot_test": true,
+   "expect": {
+    "text": "Test from Hune"
+   }
+  },
+  {
+   "id": "AL-N32",
+   "type": "discord",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "bot_test": true,
+   "expect": {
+    "text": "Test from Hune"
+   }
+  },
+  {
+   "id": "AL-N33",
+   "type": "telegram",
+   "keys": {
+    "public_url": "https://hune.example.org",
+    "max_series_listed": 3
+   },
+   "templates": {
+    "message": "{{lag}}"
+   },
+   "alert": {
+    "uid": "api-errors",
+    "title": "API error rate while the API answers",
+    "folder": "api",
+    "unit": "percent",
+    "levels": [
+     {
+      "severity": "warning",
+      "is": "above",
+      "values": [
+       20
+      ]
+     },
+     {
+      "severity": "critical",
+      "is": "above",
+      "values": [
+       50
+      ]
+     }
+    ]
+   },
+   "row": {
+    "kind": "opened",
+    "incident": "0192a1b2-0000-7000-8000-000000000001",
+    "channel": "ops-telegram",
+    "at": "2026-12-01T12:03:30.000Z"
+   },
+   "message": {
+    "word": "FIRING",
+    "level": "critical",
+    "kind": "firing",
+    "step": 1,
+    "steps": 2,
+    "opened_at": "2026-12-01T12:03:00.000Z",
+    "closed_at": null,
+    "closed_by": null,
+    "reason": null,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value": 61.2,
+      "level": "critical",
+      "firing": true
+     },
+     {
+      "key": "host=ch-2",
+      "value": 22,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-3",
+      "value": 21.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-4",
+      "value": 20.5,
+      "level": "warning",
+      "firing": true
+     },
+     {
+      "key": "host=ch-5",
+      "value": 3,
+      "level": null,
+      "firing": false
+     }
+    ]
+   },
+   "expect": {
+    "template_fault": "unknown_name"
+   }
   }
  ]
 }

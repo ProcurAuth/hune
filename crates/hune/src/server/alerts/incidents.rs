@@ -307,12 +307,20 @@ struct Delivery {
     detail: Option<String>,
 }
 
+/// The destination that the pair of a message froze (30.15): `null` for a fixed channel.
+#[derive(Serialize)]
+struct MessageDestination {
+    to: String,
+    label: Option<String>,
+}
+
 #[derive(Serialize)]
 struct Message {
     kind: String,
     seq: i64,
     step: i64,
     channel: String,
+    destination: Option<MessageDestination>,
     level: String,
     state: &'static str,
     reason: Option<String>,
@@ -413,6 +421,8 @@ pub async fn get(ctx: Ctx, _req: Request) -> Result<Response, ApiError> {
                 seq: m.seq,
                 step: m.step,
                 channel: m.channel.clone(),
+                destination: (!m.dest.is_empty())
+                    .then(|| MessageDestination { to: m.dest.clone(), label: m.dest_label.clone() }),
                 level: m.level.clone(),
                 state,
                 reason: if matches!(state, "suppressed" | "cancelled") { m.detail.clone() } else { None },
@@ -486,11 +496,17 @@ async fn next_step(ctx: &Ctx, services: &crate::server::state::Services, row: &I
     let inc = value["incidents"].as_array()?.iter().find(|i| i["id"] == row.id.as_str())?;
     let esc = &inc["escalation"];
     let step = usize::try_from(esc["next_step"].as_u64()?).ok()?;
-    let channels = esc["steps"].as_array()?.iter().find(|s| s["step"].as_u64() == Some(step as u64))?["channels"]
-        .as_array()?
-        .iter()
-        .filter_map(|c| c["name"].as_str().map(str::to_owned))
-        .collect();
+    // The channel names, each one time: a bot with two destinations is two items of the step (30.15).
+    let mut channels: Vec<String> = Vec::new();
+    for item in
+        esc["steps"].as_array()?.iter().find(|s| s["step"].as_u64() == Some(step as u64))?["channels"].as_array()?
+    {
+        if let Some(name) = item["name"].as_str()
+            && !channels.iter().any(|c| c == name)
+        {
+            channels.push(name.to_owned());
+        }
+    }
     Some(NextStep {
         step,
         due_at: esc["next_due_at"].as_str()?.to_owned(),

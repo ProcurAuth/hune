@@ -2,10 +2,13 @@
 //! The pre-pass of an alert document (27.9): the sources and the channels that the JSON text of the member `document`
 //! names, read before the decision and before the validation. It builds no typed document.
 //!
-//! It collects three values, at each place where they occur:
+//! It collects four values, at each place where they occur:
 //! 1. each member `source` of each object item of the top-level array `queries`, when it is a JSON string;
 //! 2. the member `source` of an object member `lookup` of such an item, when it is a JSON string;
-//! 3. each JSON string item of the array `channels` of each object item of the top-level array `notify`.
+//! 3. each JSON string item of the array `channels` of each object item of the top-level array `notify`, and the
+//!    member `channel` of each object item of that array, when it is a JSON string;
+//! 4. the pair of a `channel` and a `to` of one object item of that array, when both are JSON strings. An item that
+//!    holds a member two times gives each pair of its values, so the pre-pass never reads less than the validator.
 //!
 //! It applies no parse limit, and it reads a member that occurs two times at both places: it never reads less than
 //! the validator. A value of another type gives nothing. It keeps only the ids that the configuration declares, each
@@ -19,7 +22,11 @@ use std::fmt;
 struct Found {
     sources: Vec<String>,
     channels: Vec<String>,
+    pairs: Vec<Pair>,
 }
+
+/// A destination: the channel and the `to` of an object item of `notify` (22.2).
+pub type Pair = (String, String);
 
 /// What the pre-pass keeps: the declared sources and the declared channels that the document names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,6 +35,36 @@ pub struct Named {
     pub sources: Vec<String>,
     /// The declared channel names, in the order of their first value.
     pub channels: Vec<String>,
+    /// The destinations of the declared channels, in the order of their first value (27.9 rule 4).
+    pub pairs: Vec<Pair>,
+}
+
+/// The channels that have a destination of `found` that the stored version does not hold (27.7): the channels for the
+/// question `alert.channel.write`. A pair is new when no pair of `stored` is equal to it. A create and a restore of a
+/// deleted alert pass no stored pair, so each destination is new. The order is the order of the first new pair.
+pub fn write_channels(found: &[Pair], stored: &[Pair]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for pair in found.iter().filter(|p| !stored.contains(p)) {
+        if !out.contains(&pair.0) {
+            out.push(pair.0.clone());
+        }
+    }
+    out
+}
+
+/// The destinations of a valid alert: the channel and the `to` of each object item, in the order of `notify`, each one
+/// time.
+pub fn pairs_of(alert: &hune_core::alert::Alert) -> Vec<Pair> {
+    let mut out: Vec<Pair> = Vec::new();
+    for item in alert.items() {
+        if let Some(to) = item.to() {
+            let pair = (item.channel().to_owned(), to.to_owned());
+            if !out.contains(&pair) {
+                out.push(pair);
+            }
+        }
+    }
+    out
 }
 
 /// Runs the pre-pass on the bytes of the member `document`. The body passed its syntax check before (step 7 of 6.28),
@@ -46,7 +83,13 @@ pub fn prepass(document: &[u8], sources: &[&str], channels: &[&str]) -> Named {
         }
         out
     };
-    Named { sources: keep(found.sources, sources), channels: keep(found.channels, channels) }
+    let mut pairs: Vec<Pair> = Vec::new();
+    for pair in found.pairs {
+        if channels.contains(&pair.0.as_str()) && !pairs.contains(&pair) {
+            pairs.push(pair);
+        }
+    }
+    Named { sources: keep(found.sources, sources), channels: keep(found.channels, channels), pairs }
 }
 
 /// Runs the pre-pass on the bytes of the member `query` of the body of the route "run query" (30.12a). It reads the
@@ -155,6 +198,9 @@ impl<'de> Visitor<'de> for Any<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        if self.at == Place::Channel {
+            return destination(self.found, map);
+        }
         while let Some(key) = map.next_key::<String>()? {
             let at = match (self.at, key.as_str()) {
                 (Place::Top, "queries") => Place::Queries,
@@ -166,6 +212,79 @@ impl<'de> Visitor<'de> for Any<'_> {
             };
             map.next_value_seed(Any { found: &mut *self.found, at })?;
         }
+        Ok(())
+    }
+}
+
+/// An object item of `channels` (22.2): the member `channel` and the member `to`. Each member can occur two times, and a
+/// value that is not a string gives nothing. The item gives its channels, then each pair of a channel and a `to`.
+fn destination<'de, A: MapAccess<'de>>(found: &mut Found, mut map: A) -> Result<(), A::Error> {
+    let mut channels: Vec<String> = Vec::new();
+    let mut to: Vec<String> = Vec::new();
+    while let Some(key) = map.next_key::<String>()? {
+        let list = match key.as_str() {
+            "channel" => Some(&mut channels),
+            "to" => Some(&mut to),
+            _ => None,
+        };
+        match list {
+            Some(list) => map.next_value_seed(Strings(list))?,
+            None => {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+    }
+    for channel in channels {
+        for t in &to {
+            found.pairs.push((channel.clone(), t.clone()));
+        }
+        found.channels.push(channel);
+    }
+    Ok(())
+}
+
+/// A value that gives its text when it is a JSON string, and nothing for another type.
+struct Strings<'a>(&'a mut Vec<String>);
+
+impl<'de> DeserializeSeed<'de> for Strings<'_> {
+    type Value = ();
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Strings<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<(), E> {
+        self.0.push(v.to_owned());
+        Ok(())
+    }
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(())
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
         Ok(())
     }
 }
@@ -234,7 +353,13 @@ mod tests {
             let Ok(alert) = hune_core::alert::class_s_write(&bytes, None) else { continue };
             count += 1;
             let sources: Vec<&str> = alert.sources();
-            let channels: Vec<&str> = alert.channels().collect();
+            // A bot with two destinations names its channel two times: the pre-pass keeps each name one time.
+            let mut channels: Vec<&str> = Vec::new();
+            for c in alert.channels() {
+                if !channels.contains(&c) {
+                    channels.push(c);
+                }
+            }
             let mut declared_sources = sources.clone();
             declared_sources.push("not-named");
             let mut declared_channels = channels.clone();
@@ -242,10 +367,43 @@ mod tests {
             let n = prepass(&bytes, &declared_sources, &declared_channels);
             assert_eq!(n.sources, sources, "{}", path.display());
             assert_eq!(n.channels, channels, "{}", path.display());
+            assert_eq!(n.pairs, pairs_of(&alert), "{}", path.display());
             // With no declared id, nothing comes out.
             assert_eq!(prepass(&bytes, &[], &[]), Named::default());
         }
         assert!(count > 0, "the fixture directory holds a valid alert");
+    }
+
+    #[test]
+    fn an_object_item_gives_its_channel_and_its_destination() {
+        let doc = br#"{"notify":[{"after":"0m","channels":["mail",{"channel":"ops","to":"311","label":"x"},
+            {"to":"5","channel":"chat"},{"channel":"ops","to":"312"},{"channel":"ops"},{"channel":7,"to":"9"},
+            {"channel":"secret","to":"1"}]}]}"#;
+        let n = prepass(doc, SOURCES, &["ops", "mail", "chat"]);
+        assert_eq!(n.channels, ["mail", "ops", "chat"]);
+        let pair = |c: &str, t: &str| (c.to_owned(), t.to_owned());
+        assert_eq!(n.pairs, [pair("ops", "311"), pair("chat", "5"), pair("ops", "312")]);
+        // A member two times gives each pair of its values, and a value of another type gives nothing.
+        let doc =
+            br#"{"notify":[{"channels":[{"channel":"ops","channel":"chat","to":"1","to":"2","to":3,"x":{"a":[1]}}]}]}"#;
+        let n = prepass(doc, SOURCES, &["ops", "chat"]);
+        assert_eq!(n.channels, ["ops", "chat"]);
+        assert_eq!(n.pairs, [pair("ops", "1"), pair("ops", "2"), pair("chat", "1"), pair("chat", "2")]);
+        // A `to` with no channel string gives no pair.
+        let n = prepass(br#"{"notify":[{"channels":[{"channel":1,"to":"1"},{"to":"1"}]}]}"#, SOURCES, CHANNELS);
+        assert_eq!(n, Named::default());
+    }
+
+    #[test]
+    fn the_channels_of_a_new_destination() {
+        let pair = |c: &str, t: &str| (c.to_owned(), t.to_owned());
+        let found = [pair("ops", "1"), pair("chat", "2"), pair("ops", "3")];
+        assert_eq!(write_channels(&found, &[]), ["ops", "chat"]);
+        assert_eq!(write_channels(&found, &[pair("ops", "1"), pair("chat", "2")]), ["ops"]);
+        assert!(write_channels(&found, &found).is_empty());
+        assert!(write_channels(&[], &found).is_empty());
+        // The same `to` of another channel is a new destination.
+        assert_eq!(write_channels(&[pair("chat", "1")], &[pair("ops", "1")]), ["chat"]);
     }
 
     #[test]

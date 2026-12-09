@@ -11,7 +11,7 @@
         {
           "op": "replace",
           "path": "/format_version",
-          "value": 2
+          "value": 3
         }
       ],
       "expect": [
@@ -1184,6 +1184,459 @@
         }
       ],
       "expect": "valid"
+    },
+    {
+      "id": "AL-V57",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V58",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/format_version",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V59",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311",
+            "url": "x"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1/url",
+          "code": "unknown_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V60",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1/to",
+          "code": "missing_member",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V61",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "@ops"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1/to",
+          "code": "bad_format",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V62",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "billing-webhook",
+            "to": "311"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1/channel",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V63",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "locked-bot",
+            "to": "311"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1/to",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V64",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311"
+          }
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/2",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/2",
+          "code": "not_unique",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V65",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311"
+          }
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/2",
+          "value": "chat-bot"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/2",
+          "code": "not_unique",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V66",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "311",
+            "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V67",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "{{lag}} late"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/message",
+          "code": "bad_format",
+          "line": 1,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "id": "AL-V68",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "{{key}}"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/message",
+          "code": "bad_format",
+          "line": 1,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "id": "AL-V69",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V70",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/message",
+          "value": ""
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/message",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V71",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": "chat-bot"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/notify/0/channels/1",
+          "code": "not_permitted",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V72",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "add",
+          "path": "/notify/0/channels/1",
+          "value": {
+            "channel": "chat-bot",
+            "to": "12345"
+          }
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V73",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "replace",
+          "path": "/notify/0/channels/0",
+          "value": {
+            "channel": "team-discord",
+            "to": "311"
+          }
+        },
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/message",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
+    },
+    {
+      "id": "AL-V74",
+      "patch": [
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}"
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V75",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "replace",
+          "path": "/notify/0/channels/0",
+          "value": {
+            "channel": "team-discord",
+            "to": "311"
+          }
+        },
+        {
+          "op": "add",
+          "path": "/message",
+          "value": "{{title}} {{title}} {{title}} {{title}} {{title}}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "expect": "valid"
+    },
+    {
+      "id": "AL-V76",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/format_version",
+          "value": 2
+        },
+        {
+          "op": "replace",
+          "path": "/notify/0/channels/0",
+          "value": {
+            "channel": "team-discord",
+            "to": "311"
+          }
+        },
+        {
+          "op": "add",
+          "path": "/series_line",
+          "value": "{{key}} {{key}} {{key}}"
+        }
+      ],
+      "expect": [
+        {
+          "pointer": "/series_line",
+          "code": "out_of_range",
+          "line": null,
+          "column": null
+        }
+      ]
     }
   ]
 }

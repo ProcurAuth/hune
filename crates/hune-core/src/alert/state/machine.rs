@@ -381,6 +381,7 @@ impl<'a> Tx<'a> {
             id: (self.ids)(),
             incident: p.incident,
             channel: p.channel.clone(),
+            dest: p.dest.clone(),
             seq,
             kind,
             step: p.step,
@@ -405,18 +406,26 @@ impl<'a> Tx<'a> {
         let mut tr = Trans::default();
         tr.open.push(self.transition(incident.id, TransitionKind::IncidentOpen, None, None, None));
         self.opens.push(Write::InsertIncident(incident.clone()));
-        let mut pairs: Vec<(u8, &str, u64)> = Vec::new();
+        // One pair for each item: the triple of the channel, the destination and the step (25.8 rule 1). The pair
+        // freezes the destination and its label (25.8 rule 12). A text item has the empty destination.
+        let mut pairs: Vec<(u8, &str, &str, Option<&str>, u64)> = Vec::new();
         for (i, step) in notify.iter().enumerate() {
             let k = u8::try_from(i + 1).unwrap_or(u8::MAX);
-            for channel in &step.channels {
-                pairs.push((k, channel, step.after.ms()));
+            for item in &step.channels {
+                pairs.push((k, item.channel(), item.to().unwrap_or(""), item.label(), step.after.ms()));
             }
         }
-        pairs.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_bytes().cmp(b.1.as_bytes())));
-        for (step, channel, _) in &pairs {
+        pairs.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.as_bytes().cmp(b.1.as_bytes()))
+                .then_with(|| a.2.as_bytes().cmp(b.2.as_bytes()))
+        });
+        for (step, channel, dest, label, _) in &pairs {
             let pair = Pair {
                 incident: incident.id,
                 channel: (*channel).to_owned(),
+                dest: (*dest).to_owned(),
+                dest_label: (!dest.is_empty()).then(|| label.map(str::to_owned)).flatten(),
                 step: *step,
                 created_at: self.t,
                 repeat_from: None,
@@ -424,11 +433,12 @@ impl<'a> Tx<'a> {
             };
             self.opens.push(Write::InsertPair(pair));
         }
-        for (step, channel, after) in &pairs {
+        for (step, channel, dest, _, after) in &pairs {
             let row = OutboxRow {
                 id: (self.ids)(),
                 incident: incident.id,
                 channel: (*channel).to_owned(),
+                dest: (*dest).to_owned(),
                 seq: 0,
                 kind: RowKind::Opened,
                 step: *step,
@@ -563,6 +573,7 @@ impl<'a> Tx<'a> {
                 self.seqs.push(Write::SetNextSeq {
                     incident: p.rows.pair.incident,
                     channel: p.rows.pair.channel.clone(),
+                    dest: p.rows.pair.dest.clone(),
                     next_seq: p.next_seq,
                 });
             }

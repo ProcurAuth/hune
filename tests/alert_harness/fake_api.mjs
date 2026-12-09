@@ -2,9 +2,16 @@
 // A fake API of the alert module with the answer shapes of section 30, for the harness page of the alert pages (server.mjs). It is a test tool:
 // it is not shipped and it is not the server of section 30. The data is a fixed set of 16 alerts in four groups, made from the time of each request,
 // so each age and each chart is fresh. `scenario` changes the whole answer set: "normal", "pgaway" (the alert state database does not answer, 30a.19),
-// "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false). A scenario "discord-<variant>" adds
-// the channel ops-discord with a bot (30.17, 30a.18): "set", "none", "config", "readonly", "token" (Discord refuses the token), "noserver", "gone",
-// "busy" and "webhook" give the states of its Destination.
+// "noleader", "viewer" (alert.read only), "readonly" (storage.read_only = true) and "off" (alerting.enabled = false). A scenario "bots" or "bots-<variant>"
+// adds a Discord bot (ops-bot) and a Telegram bot (ops-chat) with the answers of 30.17 (the targets, the find, the test). The variant gives the state of
+// the two bots: "readonly" (no alert.channel.write: writable = false, no read), "token" (the service refuses the token, 401), "noserver" (no server),
+// "nochannel" (servers with no usable channel), "nochat" (no Telegram chat), "unavail" (Telegram updates unavailable), "toolarge", "failed" (a read
+// that fails), "busy" (server_busy on each read), "partial" (a Telegram list that can miss chats), "locked" (ops-bot is a Discord channel with a lock),
+// and "none" (no bot in the file). "bots-gone" gives the alert api-errors two destinations that the lists of the bots do not hold. "bots-sendsgone" keeps them in the lists and gives the
+// bots a failed send of the class destination_gone. In each "bots" scenario the document of api-errors holds the destinations `ops-bot` 211 and `ops-chat` -1001234567890 (format 2, 22.8).
+// `state.folderError` ("forbidden" or "exists") makes the next `POST /api/folders` fail, and `state.createError` makes the next `POST /api/alerts` fail (a code of 6.7). With `strictSpacing` the fake keeps the minimum spacings of 26.2 (the read 5 s, the find 2 s, the test 10 s).
+
+import { lengthProblems, templateProblems } from "../../web/js/alert/message.js";
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -31,19 +38,36 @@ const FOLDERS = [
 ];
 
 const CHANNELS = [
-  { name: "ops-telegram", type: "telegram", label: "Ops on call", last: "sent" },
-  { name: "portal-oncall", type: "portal", label: "On-call phones", last: "sent" },
-  { name: "team-discord", type: "discord", label: "Team room", last: "failed", inRow: 3 },
-  { name: "ops-mail", type: "email", label: "Ops mailbox", last: null },
+  { name: "ops-telegram", type: "telegram", label: "Ops on call", role: "fixed", locked: true, last: "sent" },
+  { name: "portal-oncall", type: "portal", label: "On-call phones", role: "fixed", last: "sent" },
+  { name: "team-discord", type: "discord", label: "Team room", role: "fixed", last: "failed", inRow: 3 },
+  { name: "ops-mail", type: "email", label: "Ops mailbox", role: "fixed", last: null },
 ];
-// The channel ops-discord of the scenarios "discord-<variant>", and the servers of its bot (30.17).
-const DISCORD = { name: "ops-discord", type: "discord", label: "Ops team", last: "sent" };
+// The bots of the scenarios "bots-<variant>" (30.17), the servers of the Discord bot and the chats of the Telegram bot.
+const DISCORD_BOT = { name: "ops-bot", type: "discord", label: "Ops bot", role: "bot", last: "sent" };
+const TELEGRAM_BOT = { name: "ops-chat", type: "telegram", label: "Ops Telegram", role: "bot", last: null };
+const guildTotal = (g) => g.channels.length + g.categories.reduce((n, k) => n + k.channels.length, 0) + g.hidden;
 const OPS_CHANNELS = ["general", "deploys", "incidents", "on-call", "platform", "database", "backups", "network", "security", "billing", "releases", "support", "hune-test", "hune-alerts", "random", "status"];
+const ch = (id, name, category, guild, type = 0) => ({ id: String(id), name, type, label: `${guild} \u203a ${category ? `${category} \u203a ` : ""}#${name}` });
 const GUILDS = [
-  { id: "100", name: "Ops Alerts", channels: OPS_CHANNELS.map((name, i) => ({ id: String(200 + i), name })) },
-  { id: "101", name: "Staging", channels: ["general", "hune-staging", "qa"].map((name, i) => ({ id: String(300 + i), name })) },
+  { id: "100", name: "Ops Alerts", hidden: 3,
+    channels: ["general", "random"].map((n, i) => ch(200 + i, n, null, "Ops Alerts")),
+    categories: [
+      { id: "400", name: "Incidents", channels: [ch(210, "alerts", "Incidents", "Ops Alerts"), ch(211, "incidents", "Incidents", "Ops Alerts"), ch(212, "status-updates", "Incidents", "Ops Alerts", 5)] },
+      { id: "401", name: "On-call", channels: ["handover", "pager"].map((n, i) => ch(220 + i, n, "On-call", "Ops Alerts")) },
+      { id: "402", name: "Engineering", channels: OPS_CHANNELS.slice(4, 9).map((n, i) => ch(230 + i, n, "Engineering", "Ops Alerts")) },
+    ] },
+  { id: "101", name: "Staging", hidden: 0, channels: ["general", "hune-staging", "qa"].map((n, i) => ch(300 + i, n, null, "Staging")), categories: [] },
+  { id: "102", name: "Sandbox", hidden: 2, channels: [], categories: [] },
 ];
-const SAVED = { id: "213", label: "Ops Alerts › #hune-alerts", changed_by: "alice", changed_at: "2026-12-05T14:32:00.000Z" };
+const CHATS = [
+  { id: "-1001234567890", title: "Ops alerts", username: null, type: "channel", can_post: true, reason: null },
+  { id: "-1009876543210", title: "Platform team", username: "platform_team", type: "supergroup", can_post: true, reason: null },
+  { id: "-1005550001111", title: "Status feed", username: "acme_status", type: "channel", can_post: false, reason: "no_post_right" },
+  { id: "311", title: "Alice", username: null, type: "private", can_post: true, reason: null },
+  { id: "-4455667788", title: "Night shift", username: null, type: "group", can_post: false, reason: "not_member" },
+].map((c) => ({ ...c, label: `Ops Telegram \u203a ${c.title}` }));
+const FOUND_CHAT = { id: "-1001122334455", title: "Shop alerts", username: "shop_alerts", type: "supergroup", can_post: true, reason: null, label: "Ops Telegram \u203a Shop alerts" };
 
 // billing-webhook exists in hune.hcl, but the subject of the harness has no channel.notify on it: GET /api/channels does not list it.
 
@@ -112,6 +136,13 @@ export function createFakeApi() {
     seq: 0,
     log: [],
     saved: {}, // the documents of the saves (PUT), by uid
+    spacing: {}, // the time of the last read, find and test of each bot (26.2)
+    strictSpacing: false, // true: the fake keeps the minimum spacings of 26.2 (server.mjs: __scenario with strict=1)
+    tests: [], // the test messages that the fake got: { channel, body }
+    madeFolders: [], // the folders that `POST /api/folders` made: { id, title }
+    created: [], // the bodies of `POST /api/alerts`
+    folderError: null,
+    createError: null,
   };
   const t0 = Date.now();
   // The silence of the fixture: an active uid silence of insert-errors.
@@ -121,17 +152,33 @@ export function createFakeApi() {
   const readOnlyAll = () => state.scenario === "readonly";
   const viewer = () => state.scenario === "viewer";
   const pgAway = () => state.scenario === "pgaway";
-  const discord = () => (state.scenario.startsWith("discord-") ? state.scenario.slice(8) : null);
-  const channelList = () => (discord() ? [...CHANNELS, DISCORD] : CHANNELS);
-  /** The member `destination` of ops-discord for the variant of the scenario (30.17). A save (PUT) replaces the saved choice. */
-  function destination() {
-    const v = discord();
-    if (v === "webhook") return { kind: "webhook" };
-    if (v === "config") return { kind: "bot", source: "config", id: "111111111111111111", label: null, changed_by: null, changed_at: null, writable: false };
-    const saved = state.discordChoice || (["set", "readonly", "busy"].includes(v) ? SAVED : v === "gone" ? { ...SAVED, id: "999", label: "Old Server › #old-alerts" } : null);
-    const writable = v !== "readonly";
-    return saved ? { kind: "bot", source: "state", id: saved.id, label: saved.label, changed_by: saved.changed_by, changed_at: saved.changed_at, writable }
-      : { kind: "bot", source: "none", id: null, label: null, changed_by: null, changed_at: null, writable };
+  /** The variant of the scenario "bots" or "bots-<variant>", or null for another scenario. */
+  const bots = () => (state.scenario === "bots" ? "set" : state.scenario.startsWith("bots-") ? state.scenario.slice(5) : null);
+  const botList = () => {
+    const v = bots();
+    if (v === null || v === "none") return [];
+    const locked = v === "locked";
+    return [{ ...DISCORD_BOT, ...(locked ? { role: "fixed", locked: true } : {}) }, TELEGRAM_BOT];
+  };
+  const channelList = () => [...CHANNELS, ...botList()];
+  const writable = (c) => c.role === "bot" && bots() !== "readonly";
+  /** The items of `notify` that name each channel, for `used_by` (30.17). The destination of a bot: a fixed pair per alert, so the page has paths to draw. */
+  function usedBy(c) {
+    const out = [];
+    for (const a of ALERTS) {
+      if (state.deleted.has(a.uid)) continue;
+      const names = a.notify.flatMap((n) => n.channels);
+      if (c.role === "bot") {
+        if (c.type === "discord" && ["api-errors", "api-latency", "insert-errors"].includes(a.uid)) {
+          const dest = a.uid === "insert-errors" ? { to: "221", label: "Ops Alerts \u203a On-call \u203a #pager" } : { to: "211", label: "Ops Alerts \u203a Incidents \u203a #incidents" };
+          out.push({ uid: a.uid, title: a.title, folder: { id: a.folder, title: state.folderTitles[a.folder] }, ...dest });
+        }
+        if (c.type === "telegram" && ["api-errors", "replication-delay", "disk-free"].includes(a.uid)) {
+          out.push({ uid: a.uid, title: a.title, folder: { id: a.folder, title: state.folderTitles[a.folder] }, to: "-1001234567890", label: "Ops Telegram \u203a Ops alerts" });
+        }
+      } else if (names.includes(c.name)) out.push({ uid: a.uid, title: a.title, folder: { id: a.folder, title: state.folderTitles[a.folder] }, to: null, label: null });
+    }
+    return out.sort((x, y) => (x.folder.id + x.uid + (x.to || "") < y.folder.id + y.uid + (y.to || "") ? -1 : 1));
   }
 
   function silenceState(s, now) {
@@ -213,7 +260,7 @@ export function createFakeApi() {
   }
 
   function folders() {
-    return FOLDERS.map((f) => {
+    return [...FOLDERS, ...state.madeFolders.map((f) => ({ ...f, store: "postgres" }))].map((f) => {
       const ro = f.read_only || readOnlyAll();
       return { id: f.id, title: state.folderTitles[f.id], access: { write: !ro && !viewer(), silence: !viewer(), rename: !ro && !viewer() }, read_only: ro, store: f.store };
     }).sort((x, y) => (x.id < y.id ? -1 : 1));
@@ -329,13 +376,22 @@ export function createFakeApi() {
 
   // --- documents, incidents, messages ------------------------------------------------------------------------------------------------------
 
+  // The destinations of the scenarios "bots" (22.2): api-errors sends to a Discord channel and a Telegram chat. In "bots-gone" the two ids are in no list.
+  function destinationsOf(a) {
+    if (bots() === null || bots() === "none" || a.uid !== "api-errors") return null;
+    const gone = bots() === "gone";
+    return [{ channel: "ops-bot", to: gone ? "299" : "211", label: gone ? "Ops Alerts \u203a Incidents \u203a #old-room" : "Ops Alerts \u203a Incidents \u203a #incidents" },
+      { channel: "ops-chat", to: gone ? "-100999" : "-1001234567890", label: gone ? "Ops Telegram \u203a Old chat" : "Ops Telegram \u203a Ops alerts" }];
+  }
   function document(a) {
     if (state.saved[a.uid]) return { ...state.saved[a.uid], enabled: state.enabled[a.uid] };
+    const dests = destinationsOf(a);
+    const notify = dests ? a.notify.map((n, i) => (i === 0 ? { ...n, channels: [...n.channels, ...dests] } : n)) : a.notify;
     return {
-      format_version: 1, uid: a.uid, title: a.title, enabled: state.enabled[a.uid], unit: a.unit, every: a.every,
+      format_version: dests ? 2 : 1, uid: a.uid, title: a.title, enabled: state.enabled[a.uid], unit: a.unit, every: a.every,
       queries: [{ ref: "A", source: "logs", format: "time_series", sql: ["SELECT $__timeInterval(ts) AS t, avg(v) AS value", "FROM metrics", "WHERE $__timeFilter(ts)", "GROUP BY t ORDER BY t"], time_from: "now-10m", min_interval: "1m", max_data_points: 60 }],
       expressions: [{ ref: "B", kind: "reduce", input: "A", function: "last", mode: "drop_non_numeric" }, { ref: "C", kind: "threshold", input: "B", steps: a.steps }],
-      condition: "C", fire_after: a.fire_after, keep_firing_for: a.keep_firing_for, if_no_data: a.if_no_data || "error", if_error: a.if_error || "error", notify: a.notify,
+      condition: "C", fire_after: a.fire_after, keep_firing_for: a.keep_firing_for, if_no_data: a.if_no_data || "error", if_error: a.if_error || "error", notify,
     };
   }
 
@@ -379,6 +435,39 @@ export function createFakeApi() {
     return null;
   }
 
+  // The checks of 22.2, 22.8, 28.3 that the builder shows: a few rules of the validator, with the pointers and the codes of the server (23.25).
+  function validateDocument(doc) {
+    const errors = [];
+    const at = (pointer, code, message) => errors.push({ pointer, code, message, line: null, column: null });
+    if (!doc || typeof doc !== "object") return errors;
+    const kinds = new Map(channelList().map((c) => [c.name, c]));
+    let first = null;
+    (Array.isArray(doc.notify) ? doc.notify : []).forEach((step, k) => (Array.isArray(step && step.channels) ? step.channels : []).forEach((item, j) => {
+      const where = `/notify/${k}/channels/${j}`;
+      if (typeof item === "string") {
+        const c = kinds.get(item);
+        if (c && c.role === "bot") at(where, "not_permitted", "a text item names a fixed channel only (22.2 rule 3)");
+        return;
+      }
+      if (first === null) first = where;
+      const c = kinds.get(item && item.channel);
+      if (!c) at(`${where}/channel`, "bad_reference", `channel ${item && item.channel} is not in the configuration`);
+      else if (c.role !== "bot") at(`${where}/channel`, "not_permitted", "the block is not a bot");
+      else if (!(c.type === "telegram" ? /^-?[0-9]{1,20}$/ : /^[0-9]{1,20}$/).test(String(item.to))) at(`${where}/to`, "bad_format", "to does not have the form of the type");
+    }));
+    if (first !== null && doc.format_version === 1) at(first, "bad_format", "a destination needs format_version 2 (22.8 rule 4)");
+    if (first === null && doc.format_version === 2) at("/format_version", "bad_format", "the document has no destination (22.8 rule 4)");
+    const types = [];
+    for (const step of Array.isArray(doc.notify) ? doc.notify : []) {
+      for (const item of Array.isArray(step && step.channels) ? step.channels : []) {
+        const c = kinds.get(typeof item === "string" ? item : item && item.channel);
+        if (c && !types.some((t) => t.name === c.name)) types.push({ name: c.name, type: c.type });
+      }
+    }
+    for (const p of [...["message", "series_line"].flatMap((m) => templateProblems(m, doc[m])), ...lengthProblems(doc, types)]) at(p.pointer, p.code, p.message);
+    return errors;
+  }
+
   // --- the router ---------------------------------------------------------------------------------------------------------------------------
 
   const ok = (body, status = 200) => ({ status, body });
@@ -392,7 +481,7 @@ export function createFakeApi() {
       query_inspect: false, repeat_limits: { panel: 24, section: 12, dashboard: 120 }, transform_max_cells: 10000000, list_filters_min_dashboards: 6, geomap: null,
       alerting: enabled ? { enabled: true, min_interval_ms: 30000, max_evaluation_time_ms: 30000, group_window_ms: 30000, repeat_interval_ms: 14400000, max_silence_ms: 604800000, quick_silence_ms: 3600000, max_series: 1000,
         value_retention_ms: 2592000000, incident_retention_ms: 7776000000, transition_retention_ms: 2592000000,
-        parse_limits: { queries: 8, expressions: 16, math_bytes: 1024, math_tokens: 256, math_depth: 32, threshold_steps: 4, notify_steps: 4, step_channels: 8, alert_bytes: 1048576, sql_bytes: 262144, title_chars: 128, series_key_bytes: 512, note_chars: 500, errors: 200, warnings: 200 } } : { enabled: false },
+        parse_limits: { message_chars: 500, series_line_chars: 200, label_chars: 100, folder_id_chars: 40, queries: 8, expressions: 16, math_bytes: 1024, math_tokens: 256, math_depth: 32, threshold_steps: 4, notify_steps: 4, step_channels: 8, alert_bytes: 1048576, sql_bytes: 262144, title_chars: 128, series_key_bytes: 512, note_chars: 500, errors: 200, warnings: 200 } } : { enabled: false },
       version: "0.7.0-dev", build: "harness", refresh_choices: ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
       limits: { document_bytes: 4194304, sql_bytes: 262144, variable_values: 10000, value_bytes: 1024, max_data_points: 10000, query_body_bytes: 262144 },
     };
@@ -403,43 +492,101 @@ export function createFakeApi() {
     const now = Date.now();
     state.log.push({ at: now, method, path: `${path}${query.toString() ? `?${query}` : ""}` });
     if (path === "/api/session") return ok(session());
-    if (path === "/api/folders") return ok({ items: [] });
+    if (path === "/api/folders" && method === "GET") {
+      return ok({ access: { create: !viewer() && !readOnlyAll() }, root: { access: { write: false }, read_only: false }, items: folders().map((f) => ({ id: f.id, title: f.title, access: { write: f.access.write }, read_only: f.read_only })) });
+    }
+    // The creation of a folder (6.11, 22.17 rule 5): `201 { id, title }`, `409 already_exists`, or `403 forbidden` for the subject with no dashboard.write.
+    if (path === "/api/folders" && method === "POST") {
+      const fail = state.folderError;
+      state.folderError = null;
+      if (fail === "forbidden" || viewer()) return err(403, "forbidden", "Forbidden.", { action: "dashboard.write" });
+      if (!body || typeof body.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(body.id) || typeof body.title !== "string" || !body.title.length) return err(400, "bad_request", "The folder is not valid.");
+      if (fail === "exists" || folders().some((f) => f.id === body.id)) {
+        if (fail === "exists") state.madeFolders.push({ id: body.id, title: body.title });
+        return err(409, "already_exists", "The folder exists.");
+      }
+      state.madeFolders.push({ id: body.id, title: body.title });
+      state.folderTitles[body.id] = body.title;
+      return ok({ id: body.id, title: body.title }, 201);
+    }
     if (path === "/api/dashboards") return ok({ items: [], next: null });
     if (state.scenario === "off" && path.startsWith("/api/")) return err(404, "alerting_disabled", "Alerting is off.");
     const alertsList = () => visible().map((a) => item(a, now)).sort((x, y) => (x.folder + x.title < y.folder + y.title ? -1 : 1));
     if (path === "/api/alerts" && method === "GET") return ok({ alerting: alerting(), folders: folders(), items: alertsList(), next: null });
     if (path === "/api/channels" && method === "GET") {
-      return ok({ alerting: alerting(), items: channelList().map((c) => ({ name: c.name, type: c.type, label: c.label, ...(c === DISCORD ? { destination: destination() } : {}),
-        last_send: pgAway() || !c.last ? null : { word: "FIRING", result: c.last, ended_at: iso(now - (c.last === "sent" ? 9 : 31) * MIN), detail: c.last === "sent" ? "status 200, 1 attempt" : "status 403, 3 attempts: final", failed_in_a_row: c.inRow || 0 } })) });
+      return ok({ alerting: alerting(), items: channelList().map((c) => {
+        const used = usedBy(c).slice(0, 50);
+        const all = usedBy(c);
+        return { name: c.name, type: c.type, label: c.label, role: c.role, locked: c.locked === true, writable: writable(c),
+          last_send: pgAway() || !c.last ? null : { word: "FIRING", result: c.last, ended_at: iso(now - (c.last === "sent" ? 9 : 31) * MIN), detail: c.last === "sent" ? "status 200, 1 attempt" : "status 403, 3 attempts: final", failed_in_a_row: c.inRow || 0 },
+          used_by: used, used_by_alerts: new Set(all.map((x) => x.uid)).size, used_by_destinations: new Set(all.filter((x) => x.to !== null).map((x) => x.to)).size, used_by_more: all.length - used.length };
+      }) });
     }
-    // The targets and the choice of the Discord channel (30.17). The fake has no check of the right: "readonly" gives writable = false and 403.
-    const target = /^\/api\/channels\/ops-discord\/(targets|target)$/.exec(path);
-    if (target && discord()) {
-      const v = discord();
-      if (v === "readonly") return err(403, "forbidden", "No right.", { action: "alert.channel.write" });
-      if (v === "config") return err(409, "target_fixed", "The file fixes the channel.");
-      if (target[1] === "targets" && method === "GET") {
-        if (v === "token") return err(502, "channel_failed", "The list of the Discord channels was not read: status 401, class status.", { channel: DISCORD.name, reason: "status", status: 401, remote_code: null });
-        if (v === "busy") return err(503, "server_busy", "Wait.");
-        return ok({ guilds: v === "noserver" ? [] : GUILDS });
+    // The targets, the find and the test of a bot (30.17). The checks come in the order of the spec: the name, the right, the type, the file.
+    const route = /^\/api\/channels\/([a-z0-9-]+)\/(targets\/find|targets|test)$/.exec(path);
+    if (route && bots() !== null) {
+      const c = channelList().find((x) => x.name === route[1]);
+      if (!c) return err(404, "not_found", "Not found.");
+      const v = bots();
+      const spaced = (what, ms) => {
+        const last = state.spacing[`${c.name}:${what}`];
+        if (state.strictSpacing && last && now - last < ms) return { status: 503, body: { error: { code: "server_busy", message: "Wait.", retryable: true } }, headers: { "Retry-After": String(Math.ceil((ms - (now - last)) / 1000)) } };
+        state.spacing[`${c.name}:${what}`] = now;
+        return null;
+      };
+      if (route[2] === "targets" || route[2] === "targets/find") {
+        if (v === "readonly") return err(403, "forbidden", "No right.", { action: "alert.channel.write" });
+        if (c.role !== "bot") return c.locked ? err(409, "target_fixed", "The file fixes the channel.") : err(404, "not_found", "Not found.");
+        if (route[2] === "targets/find" && c.type !== "telegram") return err(404, "not_found", "Not found.");
+        const busy = spaced(route[2], route[2] === "targets" ? 5000 : 2000);
+        if (busy) return busy;
+        if (v === "busy") return { status: 503, body: { error: { code: "server_busy", message: "Wait.", retryable: true } }, headers: { "Retry-After": "7" } };
+        if (v === "token") return err(502, "channel_failed", "The list was not read.", { channel: c.name, reason: "status", status: 401, remote_code: null });
+        if (v === "failed") return err(502, "channel_failed", "The list was not read.", { channel: c.name, reason: "dns", status: null, remote_code: null });
+        if (v === "toolarge") return err(502, "channel_failed", "The list was not read.", { channel: c.name, reason: "too_large", status: null, remote_code: null });
+        if (v === "unavail" && c.type === "telegram") return err(502, "channel_failed", "The list was not read.", { channel: c.name, reason: "updates_unavailable", status: 409, remote_code: null });
+        if (route[2] === "targets/find") {
+          const q = query.get("q") || "";
+          if (q.length > 64 || !/^(@[A-Za-z0-9_]{4,}|-?\d+)$/.test(q)) return err(400, "bad_request", "q is not valid.");
+          if (q === "@shop_alerts" || q === FOUND_CHAT.id) return ok({ kind: "telegram", chat: FOUND_CHAT });
+          return err(404, "chat_not_found", "No chat.");
+        }
+        if (c.type === "telegram") {
+          const chats = v === "nochat" ? [] : CHATS;
+          return ok({ kind: "telegram", bot: { id: "7001", name: "hune_ops_bot" }, empty: chats.length ? null : "no_updates", partial: v === "partial", chats });
+        }
+        const guilds = v === "noserver" ? [] : v === "nochannel" ? GUILDS.map((g) => ({ ...g, hidden: guildTotal(g), channels: [], categories: [] })) : GUILDS;
+        return ok({ kind: "discord", bot: { id: "200", name: "hune-ops" }, empty: v === "noserver" ? "no_guilds" : v === "nochannel" ? "no_channel" : null, guilds });
       }
-      if (target[1] === "target" && method === "PUT") {
-        const found = GUILDS.flatMap((g) => g.channels.map((c) => ({ id: c.id, label: `${g.name} › #${c.name}` }))).find((c) => c.id === (body && body.id));
-        if (!found) return err(422, "bad_target", "The bot cannot send to this Discord channel.");
-        state.discordChoice = { ...found, changed_by: "bob", changed_at: iso(now) };
-        return ok({ channel: DISCORD.name, destination: destination() });
+      // The test: the form `{}` for a fixed channel, `{ to }` for a bot, `{ to, alert }` for a bot with the draft of the editor (28.10).
+      const toTest = body && typeof body === "object" ? body : {};
+      if ("alert" in toTest && (typeof toTest.alert !== "object" || toTest.alert === null || typeof toTest.alert.uid !== "string" || typeof toTest.alert.title !== "string")) return err(400, "bad_request", "The member alert is not valid.");
+      if (c.role === "bot" && typeof toTest.to !== "string") return err(400, "bad_request", "A bot needs the member to.");
+      if (c.role !== "bot" && "to" in toTest) return err(400, "bad_request", "A fixed channel has no member to.");
+      const busy = spaced("test", 10000);
+      if (busy) return busy;
+      state.tests.push({ channel: c.name, body: toTest });
+      if (c.role === "bot") {
+        const known = c.type === "telegram" ? CHATS.filter((x) => x.can_post).map((x) => x.id) : GUILDS.flatMap((g) => [...g.channels, ...g.categories.flatMap((k) => k.channels)]).map((x) => x.id);
+        if (!known.includes(toTest.to)) return err(502, "channel_failed", "status 403, class destination_gone", { channel: c.name, reason: "destination_gone", status: 403, remote_code: 50013 });
+        return ok({ channel: c.name, type: c.type, form: "alert" in toTest ? "alert" : "to", sent: true, at: iso(now), elapsed_ms: 380 });
       }
     }
     let m = /^\/api\/channels\/([a-z0-9-]+)\/(sends|test)$/.exec(path);
     if (m) {
       const c = channelList().find((x) => x.name === m[1]);
       if (!c) return err(404, "not_found", "Not found.");
-      if (m[2] === "test" && c === DISCORD && destination().source === "none") return err(409, "no_destination", "No destination.");
       if (m[2] === "test") return c.last === "failed" ? err(502, "channel_failed", "status 403: final", { channel: c.name, reason: "http_status", status: 403, remote_code: null }) : ok({ channel: c.name, type: c.type, sent: true, at: iso(now), elapsed_ms: 412 });
       if (pgAway()) return err(503, "alerting_unavailable", "The alert state database does not answer.");
       const failedOnly = query.get("result") === "failed";
       const n = Number(query.get("limit"));
       const items = [];
+      // The scenario "bots-sendsgone": the newest send to the destination of api-errors failed with the class destination_gone (30a.12c, 28.9).
+      if (bots() === "sendsgone" && c.role === "bot") {
+        const to = c.type === "telegram" ? "-1001234567890" : "211";
+        items.push({ ended_at: iso(now - 5 * MIN), status: "failed", uid: "api-errors", title: "API error rate", word: "FIRING", detail: "destination_gone, 1 attempt: final", text: null,
+          destination: { to, label: c.type === "telegram" ? "Ops Telegram \u203a Ops alerts" : "Ops Alerts \u203a Incidents \u203a #incidents" } });
+      }
       for (let i = 0; i < 14; i++) {
         const st = c.last === "failed" && i < 3 ? "failed" : i % 6 === 4 ? "suppressed" : c.last ? "sent" : "cancelled";
         if (failedOnly && st !== "failed") continue;
@@ -449,7 +596,30 @@ export function createFakeApi() {
     }
     if (path === "/api/sources") return ok({ items: [{ id: "logs", kind: "clickhouse", label: "Logs", state: "up" }] });
     // Validate (30.11): this fake finds no problem. The builder needs the answer to make Save active (30a.13).
-    if (path === "/api/alerts/validate" && method === "POST") return ok({ valid: true, etag: null, canonical: null, warnings: [], errors: [] });
+    if (path === "/api/alerts/validate" && method === "POST") {
+      const errors = validateDocument(body && body.document);
+      return ok({ valid: errors.length === 0, etag: null, canonical: null, warnings: [], errors });
+    }
+    // The create of an alert (30.5): the folder has to exist and to take a write. The alert joins the list, so the page can open it.
+    if (path === "/api/alerts" && method === "POST") {
+      const fail = state.createError;
+      state.createError = null;
+      if (fail) return err(fail === "storage" ? 503 : 403, fail === "storage" ? "storage_unavailable" : "forbidden", "The request failed.", fail === "storage" ? {} : { action: "alert.write" });
+      const f = folders().find((x) => x.id === (body && body.folder));
+      if (!f) return err(404, "not_found", "The folder does not exist.");
+      if (!f.access.write || f.read_only) return err(403, "forbidden", "Forbidden.", { action: "alert.write" });
+      const errors = validateDocument(body.document);
+      if (errors.length) return err(422, "invalid_document", "The document is not valid.", { errors });
+      state.created.push(body);
+      const doc = body.document;
+      const thr = (doc.expressions || []).find((e) => e && e.kind === "threshold");
+      ALERTS.push({ uid: doc.uid, folder: f.id, title: doc.title, unit: doc.unit || "none", every: doc.every || "1m", steps: thr ? thr.steps : above(1), fire_after: null, keep_firing_for: null,
+        notify: (doc.notify || []).map((n) => ({ after: n.after, channels: (n.channels || []).map((c) => (typeof c === "string" ? c : c.channel)) })), keys: [""], base: 0, state: "ok" });
+      state.versions[doc.uid] = 1;
+      state.enabled[doc.uid] = doc.enabled !== false;
+      state.saved[doc.uid] = doc;
+      return ok({ uid: doc.uid, folder: f.id, etag: etagOf(doc.uid, 1), version: 1, saved_at: iso(now), saved_by: "user:bob", noop: false, warnings: [] }, 201);
+    }
     // Dry run (30.12): two series of query A for 10 min, then Reduce B and Threshold C. A frame time is in Unix seconds (7.16).
     if (path === "/api/alerts/dry-run" && method === "POST") {
       const at = now - (now % 60000);
@@ -559,5 +729,5 @@ export function createFakeApi() {
     return null;
   }
 
-  return { state, handle, setScenario: (name) => { state.scenario = name; state.discordChoice = null; } };
+  return { state, handle, setScenario: (name) => { state.scenario = name; state.spacing = {}; state.tests = []; } };
 }

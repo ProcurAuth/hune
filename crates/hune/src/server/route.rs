@@ -62,8 +62,10 @@ pub enum RouteId {
     ChannelsList,
     ChannelSends,
     ChannelTest,
+    /// `GET /api/channels/{name}/targets` (30.17): the places where a bot can send.
     ChannelTargets,
-    ChannelTargetPut,
+    /// `GET /api/channels/{name}/targets/find` (30.17): one Telegram chat by `@name` or id.
+    ChannelTargetsFind,
 }
 
 impl RouteId {
@@ -96,7 +98,7 @@ impl RouteId {
                 | RouteId::ChannelSends
                 | RouteId::ChannelTest
                 | RouteId::ChannelTargets
-                | RouteId::ChannelTargetPut
+                | RouteId::ChannelTargetsFind
         )
     }
 }
@@ -737,13 +739,13 @@ pub static ROUTES: &[RouteSpec] = &[
         false,
     ),
     spec(
-        R::ChannelTargetPut,
-        Put,
-        "PUT /api/channels/{name}/target",
-        &[Lit("api"), Lit("channels"), Param("name"), Lit("target")],
-        true,
-        B::Small,
-        Some(NO_PARAMS),
+        R::ChannelTargetsFind,
+        Get,
+        "GET /api/channels/{name}/targets/find",
+        &[Lit("api"), Lit("channels"), Param("name"), Lit("targets"), Lit("find")],
+        false,
+        B::None,
+        Some(&["q"]),
         false,
         false,
     ),
@@ -940,7 +942,6 @@ mod tests {
                 "POST /api/silences",
                 "DELETE /api/silences/{id}",
                 "POST /api/channels/{name}/test",
-                "PUT /api/channels/{name}/target",
             ]
         );
         for r in ROUTES.iter().filter(|r| r.id.is_alert()) {

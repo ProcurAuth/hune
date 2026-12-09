@@ -20,7 +20,7 @@ hune-grafana = { path = "../crates/hune-grafana" }
 # wire client (8c.5, 8c.6), with the decompressors.
 hune-source = { path = "../crates/hune-source", features = ["mongo-driver", "kafka-codecs"] }
 # Serde, for the grammar check of the frame JSON (IgnoredAny).
-serde = { version = "=1.0.229", default-features = false, features = ["std"] }
+serde = { version = "=1.0.230", default-features = false, features = ["std"] }
 # JSON values for the importer target and the checks of the frame JSON.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 

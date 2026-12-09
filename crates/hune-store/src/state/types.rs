@@ -198,6 +198,10 @@ pub struct SeriesCounts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenedRow {
     pub channel: String,
+    /// The destination of the pair (26.3b): the empty text for a fixed channel.
+    pub dest: String,
+    /// The label that the pair froze at the open. `None` for a fixed channel.
+    pub dest_label: Option<String>,
     pub step: i64,
     pub due_at: UtcMillis,
     pub status: String,
@@ -343,6 +347,10 @@ pub struct OutboxRead {
     pub id: String,
     pub incident: String,
     pub channel: String,
+    /// The destination of the pair (26.3b): the empty text for a fixed channel.
+    pub dest: String,
+    /// The label that the pair froze at the open (30.15, 30.17). `None` for a fixed channel.
+    pub dest_label: Option<String>,
     pub seq: i64,
     pub kind: String,
     pub step: i64,
@@ -539,20 +547,4 @@ pub struct ChannelLast {
 pub struct SendRow {
     pub uid: String,
     pub row: OutboxRead,
-}
-
-/// The Discord channel that a person chose in the page for one channel of the configuration (28.7). The table is
-/// `hune_alert_channel_targets`, with one row for each channel name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChannelTarget {
-    /// The name of the channel of the configuration.
-    pub channel: String,
-    /// The id of the Discord channel: 1 to 20 digits.
-    pub target_id: String,
-    /// The label of the choice at the time of the write: `<guild> › #<channel>`.
-    pub target_label: String,
-    /// The subject that made the choice.
-    pub changed_by: String,
-    /// The time of the choice.
-    pub changed_at: UtcMillis,
 }

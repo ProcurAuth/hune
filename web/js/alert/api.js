@@ -169,19 +169,29 @@ export const channels = (signal) => request("GET", "api/channels", { signal });
 /** `GET /api/channels/{name}/sends` (30.17): `limit` is necessary; `result` is `failed` or absent. */
 export const channelSends = (name, { limit, result }, signal) => request("GET", `api/channels/${enc(name)}/sends${query({ limit, result })}`, { signal });
 
-/** `POST /api/channels/{name}/test` (30.17, 28.10): the body is `{}`. */
-export const testChannel = (name, signal) => request("POST", `api/channels/${enc(name)}/test`, { body: {}, signal, timeoutMs: WRITE_TIMEOUT_MS });
+/**
+ * `POST /api/channels/{name}/test` (30.17, 28.10). The body has one of the three forms of 28.10: `{}` for a fixed channel, `{ to }` for the test
+ * of a bot page, and `{ to, alert }` or `{ alert }` for the test of the editor. The answer is `{ channel, type, form, sent, at, elapsed_ms }`.
+ */
+export const testChannel = (name, body = {}, signal) => request("POST", `api/channels/${enc(name)}/test`, { body, signal, timeoutMs: WRITE_TIMEOUT_MS });
 
-/** `GET /api/channels/{name}/targets` (30.17): `{ guilds: [{ id, name, channels: [{ id, name }] }] }`, the Discord channels where the bot can send. */
+/**
+ * `GET /api/channels/{name}/targets` (30.17): the places where a bot can send. A Discord answer has `guilds` (each with `channels`, `categories`
+ * and `hidden`) and a Telegram answer has `chats`. Both have `kind`, `bot` and `empty`. The route needs `alert.channel.write`. Two reads of one
+ * channel need `DISCOVERY_MIN_SPACING` between them, so a page reads it one time and reads again only when the person asks.
+ */
 export const channelTargets = (name, signal) => request("GET", `api/channels/${enc(name)}/targets`, { signal });
 
-/** `PUT /api/channels/{name}/target` (30.17): the choice of the Discord channel, body `{ id }`. The answer is `{ channel, destination }`. */
-export const setChannelTarget = (name, id, signal) => request("PUT", `api/channels/${enc(name)}/target`, { body: { id }, signal, timeoutMs: WRITE_TIMEOUT_MS });
+/** `GET /api/channels/{name}/targets/find?q=<text>` (30.17): one Telegram chat by `@name` or id. The answer is `{ kind, chat }`. */
+export const findChat = (name, q, signal) => request("GET", `api/channels/${enc(name)}/targets/find${query({ q })}`, { signal });
 
 // --- folders and sources (10.7, 6.22) -------------------------------------------------------------------------------------------------------
 
 /** `PUT api/folders/{id}`: the rename of a group (30a.6, 10.7). The editor keeps its own route, which a page module cannot import (9.30). */
 export const renameGroup = (id, title, signal) => request("PUT", `api/folders/${enc(id)}`, { body: { title }, signal, timeoutMs: WRITE_TIMEOUT_MS });
+
+/** `POST /api/folders` (22.17, 6.11): makes a folder. The body is `{ id, title }`. The answer is `201` with `{ id, title }`. */
+export const makeFolder = (body, signal) => request("POST", "api/folders", { body, signal, timeoutMs: WRITE_TIMEOUT_MS });
 
 /** `GET api/sources` (6.22): the sources with `source.query`, for the query cards and the Dry run of the builder (30a.14 rule 1). */
 export const querySources = (signal) => request("GET", "api/sources", { signal });

@@ -40,7 +40,7 @@ export const cases = [
 
   {
     id: "B773",
-    name: "a subject with no channel.notify on billing-webhook: no row, #channel=billing-webhook gives the notice, 'Add a channel…' does not list it, its mark has the generic icon",
+    name: "a subject with no channel.notify on billing-webhook: no row, #channel=billing-webhook gives the notice, 'Add a destination' does not list it, its mark has the generic icon",
     server: "alerts",
     servers: ["alertsaz"],
     async run(t) {
@@ -53,8 +53,10 @@ export const cases = [
       await p.waitFor(`[...document.querySelectorAll('[data-testid="notice"]')].some((n) => n.textContent.includes("This channel does not exist, or you cannot see it."))`, { what: "the notice" });
       await p.goto(t.servers.alertsaz.url + "alerts#alert=api-latency");
       await waitBuilder(p);
-      const list = await p.eval(`[...document.querySelectorAll('[data-testid="alert-options"] select option')].map((o) => o.value)`);
-      t.assert(list.includes("ops-telegram") && !list.includes("billing-webhook") || !list.some((x) => x === "billing-webhook"), "Add a channel… does not list billing-webhook: " + JSON.stringify(list));
+      await p.click(p.tid("alert-add-destination-1"));
+      await p.waitSel(p.tid("alert-add-area-1"));
+      const list = await p.eval(`[...document.querySelectorAll('[data-testid="alert-add-area-1"] [data-testid="alert-add-channel"]')].map((o) => o.dataset.name)`);
+      t.assert(list.includes("ops-telegram") && !list.includes("billing-webhook"), "Add a destination does not list billing-webhook: " + JSON.stringify(list));
       const mark = await p.eval(`(() => { const m = document.querySelector('[data-testid="alert-title-row"] .chan[data-channel="billing-webhook"]'); return m && m.querySelector("use").getAttribute("href").split("#")[1].replace(/^hune-icon-/, ""); })()`);
       t.eq(mark, "bell", "the generic icon");
     },

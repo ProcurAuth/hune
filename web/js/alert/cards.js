@@ -774,7 +774,7 @@ export function groupCard(S, folder, allItems, open) {
       const ctl = groupControl(S, folder, items);
       if (ctl) ctls.append(ctl);
     }
-    const union = { uid: folder.id, unknown_channels: [...new Set(items.flatMap((i) => i.unknown_channels || []))], notify: [{ after: "0m", channels: [...new Set(items.flatMap((i) => (i.notify || []).flatMap((s) => s.channels || [])))] }] };
+    const union = { uid: folder.id, unknown_channels: [...new Set(items.flatMap((i) => i.unknown_channels || []))], notify: [{ after: "0m", channels: [...new Set(items.flatMap((i) => (i.notify || []).flatMap((s) => (s.channels || []).map((c) => (typeof c === "string" ? c : c && c.channel)).filter((c) => typeof c === "string" && c !== ""))))] }] };
     const chans = marksNode(S, union, null, folder.title);
     for (const m of chans.children) {
       const name = m.dataset.channel;

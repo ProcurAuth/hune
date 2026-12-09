@@ -3,7 +3,8 @@
 //! Each kind of source refuses the placeholder of warning 1 (A2), keeps its other warnings (A3), and the panel keeps
 //! its rules: the whole suite of `hune-core` checks the panel.
 
-use hune_core::alert::{AlertConfig, SourceChecks, validate_alert};
+use hune_core::alert::message::ChannelType;
+use hune_core::alert::{AlertConfig, ChannelFacts, ChannelRole, SourceChecks, validate_alert};
 use hune_core::error::ErrorCode;
 use hune_core::redis::KeyLists;
 use hune_core::redis::pattern::{KeyPattern, PatternUse};
@@ -57,8 +58,8 @@ impl AlertConfig for AllKinds {
         }
     }
 
-    fn has_channel(&self, _: &str) -> bool {
-        true
+    fn channel(&self, _: &str) -> Option<ChannelFacts> {
+        Some(ChannelFacts { kind: ChannelType::Webhook, role: ChannelRole::Fixed })
     }
 
     fn min_interval_ms(&self) -> u64 {

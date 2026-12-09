@@ -19,11 +19,12 @@ const SOURCES = [
   { id: "billing", kind: "postgres", label: "Billing", state: "up" },
 ];
 const CHANNELS = [
-  { name: "ops-telegram", type: "telegram", label: "Ops on call", last_send: { word: "FIRING", result: "sent", ended_at: "2026-12-01T11:50:31.000Z", detail: "status 200, 1 attempt", failed_in_a_row: 0 } },
-  { name: "portal-oncall", type: "portal", label: "Portal on call", last_send: null },
-  { name: "team-discord", type: "discord", label: "Team", last_send: { word: "ERROR", result: "failed", ended_at: "2026-12-01T11:32:31.000Z", detail: "status 403, 1 attempt: final", failed_in_a_row: 3 } },
-  { name: "billing-webhook", type: "webhook", label: "Billing hook", last_send: null },
-  { name: "mail-data", type: "email", label: "Data team", last_send: null },
+  { name: "ops-bot", type: "discord", label: "Ops bot", role: "bot", locked: false, writable: kase !== "viewer", last_send: null },
+  { name: "ops-telegram", type: "telegram", role: "fixed", locked: false, writable: false, label: "Ops on call", last_send: { word: "FIRING", result: "sent", ended_at: "2026-12-01T11:50:31.000Z", detail: "status 200, 1 attempt", failed_in_a_row: 0 } },
+  { name: "portal-oncall", type: "portal", role: "fixed", locked: false, writable: false, label: "Portal on call", last_send: null },
+  { name: "team-discord", type: "discord", role: "fixed", locked: false, writable: false, label: "Team", last_send: { word: "ERROR", result: "failed", ended_at: "2026-12-01T11:32:31.000Z", detail: "status 403, 1 attempt: final", failed_in_a_row: 3 } },
+  { name: "billing-webhook", type: "webhook", role: "fixed", locked: false, writable: false, label: "Billing hook", last_send: null },
+  { name: "mail-data", type: "email", role: "fixed", locked: false, writable: false, label: "Data team", last_send: null },
 ];
 const FOLDERS = [
   { id: "api", title: "API", access: { write: true, silence: true, rename: true }, read_only: false, store: "postgres" },
@@ -54,7 +55,7 @@ const ERRORS_DOC = {
   notify: [{ after: "0m", channels: ["ops-telegram", "team-discord"] }, { after: "30m", channels: ["portal-oncall", "ops-pager"] }],
 };
 const ACCESS = { write: true, control: true, silence: true, history: true };
-const session = { subject: "user:alice", editing: kase !== "readonly-deploy", alerting: { enabled: true, min_interval_ms: 30000, parse_limits: { queries: 8, expressions: 16 } } };
+const session = { subject: "user:alice", editing: kase !== "readonly-deploy", alerting: { enabled: true, min_interval_ms: 30000, parse_limits: { message_chars: 500, series_line_chars: 200, label_chars: 100, folder_id_chars: 40, queries: 8, expressions: 16 } } };
 
 function alertOf() {
   if (kase.startsWith("new")) return null;
@@ -160,6 +161,33 @@ const api = {
   async querySources() {
     return { items: kase === "nosource" ? SOURCES.slice(1) : SOURCES };
   },
+  // The bot ops-bot (30.17): one server with one channel. The fake test answers at once.
+  async channelTargets(name) {
+    log("targets", name);
+    await sleep(60);
+    return { kind: "discord", bot: { id: "200", name: "hune-ops" }, empty: null, guilds: [{ id: "100", name: "Ops Alerts", hidden: 0, channels: [], categories: [{ id: "400", name: "Incidents", channels: [{ id: "211", name: "incidents", label: "Ops Alerts \u203a Incidents \u203a #incidents", can_post: true, category: "Incidents" }] }] }] };
+  },
+  async testChannel(name, body) {
+    log("test", { name, body });
+    await sleep(60);
+    return { channel: name, type: "discord", form: body && body.alert ? "alert" : body && "to" in body ? "to" : "fixed", sent: true, at: new Date().toISOString(), elapsed_ms: 200 };
+  },
+  async channelSends(name, q) {
+    log("sends", { name, q });
+    return { channel: name, items: [] };
+  },
+  // The creation of a folder (22.17): the harness keeps the folders that the page made.
+  async makeFolder(body) {
+    log("make-folder", body);
+    await sleep(60);
+    if (params.get("folder") === "403") throw fail(403, "forbidden", "no right", { action: "dashboard.write" });
+    if (params.get("folder") === "409") throw fail(409, "already_exists", "The folder exists.");
+    FOLDERS.push({ id: body.id, title: body.title, access: { write: true, silence: true, rename: true }, read_only: false, store: "postgres" });
+    return { id: body.id, title: body.title };
+  },
+  async folders() {
+    return { items: clone(FOLDERS) };
+  },
   async channels() {
     return { alerting: { running: true, reason: null, since: null }, items: CHANNELS };
   },
@@ -222,6 +250,15 @@ async function loadSprite() {
   document.body.prepend(sprite);
 }
 
+// The picker of the bots reads `GET api/channels/<name>/targets` with the request of web/js/api.js, not with the `api` of the host: this fetch gives it the answer of the fake.
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const url = typeof input === "string" ? input : input.url;
+  const m = /api\/channels\/([a-z0-9-]+)\/targets$/.exec(url.split("?")[0]);
+  if (!m) return realFetch(input, init);
+  const body = await api.channelTargets(m[1]);
+  return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+};
 const { mountBuilder } = await import("../../web/js/alert/builder.js");
 // main.js keeps the session in `app.session` (9.6); the long-to-wide of the Dry run reads its cell cap there (9.21a).
 const { app } = await import("../../web/js/config.js");
@@ -253,7 +290,7 @@ function mount(alert) {
   document.getElementById("ws-title").textContent = alert ? alert.document.title : "New alert";
   builder = mountBuilder({
     alert,
-    item: alert ? { unknown_channels: alert.document.notify.flatMap((s) => s.channels || []).filter((c) => !CHANNELS.some((x) => x.name === c)) } : null,
+    item: alert ? { unknown_channels: alert.document.notify.flatMap((s) => (s.channels || []).map((c) => (typeof c === "string" ? c : c.channel))).filter((c) => !CHANNELS.some((x) => x.name === c)) } : null,
     newFolder: kase === "new-folder" ? "api" : null,
     session,
     folders: FOLDERS,

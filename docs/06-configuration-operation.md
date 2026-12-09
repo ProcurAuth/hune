@@ -240,7 +240,7 @@ The value `true` makes the store read-only. Hune then accepts no write of a dash
 
 A read-only store changes three keys. With `storage.read_only = true`, the keys `server.history`, `server.query_inspect` and `history_keep` are not permitted (C17, C18, C16). The key `storage.postgres.seed_path` is not permitted either. With `storage.read_only = false`, `server.history` is necessary, and `history_keep` is necessary when `server.history` is `true`. With `server.history = false`, the store keeps no earlier version and `history_keep` is not permitted.
 
-A read-only store gives these results. Hune does not publish `dashboard.write`, `alert.write` and `source.query`, and it publishes `dashboard.view_query`. The session members are `editing = false` and `read_only = true`. The write of the alert state stays possible. A silence, the choice of a channel and the run state go to the state backend (26.1a, 26.1b). A read-only store with no dashboard and no alert stops the start (5.43).
+A read-only store gives these results. Hune does not publish `dashboard.write`, `alert.write` and `source.query`, and it publishes `dashboard.view_query`. The session members are `editing = false` and `read_only = true`. The write of the alert state stays possible. A silence and the run state go to the state backend (26.1a, 26.1b). A read-only store with no dashboard and no alert stops the start (5.43).
 
 | Key | Type and range | Secret | Forms | Necessary when | Forbidden when | Reference value |
 |---|---|---|---|---|---|---|
@@ -894,7 +894,7 @@ The contradiction checks of Hune. In the message, `` `key` (value) `` stands for
 | C40 | `alerting.ca_file`, the `channel` blocks | With `alerting.enabled = true`, the key exists when the file has a channel with TLS (28.2 rule 2), and only then. Hune refuses a CA file that no link reads, as C5 does. The count of the first message is the number of channels with TLS. | ``alerting.ca_file: missing attribute; expected an absolute path of a PEM file, because the file has 3 blocks `channel` with TLS``, ``alerting.ca_file: not permitted: the file has no block `channel`, so no link needs it`` and ``alerting.ca_file: not permitted: each block `channel` has an `http` URL, so no link needs it`` |
 | C41 | `alerting.postgres`, `storage.postgres` | With `alerting.enabled = true`, the block `alerting.postgres` is not permitted when the file has the block `storage.postgres`. The state of the alerts is then in the database of the store. A file names one Hune database (26.1a). | ``alerting.postgres: not permitted: the state of the alerts is in the database of `storage.postgres`; a file names one Hune database`` |
 | C42 | `alerting.postgres.owner.statement_timeout`, `alerting.postgres.schema_lock_timeout` | The owner statement timeout is more than the schema lock timeout, as C19. | ``alerting.postgres.owner.statement_timeout, alerting.postgres.schema_lock_timeout: `alerting.postgres.owner.statement_timeout` ("30s") is not more than `alerting.postgres.schema_lock_timeout` ("1m"): the wait for the schema lock is one statement, so a shorter statement timeout cuts the wait; give an owner statement timeout that is more than the lock timeout`` |
-| C43 | `channel "<name>".webhook_url`, `channel "<name>".base_url`, `channel "<name>".bot_token` | A channel of the type `discord` has `webhook_url`, or the bot form: `base_url` and `bot_token`. It never has both forms (28.2). | ``channel "chat".webhook_url, channel "chat".base_url: `channel "chat".webhook_url` and the bot keys `channel "chat".base_url`: give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both`` and ``channel "chat": missing attribute; give `webhook_url`, or `base_url` and `bot_token` `` |
+| C43 | `channel "<name>".webhook_url`, `channel "<name>".base_url`, `channel "<name>".bot_token` | A channel of the type `discord` has `webhook_url`, or the bot form: `base_url` and `bot_token`, and `channel_id` when the file fixes the channel. The two forms never come together (28.2). | ``channel "chat".webhook_url, channel "chat".base_url: `channel "chat".webhook_url` and the bot keys `channel "chat".base_url`: give `webhook_url`, or the bot keys `base_url` and `bot_token`, not both`` and ``channel "chat": missing attribute; give `webhook_url`, or `base_url` and `bot_token` `` |
 | C44 | `alerting.state_path`, `alerting.postgres` | The two exist not together: the state of the alerts is in one place. | ``alerting.state_path, alerting.postgres: `alerting.state_path` ("/var/lib/hune/state.sqlite3") and the block `alerting.postgres`: the state of the alerts is in one place; remove one of them`` |
 | C45 | `alerting.state_path`, `storage.postgres` | With the block `storage.postgres`, the state of the alerts is in the database of the store, so the key is not permitted. | ``alerting.state_path, storage.postgres: `alerting.state_path` ("/var/lib/hune/state.sqlite3") is not permitted with the block `storage.postgres`: the state of the alerts is in the database of the store`` |
 | C46 | `alerting.state_path`, `alerting.postgres`, `storage.read_only` | A read-only volume needs a place for the state: the key `alerting.state_path` or the block `alerting.postgres`. The volume can be a read-only mount. | ``alerting.state_path, alerting.postgres: expected `alerting.state_path` or the block `alerting.postgres`: the volume is read-only, so Hune cannot keep the state of the alerts in it`` |
@@ -1154,7 +1154,7 @@ channel "billing-webhook" {
 ```
 
 This file gives one warning: W2, because `server.listen` has a wildcard host. In a Kubernetes pod, the wildcard host is
-necessary. The operator applies the network rule with a NetworkPolicy of the cluster (section 17 gives none). The file needs the schema step 5 (26.3).
+necessary. The operator applies the network rule with a NetworkPolicy of the cluster (section 17 gives none). The file needs the schema step 6 (26.3b).
 
 ### 13.18 The subcommands that read a configuration
 
@@ -2296,7 +2296,11 @@ The upgrade to schema 4 (the alert module) adds these rules (26.17):
 
 During the update, the new pod answers `/readyz` with 503 while it does the schema work. The old pods continue to serve.
 
-The upgrade to schema 5 adds one table, for the Discord channel that a person chooses (26.3a). An old pod of schema 4 stays inside the window and continues to work. It does not read the table. An old pod does not know the bot form of a `discord` channel, so keep the old configuration object for it.
+The upgrade to schema 6 adds two columns for the destination of a bot, and it changes two keys. It also drops the table of the choice of a Discord channel, and its rows are lost (26.3a, 26.3b). So the schema 6 has `min_reader` 6.
+
+A pod of schema 3, 4 or 5 is outside the window of schema 6. It refuses to start, and a pod that runs stops at its next poll (26.17 rule 13). The refused start writes `store.schema.refused` and exits with 1. The message says `database schema number 6 is outside the window of this binary: its min_reader is 6`.
+
+Update all the pods in a stop and a start. Stop each pod of schema 5 or lower. Then start the pods of the new release. An update of the pods one at a time is not supported on a PostgreSQL store with `alerting.enabled = true`. The step takes a lock on two tables (26.17 rule 11).
 
 The window decides if an old pod continues to work after the schema step. An old pod with the schema number M works when
 K <= M <= N, where K is the `min_reader` of the new schema. The `CHANGELOG.md` says whether the new schema keeps the old

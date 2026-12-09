@@ -4,12 +4,9 @@
 import { el, icon, toggle, uniqueId } from "../ui.js";
 import { field, optionGroup, segmented } from "../editor/form.js";
 import { textField, setInactive } from "../editor/forms/controls.js";
-import { tagsEditor } from "../editor/forms/tags.js";
 import { UNIT_CHOICES, isUnitValid } from "../editor/validators.js";
-import { FAILURES, LIMITS, channelChoices, durationText, setMember, slugUid } from "./builder_model.js";
-
-/** The icon of a channel type (28.1, 30a.21). */
-export const TYPE_ICONS = { telegram: "send", discord: "message", portal: "shield-check", webhook: "link", email: "mail" };
+import { FAILURES, LIMITS, durationText, setMember, slugUid } from "./builder_model.js";
+import { folderField } from "./folder.js";
 
 const UNIT_ERROR = "This unit is not valid. Use a unit of the list, suffix:<text> or prefix:<text>.";
 
@@ -60,25 +57,7 @@ function choose(ctx, { key, label, items, testid }) {
   return f.node;
 }
 
-/** The mark of a channel chip (30a.12): the icon of its type, a warning mark for a failed last send, a dashed chip for a name not in hune.hcl. */
-function channelMark(ctx, node, name) {
-  const channel = ctx.channels().find((c) => c.name === name);
-  if (!channel) {
-    const unknown = ctx.unknownChannels().includes(name);
-    node.classList.add(unknown ? "ab-chip--unknown" : "ab-chip--hidden");
-    node.prepend(icon(unknown ? "warning" : "link", 14));
-    node.setAttribute("data-tooltip", unknown ? `${name}: not in hune.hcl` : `${name}: you have no channel.notify on it`);
-    return;
-  }
-  node.prepend(icon(TYPE_ICONS[channel.type] || "link", 14));
-  const last = channel.last_send;
-  if (last && last.result === "failed") {
-    const mark = el("span", { class: "ab-chip__warn", tabindex: "0", "aria-label": `The last send failed: ${last.detail}`, "data-tooltip": `The last send failed: ${last.detail}` }, icon("warning", 14));
-    node.querySelector(".tags__text").after(mark);
-  }
-}
-
-/** The block of one escalation step (30a.12): "Step <k>", After, the channels as chips and "Add a channel…". */
+/** The block of one escalation step (30a.12): "Step <k>", After, and the items of the step: the chips of the fixed channels and the rows of the destinations (30a.12c). */
 function stepBlock(ctx, k, steps) {
   const step = steps[k] && typeof steps[k] === "object" ? steps[k] : {};
   const n = k + 1;
@@ -88,26 +67,7 @@ function stepBlock(ctx, k, steps) {
   after.control.readOnly = ctx.readOnly;
   after.node.append(msgAfter);
   ctx.register(`step/${k}/after`, after.control, msgAfter);
-  const msgChannels = problemLine();
-  const tags = tagsEditor({
-    label: `Channels of step ${n}`,
-    get: () => {
-      const s = ctx.draft().notify[k];
-      return Array.isArray(s && s.channels) ? s.channels : [];
-    },
-    set: (next) => ctx.change((d) => ({ ...d, notify: d.notify.map((s, i) => (i === k ? setMember(s, "channels", next.length ? next : undefined) : s)) }), { redraw: true, focus: `step-${n}-channels` }),
-    limit: LIMITS.channels,
-    testid: `alert-step-${n}-channels`,
-    choices: () => channelChoices(ctx.draft(), k, ctx.channels()),
-    placeholder: "Add a channel…",
-    selectLabel: `Add a channel to step ${n}`,
-    chip: (node, name) => channelMark(ctx, node, name),
-    removeLabel: (name) => `Remove ${name} from step ${n}`,
-    readOnly: ctx.readOnly,
-  });
-  tags.tagsInput.dataset.focus = `step-${n}-channels`;
-  tags.append(msgChannels);
-  ctx.register(`step/${k}/channels`, tags.tagsInput, msgChannels);
+  const items = ctx.dests.field(ctx, k);
   const head = el("div", { class: "ab-step__head" }, el("h4", { class: "ab-step__title", text: `Step ${n}` }));
   if (steps.length > 1 && !ctx.readOnly) {
     head.append(el("button", { type: "button", class: "btn btn--ghost btn--sm btn--icon", "aria-label": `Remove step ${n}`, "data-tooltip": "Remove the step", dataset: { testid: `alert-step-${n}-remove` }, on: { click: () => {
@@ -118,7 +78,7 @@ function stepBlock(ctx, k, steps) {
   }
   const msg = problemLine();
   ctx.register(`step/${k}`, null, msg);
-  return el("div", { class: "ab-step", role: "group", "aria-label": `Step ${n}`, dataset: { testid: `alert-step-${n}` } }, head, after.node, tags, msg);
+  return el("div", { class: "ab-step", role: "group", "aria-label": `Step ${n}`, dataset: { testid: `alert-step-${n}` } }, head, after.node, items, msg);
 }
 
 /** The group Notify (30a.12): Enabled, then the escalation. */
@@ -204,15 +164,9 @@ export function optionsPane(ctx) {
     ctx.register("option/uid", uid.control, msgUid);
     alertFields.push(uid.node);
   }
-  const msgFolder = problemLine();
-  const folders = ctx.folderChoices();
-  const folder = el("select", { class: "input", dataset: { testid: "alert-folder" }, disabled: ctx.readOnly });
-  folder.append(...(ctx.folder() ? [] : [el("option", { value: "", text: "Choose a group" })]), ...folders.map((f) => el("option", { value: f.id, text: f.title || f.id })));
-  folder.value = ctx.folder() || "";
-  folder.addEventListener("change", () => ctx.setFolder(folder.value || null));
-  const folderField = field("Folder", folder);
-  folderField.node.append(msgFolder);
-  ctx.register("option/folder", folder, msgFolder);
+  const folder = folderField(ctx.folderOptions());
+  ctx.register("option/folder", folder.control, folder.msg);
+  ctx.folderView(folder);
   const msgUnit = problemLine();
   const listId = uniqueId("unit-list");
   const unit = textField(scope, { label: "Unit", value: typeof d.unit === "string" ? d.unit : "", list: listId, placeholder: "none", hint: "The chart, the Dry run, the messages", testid: "alert-unit",
@@ -221,7 +175,7 @@ export function optionsPane(ctx) {
   unit.control.readOnly = ctx.readOnly;
   unit.node.append(el("datalist", { id: listId }, ...UNIT_CHOICES.map((u) => el("option", { value: u }))), msgUnit);
   ctx.register("option/unit", unit.control, msgUnit);
-  alertFields.push(el("div", { class: "field-grid" }, folderField.node, unit.node));
+  alertFields.push(el("div", { class: "field-grid" }, folder.node, unit.node));
 
   // Evaluation: Every, Fire after and Keep firing for.
   const msgEvery = problemLine();

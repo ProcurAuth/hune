@@ -1,0 +1,316 @@
+{
+ "id": "FE-211",
+ "paragraph": "22.17 rule 6, 30a.12a",
+ "note": "The server makes no id: only the page reads this file. A name gives an id, a folder, or an error.",
+ "folders": [
+  {
+   "id": "general",
+   "title": "General",
+   "access": {
+    "write": true
+   },
+   "read_only": false
+  },
+  {
+   "id": "transit",
+   "title": "Transit desk",
+   "access": {
+    "write": true
+   },
+   "read_only": false
+  },
+  {
+   "id": "night",
+   "title": "Night",
+   "access": {
+    "write": true
+   },
+   "read_only": false
+  },
+  {
+   "id": "ops-team",
+   "title": "Ops team",
+   "access": {
+    "write": true
+   },
+   "read_only": false
+  },
+  {
+   "id": "archive",
+   "title": "Archive",
+   "access": {
+    "write": false
+   },
+   "read_only": false
+  },
+  {
+   "id": "frozen",
+   "title": "Frozen",
+   "access": {
+    "write": true
+   },
+   "read_only": true
+  }
+ ],
+ "cases": [
+  {
+   "id": "FE-211-001",
+   "fn": "deriveFolderId",
+   "name": "Night shift",
+   "expect": "night-shift",
+   "vector": "B814"
+  },
+  {
+   "id": "FE-211-002",
+   "fn": "deriveFolderId",
+   "name": "Équipe réseau & sécurité",
+   "expect": "equipe-reseau-securite",
+   "vector": "B814",
+   "note": "accents are removed, a run of other characters is one -"
+  },
+  {
+   "id": "FE-211-003",
+   "fn": "deriveFolderId",
+   "name": "  --Hello,   World!!  ",
+   "expect": "hello-world",
+   "note": "the ends have no -"
+  },
+  {
+   "id": "FE-211-004",
+   "fn": "deriveFolderId",
+   "name": "!!!",
+   "expect": "",
+   "vector": "B815",
+   "note": "no letter and no digit: no id"
+  },
+  {
+   "id": "FE-211-005",
+   "fn": "deriveFolderId",
+   "name": "UPPER_case 42",
+   "expect": "upper-case-42"
+  },
+  {
+   "id": "FE-211-006",
+   "fn": "deriveFolderId",
+   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "vector": "B815",
+   "note": "the id is never cut"
+  },
+  {
+   "id": "FE-211-007",
+   "fn": "deriveFolderId",
+   "name": "Transit - Desk",
+   "expect": "transit-desk",
+   "vector": "B814"
+  },
+  {
+   "id": "FE-211-008",
+   "fn": "deriveFolderId",
+   "name": "日本語",
+   "expect": "",
+   "note": "a letter outside a to z is not kept"
+  },
+  {
+   "id": "FE-211-009",
+   "fn": "deriveFolderId",
+   "name": "",
+   "expect": ""
+  },
+  {
+   "id": "FE-211-010",
+   "fn": "deriveFolderId",
+   "name": "-a-",
+   "expect": "a"
+  },
+  {
+   "id": "FE-211-020",
+   "fn": "matchFolder",
+   "name": "general",
+   "expect": "general",
+   "note": "an id"
+  },
+  {
+   "id": "FE-211-021",
+   "fn": "matchFolder",
+   "name": "GENERAL",
+   "expect": "general",
+   "note": "no case"
+  },
+  {
+   "id": "FE-211-022",
+   "fn": "matchFolder",
+   "name": "Transit Desk",
+   "expect": "transit",
+   "note": "the title with no case"
+  },
+  {
+   "id": "FE-211-023",
+   "fn": "matchFolder",
+   "name": "  Night ",
+   "expect": "night",
+   "note": "the ends are trimmed"
+  },
+  {
+   "id": "FE-211-024",
+   "fn": "matchFolder",
+   "name": "night shift",
+   "expect": null
+  },
+  {
+   "id": "FE-211-040",
+   "fn": "folderState",
+   "name": "",
+   "expect": "empty"
+  },
+  {
+   "id": "FE-211-041",
+   "fn": "folderState",
+   "name": "   ",
+   "expect": "empty"
+  },
+  {
+   "id": "FE-211-042",
+   "fn": "folderState",
+   "name": "Night shift",
+   "expect": {
+    "kind": "new",
+    "id": "night-shift",
+    "title": "Night shift"
+   },
+   "vector": "B814"
+  },
+  {
+   "id": "FE-211-043",
+   "fn": "folderState",
+   "name": "Équipe réseau & sécurité",
+   "expect": {
+    "kind": "new",
+    "id": "equipe-reseau-securite",
+    "title": "Équipe réseau & sécurité"
+   },
+   "vector": "B814"
+  },
+  {
+   "id": "FE-211-044",
+   "fn": "folderState",
+   "name": "transit",
+   "expect": {
+    "kind": "existing",
+    "folderId": "transit"
+   },
+   "vector": "B814",
+   "note": "the name equals the id"
+  },
+  {
+   "id": "FE-211-045",
+   "fn": "folderState",
+   "name": "Transit desk",
+   "expect": {
+    "kind": "existing",
+    "folderId": "transit"
+   },
+   "note": "the name equals the title with no case"
+  },
+  {
+   "id": "FE-211-046",
+   "fn": "folderState",
+   "name": "Ops - Team",
+   "expect": {
+    "kind": "clash",
+    "folderId": "ops-team"
+   },
+   "vector": "B814",
+   "note": "the derived id equals the id of a folder: the page uses that folder"
+  },
+  {
+   "id": "FE-211-047",
+   "fn": "folderState",
+   "name": "!!!",
+   "expect": {
+    "kind": "error",
+    "error": "no_id"
+   },
+   "vector": "B815"
+  },
+  {
+   "id": "FE-211-048",
+   "fn": "folderState",
+   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "kind": "error",
+    "error": "too_long"
+   },
+   "vector": "B815"
+  },
+  {
+   "id": "FE-211-049",
+   "fn": "folderState",
+   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "kind": "new",
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "note": "40 characters are valid"
+  },
+  {
+   "id": "FE-211-050",
+   "fn": "folderState",
+   "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "kind": "error",
+    "error": "too_long"
+   }
+  },
+  {
+   "id": "FE-211-051",
+   "fn": "folderState",
+   "name": "Archive",
+   "expect": {
+    "kind": "no_right",
+    "folderId": "archive"
+   },
+   "note": "a folder with no write right cannot take the alert"
+  },
+  {
+   "id": "FE-211-052",
+   "fn": "folderState",
+   "name": "frozen",
+   "expect": {
+    "kind": "no_right",
+    "folderId": "frozen"
+   },
+   "note": "a read-only folder cannot take the alert"
+  },
+  {
+   "id": "FE-211-053",
+   "fn": "folderState",
+   "name": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a",
+   "expect": {
+    "kind": "error",
+    "error": "too_long"
+   },
+   "note": "an id of 257 characters"
+  },
+  {
+   "id": "FE-211-054",
+   "fn": "folderState",
+   "name": "Ops team",
+   "expect": {
+    "kind": "existing",
+    "folderId": "ops-team"
+   }
+  },
+  {
+   "id": "FE-211-055",
+   "fn": "folderState",
+   "name": "a!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+   "expect": {
+    "kind": "error",
+    "error": "title_long"
+   },
+   "note": "a short id, a title of 257 characters (4.41)"
+  }
+ ]
+}

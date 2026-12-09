@@ -10,8 +10,7 @@ use hune_store::sqlite::{APPLICATION_ID, MIN_READER, SCHEMA_VERSION, STEP_SQL};
 use rusqlite::{Connection, ErrorCode};
 use sqlite_support::{open, options, raw};
 
-const PG_STEP_4: &str = include_str!("../schema/step-0004.sql");
-const PG_STEP_5: &str = include_str!("../schema/step-0005.sql");
+const PG_BASE: &str = include_str!("../schema/base.sql");
 
 // ------------------------------------------------------------------ the text of the steps
 
@@ -101,17 +100,26 @@ fn columns(body: &str) -> Vec<String> {
         .collect()
 }
 
+/// The state tables of PostgreSQL: the tables of `base.sql` of schema 6, less the tables of the documents.
 fn state_tables_of_pg() -> BTreeMap<String, String> {
-    let mut all = tables(PG_STEP_4);
-    all.extend(tables(PG_STEP_5));
-    all.remove("hune_alerts");
-    all.remove("hune_alert_versions");
+    let mut all = tables(PG_BASE);
+    for name in
+        ["hune_schema", "hune_folders", "hune_dashboards", "hune_versions", "hune_alerts", "hune_alert_versions"]
+    {
+        all.remove(name);
+    }
     all
 }
 
+/// The state tables of SQLite as the steps leave them: step 6 makes two tables with the suffix `_new` and renames them,
+/// and it drops `hune_alert_channel_targets`.
 fn state_tables_of_sqlite() -> BTreeMap<String, String> {
     let mut all = tables(STEP_SQL[3].1);
     all.extend(tables(STEP_SQL[4].1));
+    all.remove("hune_alert_channel_targets");
+    for (name, body) in tables(STEP_SQL[5].1) {
+        all.insert(name.trim_end_matches("_new").to_owned(), body);
+    }
     all
 }
 
@@ -132,7 +140,7 @@ fn the_steps_have_the_numbers_of_the_postgresql_steps() {
     pg.sort();
     assert_eq!(
         pg,
-        ["base.sql", "step-0002.sql", "step-0003.sql", "step-0004.sql", "step-0005.sql"],
+        ["base.sql", "step-0002.sql", "step-0003.sql", "step-0004.sql", "step-0005.sql", "step-0006.sql"],
         "a new PostgreSQL step needs a SQLite step with the same number"
     );
     let own = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/schema/sqlite")).unwrap().count();
@@ -142,7 +150,8 @@ fn the_steps_have_the_numbers_of_the_postgresql_steps() {
 /// The lint of 26.1b: a step only adds. It has `CREATE TABLE` (STRICT), `CREATE INDEX` and `ALTER TABLE ... ADD COLUMN`.
 #[test]
 fn the_steps_only_add_and_every_table_is_strict() {
-    for (n, sql) in STEP_SQL {
+    // Step 6 is the one rebuild: its list of statements has its own test.
+    for (n, sql) in STEP_SQL.iter().filter(|(n, _)| *n < 6) {
         let code = strip_comments(sql);
         // `ON DELETE RESTRICT` is the one use of the word that a step may have.
         let lower = code.to_lowercase().replace("on delete restrict", "");
@@ -185,16 +194,55 @@ fn the_steps_only_add_and_every_table_is_strict() {
     }
 }
 
+/// Step 6 rebuilds two tables and drops three (26.3b rule 8, 26.5): it holds a closed list of statements, in this order.
+#[test]
+fn step_6_has_a_closed_list_of_statements() {
+    let code = strip_comments(STEP_SQL[5].1);
+    let statements: Vec<String> = code.split(';').map(squash).filter(|s| !s.is_empty()).collect();
+    let head = |s: &str| s.split(" (").next().unwrap().split(" SELECT ").next().unwrap().to_owned();
+    let got: Vec<String> = statements.iter().map(|s| head(s)).collect();
+    assert_eq!(
+        got,
+        [
+            "CREATE TABLE hune_alert_incident_channels_new",
+            "INSERT INTO hune_alert_incident_channels_new",
+            "CREATE TABLE hune_alert_outbox_new",
+            "INSERT INTO hune_alert_outbox_new",
+            "DROP TABLE hune_alert_outbox",
+            "DROP TABLE hune_alert_incident_channels",
+            "DROP TABLE hune_alert_channel_targets",
+            "ALTER TABLE hune_alert_incident_channels_new RENAME TO hune_alert_incident_channels",
+            "ALTER TABLE hune_alert_outbox_new RENAME TO hune_alert_outbox",
+            "CREATE INDEX hune_alert_outbox_due ON hune_alert_outbox",
+            "CREATE INDEX hune_alert_outbox_channel ON hune_alert_outbox",
+        ]
+    );
+    for s in &statements {
+        if s.starts_with("CREATE TABLE ") {
+            assert!(s.ends_with(") STRICT") || s.ends_with(") STRICT, WITHOUT ROWID"), "{s}");
+        }
+        for banned in ["trigger", "view ", "pragma", "attach", "vacuum", "begin", "commit", "rollback", "savepoint"] {
+            assert!(!s.to_lowercase().contains(banned), "step 6 has `{banned}`: {s}");
+        }
+    }
+}
+
 #[test]
 fn the_tables_have_the_columns_and_the_checks_of_the_postgresql_tables() {
     let (pg, lite) = (state_tables_of_pg(), state_tables_of_sqlite());
     assert_eq!(pg.keys().collect::<Vec<_>>(), lite.keys().collect::<Vec<_>>());
-    assert_eq!(pg.len(), 11);
+    assert_eq!(pg.len(), 10);
     let mut total = 0;
     for (name, pg_body) in &pg {
         let lite_body = &lite[name];
         // The SQLite names of the columns are the PostgreSQL names (`ref`, `series_key`, `input_value`).
-        assert_eq!(columns(pg_body), columns(lite_body), "{name}: the columns");
+        // The order of the columns of the two rebuilt tables differs between the backends (26.3b rule 9).
+        let (mut a, mut b) = (columns(pg_body), columns(lite_body));
+        if ["hune_alert_incident_channels", "hune_alert_outbox"].contains(&name.as_str()) {
+            a.sort();
+            b.sort();
+        }
+        assert_eq!(a, b, "{name}: the columns");
         // A column of the type `uuid` has no CHECK in PostgreSQL: SQLite has one CHECK for the form of the text. The
         // column `incident_id` has none: its foreign key makes sure that the value is the id of an incident.
         let uuids = split_top(pg_body)
@@ -222,6 +270,7 @@ fn the_columns_of_the_database_are_the_columns_of_the_steps() {
         let mut q = c.prepare(&format!("SELECT name FROM pragma_table_info('{name}')")).unwrap();
         let got: Vec<String> = q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(got, columns(&body), "{name}");
+        assert_eq!(c.query_row(&format!("SELECT count(*) FROM {name}"), [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }
 
@@ -343,6 +392,8 @@ fn base_rows() -> BTreeMap<&'static str, Row> {
             ("created_at", T0),
             ("repeat_from", "NULL"),
             ("next_seq", "1"),
+            ("dest", "''"),
+            ("dest_label", "NULL"),
         ]),
     );
     m.insert(
@@ -351,6 +402,7 @@ fn base_rows() -> BTreeMap<&'static str, Row> {
             ("id", "'00000000-0000-7000-8000-000000000003'"),
             ("incident_id", I1),
             ("channel", "'ops'"),
+            ("dest", "''"),
             ("seq", "1"),
             ("kind", "'raised'"),
             ("step", "1"),
@@ -398,16 +450,6 @@ fn base_rows() -> BTreeMap<&'static str, Row> {
             ("created_at", T0),
             ("cancelled_at", "NULL"),
             ("cancelled_by", "NULL"),
-        ]),
-    );
-    m.insert(
-        "hune_alert_channel_targets",
-        r(&[
-            ("channel", "'chat-discord'"),
-            ("target_id", "'123456789012345678'"),
-            ("target_label", "'Acme Ops > #alerts'"),
-            ("changed_by", "'u'"),
-            ("changed_at", T0),
         ]),
     );
     m
@@ -459,7 +501,6 @@ fn cases() -> Vec<Case> {
     let o = "hune_alert_outbox";
     let t = "hune_alert_transitions";
     let si = "hune_alert_silences";
-    let g = "hune_alert_channel_targets";
     vec![
         // The run record.
         case(r, &[("code", "'x'")]),
@@ -554,10 +595,13 @@ fn cases() -> Vec<Case> {
         case(c, &[("channel", "'BAD!'")]),
         case(c, &[("next_seq", "0")]),
         case(c, &[("step", "5")]),
+        case(c, &[("dest", "'12a'")]),
+        case(c, &[("dest_label", "'Ops'")]),
         // The outbox.
         with_changes(o, with(&[("attempts", "7")])),
         with_changes(o, with(&[("body", BIG_DOC)])),
         case(o, &[("channel", "'BAD!'")]),
+        case(o, &[("dest", "'12a'")]),
         case(o, &[("kind", "'opened'")]),
         with_changes(o, with(&[("status", "'sent'")])),
         case(o, &[("final_failure", "1")]),
@@ -609,11 +653,6 @@ fn cases() -> Vec<Case> {
         case(si, &[("series_key", "'nokey'")]),
         case(si, &[("uid", "'A'")]),
         case(si, &[("id", "'x'")]),
-        // The channel targets.
-        case(g, &[("changed_by", "''")]),
-        case(g, &[("channel", "'Chat'")]),
-        case(g, &[("target_id", "'12a'")]),
-        case(g, &[("target_label", "''")]),
     ]
 }
 
@@ -692,6 +731,9 @@ async fn al_t04_each_check_of_the_state_tables_refuses_a_bad_row() {
     }
     let sql = insert("hune_alert_outbox", &base["hune_alert_outbox"], &[("channel", "'nopair'".to_owned())]);
     assert_eq!(try_row(&c, &sql).map_err(|e| e.1), Err(fk), "AL-T04: an outbox row needs its pair");
+    // The pair is the triple: the same channel with another destination is another pair, with no pair for the row.
+    let sql = insert("hune_alert_outbox", &base["hune_alert_outbox"], &[("dest", "'5'".to_owned())]);
+    assert_eq!(try_row(&c, &sql).map_err(|e| e.1), Err(fk), "AL-T04: an outbox row needs the pair of its destination");
     // One open incident of each alert and kind (26.4 rule 5).
     let sql = insert(
         "hune_alert_incidents",
@@ -823,4 +865,190 @@ async fn a_migration_that_fails_leaves_the_old_schema() {
         )
         .unwrap();
     assert_eq!(n, 0, "the tables of the failed step are gone");
+}
+
+// ------------------------------------------------------------------ step 6 (AL-T43, AL-T47)
+
+const O3: &str = "'00000000-0000-7000-8000-000000000003'";
+const O4: &str = "'00000000-0000-7000-8000-000000000004'";
+const O5: &str = "'00000000-0000-7000-8000-000000000005'";
+const OUTBOX_COLUMNS: &str = "(id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at, \
+     attempts, first_attempt_at, last_attempt_at, last_status, remote_code, final_failure, targets, detail, body, \
+     finished_at)";
+
+/// A file of schema 5 with an incident, a pair, a `sent` row, a `pending` row and a choice of the table of step 5.
+fn file_5_with_rows(path: &std::path::Path) {
+    file_at(path, 5);
+    Connection::open(path)
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key) \
+               VALUES ({I1}, 'a1', 'firing', 'warning', {T0}, NULL, 'a1|firing'); \
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) \
+               VALUES ({I1}, 'ops', 1, {T0}, NULL, 3); \
+             INSERT INTO hune_alert_outbox {OUTBOX_COLUMNS} VALUES \
+               ({O3}, {I1}, 'ops', 0, 'opened', 1, 'warning', 'FIRING', 'sent', {T0}, {T0}, 1, {T0}, {T0}, 200, NULL, \
+                0, NULL, NULL, 'body', {T1}), \
+               ({O4}, {I1}, 'ops', 1, 'raised', 1, 'warning', NULL, 'pending', {T0}, {T0}, 0, NULL, NULL, NULL, NULL, \
+                0, NULL, NULL, NULL, NULL); \
+             INSERT INTO hune_alert_channel_targets (channel, target_id, target_label, changed_by, changed_at) \
+               VALUES ('chat', '123', 'Acme', 'u', {T0})"
+        ))
+        .expect("the rows of schema 5");
+}
+
+/// AL-T43 and AL-T47: step 6 on a file with rows. Each row stays with `dest` = the empty text and `dest_label` null.
+/// The foreign keys hold, the indexes exist, the table of step 5 is gone, and the columns are read by name.
+#[tokio::test]
+async fn al_t47_step_6_keeps_each_row_and_rebuilds_the_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    file_5_with_rows(&path);
+    drop(hune_store::SqliteState::open(&options(&path)).await.expect("the migration"));
+    let c = raw(&path);
+    assert_eq!(pragma(&c, "user_version"), 6);
+    let (version, k): (i32, i32) =
+        c.query_row("SELECT version, min_reader FROM hune_meta", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!((version, k), (6, 6));
+    let pairs: Vec<(String, String, String, Option<String>, i64, i64)> = {
+        let mut q = c
+            .prepare("SELECT incident_id, channel, dest, dest_label, step, next_seq FROM hune_alert_incident_channels")
+            .unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(pairs, [("00000000-0000-7000-8000-000000000001".to_owned(), "ops".into(), String::new(), None, 1, 3)]);
+    let rows: Vec<(String, i64, String, String, Option<String>)> = {
+        let mut q = c.prepare("SELECT id, seq, dest, status, body FROM hune_alert_outbox ORDER BY seq").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        rows,
+        [
+            (
+                "00000000-0000-7000-8000-000000000003".to_owned(),
+                0,
+                String::new(),
+                "sent".to_owned(),
+                Some("body".into())
+            ),
+            ("00000000-0000-7000-8000-000000000004".to_owned(), 1, String::new(), "pending".to_owned(), None),
+        ]
+    );
+    let incidents: i64 = c.query_row("SELECT count(*) FROM hune_alert_incidents", [], |r| r.get(0)).unwrap();
+    assert_eq!(incidents, 1);
+    // PRAGMA foreign_key_check gives no row.
+    let mut q = c.prepare("PRAGMA foreign_key_check").unwrap();
+    assert!(q.query([]).unwrap().next().unwrap().is_none());
+    // The indexes of the outbox exist, and the table of step 5 does not.
+    let names: BTreeSet<String> = {
+        let mut q = c.prepare("SELECT name FROM sqlite_master WHERE type IN ('index', 'table')").unwrap();
+        q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    assert!(names.contains("hune_alert_outbox_due") && names.contains("hune_alert_outbox_channel"), "{names:?}");
+    assert!(!names.contains("hune_alert_channel_targets") && !names.contains("hune_alert_outbox_new"), "{names:?}");
+    let e = c.prepare("SELECT * FROM hune_alert_channel_targets").unwrap_err();
+    assert!(e.to_string().contains("no such table"), "{e}");
+    // The state works on the migrated file.
+    drop(hune_store::SqliteState::open(&options(&path)).await.expect("a second open"));
+}
+
+/// AL-T47: the keys of step 6 give the results of AL-T44, with the code of a constraint (SQLSTATE 23000).
+#[tokio::test]
+async fn al_t47_the_keys_of_step_6_accept_two_destinations_of_one_bot_and_refuse_the_rest() {
+    let fx = open().await;
+    let c = raw(&fx.path);
+    c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+    c.execute_batch(&format!(
+        "INSERT INTO hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key) \
+         VALUES ({I1}, 'a1', 'firing', 'warning', {T0}, NULL, 'a1|firing')"
+    ))
+    .unwrap();
+    let pair = |dest: &str, label: &str| {
+        format!(
+            "INSERT INTO hune_alert_incident_channels (incident_id, channel, dest, dest_label, step, created_at, \
+             repeat_from, next_seq) VALUES ({I1}, 'bot', '{dest}', {label}, 1, {T0}, NULL, 1)"
+        )
+    };
+    let row = |id: &str, dest: &str, seq: u32| {
+        format!(
+            "INSERT INTO hune_alert_outbox (id, incident_id, channel, dest, seq, kind, step, level, status, created_at, \
+             due_at, attempts, final_failure) VALUES ({id}, {I1}, 'bot', '{dest}', {seq}, 'raised', 1, 'warning', \
+             'pending', {T0}, {T0}, 0, 0)"
+        )
+    };
+    // Two pairs of one bot with two destinations are valid. The id of a Telegram chat can have a sign.
+    for (dest, label) in [("111", "'Ops'"), ("-1001234567890", "NULL")] {
+        c.execute_batch(&pair(dest, label)).unwrap();
+    }
+    // A second pair with the same triple.
+    let e = try_row(&c, &pair("111", "'Other'")).unwrap_err();
+    assert_eq!(e.1, rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY, "{e:?}");
+    // A row with a triple that has no pair.
+    let e = try_row(&c, &row(O3, "222", 1)).unwrap_err();
+    assert_eq!(e.1, rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY, "{e:?}");
+    // The same `seq` in two destinations is valid, and in one destination it is a duplicate.
+    c.execute_batch(&row(O3, "111", 1)).unwrap();
+    c.execute_batch(&row(O4, "-1001234567890", 1)).unwrap();
+    let e = try_row(&c, &row(O5, "111", 1)).unwrap_err();
+    assert_eq!(e.1, rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE, "{e:?}");
+    // A `dest` that breaks its CHECK, and a label with an empty `dest` or of 101 characters.
+    for bad in ["12a", "@ops", "1234567890123456789012", "--5", "-", "5-"] {
+        let e = try_row(&c, &pair(bad, "NULL")).unwrap_err();
+        assert_eq!(e.1, CHECK_FAILED, "{bad}: {e:?}");
+    }
+    let long = format!("'{}'", "a".repeat(101));
+    for (dest, label) in [("", "'Ops'"), ("5", long.as_str()), ("5", "''")] {
+        let e = try_row(&c, &pair(dest, label)).unwrap_err();
+        assert_eq!(e.1, CHECK_FAILED, "{dest}: {label}: {e:?}");
+    }
+    assert_eq!(try_row(&c, &pair("12345678901234567890", &format!("'{}'", "a".repeat(100)))), Ok(()));
+    let e = try_row(&c, &row(O5, "12a", 5)).unwrap_err();
+    assert_eq!(e.1, CHECK_FAILED, "{e:?}");
+    // A pair with an outbox row cannot go: the retention deletes the rows first.
+    let got = try_row(
+        &c,
+        &format!(
+            "DELETE FROM hune_alert_incident_channels WHERE incident_id = {I1} AND channel = 'bot' AND dest = '111'"
+        ),
+    )
+    .map_err(|e| e.1);
+    assert!(matches!(got, Err(787 | 1811)), "{got:?}");
+}
+
+/// AL-T47: a step that fails rolls the file back to schema 5. A row of the outbox with no pair (a damaged file) is
+/// found by `PRAGMA foreign_key_check` before the commit, so the file keeps its old tables and its rows.
+#[tokio::test]
+async fn al_t47_a_failure_of_step_6_rolls_the_file_back_to_schema_5() {
+    for damage in [
+        // A leftover table with the name that the step makes.
+        "CREATE TABLE hune_alert_outbox_new (a INTEGER)".to_owned(),
+        // An outbox row with no pair: the check of the foreign keys fails after the copy.
+        format!(
+            "INSERT INTO hune_alert_outbox {OUTBOX_COLUMNS} VALUES ({O5}, {I1}, 'lost', 1, 'raised', 1, 'warning', NULL, \
+             'pending', {T0}, {T0}, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL)"
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.sqlite3");
+        file_5_with_rows(&path);
+        raw(&path).execute_batch(&format!("PRAGMA foreign_keys = OFF; {damage}")).unwrap();
+        let before = schema_of(&raw(&path));
+        let e = hune_store::SqliteState::open(&options(&path)).await.expect_err("step 6 fails");
+        assert!(e.to_string().contains("alerting.state_path"), "{e}");
+        let c = raw(&path);
+        assert_eq!(pragma(&c, "user_version"), 5, "{damage}");
+        let version: i32 = c.query_row("SELECT version FROM hune_meta", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 5);
+        assert_eq!(schema_of(&c), before, "the schema is as it was");
+        let targets: i64 = c.query_row("SELECT count(*) FROM hune_alert_channel_targets", [], |r| r.get(0)).unwrap();
+        assert_eq!(targets, 1, "the table of step 5 is still there");
+        let pairs: i64 = c.query_row("SELECT count(*) FROM hune_alert_incident_channels", [], |r| r.get(0)).unwrap();
+        assert_eq!(pairs, 1);
+    }
 }

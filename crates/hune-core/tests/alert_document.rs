@@ -3,9 +3,10 @@
 //! 22.23, the canonical form and the etag (22.7), the steps of 22.4, the reader chain of 22.8 and the limits of 22.22
 //! and 23.23.
 
+use hune_core::alert::message::ChannelType;
 use hune_core::alert::{
-    ALERT_FORMAT_VERSION, AlertConfig, ExpressionBody, FailureOption, LevelIs, Severity, SourceChecks, check_class_c,
-    create_uid_fault, folder_gone, read_stored_alert, validate_alert,
+    ALERT_FORMAT_VERSION, AlertConfig, ChannelFacts, ChannelRole, ExpressionBody, FailureOption, LevelIs, Severity,
+    SourceChecks, check_class_c, create_uid_fault, folder_gone, read_stored_alert, validate_alert,
 };
 use hune_core::document::parse_duration_ms;
 use hune_core::error::{ErrorCode, ValidationError};
@@ -25,8 +26,30 @@ const SPEC: &str = include_str!("../../../docs/09-alerting.md");
 struct Config {
     sources: Vec<(String, Dialect)>,
     prometheus: Vec<String>,
-    channels: Vec<String>,
+    channels: Vec<(String, ChannelFacts)>,
     min_interval_ms: u64,
+}
+
+/// The facts of a block `channel` from its attributes (28.1): a bot has no `chat_id` (type `telegram`) and no
+/// `channel_id` (type `discord`, bot form). A block with the lock is locked. Any other block is fixed.
+fn channel_facts(attrs: &[(String, String)]) -> ChannelFacts {
+    let get = |k: &str| attrs.iter().find(|(n, _)| n == k).map(|(_, v)| v.trim_matches('"'));
+    let kind = match get("type").expect("a channel has a type") {
+        "telegram" => ChannelType::Telegram,
+        "discord" => ChannelType::Discord,
+        "email" => ChannelType::Email,
+        "webhook" => ChannelType::Webhook,
+        "portal" => ChannelType::Portal,
+        other => panic!("config.hcl: the channel type {other}"),
+    };
+    let role = match kind {
+        ChannelType::Telegram if get("chat_id").is_some() => ChannelRole::Locked,
+        ChannelType::Telegram if get("bot_token_file").is_some() => ChannelRole::Bot,
+        ChannelType::Discord if get("channel_id").is_some() => ChannelRole::Locked,
+        ChannelType::Discord if get("bot_token_file").is_some() => ChannelRole::Bot,
+        _ => ChannelRole::Fixed,
+    };
+    ChannelFacts { kind, role }
 }
 
 impl Config {
@@ -37,12 +60,17 @@ impl Config {
         let mut config =
             Config { sources: Vec::new(), prometheus: Vec::new(), channels: Vec::new(), min_interval_ms: 0 };
         let mut block: Option<(String, String)> = None;
+        let mut attrs: Vec<(String, String)> = Vec::new();
         for line in CONFIG.lines() {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             if line == "}" {
-                assert!(block.take().is_some(), "config.hcl: a }} with no block");
+                let (kind, label) = block.take().expect("config.hcl: a } with no block");
+                if kind == "channel" {
+                    config.channels.push((label, channel_facts(&attrs)));
+                }
+                attrs.clear();
                 continue;
             }
             if let Some((kind, label)) = &block {
@@ -53,6 +81,7 @@ impl Config {
                     config.min_interval_ms = parse_duration_ms(text).expect("a duration");
                 }
                 assert!(!label.is_empty() || kind == "alerting", "config.hcl: {line}");
+                attrs.push((name.to_owned(), value.to_owned()));
                 continue;
             }
             let header = line.strip_suffix(" {").unwrap_or_else(|| panic!("config.hcl: {line}"));
@@ -65,8 +94,7 @@ impl Config {
                     config.sources.push((label.to_owned(), Dialect::parse(kind).expect("a dialect")));
                 }
                 "prometheus" => config.prometheus.push(label.to_owned()),
-                "channel" => config.channels.push(label.to_owned()),
-                "alerting" => {}
+                "channel" | "alerting" => {}
                 other => panic!("config.hcl: the block {other} is not a block of the vectors"),
             }
             block = Some((kind.to_owned(), label.to_owned()));
@@ -84,8 +112,8 @@ impl AlertConfig for Config {
         self.prometheus.iter().any(|s| s == id).then_some(SourceChecks::Prometheus)
     }
 
-    fn has_channel(&self, name: &str) -> bool {
-        self.channels.iter().any(|c| c == name)
+    fn channel(&self, name: &str) -> Option<ChannelFacts> {
+        self.channels.iter().find(|(c, _)| c == name).map(|(_, f)| *f)
     }
 
     fn min_interval_ms(&self) -> u64 {
@@ -194,7 +222,7 @@ fn vectors() -> Vec<(String, Value, Value)> {
 #[test]
 fn the_vectors_al_v_of_23_27() {
     let all = vectors();
-    assert_eq!(all.len(), 56);
+    assert_eq!(all.len(), 76);
     let config = Config::read();
     let mut failures = Vec::new();
     for (id, patch, expect) in &all {
@@ -243,7 +271,11 @@ fn the_configuration_file_has_the_blocks_of_23_27() {
     let c = Config::read();
     assert_eq!(c.sources, [("logs".to_owned(), Dialect::ClickHouse)]);
     assert_eq!(c.prometheus, ["metrics"]);
-    assert_eq!(c.channels, ["ops-telegram", "portal-oncall"]);
+    let names: Vec<&str> = c.channels.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["ops-telegram", "portal-oncall", "chat-bot", "team-discord", "locked-bot", "billing-webhook"]);
+    let roles: Vec<ChannelRole> = c.channels.iter().map(|(_, f)| f.role).collect();
+    use ChannelRole::{Bot, Fixed, Locked};
+    assert_eq!(roles, [Locked, Fixed, Bot, Bot, Locked, Fixed]);
     assert_eq!(c.min_interval_ms, 30_000);
 }
 
@@ -278,7 +310,7 @@ fn the_worked_example_is_valid_and_canonical() {
     assert_eq!(alert.etag().to_hex(), hex);
     assert_eq!(alert.uid().as_str(), "api-errors");
     assert_eq!(alert.title(), "API error rate while the API answers");
-    assert_eq!(alert.format_version(), ALERT_FORMAT_VERSION);
+    assert_eq!(alert.format_version(), hune_core::alert::ALERT_FORMAT_1);
     let a = alert.alert();
     assert!(a.enabled);
     assert_eq!(
@@ -485,8 +517,8 @@ fn the_leader_runs_the_class_c_checks_and_the_folder_check() {
         fn source(&self, _: &str) -> Option<SourceChecks<'_>> {
             Some(SourceChecks::Sql(Dialect::Postgres))
         }
-        fn has_channel(&self, _: &str) -> bool {
-            true
+        fn channel(&self, _: &str) -> Option<ChannelFacts> {
+            Some(ChannelFacts { kind: ChannelType::Webhook, role: ChannelRole::Fixed })
         }
         fn min_interval_ms(&self) -> u64 {
             120_000
@@ -815,16 +847,196 @@ fn the_resample_window_and_the_reduce_function_of_a_resample() {
 // ------------------------------------------------------------------ the reader chain of 22.8
 
 #[test]
-fn the_reader_chain_reads_the_format_1_and_refuses_a_later_format() {
+fn the_reader_chain_reads_the_formats_1_and_2_and_refuses_a_later_format() {
     let stored = read_stored_alert(FIXTURE, Some(&location())).unwrap();
     assert_eq!(stored.format, 1);
     assert_eq!(stored.alert.bytes(), FIXTURE);
+    // A document of format 2 needs a destination (22.8 rule 4): the format 2 with texts only is `bad_format`.
     let mut v = base();
     set(&mut v, "/format_version", json!(2));
     let e = read_stored_alert(&serde_json::to_vec(&v).unwrap(), None).unwrap_err();
     assert_eq!(e.len(), 1);
-    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::FormatVersion, "/format_version"));
-    assert_eq!(e[0].message, "not loadable: format 2");
+    assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::BadFormat, "/format_version"));
+    // The formats 0 and 3 are not loadable.
+    for format in [0, 3] {
+        set(&mut v, "/format_version", json!(format));
+        let e = read_stored_alert(&serde_json::to_vec(&v).unwrap(), None).unwrap_err();
+        assert_eq!(e.len(), 1);
+        assert_eq!((e[0].code, e[0].pointer.as_str()), (ErrorCode::FormatVersion, "/format_version"));
+        assert_eq!(e[0].message, format!("not loadable: format {format}"));
+    }
+}
+
+const DESTINATION_FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/alerts/api-errors-destination.alert.json");
+
+#[test]
+fn the_format_2_fixture_is_valid_canonical_and_format_2() {
+    let stored = read_stored_alert(DESTINATION_FIXTURE, Some(&location())).unwrap();
+    assert_eq!(stored.format, 2);
+    assert_eq!(stored.alert.format_version(), 2);
+    assert_eq!(stored.alert.bytes(), DESTINATION_FIXTURE);
+    let a = stored.alert.alert();
+    assert_eq!(a.format_version(), 2);
+    let item = &a.notify[0].channels[0];
+    assert_eq!(
+        (item.channel(), item.to(), item.label()),
+        ("team-discord", Some("1103456789012345678"), Some("Ops \u{203a} #api-alerts"))
+    );
+    assert_eq!(a.message.as_deref(), Some("{{title}} is {{word}} ({{level}})"));
+    assert_eq!(a.series_line.as_deref(), Some("{{key}} = {{value}}"));
+    // The class C checks hold with the bot of the configuration of 23.27.
+    let config = Config::read();
+    assert!(validate_alert(DESTINATION_FIXTURE, Some(&location()), &config).is_ok());
+    // The same document with `format_version` 1 gives `bad_format` at the item (22.8 rule 4).
+    let mut v: Value = serde_json::from_slice(DESTINATION_FIXTURE).unwrap();
+    set(&mut v, "/format_version", json!(1));
+    assert_eq!(errors(&v), [("bad_format".to_owned(), "/notify/0/channels/0".to_owned(), None)]);
+    // The same document with a text item only and `format_version` 2 gives `bad_format` at `/format_version`.
+    let mut v: Value = serde_json::from_slice(DESTINATION_FIXTURE).unwrap();
+    set(&mut v, "/notify/0/channels", json!(["ops-telegram"]));
+    assert_eq!(errors(&v), [("bad_format".to_owned(), "/format_version".to_owned(), None)]);
+    // The writer gives the lowest format that holds the document: the same alert with texts only writes format 1.
+    set(&mut v, "/format_version", json!(1));
+    let ok = check(&v).unwrap();
+    assert_eq!(ok.alert.format_version(), 1);
+    assert!(String::from_utf8(ok.alert.bytes().to_vec()).unwrap().contains("\"format_version\": 1,"));
+    // A message and a series line are valid in format 1 (22.8 rule 8) and the writer keeps them last.
+    let text = String::from_utf8(ok.alert.bytes().to_vec()).unwrap();
+    assert!(text.ends_with(
+        "  ],\n  \"message\": \"{{title}} is {{word}} ({{level}})\",\n  \"series_line\": \"{{key}} = {{value}}\"\n}\n"
+    ));
+}
+
+/// The result of a document that adds a destination to the step 1 of the base alert, as (code, pointer, line,
+/// column).
+fn run(patch: &[Value]) -> Vec<(String, String, Option<u32>, Option<u32>)> {
+    let mut v = base();
+    apply(&mut v, &Value::Array(patch.to_vec()), "variant");
+    match check(&v) {
+        Ok(_) => Vec::new(),
+        Err(e) => e.into_iter().map(|e| (e.code.as_str().to_owned(), e.pointer, e.line, e.column)).collect(),
+    }
+}
+
+fn op(kind: &str, path: &str, value: Value) -> Value {
+    json!({"op": kind, "path": path, "value": value})
+}
+
+/// The variants of the vectors AL-V57 to AL-V76 that the file of 32.3 cannot hold: one patch for each id.
+#[test]
+fn the_variants_of_the_vectors_of_destinations_and_templates() {
+    let f2 = op("replace", "/format_version", json!(2));
+    let dest = |channel: &str, to: &str| json!({"channel": channel, "to": to});
+    let item = |value: Value| op("add", "/notify/0/channels/1", value);
+    let e = |code: &str, pointer: &str| (code.to_owned(), pointer.to_owned(), None, None);
+    let valid: Vec<(String, String, Option<u32>, Option<u32>)> = Vec::new();
+
+    // AL-V61: a public name, then a letter.
+    assert_eq!(run(&[f2.clone(), item(dest("chat-bot", "12a"))]), [e("bad_format", "/notify/0/channels/1/to")]);
+    // The form of the type: a Discord id has no sign, a Telegram id can have one. 20 digits at most.
+    assert_eq!(run(&[f2.clone(), item(dest("team-discord", "-5"))]), [e("bad_format", "/notify/0/channels/1/to")]);
+    assert_eq!(run(&[f2.clone(), item(dest("chat-bot", "-1001234567890"))]), valid);
+    assert_eq!(
+        run(&[f2.clone(), item(dest("chat-bot", &"9".repeat(21)))]),
+        [e("bad_format", "/notify/0/channels/1/to")]
+    );
+    assert_eq!(run(&[f2.clone(), item(dest("chat-bot", &"9".repeat(20)))]), valid);
+    assert_eq!(run(&[f2.clone(), item(dest("chat-bot", ""))]), [e("bad_format", "/notify/0/channels/1/to")]);
+    // AL-V64: the same object in step 2.
+    let twice = [f2.clone(), item(dest("chat-bot", "311")), op("add", "/notify/1/channels/1", dest("chat-bot", "311"))];
+    assert_eq!(run(&twice), [e("not_unique", "/notify/1/channels/1")]);
+    // Two destinations of one bot with two ids are two pairs.
+    assert_eq!(
+        run(&[f2.clone(), item(dest("chat-bot", "311")), op("add", "/notify/0/channels/2", dest("chat-bot", "312"))]),
+        valid
+    );
+    // AL-V65 in the other order: the destination after the text item of the same channel name.
+    let both = [f2.clone(), op("replace", "/notify/0/channels", json!(["ops-telegram", "chat-bot"]))];
+    assert_eq!(run(&both), [e("bad_format", "/format_version")]);
+    // A text item in two steps is `not_unique` (22.2 rule 3).
+    assert_eq!(
+        run(&[op("add", "/notify/1/channels/1", json!("ops-telegram"))]),
+        [e("not_unique", "/notify/1/channels/1")]
+    );
+    // AL-V66: a label of 101 characters, 0 characters, null.
+    let label = |v: Value| run(&[f2.clone(), item(json!({"channel": "chat-bot", "to": "311", "label": v}))]);
+    assert_eq!(label(json!("a".repeat(101))), [e("out_of_range", "/notify/0/channels/1/label")]);
+    assert_eq!(label(json!("")), [e("out_of_range", "/notify/0/channels/1/label")]);
+    assert_eq!(label(Value::Null), [e("wrong_type", "/notify/0/channels/1/label")]);
+    assert_eq!(label(json!(" lead")), [e("bad_format", "/notify/0/channels/1/label")]);
+    assert_eq!(label(json!("trail ")), [e("bad_format", "/notify/0/channels/1/label")]);
+    assert_eq!(label(json!("tab\there")), [e("bad_format", "/notify/0/channels/1/label")]);
+    assert_eq!(label(json!("Ops \u{203a} #incidents")), valid);
+    // AL-V68: a series line with an open `{{`.
+    assert_eq!(
+        run(&[op("add", "/series_line", json!("{{title}}x{{"))]),
+        [("bad_format".to_owned(), "/series_line".to_owned(), Some(1), Some(11))]
+    );
+    // AL-V67: line and column of a fault on the second line of a message.
+    assert_eq!(
+        run(&[op("add", "/message", json!("a\n b {{lag}}"))]),
+        [("bad_format".to_owned(), "/message".to_owned(), Some(2), Some(4))]
+    );
+    // AL-V69: 501 characters and 201 characters.
+    assert_eq!(run(&[op("add", "/message", json!("a".repeat(501)))]), [e("out_of_range", "/message")]);
+    assert_eq!(run(&[op("add", "/series_line", json!("a".repeat(200)))]), valid);
+    assert_eq!(run(&[op("add", "/series_line", json!("a".repeat(201)))]), [e("out_of_range", "/series_line")]);
+    // AL-V70: an empty text, null, a TAB, an LF. Only `message` can hold an LF.
+    assert_eq!(run(&[op("add", "/series_line", json!(""))]), [e("out_of_range", "/series_line")]);
+    assert_eq!(run(&[op("add", "/message", Value::Null)]), [e("wrong_type", "/message")]);
+    assert_eq!(run(&[op("add", "/message", json!("a\tb"))]), [e("bad_format", "/message")]);
+    assert_eq!(run(&[op("add", "/message", json!("a\nb"))]), valid);
+    assert_eq!(run(&[op("add", "/series_line", json!("a\nb"))]), [e("bad_format", "/series_line")]);
+    // AL-V71: a text item that names a bot is not permitted. A block with a lock is a fixed channel (28.1 rule 3):
+    // a text item that names it is valid, and a destination in it is refused (AL-V63).
+    assert_eq!(run(&[item(json!("chat-bot"))]), [e("not_permitted", "/notify/0/channels/1")]);
+    assert_eq!(run(&[item(json!("team-discord"))]), [e("not_permitted", "/notify/0/channels/1")]);
+    assert_eq!(run(&[item(json!("locked-bot")), item_at(2, json!("billing-webhook"))]), valid);
+    assert_eq!(run(&[item(json!("gone"))]), [e("bad_reference", "/notify/0/channels/1")]);
+    assert_eq!(run(&[f2.clone(), item(dest("gone", "311"))]), [e("bad_reference", "/notify/0/channels/1/channel")]);
+    // AL-V73 to AL-V76 with the second variant of each.
+    let discord = |m: Value| [f2.clone(), op("replace", "/notify/0/channels/0", dest("team-discord", "311")), m];
+    let five = ["{{title}}"; 5].join(" ");
+    assert_eq!(
+        run(&discord(op("add", "/message", json!(format!("{five}{}", "x".repeat(216)))))),
+        [e("out_of_range", "/message")]
+    );
+    assert_eq!(
+        run(&[
+            f2.clone(),
+            op("replace", "/notify/0/channels/0", dest("team-discord", "311")),
+            op("add", "/series_line", json!("{{key}} {{key}} {{key}}"))
+        ])[0]
+            .1,
+        "/series_line"
+    );
+    assert_eq!(run(&[op("add", "/series_line", json!("{{key}} {{key}} {{key}}"))]), valid);
+    // Each error has its message with the figures of 28.3 rule 28.
+    let mut v = base();
+    let eight = op("add", "/message", json!(["{{title}}"; 8].join(" ")));
+    apply(&mut v, &Value::Array(discord(eight).to_vec()), "x");
+    let errs = check(&v).unwrap_err();
+    assert_eq!(
+        errs[0].message,
+        "the longest text is 2,556 units, above the limit 2,000 of the channel team-discord (discord)"
+    );
+    // AL-V76 message.
+    apply_in_place(&mut v, "/message");
+    let errs = check(&v).unwrap_err();
+    assert_eq!(
+        errs[0].message,
+        "the longest text is 3,074 units, above the limit 2,000 of the channel team-discord (discord)"
+    );
+}
+
+fn item_at(i: usize, value: Value) -> Value {
+    op("add", &format!("/notify/0/channels/{i}"), value)
+}
+
+/// Replaces the member `message` of `v` by a `series_line` of three keys (AL-V76).
+fn apply_in_place(v: &mut Value, message: &str) {
+    remove(v, message);
+    add(v, "/series_line", json!("{{key}} {{key}} {{key}}"));
 }
 
 #[test]

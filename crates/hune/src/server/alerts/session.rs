@@ -5,8 +5,9 @@
 
 use crate::config::AlertingConfig;
 use hune_core::limits::{
-    MAX_ALERT_BYTES, MAX_ALERT_EXPRESSIONS, MAX_ALERT_LEVELS, MAX_ALERT_QUERIES, MAX_ERRORS, MAX_MATH_BYTES,
-    MAX_MATH_DEPTH, MAX_MATH_TOKENS, MAX_NOTIFY_STEPS, MAX_SQL_BYTES, MAX_STEP_CHANNELS, MAX_WARNINGS,
+    MAX_ALERT_BYTES, MAX_ALERT_EXPRESSIONS, MAX_ALERT_LEVELS, MAX_ALERT_QUERIES, MAX_DEST_LABEL_CHARS, MAX_ERRORS,
+    MAX_FOLDER_ID_CHARS, MAX_MATH_BYTES, MAX_MATH_DEPTH, MAX_MATH_TOKENS, MAX_NOTIFY_STEPS, MAX_SERIES_LINE_CHARS,
+    MAX_SQL_BYTES, MAX_STEP_CHANNELS, MAX_TEMPLATE_CHARS, MAX_WARNINGS,
 };
 use serde::Serialize;
 
@@ -27,6 +28,10 @@ pub struct ParseLimits {
     alert_bytes: usize,
     sql_bytes: usize,
     title_chars: usize,
+    message_chars: usize,
+    series_line_chars: usize,
+    label_chars: usize,
+    folder_id_chars: usize,
     series_key_bytes: usize,
     note_chars: usize,
     errors: usize,
@@ -77,6 +82,10 @@ pub fn parse_limits() -> ParseLimits {
         alert_bytes: MAX_ALERT_BYTES,
         sql_bytes: MAX_SQL_BYTES,
         title_chars: hune_core::alert::MAX_ALERT_TITLE_CHARS,
+        message_chars: MAX_TEMPLATE_CHARS,
+        series_line_chars: MAX_SERIES_LINE_CHARS,
+        label_chars: MAX_DEST_LABEL_CHARS,
+        folder_id_chars: MAX_FOLDER_ID_CHARS,
         series_key_bytes: hune_core::alert::expr::threshold::MAX_SERIES_KEY_BYTES,
         note_chars: MAX_NOTE_CHARS,
         errors: MAX_ERRORS,
@@ -108,13 +117,14 @@ pub fn member(config: &AlertingConfig) -> SessionAlerting {
 mod tests {
     use super::*;
 
-    /// AL-A19: `parse_limits` against the text of 30.18, 23.23 and 22.22.
+    /// AL-A19, AL-A33: `parse_limits` against the text of 30.18, 23.23 and 22.22.
     #[test]
     fn the_parse_limits_are_the_values_of_30_18() {
         let value = serde_json::to_value(parse_limits()).unwrap();
         let expected = serde_json::json!({ "queries": 8, "expressions": 16, "math_bytes": 1024, "math_tokens": 256,
             "math_depth": 32, "threshold_steps": 4, "notify_steps": 4, "step_channels": 8, "alert_bytes": 1048576,
-            "sql_bytes": 262144, "title_chars": 128, "series_key_bytes": 512, "note_chars": 500, "errors": 200,
+            "sql_bytes": 262144, "title_chars": 128, "message_chars": 500, "series_line_chars": 200,
+            "label_chars": 100, "folder_id_chars": 40, "series_key_bytes": 512, "note_chars": 500, "errors": 200,
             "warnings": 200 });
         assert_eq!(value, expected);
         // The member order is the order of the example of 30.18.

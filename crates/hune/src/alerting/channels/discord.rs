@@ -1,43 +1,28 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The discovery of the Discord channels that a bot can use (28.7).
+//! The discovery of the Discord channels that a bot can use (28.7 rules 13 to 18).
 //!
 //! With the token and the `base_url` of a channel of the bot form, the module reads, in this order, the bot
 //! (`GET /users/@me`), its guilds (`GET /users/@me/guilds`, with the paging by `after`) and, for each guild, its
-//! channels, its roles and the member of the bot. It keeps the text channels and the announcement channels where the
-//! bot has `VIEW_CHANNEL` and `SEND_MESSAGES` by the algorithm of Discord ([`channel_permissions`]).
+//! channels, its roles and the member of the bot. It keeps the text channels (type 0) and the announcement channels
+//! (type 5) where the bot has `VIEW_CHANNEL` and `SEND_MESSAGES` by the algorithm of Discord ([`channel_permissions`]).
+//! A category (type 4) is a group and never a target. A channel of another type is absent.
 //!
-//! The module is strict and bounded. Each answer has at most [`DISCOVERY_RESPONSE_MAX`] bytes. A guild list, a channel
-//! list or a time above its bound is an error, never a cut list. The names are text of other people: [`clean_name`]
-//! removes the control characters and cuts the name to [`NAME_MAX_CHARS`] characters. No log line, no event and no
-//! error text of this module holds a token, a name or an id (28.2 rule 10).
+//! The answer is a [`Targets`]: the guilds in the order of Discord, in each guild the loose channels and the
+//! categories by `position` then id, the count `hidden` of the channels that the bot cannot use, and the reason
+//! `empty` (28.7 rules 15 and 16). The bounds, the failures and the names are those of [`super::discovery`]. No log
+//! line, no event and no error text of this module holds a token, a name or an id (28.2 rule 10).
 
-use super::http::{self, RequestError, Target};
-use super::{Class, int_code, user_agent};
+use super::discovery::{
+    self, Bot, Empty, Failure, LABEL_PART_MAX, Limits, PARALLEL, cut_name, is_digits_id, name_or_id, protocol, within,
+};
+use super::{Class, int_code};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio_rustls::TlsConnector;
-
-/// `DISCOVERY_MAX_GUILDS`: the most guilds of the bot that Hune accepts (26.2).
-pub const DISCOVERY_MAX_GUILDS: usize = 100;
-/// `DISCOVERY_MAX_CHANNELS`: the most channels that the discovery keeps, all guilds together (26.2).
-pub const DISCOVERY_MAX_CHANNELS: usize = 1_000;
-/// `DISCOVERY_RESPONSE_MAX`: the most bytes of one answer of Discord to the discovery (26.2).
-pub const DISCOVERY_RESPONSE_MAX: usize = 2_097_152;
-/// `DISCOVERY_BUDGET`: the longest time of one discovery, all its requests together (26.2).
-pub const DISCOVERY_BUDGET: Duration = Duration::from_secs(30);
-/// `DISCOVERY_RETRY_AFTER_MAX`: the largest `Retry-After` that the route gives for a `429` of Discord, in seconds.
-pub const DISCOVERY_RETRY_AFTER_MAX: u32 = 60;
-/// `DISCOVERY_MIN_SPACING`: the least time between two accepted reads of the targets of one channel (26.2).
-pub const DISCOVERY_MIN_SPACING: Duration = Duration::from_secs(5);
-/// The most characters of the name of a guild or of a channel.
-pub const NAME_MAX_CHARS: usize = 100;
-/// The guilds that one request of the list asks for (the limit of Discord).
-const GUILD_PAGE: usize = 200;
-/// The guilds that the discovery reads at one time.
-const GUILD_PARALLEL: usize = 4;
 
 /// `ADMINISTRATOR`.
 pub const ADMINISTRATOR: u64 = 1 << 3;
@@ -49,89 +34,90 @@ pub const SEND_MESSAGES: u64 = 1 << 11;
 const TYPE_TEXT: u64 = 0;
 /// The type of an announcement channel.
 const TYPE_ANNOUNCEMENT: u64 = 5;
+/// The type of a category. A category holds channels and is not a place to send.
+const TYPE_CATEGORY: u64 = 4;
 
-/// The bounds of one discovery. [`Limits::RELEASE`] has the values of 26.2; a test gives smaller values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
-    /// The most guilds.
-    pub guilds: usize,
-    /// The most channels kept.
-    pub channels: usize,
-    /// The most bytes of one answer.
-    pub response: usize,
-    /// The budget of the whole discovery.
-    pub budget: Duration,
-    /// The guilds of one page of the list.
-    pub page: usize,
-}
-
-impl Limits {
-    /// The values of the constants of 26.2.
-    pub const RELEASE: Limits = Limits {
-        guilds: DISCOVERY_MAX_GUILDS,
-        channels: DISCOVERY_MAX_CHANNELS,
-        response: DISCOVERY_RESPONSE_MAX,
-        budget: DISCOVERY_BUDGET,
-        page: GUILD_PAGE,
-    };
-}
-
-/// A text channel where the bot can send.
+/// A Discord channel where the bot can send: a text channel or an announcement channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextChannel {
+pub struct Channel {
     /// The id: 1 to 20 digits.
     pub id: String,
-    /// The name, cleaned by [`clean_name`].
+    /// The name, cleaned (28.7 rule 16).
     pub name: String,
+    /// The type of Discord: 0 for a text channel, 5 for an announcement channel.
+    pub kind: u8,
+    /// The label of the choice: `<guild> \u{203a} <category> \u{203a} #<channel>`, or `<guild> \u{203a} #<channel>`
+    /// for a loose channel (28.7 rule 17). The alert holds it for the page. Hune never uses it to send.
+    pub label: String,
 }
 
-/// A guild of the bot with the channels where the bot can send. A guild with no such channel is not in the list.
+/// A category of a guild with at least one kept channel (28.7 rule 15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Category {
+    /// The id: 1 to 20 digits.
+    pub id: String,
+    /// The name, cleaned.
+    pub name: String,
+    /// The kept channels of the category, by `position` then id.
+    pub channels: Vec<Channel>,
+}
+
+/// A guild of the bot (28.7 rule 15). A guild with no kept channel stays in the list: the page explains it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Guild {
     /// The id: 1 to 20 digits.
     pub id: String,
-    /// The name, cleaned by [`clean_name`].
+    /// The name, cleaned.
     pub name: String,
-    /// The channels, by name in byte order, then by id.
-    pub channels: Vec<TextChannel>,
+    /// The count of the channels of the type 0 or 5 that the bot cannot use.
+    pub hidden: usize,
+    /// The kept channels with no category, by `position` then id.
+    pub channels: Vec<Channel>,
+    /// The categories with a kept channel, by `position` then id.
+    pub categories: Vec<Category>,
 }
 
-/// Why a discovery gave no list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Failure {
-    /// A request failed or Discord refused it: the class of 28.9, the HTTP status and the remote code.
-    Failed {
-        /// The class.
-        class: Class,
-        /// The HTTP status, when Discord answered.
-        status: Option<u16>,
-        /// The remote code of 28.9 rule 7.
-        remote_code: Option<String>,
-    },
-    /// A bound of [`Limits`] is passed: the guilds, the channels or the bytes of one answer.
-    TooLarge,
-    /// Discord answered `429`. The value is the seconds of `Retry-After`, at most [`DISCOVERY_RETRY_AFTER_MAX`].
-    RateLimited(Option<u32>),
-}
-
-impl Failure {
-    fn class(class: Class) -> Failure {
-        Failure::Failed { class, status: None, remote_code: None }
+impl Guild {
+    /// The count of the kept channels of the guild.
+    pub fn usable(&self) -> usize {
+        self.channels.len() + self.categories.iter().map(|c| c.channels.len()).sum::<usize>()
     }
 }
 
-// ------------------------------------------------------------------ the names
-
-/// A name of Discord as Hune shows it: without control characters, at most [`NAME_MAX_CHARS`] characters. An empty
-/// result gives `None`.
-pub fn clean_name(name: &str) -> Option<String> {
-    let cleaned: String = name.chars().filter(|c| !c.is_control()).take(NAME_MAX_CHARS).collect();
-    (!cleaned.trim().is_empty()).then_some(cleaned)
+/// The answer of a discovery of a Discord bot (30.17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Targets {
+    /// The bot that Hune read.
+    pub bot: Bot,
+    /// `no_guilds` for a bot in no guild, `no_channel` when no guild holds a kept channel, else `None`.
+    pub empty: Option<Empty>,
+    /// The guilds, in the order of `GET /users/@me/guilds`.
+    pub guilds: Vec<Guild>,
 }
 
-/// The label of a choice: `<guild> › #<channel>` (30.17).
-pub fn label(guild: &str, channel: &str) -> String {
-    format!("{guild} \u{203a} #{channel}")
+impl Targets {
+    /// The count of the guilds: the member `groups` of the event `alert.channel.discovery_done` (26.19).
+    #[allow(dead_code, reason = "The routes of the targets call this method")]
+    pub fn groups(&self) -> usize {
+        self.guilds.len()
+    }
+
+    /// The count of the kept channels: the member `targets` of the event `alert.channel.discovery_done` (26.19).
+    #[allow(dead_code, reason = "The routes of the targets call this method")]
+    pub fn targets(&self) -> usize {
+        self.guilds.iter().map(Guild::usable).sum()
+    }
+}
+
+/// The label of a choice (28.7 rule 17): each name is cut to [`LABEL_PART_MAX`] characters. The category is `None` for
+/// a loose channel.
+pub fn label(guild: &str, category: Option<&str>, channel: &str) -> String {
+    let guild = cut_name(guild, LABEL_PART_MAX);
+    let channel = cut_name(channel, LABEL_PART_MAX);
+    match category {
+        Some(c) => format!("{guild} \u{203a} {} \u{203a} #{channel}", cut_name(c, LABEL_PART_MAX)),
+        None => format!("{guild} \u{203a} #{channel}"),
+    }
 }
 
 // ------------------------------------------------------------------ the permissions
@@ -260,34 +246,27 @@ impl Api {
         }
     }
 
-    /// One `GET`. `path` starts with `/` and has no query; `query` is the text after `?`, or empty. The request has the
-    /// `timeout` of the channel. A status that is not a success, a body that is not JSON and a body above the bound are
-    /// failures (28.7 rule 14).
+    /// One `GET`. `path` starts with `/`; `query` is the text after `?`, or empty. The request has the `timeout` of the
+    /// channel. A status that is not a success, a body that is not JSON and a body above the bound are failures (28.7
+    /// rule 14).
     async fn get(&self, path: &str, query: &str) -> Result<Value, Failure> {
         let a = &*self.inner;
-        let Some(mut target) = Target::parse(&format!("{}{path}", a.base_url)) else {
-            return Err(Failure::class(Class::Protocol));
-        };
-        if !query.is_empty() {
-            target.path = format!("{}?{query}", target.path);
-        }
+        let url =
+            if query.is_empty() { format!("{}{path}", a.base_url) } else { format!("{}{path}?{query}", a.base_url) };
         let header = format!("Bot {}", a.token);
         let headers = [("authorization", header.as_str())];
-        let ua = user_agent();
-        let request =
-            http::request(::http::Method::GET, &target, a.tls.as_ref(), &ua, &headers, Vec::new(), a.response_max);
-        let answer = match tokio::time::timeout(a.timeout, request).await {
-            Err(_) => return Err(Failure::class(Class::Timeout)),
-            Ok(Err(RequestError::TooLarge { .. })) => return Err(Failure::TooLarge),
-            Ok(Err(RequestError::Failed(f))) => {
-                return Err(Failure::Failed { class: f.class, status: f.status, remote_code: None });
-            }
-            Ok(Ok(answer)) => answer,
+        let call = discovery::Call {
+            method: ::http::Method::GET,
+            url: &url,
+            headers: &headers,
+            body: Vec::new(),
+            tls: a.tls.as_ref(),
+            timeout: a.timeout,
+            response_max: a.response_max,
         };
-        let json = serde_json::from_slice::<Value>(&answer.body).ok();
-        match answer.status {
+        let (status, json) = discovery::call(call).await?;
+        match status {
             200..=299 => json.ok_or(Failure::class(Class::Protocol)),
-            429 => Err(Failure::RateLimited(answer.retry_after.as_deref().and_then(retry_after))),
             status => Err(Failure::Failed {
                 class: Class::Status,
                 status: Some(status),
@@ -297,29 +276,12 @@ impl Api {
     }
 }
 
-/// The seconds of a `Retry-After` of Discord: a whole number or a decimal number, rounded up, from 1 to the cap.
-fn retry_after(text: &str) -> Option<u32> {
-    let seconds: f64 = text.trim().parse().ok()?;
-    if !seconds.is_finite() || seconds < 0.0 {
-        return None;
-    }
-    // The cap bounds the value before the conversion, so the cast never overflows.
-    let capped = seconds.min(f64::from(DISCOVERY_RETRY_AFTER_MAX)).ceil();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    Some((capped as u32).max(1))
-}
-
 // ------------------------------------------------------------------ the readers of the answers
-
-fn protocol<T>(value: Option<T>) -> Result<T, Failure> {
-    value.ok_or(Failure::class(Class::Protocol))
-}
 
 /// An id of Discord: 1 to 20 digits.
 fn id_of(v: Option<&Value>) -> Result<String, Failure> {
     let text = protocol(v.and_then(Value::as_str))?;
-    let digits = (1..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit());
-    protocol(digits.then(|| text.to_owned()))
+    protocol(is_digits_id(text).then(|| text.to_owned()))
 }
 
 /// A permission mask: a decimal text of an unsigned 64 bit integer.
@@ -350,32 +312,78 @@ fn overwrites_of(channel: &Value) -> Result<Vec<Overwrite>, Failure> {
     Ok(out)
 }
 
-/// The text channels of one guild where the bot can send, from the three answers of Discord.
-fn usable_channels(
-    standing: &Standing,
-    channels: &Value,
-    kept: &mut usize,
-    limits: &Limits,
-) -> Result<Vec<TextChannel>, Failure> {
-    let mut out = Vec::new();
+/// The order of two ids of Discord: the number order, as an id is a decimal number of at most 20 digits.
+fn id_order(a: &str, b: &str) -> Ordering {
+    let (a, b) = (a.trim_start_matches('0'), b.trim_start_matches('0'));
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+/// The `position` of a channel: a whole number, or 0 when Discord gives none.
+fn position_of(c: &Value) -> Result<i64, Failure> {
+    match c.get("position") {
+        None | Some(Value::Null) => Ok(0),
+        Some(v) => protocol(v.as_i64()),
+    }
+}
+
+/// A kept channel, with the keys of its order.
+struct Kept {
+    position: i64,
+    parent: Option<String>,
+    channel: Channel,
+}
+
+/// The order of the channels and of the categories: `position`, then the id as a number (28.7 rule 16).
+fn by_position(a: (i64, &str), b: (i64, &str)) -> Ordering {
+    a.0.cmp(&b.0).then_with(|| id_order(a.1, b.1))
+}
+
+/// What the reading of the channels of one guild gives, before the labels.
+struct ChannelsRead {
+    kept: Vec<Kept>,
+    /// The categories of the guild: id, name and `position`.
+    categories: Vec<(String, String, i64)>,
+    hidden: usize,
+}
+
+/// The channels of one guild where the bot can send, and the count of the channels that it cannot use, from the three
+/// answers of Discord.
+fn read_channels(standing: &Standing, channels: &Value) -> Result<ChannelsRead, Failure> {
+    let mut read = ChannelsRead { kept: Vec::new(), categories: Vec::new(), hidden: 0 };
     for c in array_of(channels)? {
         let kind = protocol(c.get("type").and_then(Value::as_u64))?;
+        if kind == TYPE_CATEGORY {
+            let id = id_of(c.get("id"))?;
+            let name = protocol(c.get("name").and_then(Value::as_str))?;
+            read.categories.push((id.clone(), name_or_id(name, &id), position_of(c)?));
+            continue;
+        }
         if kind != TYPE_TEXT && kind != TYPE_ANNOUNCEMENT {
             continue;
         }
         let id = id_of(c.get("id"))?;
         let overwrites = overwrites_of(c)?;
         if !can_send(standing, &overwrites) {
+            read.hidden += 1;
             continue;
         }
         let name = protocol(c.get("name").and_then(Value::as_str))?;
-        out.push(TextChannel { name: clean_name(name).unwrap_or_else(|| id.clone()), id });
-        *kept += 1;
-        if *kept > limits.channels {
-            return Err(Failure::TooLarge);
-        }
+        let parent = match c.get("parent_id") {
+            None | Some(Value::Null) => None,
+            Some(parent) => Some(id_of(Some(parent))?),
+        };
+        read.kept.push(Kept {
+            position: position_of(c)?,
+            parent,
+            channel: Channel {
+                name: name_or_id(name, &id),
+                id,
+                kind: if kind == TYPE_TEXT { 0 } else { 5 },
+                label: String::new(),
+            },
+        });
     }
-    Ok(out)
+    Ok(read)
 }
 
 /// The standing of the bot in one guild, from the answers for the roles and for the member.
@@ -389,6 +397,37 @@ fn standing_of(guild: &str, bot: &str, owner: bool, roles: &Value, member: &Valu
         member_roles.push(id_of(Some(r))?);
     }
     Ok(Standing { guild: guild.to_owned(), bot: bot.to_owned(), owner, roles: by_id, member_roles })
+}
+
+/// Builds the guild of the answer from the kept channels: the loose channels, then the categories that hold a kept
+/// channel, each in the order of 28.7 rule 16, with the labels. A channel whose `parent_id` is no category of the guild
+/// is loose.
+fn build_guild(id: String, name: &str, read: ChannelsRead) -> Guild {
+    let name = name_or_id(name, &id);
+    let known: HashSet<&str> = read.categories.iter().map(|(id, _, _)| id.as_str()).collect();
+    let mut loose: Vec<Kept> = Vec::new();
+    let mut grouped: HashMap<String, Vec<Kept>> = HashMap::new();
+    for k in read.kept {
+        match k.parent.clone() {
+            Some(p) if known.contains(p.as_str()) => grouped.entry(p).or_default().push(k),
+            _ => loose.push(k),
+        }
+    }
+    let finish = |mut list: Vec<Kept>, category: Option<&str>| -> Vec<Channel> {
+        list.sort_by(|a, b| by_position((a.position, &a.channel.id), (b.position, &b.channel.id)));
+        list.into_iter().map(|k| Channel { label: label(&name, category, &k.channel.name), ..k.channel }).collect()
+    };
+    let channels = finish(loose, None);
+    let mut cats = read.categories;
+    cats.sort_by(|a, b| by_position((a.2, &a.0), (b.2, &b.0)));
+    let categories = cats
+        .into_iter()
+        .filter_map(|(cid, cname, _)| {
+            let list = grouped.remove(&cid)?;
+            Some(Category { channels: finish(list, Some(&cname)), id: cid, name: cname })
+        })
+        .collect();
+    Guild { id, name, hidden: read.hidden, channels, categories }
 }
 
 /// The three answers of Discord for one guild, and the standing of the bot in it.
@@ -408,18 +447,17 @@ async fn read_guild(api: &Api, bot: &str, id: &str, name: &str, owner: bool) -> 
     Ok(GuildRead { id: id.to_owned(), name: name.to_owned(), channels, standing })
 }
 
-/// Reads the guilds of the bot and the channels where it can send. The result is sorted by name in byte order, then by
-/// id, for the guilds and for the channels.
-pub(crate) async fn discover(api: &Api, limits: &Limits) -> Result<Vec<Guild>, Failure> {
-    match tokio::time::timeout(limits.budget, discover_all(api, limits)).await {
-        Ok(result) => result,
-        Err(_) => Err(Failure::class(Class::Timeout)),
-    }
+/// Reads the guilds of the bot and the channels where it can send (28.7 rules 14 to 16). The guilds come in the order
+/// of the list of Discord. A guild with no usable channel stays in the list.
+pub(crate) async fn discover(api: &Api, limits: &Limits) -> Result<Targets, Failure> {
+    within(limits.budget, discover_all(api, limits)).await
 }
 
-async fn discover_all(api: &Api, limits: &Limits) -> Result<Vec<Guild>, Failure> {
+async fn discover_all(api: &Api, limits: &Limits) -> Result<Targets, Failure> {
     let me = api.get("/users/@me", "").await?;
-    let bot = id_of(me.get("id"))?;
+    let bot_id = id_of(me.get("id"))?;
+    let bot_name = protocol(me.get("username").and_then(Value::as_str))?;
+    let bot = Bot { name: name_or_id(bot_name, &bot_id), id: bot_id };
     // The list of the guilds, page by page. A page that holds `limits.page` guilds can have a next page.
     let mut listed: Vec<(String, String, bool)> = Vec::new();
     let mut after: Option<String> = None;
@@ -444,17 +482,19 @@ async fn discover_all(api: &Api, limits: &Limits) -> Result<Vec<Guild>, Failure>
         }
         after = listed.last().map(|g| g.0.clone());
     }
+    // A guild that appears two times in the list counts one time.
     let mut seen = HashSet::new();
     listed.retain(|g| seen.insert(g.0.clone()));
-    // Each guild: three requests. At most `GUILD_PARALLEL` guilds run at one time. The drop of the set stops the rest
-    // when one guild fails.
+    // Each guild: three requests. At most `PARALLEL` guilds run at one time. The drop of the set stops the rest when
+    // one guild fails.
+    let order: HashMap<String, usize> = listed.iter().enumerate().map(|(i, g)| (g.0.clone(), i)).collect();
     let mut pending = listed.into_iter();
     let mut set: JoinSet<Result<GuildRead, Failure>> = JoinSet::new();
     let mut read = Vec::new();
     loop {
-        while set.len() < GUILD_PARALLEL {
+        while set.len() < PARALLEL {
             let Some((id, name, owner)) = pending.next() else { break };
-            let (api, bot) = (api.clone(), bot.clone());
+            let (api, bot) = (api.clone(), bot.id.clone());
             set.spawn(async move { read_guild(&api, &bot, &id, &name, owner).await });
         }
         let Some(done) = set.join_next().await else { break };
@@ -464,21 +504,29 @@ async fn discover_all(api: &Api, limits: &Limits) -> Result<Vec<Guild>, Failure>
             Err(_) => return Err(Failure::class(Class::Protocol)),
         }
     }
-    let mut kept = 0usize;
+    // The guilds come in the order of the list of Discord, so the count of `limits.channels` does not depend on the
+    // order in which the requests ended.
+    read.sort_by_key(|g| order.get(&g.id).copied().unwrap_or(usize::MAX));
+    let mut counted = 0usize;
     let mut guilds = Vec::new();
-    // The channels of each guild come in the order of the ids of the guilds, so the count of `limits.channels` does
-    // not depend on the order in which the requests ended.
-    read.sort_by(|a, b| a.id.cmp(&b.id));
     for g in read {
-        let mut channels = usable_channels(&g.standing, &g.channels, &mut kept, limits)?;
-        if channels.is_empty() {
-            continue;
+        let channels = read_channels(&g.standing, &g.channels)?;
+        let guild = build_guild(g.id, &g.name, channels);
+        // A category counts when it holds a kept channel, and each channel counts (26.2).
+        counted += guild.usable() + guild.categories.len();
+        if counted > limits.channels {
+            return Err(Failure::TooLarge);
         }
-        channels.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()).then_with(|| a.id.cmp(&b.id)));
-        guilds.push(Guild { name: clean_name(&g.name).unwrap_or_else(|| g.id.clone()), id: g.id, channels });
+        guilds.push(guild);
     }
-    guilds.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()).then_with(|| a.id.cmp(&b.id)));
-    Ok(guilds)
+    let empty = if guilds.is_empty() {
+        Some(Empty::NoGuilds)
+    } else if guilds.iter().all(|g| g.usable() == 0) {
+        Some(Empty::NoChannel)
+    } else {
+        None
+    };
+    Ok(Targets { bot, empty, guilds })
 }
 
 #[cfg(test)]
@@ -623,27 +671,6 @@ mod tests {
     }
 
     #[test]
-    fn a_name_has_no_control_character_and_at_most_100_characters() {
-        assert_eq!(clean_name("ops\u{0}\n\u{202e}x").as_deref(), Some("ops\u{202e}x"));
-        assert_eq!(clean_name("a\u{7}b\u{9f}c").as_deref(), Some("abc"));
-        assert_eq!(clean_name(&"é".repeat(150)).unwrap().chars().count(), 100);
-        assert_eq!(clean_name("\u{0}\u{1}"), None);
-        assert_eq!(clean_name("   "), None);
-        assert_eq!(label("Ops", "alerts"), "Ops \u{203a} #alerts");
-    }
-
-    #[test]
-    fn the_retry_after_is_rounded_up_and_capped() {
-        assert_eq!(retry_after("2"), Some(2));
-        assert_eq!(retry_after("0.3"), Some(1));
-        assert_eq!(retry_after("1.2"), Some(2));
-        assert_eq!(retry_after("9999"), Some(DISCOVERY_RETRY_AFTER_MAX));
-        for bad in ["", "x", "-1", "NaN", "inf"] {
-            assert_eq!(retry_after(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
     fn the_readers_refuse_a_wrong_form() {
         use serde_json::json;
         assert!(id_of(Some(&json!("123"))).is_ok());
@@ -656,6 +683,70 @@ mod tests {
         assert!(bits_of(Some(&json!("18446744073709551616"))).is_err());
         let wrong_kind = json!({"permission_overwrites":[{"id":"1","type":2,"allow":"0","deny":"0"}]});
         assert!(overwrites_of(&wrong_kind).is_err());
+    }
+
+    fn kept(id: &str, position: i64, parent: Option<&str>) -> Kept {
+        Kept {
+            position,
+            parent: parent.map(str::to_owned),
+            channel: Channel { id: id.to_owned(), name: format!("c{id}"), kind: 0, label: String::new() },
+        }
+    }
+
+    /// 28.7 rule 16: the ids compare as numbers, and the channels and the categories sort by `position` then id.
+    #[test]
+    fn the_order_follows_the_positions_and_the_ids_as_numbers() {
+        assert_eq!(id_order("99", "100"), Ordering::Less);
+        assert_eq!(id_order("0100", "99"), Ordering::Greater);
+        assert_eq!(id_order("7", "7"), Ordering::Equal);
+        let read = ChannelsRead {
+            kept: vec![
+                kept("5", 0, Some("30")),
+                kept("100", 1, Some("20")),
+                kept("99", 1, Some("20")),
+                kept("8", 7, None),
+                kept("6", 7, None),
+                kept("4", 0, Some("20")),
+                kept("9", 0, Some("10")),
+                // A parent that is no category of the guild: the channel is loose.
+                kept("3", 9, Some("777")),
+            ],
+            categories: vec![
+                ("30".to_owned(), "C30".to_owned(), 2),
+                ("20".to_owned(), "C20".to_owned(), 1),
+                ("10".to_owned(), "C10".to_owned(), 1),
+                ("40".to_owned(), "Empty".to_owned(), 0),
+            ],
+            hidden: 2,
+        };
+        let g = build_guild("1".to_owned(), "Guild", read);
+        let ids = |l: &[Channel]| l.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        // The loose channels first (position 7: 6 and 8; position 9: 3), then the categories 10 and 20 (same position,
+        // the id breaks the tie), then 30. The category 40 holds no kept channel: it is absent.
+        assert_eq!(ids(&g.channels), ["6", "8", "3"]);
+        let cats: Vec<(&str, Vec<String>)> = g.categories.iter().map(|c| (c.id.as_str(), ids(&c.channels))).collect();
+        assert_eq!(
+            cats,
+            [
+                ("10", vec!["9".to_owned()]),
+                ("20", vec!["4".into(), "99".into(), "100".into()]),
+                ("30", vec!["5".into()])
+            ]
+        );
+        assert_eq!((g.hidden, g.usable()), (2, 8));
+        assert_eq!(g.channels[0].label, "Guild \u{203a} #c6");
+        assert_eq!(g.categories[0].channels[0].label, "Guild \u{203a} C10 \u{203a} #c9");
+    }
+
+    #[test]
+    fn a_label_cuts_each_name_to_30_characters() {
+        assert_eq!(label("Ops", None, "alerts"), "Ops \u{203a} #alerts");
+        assert_eq!(label("Ops", Some("Inc"), "alerts"), "Ops \u{203a} Inc \u{203a} #alerts");
+        let long = "x".repeat(60);
+        let l = label(&long, Some(&long), &long);
+        // 3 names of 30 characters, the two separators with their spaces, and the `#`: 97 at most (28.7 rule 17).
+        assert_eq!(l.chars().count(), 30 * 3 + 6 + 1);
+        assert_eq!(l.chars().filter(|c| *c == '\u{2026}').count(), 3);
     }
 
     #[test]

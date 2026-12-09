@@ -77,7 +77,7 @@ fn telegram(base_url: &str) -> ChannelKind {
     ChannelKind::Telegram {
         base_url: base_url.to_owned(),
         bot_token: Secret::new(BOT_TOKEN.to_owned()),
-        chat_id: "-1001234567890".to_owned(),
+        chat_id: Some("-1001234567890".to_owned()),
     }
 }
 
@@ -261,7 +261,7 @@ async fn al_c04a_discord_with_a_bot_sends_the_same_body_to_the_channel_with_the_
     assert_eq!(j["flags"], 4);
     // A refusal of the bot gives the status and the remote code, as the webhook does (28.9).
     for (status, code, retry) in
-        [(401, 0, false), (403, 50013, false), (404, 10003, false), (429, 0, true), (502, 0, true)]
+        [(401, 0, false), (403, 50007, false), (400, 50035, false), (429, 0, true), (502, 0, true)]
     {
         let body =
             if code == 0 { r#"{"message":"x"}"#.to_owned() } else { format!(r#"{{"code":{code},"message":"x"}}"#) };

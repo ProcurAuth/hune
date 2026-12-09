@@ -60,7 +60,24 @@ struct Case {
     alert: Option<Patch>,
     silences: Option<Vec<SilenceSpec>>,
     sends: Option<Vec<SendSpec>>,
+    /// The blocks that are bots at the start (28.1): the name, and the lock `channel_id` or `chat_id`, or `null` for a
+    /// bot with no lock. A name that is not here is a fixed channel.
+    blocks: Option<BTreeMap<String, Option<String>>>,
     events: Vec<Event>,
+}
+
+/// An item of a step of `notify` in a vector: the name of a fixed channel, or a destination of a bot (22.2).
+#[derive(Deserialize, Clone)]
+#[serde(untagged)]
+enum NotifyItemSpec {
+    Text(String),
+    Destination { channel: String, to: String },
+}
+
+impl From<&str> for NotifyItemSpec {
+    fn from(name: &str) -> NotifyItemSpec {
+        NotifyItemSpec::Text(name.to_owned())
+    }
 }
 
 /// Reads a member that is present, also with the value `null`.
@@ -78,9 +95,11 @@ struct Patch {
     keep_firing_for: Option<Option<String>>,
     if_no_data: Option<String>,
     if_error: Option<String>,
-    notify: Option<Vec<(String, Vec<String>)>>,
+    notify: Option<Vec<(String, Vec<NotifyItemSpec>)>>,
     steps: Option<Vec<(String, String, Vec<f64>)>>,
     queries: Option<Vec<String>>,
+    message: Option<String>,
+    series_line: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -129,7 +148,17 @@ struct Action {
     silence: Option<SilenceSpec>,
     version: Option<VersionSpec>,
     check: Option<CheckSpec>,
+    block: Option<BlockSpec>,
     commit: Option<bool>,
+}
+
+/// A change of a block of the configuration: it becomes a bot with the lock `lock`, or with no lock when `lock` is
+/// `null` (28.1).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlockSpec {
+    name: String,
+    lock: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -192,6 +221,8 @@ type ListedText = (String, Option<f64>, Option<String>);
 struct ExpRow {
     incident: String,
     channel: String,
+    /// The `dest` of the pair. The empty text for a text item, and when the member is absent.
+    dest: Option<String>,
     kind: String,
     status: String,
     step: Option<u8>,
@@ -203,6 +234,9 @@ struct ExpRow {
     series: Option<Vec<ListedText>>,
     reason: Option<String>,
     attempts: Option<u8>,
+    final_failure: Option<bool>,
+    /// The id that the request of the row went to (28.7 rule 10).
+    sent_to: Option<String>,
     closed_by: Option<String>,
 }
 
@@ -261,13 +295,31 @@ fn patch(doc: &mut Value, p: &Patch) {
         doc["if_error"] = json!(v);
     }
     if let Some(v) = &p.notify {
-        doc["notify"] = Value::Array(v.iter().map(|(after, ch)| json!({"after": after, "channels": ch})).collect());
+        let item = |i: &NotifyItemSpec| match i {
+            NotifyItemSpec::Text(name) => json!(name),
+            NotifyItemSpec::Destination { channel, to } => json!({"channel": channel, "to": to}),
+        };
+        doc["notify"] = Value::Array(
+            v.iter()
+                .map(|(after, ch)| json!({"after": after, "channels": ch.iter().map(item).collect::<Vec<_>>()}))
+                .collect(),
+        );
+        // 22.8: the alert format is 2 when an item is a destination.
+        let format =
+            if v.iter().flat_map(|(_, c)| c).any(|i| matches!(i, NotifyItemSpec::Destination { .. })) { 2 } else { 1 };
+        doc["format_version"] = json!(format);
     }
     if let Some(v) = &p.steps {
         doc["x_steps"] = json!(v);
     }
     if let Some(v) = &p.queries {
         doc["x_queries"] = json!(v);
+    }
+    if let Some(v) = &p.message {
+        doc["message"] = json!(v);
+    }
+    if let Some(v) = &p.series_line {
+        doc["series_line"] = json!(v);
     }
 }
 
@@ -398,6 +450,7 @@ impl Runner {
             a.silence.is_some(),
             a.version.is_some(),
             a.check.is_some(),
+            a.block.is_some(),
         ];
         assert_eq!(actions.iter().filter(|x| **x).count(), 1, "{id}: one action in each event");
         assert!(a.commit.is_none() || a.run.is_some(), "{id}: commit is for a run");
@@ -469,6 +522,8 @@ impl Runner {
         } else if let Some(c) = &a.check {
             self.h.missing = c.missing_channels.iter().cloned().collect();
             self.h.check(t);
+        } else if let Some(b) = &a.block {
+            self.h.blocks.insert(b.name.clone(), b.lock.clone());
         }
     }
 }
@@ -546,16 +601,18 @@ fn check_incidents(id: &str, h: &Harness, from: usize, expected: &[ExpIncident])
 }
 
 fn check_rows(id: &str, h: &Harness, touched: &[Touched], expected: &[ExpRow]) {
-    let name = |t: &Touched| (h.incident_name(t.row.incident), t.row.channel.clone(), t.row.kind.as_str().to_owned());
+    let name = |t: &Touched| {
+        (h.incident_name(t.row.incident), t.row.channel.clone(), t.row.dest.clone(), t.row.kind.as_str().to_owned())
+    };
+    let key = |e: &ExpRow| (e.incident.clone(), e.channel.clone(), e.dest.clone().unwrap_or_default(), e.kind.clone());
     let mut got: Vec<_> = touched.iter().map(|t| format!("{:?}", name(t))).collect();
-    let mut want: Vec<_> =
-        expected.iter().map(|e| format!("{:?}", (e.incident.clone(), e.channel.clone(), e.kind.clone()))).collect();
+    let mut want: Vec<_> = expected.iter().map(|e| format!("{:?}", key(e))).collect();
     got.sort();
     want.sort();
     assert_eq!(got, want, "{id}: the rows that the event made or changed");
     let first = steps_of(&h.alert).first().cloned();
     for e in expected {
-        let t = touched.iter().find(|t| name(t) == (e.incident.clone(), e.channel.clone(), e.kind.clone())).unwrap();
+        let t = touched.iter().find(|t| name(t) == key(e)).unwrap();
         let what = format!("{id}: the row {} {} {}", e.incident, e.channel, e.kind);
         assert_eq!(t.row.status.as_str(), e.status, "{what}: status");
         if let Some(s) = e.step {
@@ -573,6 +630,12 @@ fn check_rows(id: &str, h: &Harness, touched: &[Touched], expected: &[ExpRow]) {
         }
         if let Some(a) = e.attempts {
             assert_eq!(t.row.attempts, a, "{what}: attempts");
+        }
+        if let Some(f) = e.final_failure {
+            assert_eq!(t.row.final_failure, f, "{what}: final_failure");
+        }
+        if let Some(to) = &e.sent_to {
+            assert_eq!(h.sent_to.get(&t.row.id), Some(to), "{what}: the request goes to this id");
         }
         let needs_message = e.series.is_some() || e.reason.is_some() || e.closed_by.is_some() || e.steps.is_some();
         if !needs_message {
@@ -631,6 +694,7 @@ fn check_record(id: &str, h: &Harness, expected: Option<&ExpRecord>) {
 
 fn run_case(case: &Case) {
     let mut runner = Runner::new(case.alert.as_ref());
+    runner.h.blocks = case.blocks.clone().unwrap_or_default();
     for s in case.silences.iter().flatten() {
         runner.h.silences.push(silence(s));
     }
@@ -702,7 +766,7 @@ fn each_vector_of_the_specification_has_a_case() {
     let got: Vec<String> = file.cases.iter().map(|c| c.id.clone()).collect();
     let want: Vec<String> = ids.iter().map(|n| format!("AL-M{n}")).collect();
     assert_eq!(got, want);
-    assert_eq!(want.len(), 45);
+    assert_eq!(want.len(), 49);
 }
 
 // ------------------------------------------------------------------ the scenario of 25.18
@@ -1114,6 +1178,65 @@ fn the_fault_of_each_class_c_error() {
     assert_eq!((f.code(), f.reason()), ("out_of_range", "Not run: every is below alerting.min_interval".to_owned()));
     assert!(CheckFault::of(alert, "apps", &e("/notify/7/channels/0", ErrorCode::BadReference)).is_none());
     assert!(CheckFault::of(alert, "apps", &e("/title", ErrorCode::BadFormat)).is_none());
+    // The faults of a destination and of a template (22.5, 28.3 rule 28) take the row of the codes of K2 and K3.
+    for (pointer, code) in [
+        ("/notify/1/channels/0", ErrorCode::NotPermitted),
+        ("/notify/1/channels/0/channel", ErrorCode::NotPermitted),
+        ("/notify/1/channels/0/to", ErrorCode::BadFormat),
+        ("/message", ErrorCode::OutOfRange),
+        ("/series_line", ErrorCode::OutOfRange),
+    ] {
+        let f = of(e(pointer, code));
+        assert_eq!(
+            (f.code(), f.fault_ref(), f.reason()),
+            (code.as_str(), None, format!("Not run: the stored alert fails the check {}", code.as_str())),
+            "{pointer}"
+        );
+    }
+}
+
+/// 22.5 rules 4 and 5: a stored alert whose destination or template breaks a class C rule does not run. The `error`
+/// incident opens, as for a channel that the file lacks.
+#[test]
+fn a_destination_or_a_template_that_breaks_a_class_c_rule_opens_the_error_incident() {
+    let dest = |channel: &str, to: &str| NotifyItemSpec::Destination { channel: channel.into(), to: to.into() };
+    let cases = [
+        // A destination on a fixed channel.
+        (vec![dest("chat", "111")], BTreeMap::new(), "not_permitted"),
+        // A text item that names a bot.
+        (vec!["chat-bot".into()], BTreeMap::from([("chat-bot".to_owned(), None)]), "not_permitted"),
+        // A destination on a block with a lock.
+        (
+            vec![dest("chat-bot", "111")],
+            BTreeMap::from([("chat-bot".to_owned(), Some("999".to_owned()))]),
+            "not_permitted",
+        ),
+    ];
+    for (items, blocks, code) in cases {
+        let patch = Patch { notify: Some(vec![("0m".into(), items)]), ..Patch::default() };
+        let mut r = Runner::new(Some(&patch));
+        r.h.blocks = blocks;
+        assert!(!r.h.check(at("12:00")), "{code}: the check fails");
+        let run = r.h.store.run.clone().expect("a run record");
+        assert_eq!((run.class.as_str(), run.code.as_deref()), ("not_run", Some(code)));
+        assert!(r.h.store.incidents.iter().any(|i| i.kind == IncidentKind::Error && i.closed_at.is_none()));
+    }
+    // A template that can be too long for a Telegram bot (4,096 units): `{{max_key}}` has 512 units.
+    let patch = Patch {
+        notify: Some(vec![("0m".into(), vec![dest("chat-bot", "111")])]),
+        message: Some(["{{max_key}}"; 9].join(" ")),
+        ..Patch::default()
+    };
+    let mut r = Runner::new(Some(&patch));
+    r.h.blocks = BTreeMap::from([("chat-bot".to_owned(), None)]);
+    assert!(!r.h.check(at("12:00")));
+    let run = r.h.store.run.clone().expect("a run record");
+    assert_eq!((run.class.as_str(), run.code.as_deref()), ("not_run", Some("out_of_range")));
+    // The same alert with a short Message passes.
+    let patch = Patch { message: Some("{{title}}".into()), ..patch };
+    let mut r = Runner::new(Some(&patch));
+    r.h.blocks = BTreeMap::from([("chat-bot".to_owned(), None)]);
+    assert!(r.h.check(at("12:00")));
 }
 
 /// 24.8: `keep_state` on an alert with no state counts as `error`, and its run record has the effect `error`.
@@ -1192,6 +1315,28 @@ fn a_row_in_retry_makes_its_pair_reached() {
     let recovered = r.h.store.rows.iter().find(|x| x.kind == RowKind::Recovered).unwrap();
     assert_eq!((recovered.status, recovered.detail.as_deref()), (RowStatus::Suppressed, Some("never_opened")));
     assert_eq!(recovered.finished_at, Some(at("12:09:10")));
+}
+
+/// 28.3 rule 31 and 28.9: a rendered text above the limit ends the row `failed` with the class `text_too_long`, 0
+/// attempts and `final_failure` = `true`. The pair is reached, as for `unknown_channel`, so it gets its `repeat` row.
+#[test]
+fn a_text_above_the_limit_ends_the_row_with_the_class_text_too_long() {
+    use hune_core::alert::state::text_too_long;
+    let mut r = Runner::new(None);
+    r.h.run(at("12:00"), &decided(&r.h, &[("a", 31.0)]));
+    let row = r.h.store.rows[0].clone();
+    let mut n = 1000u128;
+    let mut ids = || {
+        n += 1;
+        hune_core::alert::state::RowId(n.to_be_bytes())
+    };
+    let writes = text_too_long(&row, at("12:00:30"), &mut ids);
+    r.h.store.apply(&writes);
+    let ended = r.h.store.rows[0].clone();
+    assert_eq!((ended.status, ended.detail.as_deref()), (RowStatus::Failed, Some("text_too_long")));
+    assert_eq!((ended.attempts, ended.final_failure, ended.finished_at), (0, true, Some(at("12:00:30"))));
+    assert_eq!(r.h.store.pairs[0].repeat_from, Some(at("12:00:30")));
+    r.h.store.invariants(KEYS.max_series);
 }
 
 /// 25.13 rule 5: a row of an `error` incident is `suppressed` when an active `uid` or `folder` silence covers the

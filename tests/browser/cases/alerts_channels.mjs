@@ -4,7 +4,7 @@
 import { alertApi, prepareMetrics, setValues } from "../lib/alerts.mjs";
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { SECRETS } from "../lib/fake_channels.mjs";
-import { botChannel, clearNotices, discordBot, openAlerts, scratchAlerts, sleep, textOf, textsOf, tipOf, waitNotice } from "../lib/alert_h.mjs";
+import { botAlerts, botsFixture, clearNotices, openAlerts, scratchAlerts, sleep, textOf, textsOf, tipOf, waitNotice } from "../lib/alert_h.mjs";
 
 const openChannels = async (t, hash = "#channels", opts = {}) => {
   const p = await openAlerts(t, hash, { width: 1400, height: 1100, ...opts });
@@ -56,26 +56,62 @@ export const cases = [
 
   {
     id: "B770",
-    name: "the list of the channels: 'Channel', 'Used by' and 'Last send', '<Type> · <label>', the group chips, 'Delivered, <age> ago', no secret of the configuration in the DOM",
+    storePg: true,
+    name: "the two lists of Settings: Bots (Bot, Status, Used by, Last send; no test button, no server count) and Channels (Channel, Used by, Last send), '<Type> · <label>', the group chips, 'Delivered, <age> ago', the block to copy with no bot, no Add a channel, no secret and no word Access in the DOM",
     server: "alerts",
+    timeout: 120000,
     async run(t) {
       const p = await openChannels(t);
-      t.eq(await textsOf(p, `${p.tid("channels-page")} .chl [role=columnheader]`), ["Channel", "Used by", "Last send", "Actions"], "the column heads, Actions for the screen reader");
-      const rows = await p.eval(`[...document.querySelectorAll('[data-testid^="channel-row-"]')].map((r) => ({ name: r.dataset.testid.slice(12), sub: r.querySelector(".chl__nm .chl__sub").textContent, chips: [...r.querySelectorAll(".gchip")].map((c) => c.textContent), last: r.querySelectorAll(".chl__cell")[1].textContent.replace("Last send", "").trim() }))`);
-      t.eq(rows.map((r) => r.name).sort(), ["billing-webhook", "ops-telegram", "portal-oncall", "team-discord"], "the four channels");
+      const page = p.tid("channels-page");
+      t.eq(await textsOf(p, `${p.tid("fixed-list")} [role=columnheader]`), ["Channel", "Used by", "Last send", "Actions"], "the column heads of Channels, Actions for the screen reader");
+      const rows = await p.eval(`[...document.querySelectorAll('[data-testid^="channel-row-"]')].map((r) => ({ name: r.dataset.testid.slice(12), sub: r.querySelector(".chl__nm .chl__sub").textContent, chips: [...r.querySelectorAll(".gchip")].map((c) => c.textContent), last: r.querySelectorAll(".chl__cell")[1].textContent.replace(/^Last send/, "") }))`);
+      t.eq(rows.map((r) => r.name).sort(), ["alerts-bot", "billing-webhook", "ops-telegram", "portal-oncall", "team-discord"], "the four fixed channels and the bot with a lock");
       const by = Object.fromEntries(rows.map((r) => [r.name, r]));
       t.eq(by["ops-telegram"].sub, "Telegram · Ops Telegram", "<Type> · <label>");
       t.eq(by["team-discord"].sub, "Discord · Team <b>Discord</b>", "a label with markup shows as text");
+      t.eq(by["alerts-bot"].sub, "Discord · Alerts bot", "a bot with channel_id is a fixed channel");
       t.assert(by["portal-oncall"].chips.some((c) => /^API\d+$/.test(c)), "the group chips '<group> <n>': " + JSON.stringify(by["portal-oncall"].chips));
       t.assert(/^Delivered, \d+ (s|min) ago$/.test(by["ops-telegram"].last), "Delivered: " + by["ops-telegram"].last);
-      // No token, URL, host, chat id, group or key of the configuration in the DOM.
-      const html = await p.eval("document.documentElement.outerHTML");
-      // The id of the portal group is "oncall", a part of the channel name portal-oncall: the check looks for it as a member.
+      t.eq(await p.count(`${p.tid("fixed-list")} [data-testid^="row-test-"]`), rows.length, "a row of a channel has a test button");
+      t.assert(!/Add a channel/.test(await textOf(p, page)) && (await p.count(`${page} [data-testid*="add"]`)) === 0, "no button Add a channel");
+      // No token, URL, host, chat id, group or key of the configuration in the DOM, and no word Access.
+      const html = await p.eval(`document.querySelector('[data-testid="fixed-list"]').outerHTML`);
       const { group, ...secrets } = SECRETS;
       t.assert(!html.includes(`"${group}"`) && !html.includes(`group=${group}`), "the DOM holds no group of a portal");
       for (const [what, secret] of Object.entries({ ...secrets, http: t.channels.http, https: t.channels.https, port: t.channels.http.split(":").pop() })) t.assert(!html.includes(secret), `the DOM holds no ${what}`);
-      t.assert(!/<b>Discord<\/b><\/span>/.test(html.replace(/&lt;/g, "<").replace(/&gt;/g, ">")) || !(await p.exists(".chl b + b")), "no element from a label");
-      t.eq(await p.count(`${p.tid("channels-page")} .chl__sub b`), 0, "no element from a label");
+      t.eq(await p.count(`${page} .chl__sub b`), 0, "no element from a label");
+      t.assert(!/\bAccess\b/.test(await textOf(p, page)), "no word Access");
+      // The section Bots with the three bots of the file. The list is the list of GET /api/channels: it makes no request to Discord or Telegram.
+      const cleanup = await botAlerts(t, "b770");
+      try {
+        const q = await t.page({ width: 1400, height: 1100 });
+        const fx = await botsFixture(t, "set");
+        await q.goto(t.url("alerts#channels"));
+        await q.waitSel(q.tid("bots-list"));
+        t.eq(await textsOf(q, `${q.tid("bots-list")} [role=columnheader]`), ["Bot", "Status", "Used by", "Last send", "Actions"], "the column heads of Bots");
+        const bots = await q.eval(`[...document.querySelectorAll('[data-testid^="bot-row-"]')].map((r) => ({ name: r.dataset.testid.slice(8), text: r.textContent.replace(/\\s+/g, " ").trim(), buttons: r.querySelectorAll("button").length }))`);
+        t.eq(bots.map((b) => b.name), ["dev-bot", "ops-bot", "ops-chat"], "the three bots");
+        t.assert(/Discord · Dev bot/.test(bots[0].text) && /Not checked yet/.test(bots[0].text) && /No send in the kept rows/.test(bots[0].text), "dev-bot: " + bots[0].text);
+        t.assert(/Discord · Ops bot/.test(bots[1].text) && /Not checked yet/.test(bots[1].text) && /3 alerts · 2 destinations/.test(bots[1].text) && /No send in the kept rows/.test(bots[1].text), "ops-bot: " + bots[1].text);
+        t.assert(/Telegram · Ops Telegram/.test(bots[2].text) && /Not checked yet/.test(bots[2].text) && /1 alert · 1 destination/.test(bots[2].text) && /No send in the kept rows/.test(bots[2].text), "ops-chat: " + bots[2].text);
+        t.eq(bots.map((b) => b.buttons), [0, 0, 0], "a row of a bot has no test button");
+        t.eq(fx.reads["ops-bot"] + fx.reads["ops-chat"] + fx.reads["dev-bot"], 0, "the list of the bots makes no request to Discord or Telegram");
+        t.assert(!/servers?\b/.test(await textOf(q, q.tid("bots-list"))), "no server count in the list");
+        fx.stop();
+        await q.close();
+      } finally {
+        await cleanup();
+      }
+      // A file with no bot: the line and the block to copy. The page cannot write the file, so it has no button Add a channel.
+      const own = await t.ownAlertServer("nobot", { bots: false, volumeAlerts: false });
+      const n = await t.page({ width: 1400, height: 1100 });
+      await n.goto(own.url + "alerts#channels");
+      await n.waitSel(n.tid("channels-page"));
+      await n.idle();
+      t.assert((await textOf(n, n.tid("channels-bots"))).includes("No bot yet. A bot is the name of a bot token that Hune can use. The operator adds it to the configuration file."), "No bot yet");
+      t.assert(await n.exists(n.tid("bot-block")) && (await textOf(n, n.tid("bot-block-copy"))) === "Copy", "the block to copy with a Copy button");
+      t.assert(!/Add a channel/.test(await textOf(n, n.tid("channels-page"))), "no button Add a channel on a file with no bot");
+      await n.close();
     },
   },
 
@@ -110,7 +146,7 @@ export const cases = [
 
   {
     id: "B772",
-    name: "the page of a channel: the title row with 'Send a test', a test gives its notice and one TEST message on the fake server, a failed test, 'Used by' and 'Delivery' with its reads, and the Destination of a Discord channel (webhook, and the bot with its selector, Save and errors)",
+    name: "the page of a fixed channel: the title row with 'Send a test', a test gives its text and one TEST message on the fake server, a failed test, 'Used by' and 'Delivery' with its reads, the Discord webhook and the locked bot with their state lines, and no card Destination",
     server: "alerts",
     timeout: 120000,
     async run(t) {
@@ -144,112 +180,22 @@ export const cases = [
       t.assert((await textsOf(p, `${page} .chu thead th`)).join(",") === "Group,Alert,Severity,State,Other channels", "the table of Used by");
       t.eq([await p.exists(p.tid("channel-state")), await p.exists(p.tid("channel-destination"))], [false, false], "a channel that is not Discord has no state line and no Destination");
 
-      // The Destination of a Discord channel with a webhook (30a.18): the real server gives {"kind": "webhook"}. No selector, and the test works.
+      // A Discord channel with a webhook (30a.18): the state line has the text of the webhook, there is no card Destination and no selector, and the test is on.
       const w = await openChannels(t, "#channel=team-discord");
-      t.eq(await textsOf(w, `${w.tid("channel-state")} > *`), ["Ready", "Messages go to the webhook."], "the state line of a webhook");
-      t.eq(await textsOf(w, `${w.tid("channel-destination")} .panel__head > *`), ["Destination", "", "Discord webhook"], "the head of the card");
-      t.eq(await textOf(w, `${w.tid("channel-destination")} .ws-card__body`), "Webhook set by the configuration file", "the lock line");
-      t.eq([await w.exists(w.tid("dest-select")), await w.attr(w.tid("channel-test"), "aria-disabled")], [false, null], "no selector, the test is on");
+      t.eq(await textsOf(w, `${w.tid("channel-state")} > *`), ["Ready", "Webhook set by the configuration file."], "the state line of a webhook");
+      t.eq([await w.exists(w.tid("channel-destination")), await w.exists(w.tid("dest-select")), await w.attr(w.tid("channel-test"), "aria-disabled")], [false, false, null], "no card Destination, no selector, the test is on");
       const wHtml = await w.eval("document.documentElement.outerHTML");
-      for (const [what, secret] of Object.entries({ url: SECRETS.discordPath, https: t.channels.https })) t.assert(!wHtml.includes(secret), `the DOM of the Destination holds no ${what}`);
+      for (const [what, secret] of Object.entries({ url: SECRETS.discordPath, https: t.channels.https })) t.assert(!wHtml.includes(secret), `the DOM of the page holds no ${what}`);
 
-      // The Discord channel with a bot (the answers of the server are fixed: the real server has no bot, and no test reaches Discord).
+      // A bot with a lock (a Discord channel with channel_id) is a fixed channel: the state line says that the file sets the target, and the DOM holds no id.
       const q = await t.page({ width: 1400, height: 1100 });
-      t.allow(q, /Failed to load resource: the server responded with a status of (502|503)/);
-      const stop = await discordBot(t, q, "none", { pick: "deploys" });
-      await q.goto(t.url("alerts#channel=team-discord"));
-      await q.waitSel(q.tid("dest-select"));
-      await q.waitFor(`document.querySelector('[data-testid="dest-select"]').getAttribute("aria-disabled") === null`, { what: "the list is loaded" });
-      t.eq(await textsOf(q, `${q.tid("channel-state")} > *`), ["Not set", "Nothing is sent until a channel is chosen."], "no choice: Not set");
-      t.eq(await textOf(q, q.tid("dest-select")), "Choose a channel", "the placeholder");
-      // The test is off with its reason, and a click sends nothing.
-      const off = await q.eval(`(() => { const b = document.querySelector('[data-testid="channel-test"]'); const why = document.getElementById(b.getAttribute("aria-describedby")); return [b.getAttribute("aria-disabled"), why && why.textContent]; })()`);
-      t.eq(off, ["true", "Choose a channel first"], "the test is off and says why");
-      await q.click(q.tid("channel-test"));
-      await sleep(300);
-      t.eq(q.reqs("api/channels/team-discord/test", "POST").length, 0, "a click on the disabled test sends nothing");
-      // The keyboard: Down on the selector opens the menu with the focus in the filter; the filter cuts the list; Escape gives the focus back.
-      await q.focus(q.tid("dest-select"));
-      await q.press("ArrowDown");
-      await q.waitSel(q.tid("dest-menu"));
-      t.eq(await q.eval(`document.activeElement.dataset.testid`), "dest-filter", "the filter has the focus");
-      t.eq(await textsOf(q, `${q.tid("dest-menu")} .dst__head`), ["Ops Alerts", "Staging"], "the servers are the headings");
-      t.eq(await textOf(q, `${q.tid("dest-menu")} .dst__foot`), "Only channels where the bot can send are listed", "the note at the foot");
-      await q.send("Input.insertText", { text: "gen" });
-      t.eq(await textsOf(q, `${q.tid("dest-menu")} [role=option]`), ["#general", "#general"], "the same name in two servers: both stay, under their server");
-      await q.press("Escape");
-      await q.waitGone(q.tid("dest-menu"));
-      t.eq(await q.eval(`document.activeElement.dataset.testid`), "dest-select", "Escape gives the focus back to the selector");
-      // A pick with the arrow keys and Enter, then Save and Discard show, the test says to save or discard, and the state line stays on the saved state.
-      await q.press("ArrowDown");
-      await q.waitSel(q.tid("dest-menu"));
-      await q.press("ArrowDown");
-      await q.press("ArrowDown");
-      t.eq(await q.eval(`document.activeElement.getAttribute("role") + ":" + document.activeElement.textContent`), "option:#deploys", "two Down keys reach the second option");
-      await q.press("Enter");
-      await q.waitSel(q.tid("dest-save"));
-      t.eq(await textOf(q, q.tid("dest-select")), "Ops Alerts›#deploys", "the selector shows the pick");
-      t.eq(await q.eval(`document.activeElement.dataset.testid`), "dest-select", "the focus is on the selector after a pick");
-      t.eq(await q.eval(`document.querySelector('[data-testid="dest-save"]').parentNode.textContent.replace(/\\s+/g, " ").trim()`), "SaveDiscardNot saved. Nothing is sent until you save.", "the row of Save and Discard");
-      t.eq(await q.eval(`(() => { const b = document.querySelector('[data-testid="channel-test"]'); return [b.getAttribute("aria-disabled"), document.getElementById(b.getAttribute("aria-describedby")).textContent]; })()`), ["true", "Save or discard the change first"], "the test is off until the pick is saved");
-      t.eq(await textsOf(q, `${q.tid("channel-state")} > *`), ["Not set", "Nothing is sent until a channel is chosen."], "the state line shows the saved state");
-      await q.click(q.tid("dest-discard"));
-      await q.waitGone(q.tid("dest-save"));
-      t.eq(await textOf(q, q.tid("dest-select")), "Choose a channel", "Discard goes back to the saved state");
-      await q.press("ArrowDown");
-      await q.waitSel(q.tid("dest-menu"));
-      await q.clickText(`${q.tid("dest-menu")} [role=option]`, "#deploys");
-      await q.waitSel(q.tid("dest-save"));
-      await q.click(q.tid("dest-save"));
-      await q.waitGone(q.tid("dest-save"));
-      const put = q.reqs("api/channels/team-discord/target", "PUT");
-      t.eq(put.length, 1, "one PUT");
-      t.eq(JSON.parse(put[0].body), { id: botChannel("deploys").id }, "the body is the id of the pick");
-      t.eq(await textsOf(q, `${q.tid("channel-state")} > *`), ["Ready", "Messages go to Ops Alerts, #deploys."], "after the save: Ready and the place");
-      t.assert(/^Changed by bob, 2026-12-06 10:00 UTC$/.test(await textOf(q, `${q.tid("channel-destination")} .ws-card__body > p.dch-note`)), "the line Changed by");
-      t.eq(await q.attr(q.tid("channel-test"), "aria-disabled"), null, "the test is on after the save");
-      stop();
-      // A reader with no right, the file that sets the channel, a token that Discord refuses, a bot in no server and a channel that is gone.
-      const states = [
-        ["readonly", ["Ready", "Messages go to Ops Alerts, #hune-alerts."], "Ops Alerts›#hune-alerts", "true", "You cannot change this channel"],
-        ["config", ["Ready", "Messages go to the channel set by the configuration file."], "Set by the configuration file", "true", "Channel id111111111111111111"],
-        ["token", ["Error", "Hune cannot read the Discord server list."], "Cannot load the list", "true", "Discord refused the bot token (401)"],
-        ["noserver", ["Not set", "Nothing is sent until a channel is chosen."], "No server", "true", "The bot is in no server. Invite it, then reload the list."],
-        ["gone", ["Error", "Sends to this channel fail."], "Choose another channel", null, "The chosen channel is gone or the bot lost access. Choose another channel."],
-      ];
-      for (const [variant, state, selector, disabled, line] of states) {
-        const r = await t.page({ width: 1400, height: 1100 });
-        t.allow(r, /Failed to load resource: the server responded with a status of (502|503)/);
-        const off2 = await discordBot(t, r, variant);
-        await r.goto(t.url("alerts#channel=team-discord"));
-        await r.waitSel(r.tid("dest-select"));
-        await r.waitFor(`!document.querySelector('[data-testid="dest-select"] .selector__text')?.textContent.startsWith("Loading")`, { what: "the list is loaded" });
-        t.eq(await textsOf(r, `${r.tid("channel-state")} > *`), state, `${variant}: the state line`);
-        t.eq(await textOf(r, r.tid("dest-select")), selector, `${variant}: the selector`);
-        t.eq(await r.attr(r.tid("dest-select"), "aria-disabled"), disabled, `${variant}: the selector is ${disabled ? "off" : "on"}`);
-        t.assert((await textOf(r, `${r.tid("channel-destination")} .ws-card__body`)).includes(line), `${variant}: ${line}`);
-        if (disabled) {
-          await r.click(r.tid("dest-select"));
-          t.eq(await r.exists(r.tid("dest-menu")), false, `${variant}: a click on an off selector opens nothing`);
-          t.eq(await r.eval(`document.getElementById(document.querySelector('[data-testid="dest-select"]').getAttribute("aria-describedby")) !== null`), true, `${variant}: the selector names its reason`);
-        }
-        if (variant === "token") {
-          t.eq(await r.eval(`document.querySelector('[data-testid="channel-test"]').getAttribute("aria-disabled")`), "true", "token: the test is off");
-          t.eq(await textOf(r, ".dch-why"), "Fix the destination first", "token: the reason");
-          t.eq(await textOf(r, r.tid("dest-retry")), "Retry", "token: Retry");
-          const before = r.reqs("api/channels/team-discord/targets", "GET").length;
-          await r.click(r.tid("dest-retry"));
-          await sleep(500);
-          t.eq(r.reqs("api/channels/team-discord/targets", "GET").length, before + 1, "token: Retry reads the list again");
-        }
-        if (variant === "noserver") t.eq(await textOf(r, r.tid("dest-retry")), "Reload the list", "noserver: Reload the list");
-        if (variant === "gone") {
-          t.assert(await r.eval(`document.querySelector('[data-testid="dest-select"]').classList.contains("is-invalid")`), "gone: the selector has the red edge");
-          t.eq(await r.attr(r.tid("channel-test"), "aria-disabled"), null, "gone: the test stays on");
-        }
-        off2();
-        await r.close();
-      }
+      const fx = await botsFixture(t, "set");
+      await q.goto(t.url("alerts#channel=alerts-bot"));
+      await q.waitSel(q.tid("channel-state"));
+      t.eq(await textsOf(q, `${q.tid("channel-state")} > *`), ["Ready", "Messages go to the target that the configuration file sets."], "the state line of a locked channel");
+      t.eq([await q.exists(q.tid("channel-destination")), await q.exists(q.tid("bot-test-card"))], [false, false], "a locked channel has no card Destination and no card Test of a bot");
+      t.eq(fx.reads["alerts-bot"], 0, "no read of the targets for a lock");
+      fx.stop();
       await q.close();
       await w.close();
     },

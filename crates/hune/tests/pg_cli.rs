@@ -435,7 +435,7 @@ fn print_config_shows_the_owner_block_with_its_sources_and_hides_the_secrets() {
     assert!(line("storage.postgres.owner.user").contains("hune_owner"), "{shown}");
     assert!(line("storage.postgres.owner.host").contains("127.0.0.1"), "{shown}");
     assert!(line("storage.postgres.schema_lock_timeout").contains("10s"), "{shown}");
-    assert!(line("storage.postgres.schema_version").contains("= 5"), "{shown}");
+    assert!(line("storage.postgres.schema_version").contains("= 6"), "{shown}");
     // The database is never contacted: nothing listens on the port.
 }
 

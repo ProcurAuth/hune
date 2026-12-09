@@ -202,13 +202,14 @@ export function partTips(node, items, baseName) {
  * of the plot. `range` is `{ from, to }` and `plot` the plot box. The segments go to the attribute `data-spans` of the box (32.16).
  */
 export function drawStrips(box, rows, range, plot) {
-  clear(box);
-  if (!plot) return;
-  box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
-  box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
+  if (!plot) {
+    clear(box);
+    return;
+  }
   const width = Math.round(plot[2]);
   const span = range.to - range.from;
   const report = [];
+  const drawn = [];
   for (const row of rows) {
     const segs = stripSegments(row.spans, range.from, range.to);
     const parts = segs.map((s) => {
@@ -217,14 +218,24 @@ export function drawStrips(box, rows, range, plot) {
       const w = Math.round(((s.to - range.from) / span) * width) - x;
       return { ...s, x, w, text: `${KIND_WORDS[s.kind]}, ${utcText(s.from, "mdhm")} to ${utcText(s.to, "mdhm")}` };
     }).filter((p) => p.w > 0);
+    drawn.push({ row, parts });
+    report.push({ name: row.name, segments: segs.map((s) => ({ kind: s.kind, from: s.from, to: s.to })) });
+  }
+  box.dataset.spans = JSON.stringify(rows.length === 1 ? report[0].segments : report);
+  // A refresh draws the same pixels again most of the time. The strips then stay as they are, so the focus and the tooltip of a bar are not lost (30a.20).
+  const sig = JSON.stringify([width, Math.round(plot[0]), drawn.map(({ row, parts }) => [row.name, row.color, parts.map((p) => [p.kind, p.x, p.w, p.text])])]);
+  if (box.dataset.sig === sig && box.childElementCount) return;
+  box.dataset.sig = sig;
+  clear(box);
+  box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
+  box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
+  for (const { row, parts } of drawn) {
     const name = () => `${row.name}: states over the period`;
     const bar = el("div", { class: "astrip__bar", role: "img", "aria-label": name() });
     for (const p of parts) bar.append(el("i", { class: `astrip__seg astrip__seg--${SEG_CLASS[p.kind] || p.kind}`, style: { left: `${p.x}px`, width: `${p.w}px` } }));
     partTips(bar, () => parts, name);
     box.append(el("div", { class: "astrip" }, el("i", { class: "astrip__key", style: { background: row.color || "transparent" } }), bar));
-    report.push({ name: row.name, segments: segs.map((s) => ({ kind: s.kind, from: s.from, to: s.to })) });
   }
-  box.dataset.spans = JSON.stringify(rows.length === 1 ? report[0].segments : report);
 }
 
 // --- the lane of the runs (30a.8) ----------------------------------------------------------------------------------------------------------------
@@ -252,13 +263,20 @@ function barText(bar, slowMs, maxMs) {
  * the text with no run (30a.21). The bars go to the attribute `data-runs` of the box (32.16).
  */
 export function drawLane(box, answer, plot, { none = "No run in the period.", maxMs = 0 } = {}) {
-  clear(box);
-  if (!plot) return;
-  box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
-  box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
+  if (!plot) {
+    clear(box);
+    return;
+  }
   const width = Math.round(plot[2]);
   const bars = answer ? laneBars(answer, width) : [];
   box.dataset.runs = JSON.stringify(bars);
+  // The same bars again (a refresh with no new run) keep the element, so the focus and the tooltip of the area are not lost (30a.20).
+  const sig = JSON.stringify([width, Math.round(plot[0]), maxMs, none, answer && answer.slow_ms, bars]);
+  if (box.dataset.sig === sig && box.childElementCount) return;
+  box.dataset.sig = sig;
+  clear(box);
+  box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
+  box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
   box.append(el("span", { class: "aruns__k", "aria-hidden": "true", text: "Runs" }));
   if (!bars.length) {
     box.append(el("div", { class: "aruns__none", text: none }));
@@ -428,8 +446,15 @@ export function createChart(set, { testid, cls = "", load, lane = false, onOpen 
         if (!measured) chart.natural = Math.round(plot[0]);
         box.style.setProperty("--pl", `${Math.round(plot[0])}px`);
         box.style.setProperty("--pw", `${Math.round(plot[2])}px`);
+        // A draw replaces the bar of the strip and the area of the lane, so a refresh must give the focus back to the new element (30a.20).
+        const active = document.activeElement;
+        const held = strips.contains(active) ? [strips, ".astrip__bar"] : runs && runs.contains(active) ? [runs, ".aruns__area"] : null;
         drawStrips(strips, spec.strips || [], spec.range, plot);
         if (runs) drawLane(runs, spec.runs, plot, spec.laneText || {});
+        if (held) {
+          const again = held[0].querySelector(held[1]);
+          if (again) again.focus();
+        }
       };
       place();
       // The engine draws again at a resize: the strips and the lane follow its plot box.

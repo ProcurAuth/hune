@@ -241,7 +241,7 @@ const CHANNEL_TELEGRAM_NECESSARY: &str = "the type is `\"telegram\"`";
 const CHANNEL_DISCORD_WEBHOOK_NECESSARY: &str = "the type is `\"discord\"` and the bot keys are absent";
 const CHANNEL_DISCORD_WEBHOOK_FORBIDDEN: &str = "the type is another, or a bot key is present";
 const CHANNEL_DISCORD_BOT_NECESSARY: &str = "the type is `\"discord\"` and `webhook_url` is absent";
-const CHANNEL_DISCORD_CHANNEL_NECESSARY: &str = "never; the key is optional";
+const CHANNEL_LOCK_NECESSARY: &str = "never; the key is optional";
 const CHANNEL_DISCORD_BOT_FORBIDDEN: &str = "the type is another, or `webhook_url` is present";
 const CHANNEL_PORTAL_NECESSARY: &str = "the type is `\"portal\"`";
 const CHANNEL_WEBHOOK_NECESSARY: &str = "the type is `\"webhook\"`";
@@ -1165,7 +1165,7 @@ static KEYS: [KeyDesc; 251] = [
     KeyDesc::new(
         "alerting.state_path",
         Kind::Path,
-        "The SQLite file of the alert state of a volume store (26.1b): rows, incidents, silences and the choice of a channel. The path is absolute and canonical, and its parent directory exists. The key is optional. When it is absent, a writable volume uses the file `<storage.volume.path>/.hune/state.sqlite3`. It is necessary when `storage.read_only = true`, the store is a volume and the block `alerting.postgres` is absent (C46). It is not permitted with the block `alerting.postgres` (C44), or with `storage.postgres` (C45). With `storage.read_only = true`, the path is not inside `storage.volume.path` (C47). One Hune process holds a lock on the file.",
+        "The SQLite file of the alert state of a volume store (26.1b): rows, incidents and silences. The path is absolute and canonical, and its parent directory exists. The key is optional. When it is absent, a writable volume uses the file `<storage.volume.path>/.hune/state.sqlite3`. It is necessary when `storage.read_only = true`, the store is a volume and the block `alerting.postgres` is absent (C46). It is not permitted with the block `alerting.postgres` (C44), or with `storage.postgres` (C45). With `storage.read_only = true`, the path is not inside `storage.volume.path` (C47). One Hune process holds a lock on the file.",
     )
     .when_optional(ALERTING_ON, "`storage.read_only = true`, the store is a volume and the block `alerting.postgres` is absent (C46)")
     .forbidden("`alerting.enabled = false` (C37), the block `storage.postgres` exists (C45), or the block `alerting.postgres` exists (C44)")
@@ -1310,10 +1310,9 @@ static KEYS: [KeyDesc; 251] = [
     KeyDesc::new(
         "channel.chat_id",
         text(1, 33, TextRule::NoControlNoSpace),
-        "The chat that gets the messages. It matches `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$` (29.7).",
+        "The lock of the operator: the chat that gets the messages. It matches `^-?[0-9]{1,20}$` or `^@[A-Za-z0-9_]{5,32}$` (29.7). With this key, the block is a fixed channel, and an alert cannot choose another chat (28.1). With no such key, the block is a bot, and the alert holds the chat (22.2, 28.6).",
     )
-    .when(CHANNEL_TELEGRAM)
-    .necessary(CHANNEL_TELEGRAM_NECESSARY)
+    .when_optional(CHANNEL_TELEGRAM, CHANNEL_LOCK_NECESSARY)
     .forbidden(CHANNEL_OTHER_TYPE),
     KeyDesc::new(
         "channel.webhook_url",
@@ -1344,9 +1343,9 @@ static KEYS: [KeyDesc; 251] = [
     KeyDesc::new(
         "channel.channel_id",
         text(1, 20, TextRule::NoControlNoSpace),
-        "The channel of Discord that gets the messages. It matches `^[0-9]{1,20}$` (29.7). With this key, the file fixes the channel. With no such key, a person with the right `alert.channel.write` chooses the channel in the page, and Hune keeps the choice in the state database (30.17).",
+        "The lock of the operator: the channel of Discord that gets the messages. It matches `^[0-9]{1,20}$` (29.7). With this key, the block is a fixed channel, and an alert cannot choose another channel (28.1). With no such key, the block is a bot, and the alert holds the channel (22.2, 28.7 rule 10).",
     )
-    .when_optional(CHANNEL_DISCORD, CHANNEL_DISCORD_CHANNEL_NECESSARY)
+    .when_optional(CHANNEL_DISCORD, CHANNEL_LOCK_NECESSARY)
     .forbidden(CHANNEL_DISCORD_BOT_FORBIDDEN)
     .doc_ref(Ref::Str("123456789012345678")),
     KeyDesc::new(

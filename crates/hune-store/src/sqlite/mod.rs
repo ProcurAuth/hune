@@ -71,9 +71,9 @@ use crate::postgres::alert_state::LockTry;
 use crate::postgres::{SchemaError, SchemaErrorKind};
 use crate::state::error::StateError;
 use crate::state::types::{
-    Buckets, ChannelLast, ChannelTarget, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentQuery,
-    IncidentRow, LeaderFacts, ListedMembers, NewSilence, Point, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow,
-    SendRow, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SpanRows, StatusRows,
+    Buckets, ChannelLast, DueRow, Examined, FirstLevel, Gauges, IncidentDetail, IncidentQuery, IncidentRow,
+    LeaderFacts, ListedMembers, NewSilence, Point, RenderRows, RetentionRule, RowWaits, RunBucket, RunRow, SendRow,
+    SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SpanRows, StatusRows,
 };
 use crate::types::StoreError;
 
@@ -477,24 +477,6 @@ impl SqliteState {
         let channel = channel.to_owned();
         self.read(move |c| api::channel_sends(c, &channel, failed_only, limit, max_examined)).await
     }
-
-    /// See `PgStore::alert_channel_target`.
-    pub async fn alert_channel_target(&self, channel: &str) -> Result<Option<ChannelTarget>, StoreError> {
-        let channel = channel.to_owned();
-        self.read(move |c| api::channel_target(c, &channel)).await
-    }
-
-    /// See `PgStore::alert_channel_targets`.
-    pub async fn alert_channel_targets(&self, names: &[String]) -> Result<Vec<ChannelTarget>, StoreError> {
-        let names = names.to_vec();
-        self.read(move |c| api::channel_targets(c, &names)).await
-    }
-
-    /// See `PgStore::alert_channel_target_set`.
-    pub async fn alert_channel_target_set(&self, new: &ChannelTarget) -> Result<ChannelTarget, StoreError> {
-        let new = new.clone();
-        self.write(move |c| api::channel_target_set(c, &new)).await
-    }
 }
 
 /// What a [`SqliteEnd`] does when the watchdog calls it.
@@ -535,8 +517,7 @@ impl SqliteEnd {
 }
 
 /// The writer of the leader on the open file. The queue of 26.10 rule 7 holds it. It owns the right to use the
-/// writer connection: the transactions of the routes (`alert_silence_create`, `alert_silence_cancel`,
-/// `alert_channel_target_set`) wait for it with an async gate, so they never run inside a transaction of the leader.
+/// writer connection: the transactions of the routes (`alert_silence_create`, `alert_silence_cancel`) wait for it with an async gate, so they never run inside a transaction of the leader.
 #[derive(Debug)]
 pub struct SqliteSession {
     inner: Arc<Inner>,

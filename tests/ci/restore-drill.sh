@@ -277,8 +277,7 @@ for v in $VERSIONS; do
               + (SELECT count(*) FROM hune_alert_series) + (SELECT count(*) FROM hune_alert_values)
               + (SELECT count(*) FROM hune_alert_incidents) + (SELECT count(*) FROM hune_alert_members)
               + (SELECT count(*) FROM hune_alert_incident_channels) + (SELECT count(*) FROM hune_alert_outbox)
-              + (SELECT count(*) FROM hune_alert_transitions) + (SELECT count(*) FROM hune_alert_silences)
-              + (SELECT count(*) FROM hune_alert_channel_targets)")
+              + (SELECT count(*) FROM hune_alert_transitions) + (SELECT count(*) FROM hune_alert_silences)")
     [ "$state" = 0 ] || fail "PostgreSQL $v: the state tables hold $state rows after the import"
     pass "PostgreSQL $v: the state tables are empty after the import"
     tool list --binary "$BINARY" --config "$D/volume.hcl" >"$D/list-volume.txt" 2>>"$LOG" \

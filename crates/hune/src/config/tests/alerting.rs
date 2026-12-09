@@ -388,12 +388,13 @@ fn al_k03_c38_a_key_of_another_type_is_a_mode_error() {
             ),
         ]
     );
-    // A key that the type needs is missing, with the line of the block.
-    let text = remove(&dist, "channel.chat_id");
+    // A key that the type needs is missing, with the line of the block. `chat_id` is optional (AL-K20), so the token is
+    // the key that the block needs.
+    let text = remove(&dist, "channel.bot_token_file");
     assert_eq!(
         fx.one(&text),
         format!(
-            "channel \"ops-telegram\".chat_id: missing attribute; expected a text of 1 to 33 bytes with no space and no control character (line {})",
+            "channel \"ops-telegram\".bot_token: missing secret; give `bot_token_env` or `bot_token_file` (line {})",
             line_of(&text, "channel \"ops-telegram\"")
         )
     );
@@ -733,6 +734,83 @@ fn al_k04_the_warnings_come_in_the_order_of_29_9_and_never_stop_the_start() {
 }
 
 // ---------------------------------------------------------------------------------------
+// AL-K20: the bot form of the type `telegram` (28.1, 28.6, 29.5).
+// ---------------------------------------------------------------------------------------
+
+/// The line of the block `ops-telegram` of the distributed file that holds its lock.
+const TELEGRAM_LOCK: &str = "  chat_id        = \"-1001234567890\"\n";
+
+/// The text of `five_types` with `lines` in place of the lock line of the block `ops-telegram`.
+fn telegram_lines(fx: &Fx, lines: &str) -> String {
+    replace_once(&five_types(fx), TELEGRAM_LOCK, lines)
+}
+
+fn telegram_kind(loaded: &LoadedConfig) -> (&str, &str, Option<&str>) {
+    let AlertingConfig::Enabled(a) = &loaded.config.alerting else { panic!("enabled expected") };
+    let ChannelKind::Telegram { base_url, bot_token, chat_id } = &a.channels[0].kind else { panic!("telegram") };
+    (base_url.as_str(), bot_token.expose(), chat_id.as_deref())
+}
+
+#[test]
+fn al_k20_a_telegram_channel_with_no_chat_id_is_a_bot_and_one_with_it_is_locked() {
+    let fx = Fx::new();
+    // With the lock.
+    let loaded = fx.load(&five_types(&fx)).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert_eq!(telegram_kind(&loaded), ("https://api.telegram.org", "123456:tg-token", Some("-1001234567890")));
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains("channel \"ops-telegram\".chat_id = \"-1001234567890\"  # file\n"), "{out}");
+    // With no lock, the block is a bot: the value is `None` and `print-config` has no line for the key.
+    let loaded = fx.load(&telegram_lines(&fx, "")).unwrap_or_else(|e| panic!("{e:#?}"));
+    assert_eq!(telegram_kind(&loaded), ("https://api.telegram.org", "123456:tg-token", None));
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(!out.contains("ops-telegram\".chat_id"), "{out}");
+    assert!(out.contains("channel \"ops-telegram\".bot_token = <hidden>  # file:"), "{out}");
+    assert!(!out.contains("123456:tg-token"), "{out}");
+    // The lock stays valid with the two patterns of its row.
+    for ok in ["-1001234567890", "42", "@ops_channel"] {
+        let text = telegram_lines(&fx, &format!("  chat_id = {}\n", quoted(ok)));
+        assert!(fx.errors(&text).is_empty(), "{ok}");
+    }
+    for bad in ["", "@ops", "12a", "--1", &"1".repeat(21)] {
+        let text = telegram_lines(&fx, &format!("  chat_id = {}\n", quoted(bad)));
+        assert!(!fx.errors(&text).is_empty(), "{bad:?}");
+    }
+    // A duplicate key stops the start, and the lock of another type stays a mode error (C38).
+    let e = fx.errors(&telegram_lines(&fx, &format!("{TELEGRAM_LOCK}{TELEGRAM_LOCK}")));
+    assert!(has(&e, "chat_id"), "{e:#?}");
+}
+
+/// The line of the token of the block `ops-telegram`: the first `bot_token_file` line of the file.
+fn telegram_token_line(text: &str) -> String {
+    text.lines().find(|l| l.contains("bot_token_file")).unwrap().to_owned() + "\n"
+}
+
+#[test]
+fn al_k20_the_token_of_a_telegram_bot_accepts_env_and_file_only() {
+    let fx = Fx::new();
+    let base = telegram_lines(&fx, "");
+    let line = telegram_token_line(&base);
+    // `bot_token` is a secret: a clear text, two forms and no form each stop the start.
+    let e = fx.errors(&replace_once(&base, &line, "  bot_token = \"123456:clear\"\n"));
+    assert!(has(&e, "a secret accepts only `bot_token_env` or `bot_token_file`"), "{e:#?}");
+    assert!(!e.iter().any(|m| m.contains("123456:clear")), "{e:#?}");
+    let both = replace_once(&base, &line, &format!("{line}  bot_token_env = \"HUNE_TEST_TG\"\n"));
+    let e = fx.load_env(&both, &[("HUNE_TEST_TG", "1:x")]).unwrap_err();
+    assert!(has(&e, "ops-telegram\".bot_token"), "{e:#?}");
+    // The token from the environment shows its source and hides its value.
+    let env_form = replace_once(&base, &line, "  bot_token_env = \"HUNE_TEST_TG\"\n");
+    let loaded = fx.load_env(&env_form, &[("HUNE_TEST_TG", "777:env-token")]).unwrap_or_else(|e| panic!("{e:#?}"));
+    let out = fx.back(&render_print_config(&loaded));
+    assert!(out.contains("channel \"ops-telegram\".bot_token = <hidden>  # env:HUNE_TEST_TG\n"), "{out}");
+    assert!(!out.contains("777:env-token"), "{out}");
+    // An absent variable and an empty value stop the start.
+    let e = fx.load_env(&env_form, &[]).unwrap_err();
+    assert!(has(&e, "HUNE_TEST_TG is not set"), "{e:#?}");
+    let e = fx.load_env(&env_form, &[("HUNE_TEST_TG", "")]).unwrap_err();
+    assert!(has(&e, "HUNE_TEST_TG"), "{e:#?}");
+}
+
+// ---------------------------------------------------------------------------------------
 // AL-K05: the `channel` blocks (29.3, 29.5, 29.7).
 // ---------------------------------------------------------------------------------------
 
@@ -750,7 +828,7 @@ fn al_k05_a_block_of_each_type_loads_into_the_typed_configuration() {
     assert_eq!(a.ca_pem.as_deref(), Some(CA_B.as_bytes()));
     let ChannelKind::Telegram { base_url, bot_token, chat_id } = &a.channels[0].kind else { panic!("telegram") };
     assert_eq!(
-        (base_url.as_str(), bot_token.expose(), chat_id.as_str()),
+        (base_url.as_str(), bot_token.expose(), chat_id.as_deref().unwrap_or("")),
         ("https://api.telegram.org", "123456:tg-token", "-1001234567890")
     );
     assert_eq!((a.channels[0].label.as_str(), a.channels[0].timeout), ("Ops Telegram", Duration::from_secs(10)));

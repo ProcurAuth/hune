@@ -167,7 +167,7 @@ test("no module of the dashboard page imports a module of alert/: main.js loads 
 });
 
 test("the alert pages: alert/page.js and its static closure, with the chart engine, stay under 626 KB, and the editor modules load with import() only (30a.20, 32.15 rules 2 and 3)", () => {
-  // Only the static imports count, as in the test of main.js and dashboard.js. The closure is 636,718 bytes (41 files), the chart engine
+  // Only the static imports count, as in the test of main.js and dashboard.js. The closure was 636,718 bytes (41 files) before the page of a bot moved out of it, the chart engine
   // and the functions of FE-209 included. The feature is complete, so the limit of 30a.20 is the measure plus 4 KiB, rounded up to a whole KiB: 626 KB (641,024 bytes).
   const seen = new Map();
   const visit = (file) => {
@@ -184,9 +184,9 @@ test("the alert pages: alert/page.js and its static closure, with the chart engi
   for (const engine of ["panels/timeseries.js", "vendor/chdash/app_chart_core.js"]) assert.ok(loaded.includes(engine), `${engine} is not in the closure`);
   assert.ok(!loaded.some((f) => f.startsWith("editor/")), "an editor module is in the static closure of the alert pages");
   for (const builder of ["alert/builder.js", "alert/expressions.js", "alert/options.js", "alert/dry_run.js"]) assert.ok(!loaded.includes(builder), `${builder} is in the static closure`);
-  // The import() calls of the page modules: the builder (30a.9) and the save_id of the editor (6.6).
+  // The import() calls of the page modules: the builder (30a.9), the page of a bot with its picker (30a.18, 30a.20) and the save_id of the editor (6.6).
   const lazy = loaded.filter((f) => f.startsWith("alert/")).flatMap((f) => [...text(join(WEB, "js", f)).matchAll(/import\(\s*["']([^"']+)["']/g)].map((m) => `${f} ${m[1]}`));
-  assert.deepEqual(lazy.sort(), ["alert/api.js ../editor/draft.js", "alert/workspace.js ./builder.js"]);
+  assert.deepEqual(lazy.sort(), ["alert/api.js ../editor/draft.js", "alert/channels.js ./bot.js", "alert/workspace.js ./builder.js"]);
 });
 
 test("the routes that only the editor calls stay in editor/api_editor.js: no other file calls or imports them (9.30)", () => {

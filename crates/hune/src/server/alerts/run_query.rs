@@ -120,12 +120,12 @@ pub async fn run_query(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let services = common::services(&ctx)?;
     // The pre-pass: the route asks `source.query` on the source of the query and no `channel.notify` (27.8, 27.9).
     let named = check::prepass_query(&ctx, &bytes);
-    let others = Named { sources: &named.sources, channels: &[] };
+    let others = Named { sources: &named.sources, channels: &[], writes: &[] };
     let target = draft_target(&ctx, services, &body.value, Others::Named(others)).await?;
     let ceilings = gate::dry_run(&ctx, target.node(), &named.sources).await?;
     // The deadline starts after the decision (27.16).
     let started = tokio::time::Instant::now();
-    let asked = check::asked(&ctx, &named, false);
+    let asked = check::asked(&ctx, &named, false, &[]);
     let checked = check::check_query(&ctx, req.place.take(), bytes, asked).await?;
     let query = check::valid_query_or_error(&ctx, checked)?;
     let _permit = permit(&ctx)?;

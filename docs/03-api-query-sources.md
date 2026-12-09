@@ -196,7 +196,7 @@ change of this table. The code `editing_disabled` is removed. A file with `stora
 | `source_access_denied` | 502 | false | ClickHouse code 497, PostgreSQL SQLSTATE 42501, MongoDB code 13, Kafka code 29, 30 or 31 (8c.9), or the Redis error prefix `NOPERM` (8f.9): the account has no grant for an object of the query. | `source`, `query_id` |
 | `source_misconfigured` | 502 | false | The account breaks the contract of 8.12, 8a.13, 8b.13, 8c.14 or 8f.14, the login failed, or the certificate check failed. A Kafka broker can also give an address that the key `brokers` does not hold (8c.4). A Redis server can also name another server with `MOVED` or `ASK` (8f.4). | `source` |
 | `source_bad_response` | 502 | false | The answer of the source does not follow 8.4 or 7.16a. For a Kafka source: a size, a correlation id, a CRC or a batch that breaks 8c.4 or 8c.6. For a Redis source: a reply that breaks 8f.4, 8f.6 or 8f.7. | `source`, `query_id` |
-| `channel_failed` | 502 | false | The test message of a channel did not reach it (28.10, 30.17). | `channel`, `reason` (a class of 28.9), `status`, `remote_code` |
+| `channel_failed` | 502 | false | The test message of a channel did not reach it (28.10), or the read of the targets of a bot failed (30.17). | `channel`, `reason` (a class of 28.9, `too_large` or `updates_unavailable`), `status`, `remote_code` |
 | `pdp_unavailable` | 503 | true | The PDP gave no valid answer (11). | none |
 | `server_busy` | 503 | true | The listener has `server.max_connections` open connections, the places for bodies in flight are full, or no validation permit comes in time (6.27, 12.16). The permits and the waits of the alert routes give it too (30.21). The answer has `Retry-After: 1`, and Hune closes the connection. | none |
 | `server_stopping` | 503 | true | The process stops (14.13). The answer has `Connection: close`. | none |
@@ -293,11 +293,11 @@ the operation. "Others" are the other permissions (protocol 5.5). Section 11 giv
 | `GET` | `/api/silences` | List the silences (30.16) | display questions, `alert.read` (27.14) | 200 |
 | `POST` | `/api/silences` | Create a silence (30.16) | use `alert.control` on `A(uid)`, or on `folder:f` for a silence of a folder | 201 |
 | `DELETE` | `/api/silences/{id}` | Cancel a silence (30.16) | use `alert.control` on the node of its scope: `A(u)` or `folder:f` | 200 |
-| `GET` | `/api/channels` | List the channels (30.17) | display questions, `channel.notify`, and `alert.channel.write` for `destination.writable` (27.14) | 200 |
+| `GET` | `/api/channels` | List the channels (30.17) | display questions, `channel.notify`, and `alert.channel.write` for `writable` (27.14) | 200 |
 | `GET` | `/api/channels/{name}/sends` | List the last sends of a channel (30.17) | use `channel.notify` on `channel:{name}`; display questions, `alert.read` (27.12) | 200 |
 | `POST` | `/api/channels/{name}/test` | Send a test message (30.17) | use `channel.notify` on `channel:{name}` | 200 |
-| `GET` | `/api/channels/{name}/targets` | List the Discord channels where the bot can send (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
-| `PUT` | `/api/channels/{name}/target` | Choose the Discord channel of a channel (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
+| `GET` | `/api/channels/{name}/targets` | List the places where a bot can send: Discord channels, or Telegram chats (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
+| `GET` | `/api/channels/{name}/targets/find` | Find one Telegram chat by `@name` or id (30.17) | use `alert.channel.write` on `channel:{name}` | 200 |
 | `GET` | `/.well-known/procurauth/actions` | Action document | none, no token (protocol 5.1) | 200 |
 | `GET` | `/.well-known/procurauth/resources` | Options route | the questions of protocol 5.6 | 200 |
 | `GET` | `/` | List page (shell) | none (token in `authzen`) | 200 |
@@ -339,7 +339,7 @@ valid identity token (11). The page calls it one time at load (9.6).
   "list_filters_min_dashboards": 6,
   "geomap": null,
   "alerting": { "enabled": false },
-  "version": "0.10.1",
+  "version": "0.11.0",
   "build": "3f2a9c1e5b7d4a60",
   "refresh_choices": ["10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "1d"],
   "limits": {
@@ -4727,7 +4727,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-Key: <the password>
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.10.1
+User-Agent: hune/0.11.0
 
 SELECT toStartOfInterval(toDateTime(event_time), INTERVAL 20 second) AS t, ...
 ```
@@ -4768,7 +4768,7 @@ X-ClickHouse-User: hune
 X-ClickHouse-SSL-Certificate-Auth: on
 Content-Type: text/plain; charset=utf-8
 Content-Length: 412
-User-Agent: hune/0.10.1
+User-Agent: hune/0.11.0
 ```
 
 | Parameter | Value | Reason |

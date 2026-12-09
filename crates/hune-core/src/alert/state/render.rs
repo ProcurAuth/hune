@@ -69,7 +69,8 @@ pub struct RenderInput<'a> {
     pub pairs: &'a [PairRows],
     /// The silences of the alert and of its folder.
     pub silences: &'a [Silence],
-    /// `true` when the channel of the row is a block of the configuration.
+    /// `false` when check 5 ends the row: the channel of the row is not a block of the configuration, or its block is
+    /// a bot with no lock and the pair has no destination that can send (28.6 rule 10, 28.7 rule 10).
     pub channel_known: bool,
 }
 
@@ -158,7 +159,12 @@ fn end(
 ) -> Vec<Write> {
     let mut out = vec![Write::EndRow { row: row.id, status, detail: detail.clone(), finished_at: now, final_failure }];
     if status != RowStatus::Cancelled {
-        out.push(Write::SetRepeatFrom { incident: row.incident, channel: row.channel.clone(), repeat_from: now });
+        out.push(Write::SetRepeatFrom {
+            incident: row.incident,
+            channel: row.channel.clone(),
+            dest: row.dest.clone(),
+            repeat_from: now,
+        });
     }
     let kind = match status {
         RowStatus::Sent => TransitionKind::MessageSent,
@@ -198,11 +204,12 @@ fn open_members(input: &RenderInput<'_>) -> Vec<Listed> {
 /// 3. the pair has no `sent` row (`raised`, `recovered`): `suppressed`, `never_opened`;
 /// 4. the level of the incident is not above the `level` of the last `sent` row of the pair (`raised`):
 ///    `suppressed`, `level_fell`;
-/// 5. the channel is not a block of the configuration (each kind): `failed`, `unknown_channel`, with
-///    `final_failure`.
+/// 5. the channel is not a block of the configuration, or its block is a bot with no lock and the pair has no
+///    destination that can send (each kind): `failed`, `unknown_channel`, with `final_failure`.
 ///
 /// A row that a check ends gets its writes. Else the result holds the message, and the writes start attempt 1 with
-/// the word and the level of the render.
+/// the word and the level of the render. The text of the message is the work of the renderer. When it is above the
+/// limit of the type, the caller gives [`text_too_long`] in place of these writes (28.3 rule 31).
 pub fn render(
     row: &OutboxRow,
     input: &RenderInput<'_>,
@@ -211,8 +218,11 @@ pub fn render(
 ) -> (Render, Vec<Write>) {
     let inc = input.incident;
     let notice = matches!(row.kind, RowKind::Opened | RowKind::Raised | RowKind::Repeat);
-    let pair_rows: &[OutboxRow] =
-        input.pairs.iter().find(|p| p.pair.channel == row.channel).map_or(&[], |p| p.rows.as_slice());
+    let pair_rows: &[OutboxRow] = input
+        .pairs
+        .iter()
+        .find(|p| p.pair.channel == row.channel && p.pair.dest == row.dest)
+        .map_or(&[], |p| p.rows.as_slice());
     let last_sent = pair_rows.iter().filter(|r| r.status == RowStatus::Sent).max_by_key(|r| r.seq);
     let mut ended = |status: RowStatus, detail: EndDetail| {
         let final_failure = detail == EndDetail::UnknownChannel;
@@ -309,6 +319,13 @@ pub fn render(
     (Render::Send(message), writes)
 }
 
+/// The writes of a row whose rendered text is above the limit of its type (28.3 rule 31, 26.13 rule 4): the row ends
+/// `failed` with the class `text_too_long`, with 0 attempts and `final_failure` = `true`. Hune sends no request.
+/// The caller gives these writes in place of the writes that [`render`] gave for the message.
+pub fn text_too_long(row: &OutboxRow, now: UtcMillis, ids: &mut dyn FnMut() -> RowId) -> Vec<Write> {
+    end(row, RowStatus::Failed, Some(EndDetail::TextTooLong.as_str().to_owned()), true, now, ids)
+}
+
 /// The result of one attempt of a send (28.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendResult {
@@ -386,7 +403,11 @@ pub fn repeat_rows(
     }
     let mut order: Vec<&PairRows> = pairs.iter().collect();
     order.sort_by(|a, b| {
-        a.pair.step.cmp(&b.pair.step).then_with(|| a.pair.channel.as_bytes().cmp(b.pair.channel.as_bytes()))
+        a.pair
+            .step
+            .cmp(&b.pair.step)
+            .then_with(|| a.pair.channel.as_bytes().cmp(b.pair.channel.as_bytes()))
+            .then_with(|| a.pair.dest.as_bytes().cmp(b.pair.dest.as_bytes()))
     });
     let interval = i64::try_from(keys.repeat_interval_ms).unwrap_or(i64::MAX);
     let mut rows = Vec::new();
@@ -402,6 +423,7 @@ pub fn repeat_rows(
             id: ids(),
             incident: incident.id,
             channel: p.pair.channel.clone(),
+            dest: p.pair.dest.clone(),
             seq: p.pair.next_seq,
             kind: RowKind::Repeat,
             step: p.pair.step,
@@ -422,6 +444,7 @@ pub fn repeat_rows(
         seqs.push(Write::SetNextSeq {
             incident: incident.id,
             channel: p.pair.channel.clone(),
+            dest: p.pair.dest.clone(),
             next_seq: p.pair.next_seq.saturating_add(1),
         });
         rows.push(Write::InsertRow(row));

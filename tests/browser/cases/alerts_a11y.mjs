@@ -6,22 +6,21 @@ import { alertApi, prepareMetrics, setValues, startAlertServer } from "../lib/al
 import { alertDoc, metricSql } from "../lib/alert_fixture.mjs";
 import { HSCROLL, TARGETS, scan, selfTest } from "../lib/a11y_scan.mjs";
 import { startTcpProxy } from "../lib/tcp_proxy.mjs";
-import { chartOf, clearNotices, discordBot, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
+import { chartOf, botsFixture, clearNotices, openAlert, openAlerts, openGroup, scratchAlerts, sleep, textOf, textsOf, tipOf, waitBuilder, waitChart, waitNotice, cardCells } from "../lib/alert_h.mjs";
 
 let botStop = null;
 
-/** The Destination of team-discord with a bot (30a.18): the answers of the server are fixed (`discordBot`), the page loads again, and `open` opens the menu. */
-const bot = (variant, open) => async (p, t) => {
+/** The bots of the settings (30a.18) on the real routes, with the scenario of the fake services (`botsFixture`): it runs before the page loads, and `open` opens the area of the test. */
+const bot = (variant) => async (p, t) => {
   if (botStop) botStop();
-  t.allow(p, /Failed to load resource: the server responded with a status of 502/);
-  botStop = await discordBot(t, p, variant);
-  await p.reload();
-  await p.waitSel(p.tid("dest-select"));
-  await p.waitFor(`document.querySelector('[data-testid="dest-retry"]') || document.querySelector('[data-testid="dest-select"]').getAttribute("aria-disabled") === null`, { what: "the list is loaded" });
-  if (open) {
-    await p.click(p.tid("dest-select"));
-    await p.waitSel(p.tid("dest-menu"));
-  }
+  t.allow(p, /Failed to load resource: the server responded with a status of (502|503)/);
+  botStop = (await botsFixture(t, variant)).stop;
+};
+const openTest = async (p) => {
+  await p.waitFor(`!/Unknown/.test(document.querySelector('[data-testid="bot-state"]')?.textContent || "Unknown")`, { what: "the state line" });
+  await p.click(p.tid("bot-test"));
+  await p.waitSel(p.tid("bot-test-area"));
+  await p.waitFor(`!/Reading/.test(document.querySelector('[data-testid="bot-test-area"]').textContent)`, { what: "the list is loaded" });
 };
 
 /** The views of B779 and B780: a name, the address, and the selector that says the view is ready. */
@@ -33,11 +32,13 @@ const VIEWS = [
   ["new alert", "alerts#new=api", '[data-testid="alert-builder"] [data-testid="alert-actions"]'],
   ["channels", "alerts#channels", '[data-testid="channel-coverage"]'],
   ["channel page", "alerts#channel=ops-telegram", '[data-testid="channel-page"] .chan-sends'],
-  ["channel page, Discord bot", "alerts#channel=team-discord", '[data-testid="channel-destination"]', bot("set", true)],
-  ["channel page, Discord token refused", "alerts#channel=team-discord", '[data-testid="channel-destination"]', bot("token", false)],
+  ["channel page, Discord bot", "alerts#channel=ops-bot", '[data-testid="bot-test-card"]', openTest, bot("set")],
+  ["channel page, Discord token refused", "alerts#channel=dev-bot", '[data-testid="bot-test-card"]', openTest, bot("set")],
+  ["channel page, Telegram bot", "alerts#channel=ops-chat", '[data-testid="bot-test-card"]', openTest, bot("set")],
 ];
 
-async function openView(t, p, [, path, ready, then]) {
+async function openView(t, p, [, path, ready, then, before]) {
+  if (before) await before(p, t);
   await p.goto(t.url(path));
   await p.waitSel(ready, { timeout: 20000 });
   await p.idle();
@@ -436,6 +437,16 @@ export const cases = [
       const p = await openAlert(t, "api-latency", { width: 1400, height: 1000 });
       await waitChart(p, "alert-chart");
       await p.waitFor(`!!document.querySelector('[data-testid="alert-strip"]').dataset.spans`, { what: "the strip" });
+      // The strip draws a segment of at least one pixel only: on a window of 24 h a firing state that is younger than about 40 s has no drawn segment, so the arrow has
+      // nowhere to go. The alert api-latency can have fired again a short time ago (after an earlier case, or when the case runs alone), so the case reloads the page
+      // until the strip has its second segment.
+      for (let i = 0; i < 6 && (await p.count('[data-testid="alert-strip"] .astrip__seg')) < 2; i++) {
+        await sleep(20000);
+        await p.reload();
+        await p.idle();
+        await waitChart(p, "alert-chart");
+        await p.waitFor(`!!document.querySelector('[data-testid="alert-strip"]').dataset.spans`, { what: "the strip" });
+      }
       const focusable = await p.eval(`[
         document.querySelector('[data-testid="alert-title-row"] .rec--esc'),
         document.querySelector('[data-testid="alert-title-row"] .chan'),

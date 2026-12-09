@@ -1312,7 +1312,8 @@
      "isNew": false
     }
    ],
-   "expect": "step/1/channels"
+   "expect": "step/1/item/0",
+   "note": "an item of the channels has its own place (30a.13)"
   },
   {
    "id": "FE-209-102",
@@ -2314,6 +2315,100 @@
    ],
    "expect": "bad_format /queries/0/sql",
    "note": "an empty message is left out"
+  },
+  {
+   "id": "FE-209-156",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/channels/0/to",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/item/0",
+   "note": "the member of a destination goes to its item"
+  },
+  {
+   "id": "FE-209-157",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/channels/9",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/channels",
+   "note": "an index outside the list goes to the field"
+  },
+  {
+   "id": "FE-209-158",
+   "fn": "placeOf",
+   "args": [
+    "/notify/1/channels",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "step/1/channels"
+  },
+  {
+   "id": "FE-209-159",
+   "fn": "placeOf",
+   "args": [
+    "/message",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "message/message"
+  },
+  {
+   "id": "FE-209-160",
+   "fn": "placeOf",
+   "args": [
+    "/series_line",
+    "$draft",
+    {
+     "isNew": false
+    }
+   ],
+   "expect": "message/series_line"
+  },
+  {
+   "id": "FE-209-161",
+   "fn": "parentPlace",
+   "args": [
+    "step/1/item/0"
+   ],
+   "expect": "step/1/channels"
+  },
+  {
+   "id": "FE-209-162",
+   "fn": "parentPlace",
+   "args": [
+    "message/message"
+   ],
+   "expect": "document"
+  },
+  {
+   "id": "FE-209-163",
+   "fn": "groupOf",
+   "args": [
+    "message/message"
+   ],
+   "expect": null
+  },
+  {
+   "id": "FE-209-164",
+   "fn": "groupOf",
+   "args": [
+    "step/1/item/0"
+   ],
+   "expect": "notify"
   }
  ]
 }

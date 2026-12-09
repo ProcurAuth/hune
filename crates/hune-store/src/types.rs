@@ -184,8 +184,15 @@ pub trait StoreDocument: Clone + PartialEq + fmt::Debug + Send + Sync + 'static 
     fn uid(&self) -> &Uid;
     /// The member `title`.
     fn title(&self) -> &str;
-    /// The format of the canonical bytes: always [`StoreDocument::FORMAT`].
+    /// The format of the canonical bytes: [`StoreDocument::FORMAT`] for a dashboard, and the lowest format that holds
+    /// the document for an alert (22.8 rule 3).
     fn format_version(&self) -> u32;
+    /// Tells if bytes that a reader gave with the stored format `format` are the canonical bytes of this document
+    /// as the writer makes them. A dashboard of an older format is not. An alert of the format 1 is, when it holds no
+    /// destination, because the writer gives the lowest format (22.8 rule 5).
+    fn is_current_format(&self, format: u32) -> bool {
+        format == Self::FORMAT
+    }
     /// Reads stored bytes with the reader chain and the checks of the kind (4.42 and 4.36; 22.8 and 22.5 class S). It
     /// gives the document in the current format and the format of the bytes.
     fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<(Self, u32), Vec<ValidationError>>;
@@ -254,9 +261,12 @@ impl StoreDocument for CanonicalAlert {
     fn read_stored(bytes: &[u8], expected_uid: Option<&Uid>) -> Result<(Self, u32), Vec<ValidationError>> {
         hune_core::alert::read_stored_alert(bytes, expected_uid).map(|s| (s.alert, s.format))
     }
+    fn is_current_format(&self, format: u32) -> bool {
+        format == CanonicalAlert::format_version(self)
+    }
     fn bytes_in_format(&self, format: u32) -> Option<Vec<u8>> {
-        // The chain of the alert format has no step in this version (22.8 item 7): format 1 is the only format.
-        (format == Self::FORMAT).then(|| self.bytes().to_vec())
+        // The chain of the alert format has no step (22.8 rule 7): the document has one format, the lowest that holds it.
+        self.is_current_format(format).then(|| self.bytes().to_vec())
     }
     fn any_entry(entry: Arc<CatalogEntry<Self>>) -> AnyEntry {
         AnyEntry::Alert(entry)
@@ -561,7 +571,7 @@ impl<D: StoreDocument> ValidVersion<D> {
     pub fn check_as(uid: &Uid, version: &Version) -> Result<ValidVersion<D>, StoreError> {
         let Some(bytes) = &version.bytes else { return Err(StoreError::NotRestorable) };
         let (doc, format) = D::read_stored(bytes, Some(uid)).map_err(|_| StoreError::NotRestorable)?;
-        let stored_etag = if format == D::FORMAT { *doc.etag() } else { Etag::of(bytes) };
+        let stored_etag = if doc.is_current_format(format) { *doc.etag() } else { Etag::of(bytes) };
         Ok(ValidVersion { number: version.meta.version, doc, format, stored_etag })
     }
 

@@ -223,7 +223,7 @@ pub(crate) fn check_record(rec: &DocumentRecord) -> Result<(), StoreError> {
 pub(crate) fn check_current(kind: DocKind, bytes: &[u8], uid: &Uid) -> Result<(), StoreError> {
     fn current<D: StoreDocument>(bytes: &[u8], uid: &Uid) -> Result<(), StoreError> {
         match D::read_stored(bytes, Some(uid)) {
-            Ok((doc, format)) if format == D::FORMAT && doc.bytes() == bytes => Ok(()),
+            Ok((doc, format)) if doc.is_current_format(format) && doc.bytes() == bytes => Ok(()),
             Ok(_) => Err(invalid_one(format!("the current document of {uid} is not in the canonical form"))),
             Err(errors) => Err(StoreError::Invalid(errors)),
         }

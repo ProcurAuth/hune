@@ -1,8 +1,9 @@
 # The configuration of the vectors AL-V (23.27, 32.3, item 1).
 # It holds the blocks that the vectors read: the source "logs" of the kind clickhouse, the source
-# "metrics" of the kind prometheus, the channels "ops-telegram" and "portal-oncall", and the block
-# alerting with min_interval = "30s". It is not a whole configuration file: it has no block server,
-# storage or access.
+# "metrics" of the kind prometheus, the channels "ops-telegram" and "portal-oncall", the four channels
+# of the vectors of destinations (the bots "chat-bot" and "team-discord", the locked channel
+# "locked-bot" and the channel "billing-webhook"), and the block alerting with min_interval = "30s".
+# It is not a whole configuration file: it has no block server, storage or access.
 
 clickhouse "logs" {
   label                      = "Logs"
@@ -73,4 +74,38 @@ channel "portal-oncall" {
   base_url     = "https://portal.example.org"
   api_key_file = "/run/secrets/portal-oncall/api-key"
   group        = "oncall"
+}
+
+channel "chat-bot" {
+  type           = "telegram"
+  label          = "Chat bot"
+  timeout        = "10s"
+  base_url       = "https://api.telegram.org"
+  bot_token_file = "/run/secrets/chat-bot/token"
+}
+
+channel "team-discord" {
+  type           = "discord"
+  label          = "Team Discord"
+  timeout        = "10s"
+  base_url       = "https://discord.com/api/v10"
+  bot_token_file = "/run/secrets/discord/bot-token"
+}
+
+channel "locked-bot" {
+  type           = "discord"
+  label          = "Locked bot"
+  timeout        = "10s"
+  base_url       = "https://discord.com/api/v10"
+  bot_token_file = "/run/secrets/locked-bot/bot-token"
+  channel_id     = "1234567890123456789"
+}
+
+channel "billing-webhook" {
+  type              = "webhook"
+  label             = "Billing webhook"
+  timeout           = "10s"
+  url               = "https://hooks.example.org/v1/alerts"
+  header_name       = "X-Api-Key"
+  header_value_file = "/run/secrets/billing-webhook/api-key"
 }

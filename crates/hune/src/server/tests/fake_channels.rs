@@ -141,8 +141,9 @@ pub struct FakeHttp {
     task: JoinHandle<()>,
 }
 
-/// The answers of the fake server by request target, with the query: `GET /a?b=1`.
-type Routes = Vec<(String, Reply)>;
+/// The answers of the fake server by request target, with the query (`GET /a?b=1`), and, for a route with a condition,
+/// the text that the body of the request holds. A route with a condition comes first.
+type Routes = Vec<(String, Option<String>, Reply)>;
 
 impl Drop for FakeHttp {
     fn drop(&mut self) {
@@ -189,8 +190,16 @@ impl FakeHttp {
     /// fallback. A later call for the same target replaces the answer.
     pub fn route(&self, path: &str, reply: Reply) {
         let mut routes = lock(&self.routes);
-        routes.retain(|(p, _)| p != path);
-        routes.push((path.to_owned(), reply));
+        routes.retain(|(p, w, _)| !(p == path && w.is_none()));
+        routes.push((path.to_owned(), None, reply));
+    }
+
+    /// The answer of each request to the target `path` whose body holds the text `needle`. The Bot API of Telegram has
+    /// one path for each method, and the body names the chat. A later call for the same pair replaces the answer.
+    pub fn route_body(&self, path: &str, needle: &str, reply: Reply) {
+        let mut routes = lock(&self.routes);
+        routes.retain(|(p, w, _)| !(p == path && w.as_deref() == Some(needle)));
+        routes.push((path.to_owned(), Some(needle.to_owned()), reply));
     }
 
     /// The answer of each request after the pushed answers.
@@ -247,6 +256,7 @@ async fn serve_http(
             Ok(n) => body.extend_from_slice(&chunk[..n]),
         }
     }
+    let text = String::from_utf8_lossy(&body).into_owned();
     lock(&requests).push(Request {
         method: first.first().copied().unwrap_or("").to_owned(),
         path: first.get(1).copied().unwrap_or("").to_owned(),
@@ -254,7 +264,13 @@ async fn serve_http(
         body,
     });
     let target = first.get(1).copied().unwrap_or("");
-    let routed = lock(&routes).iter().find(|(p, _)| p == target).map(|(_, r)| r.clone());
+    let routed = {
+        let routes = lock(&routes);
+        let on_body =
+            routes.iter().find(|(p, w, _)| p == target && w.as_ref().is_some_and(|w| text.contains(w.as_str())));
+        let on_path = routes.iter().find(|(p, w, _)| p == target && w.is_none());
+        on_body.or(on_path).map(|(_, _, r)| r.clone())
+    };
     let mut reply = routed.or_else(|| lock(&script).pop_front()).unwrap_or_else(|| lock(&fallback).clone());
     loop {
         match reply {

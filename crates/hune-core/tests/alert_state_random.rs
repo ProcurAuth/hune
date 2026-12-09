@@ -21,7 +21,9 @@ mod alert_state_common;
 mod seed_threads;
 
 use alert_state_common::{Harness, SendFail, Store, error_outcome};
-use hune_core::alert::document::{DurationText, ExpressionBody, FailureOption, Level, LevelIs, NotifyStep, Severity};
+use hune_core::alert::document::{
+    DurationText, ExpressionBody, FailureOption, Level, LevelIs, NotifyItem, NotifyStep, Severity,
+};
 use hune_core::alert::expr::threshold::condition;
 use hune_core::alert::expr::{Outcome, RunCode};
 use hune_core::alert::frame::{LabelSet, NumbersItem};
@@ -255,7 +257,7 @@ impl Model {
                 let mut pairs = Vec::new();
                 for (i, step) in alert.notify.iter().enumerate() {
                     for c in &step.channels {
-                        pairs.push((c.clone(), u8::try_from(i + 1).unwrap()));
+                        pairs.push((c.channel().to_owned(), u8::try_from(i + 1).unwrap()));
                     }
                 }
                 let n = self.incidents.len();
@@ -485,7 +487,7 @@ fn notify(rng: &mut Rng) -> Vec<NotifyStep> {
         let mut names = Vec::new();
         for _ in 0..n {
             if used < channels.len() {
-                names.push(channels[used].to_owned());
+                names.push(NotifyItem::Channel(channels[used].to_owned()));
                 used += 1;
             }
         }

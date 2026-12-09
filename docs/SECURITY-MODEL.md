@@ -36,7 +36,7 @@ Hune sits between a browser, a data source and, in the mode `authzen`, an edge a
 - **Path safety.** The volume refuses a path that leaves its folder. It opens files with `O_NOFOLLOW` and writes a temporary file before a rename (5.12, 5.13).
 - **One instance for each volume.** A lock on the volume and a lock on the SQLite state file let one Hune process use them. A second process stops at start (12.18).
 - **Supply chain.** Each dependency has an exact version. `cargo deny` checks the licences, the sources and the advisories. The SQLite library is a vendored copy with a lock file, built from source with no network and no tool lookup. The release is a static binary with a checksum (12.17).
-- **Alerts.** An alert is a closed JSON document. Its author names sources and channels, never a URL or a key. The PDP checks `source.query` and `channel.notify` at each save. Each message has a fixed text, and a label value from a source stays text in each channel (28.3, 31.4). The Discord channel of a bot is a choice of a person with `alert.channel.write`, which `channel.notify` does not give (T194, T195).
+- **Alerts.** An alert is a closed JSON document. Its author names sources and channels, never a URL or a key. The PDP checks `source.query` and `channel.notify` at each save. Each message has a fixed text, or the template of its author. A label value from a source stays text in each channel (28.3, 31.4). The destination of a bot is a choice of a person with `alert.channel.write`, which `channel.notify` does not give (T194, T195, T201).
 
 ## Access control
 
@@ -66,7 +66,7 @@ In the mode `authzen`, Hune asks the PDP before each operation. A refusal gives 
 - The seed of a PostgreSQL store trusts the files of the image. Hune checks their format and never their intent (12.4).
 - The SQLite file of the alert state has the mode 0600 and is not encrypted. A person who can write to the file can change the state of the alerts.
 - A stuck alert scheduler on a SQLite state stops the process. Only a supervisor starts it again.
-- The token of a Telegram or Discord channel is in the URL path.
+- The token of a Telegram channel and the URL of a Discord webhook hold their secret in the URL path.
 - A portal or webhook channel with an `http` URL sends its key and its messages in clear text. Use it only on a private network that you trust (31.5, T193).
 
 Section 12.18 of the specification has the complete list, and section 31.7 gives the list of the alerts.

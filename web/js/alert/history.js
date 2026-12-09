@@ -36,7 +36,9 @@ async function limited(jobs, n) {
 function saveDetails(before, after) {
   if (!before || !after) return [];
   const lines = [];
-  const chans = (doc) => new Set((doc.notify || []).flatMap((s) => s.channels || []));
+  // An item is the name of a fixed channel, or a destination of a bot (22.2): the destination counts as `<bot> → <label or id>`.
+  const name = (c) => (typeof c === "string" ? c : c && typeof c === "object" && typeof c.channel === "string" ? `${c.channel} → ${c.label || c.to}` : "");
+  const chans = (doc) => new Set((doc.notify || []).flatMap((s) => (s.channels || []).map(name)).filter((n) => n !== ""));
   const a = chans(before);
   const b = chans(after);
   const added = [...b].filter((c) => !a.has(c));

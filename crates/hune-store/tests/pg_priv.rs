@@ -213,13 +213,13 @@ async fn grant_without_inherit(admin: &Conn, group: &str, member: &str) {
     }
 }
 
-/// A plan with the schema number 6 and the step 6 `sql`: a step after the steps of this binary. The step makes no
-/// table.
-fn plan6_with(sql: &str) -> SchemaPlan {
+/// A plan with the schema number 7 and the step 7 `sql`: an expand-only step after the steps of this binary. The step
+/// makes no table, and `min_reader` stays at 6.
+fn plan7_with(sql: &str) -> SchemaPlan {
     let mut plan = SchemaPlan::current();
-    plan.version = 6;
-    plan.min_reader = 3;
-    plan.steps.push(SchemaStep { version: 6, sql: sql.to_owned() });
+    plan.version = 7;
+    plan.min_reader = 6;
+    plan.steps.push(SchemaStep { version: 7, sql: sql.to_owned() });
     plan
 }
 
@@ -474,7 +474,7 @@ async fn p3_a_large_object_is_a_user_object() {
     ctx.prepare(&b).await.unwrap();
     let admin = ctx.admin(&b).await;
     let oid: u32 = admin.client.query_one("SELECT lo_create(0)::oid", &[]).await.unwrap().get(0);
-    expect_refused(ctx.prepare(&b).await, KEY_DB, &["schema 5 does not have", &format!("large object {oid}")]);
+    expect_refused(ctx.prepare(&b).await, KEY_DB, &["schema 6 does not have", &format!("large object {oid}")]);
     ctx.finish().await;
 }
 
@@ -529,7 +529,7 @@ async fn p5_a_second_start_runs_no_grant_on_the_tables() {
         rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect()
     };
     let before = state(admin.client.query(q, &[]).await.unwrap());
-    assert_eq!(before.len(), 17, "the seventeen tables of schema 5 (26.4 rule 1)");
+    assert_eq!(before.len(), 16, "the sixteen tables of schema 6 (26.3b)");
     let events = ctx.prepare(&ctx.db).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "current"]);
     let after = state(admin.client.query(q, &[]).await.unwrap());
@@ -587,7 +587,8 @@ async fn p5b_a_right_that_a_peer_gave_is_given_again_by_the_owner() {
     let after = grantors(ctx.admin(&db).await).await;
     // The list of 5.25 step 5 and of 26.7: the plan of the binary holds it (a unit test compares the plan with 26.7).
     let mut want: Vec<(String, String, String)> = Vec::new();
-    for t in &SchemaPlan::current().tables {
+    let plan = SchemaPlan::current();
+    for t in plan.tables_at(plan.version) {
         for p in &t.app_privileges {
             want.push((t.name.clone(), p.clone(), ctx.owner.clone()));
         }
@@ -641,7 +642,7 @@ async fn p6_each_kind_of_foreign_object_is_refused_and_named() {
         let db = ctx.database(&format!("b{i}")).await;
         ctx.prepare(&db).await.unwrap();
         ctx.admin(&db).await.client.batch_execute(sql).await.unwrap();
-        expect_refused(ctx.prepare(&db).await, KEY_DB, &["schema 5 does not have", name]);
+        expect_refused(ctx.prepare(&db).await, KEY_DB, &["schema 6 does not have", name]);
     }
     ctx.finish().await;
 }
@@ -670,17 +671,17 @@ async fn p6_a_hune_table_that_has_been_changed_is_refused() {
         ),
         (
             "ALTER TABLE public.hune_folders ADD COLUMN extra integer",
-            &["public.hune_folders does not match schema 5", "not in schema 5", "column extra integer"],
+            &["public.hune_folders does not match schema 6", "not in schema 6", "column extra integer"],
         ),
         (
             "ALTER TABLE public.hune_folders ALTER COLUMN title SET DEFAULT 'x'",
-            &["public.hune_folders does not match schema 5", "column title text notnull=true default=", "'x'"],
+            &["public.hune_folders does not match schema 6", "column title text notnull=true default=", "'x'"],
         ),
         (
             "ALTER TABLE public.hune_folders DROP CONSTRAINT hune_folders_title_check",
-            &["public.hune_folders does not match schema 5", "missing: constraint hune_folders_title_check"],
+            &["public.hune_folders does not match schema 6", "missing: constraint hune_folders_title_check"],
         ),
-        ("CREATE INDEX extra_idx ON public.hune_folders (title)", &["not in schema 5", "index extra_idx"]),
+        ("CREATE INDEX extra_idx ON public.hune_folders (title)", &["not in schema 6", "index extra_idx"]),
     ];
     for (i, (sql, needles)) in cases.iter().enumerate() {
         let db = ctx.database(&format!("c{i}")).await;
@@ -711,20 +712,29 @@ async fn p6_an_older_store_that_has_been_changed_is_refused() {
     ctx.finish().await;
 }
 
-/// An old binary inside the window (schema 5 in the database, schema 4 in the binary; and schema 4 in the database,
-/// schema 3 in the binary) allows the objects of the newer schema, and still refuses a trigger, a rule and a policy on
-/// a Hune table.
+/// An old binary inside the window (schema 7 in the database, schema 6 in the binary, K of 6) allows the objects of the
+/// newer schema, and still refuses a trigger, a rule and a policy on a Hune table. A binary of schema 3 to 5 is outside
+/// the window of schema 6, because K is 6 (26.17 rule 13).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn p6_an_old_binary_inside_the_window_refuses_a_trigger_and_allows_a_newer_column() {
     let ctx = Ctx::new("p6win").await;
     ctx.prepare(&ctx.db).await.unwrap();
-    // The binary of schema 3 on schema 5: the tables of steps 4 and 5 are the objects of a newer schema (26.17 rule 2).
-    let events = ctx.prepare_with(&ctx.db, &pg_support::plan3()).await.unwrap();
-    assert_eq!(kinds(&events), ["plan", "current"], "{events:?}");
+    // A binary of schema 3, 4 or 5 on schema 6 is outside the window.
+    for plan in [pg_support::plan3(), pg_support::plan4(), pg_support::plan5()] {
+        let n = plan.version;
+        let e = ctx.prepare_with(&ctx.db, &plan).await.unwrap_err();
+        assert_eq!(e.kind, SchemaErrorKind::Refused, "schema {n}: {e}");
+        assert!(e.message.contains("outside the window"), "schema {n}: {e}");
+    }
     let mut plan =
-        plan6_with("CREATE TABLE public.hune_sp (id integer); ALTER TABLE public.hune_folders ADD COLUMN note text");
-    plan.tables.push(SchemaTable { since: 6, name: "hune_sp".to_owned(), app_privileges: vec!["SELECT".to_owned()] });
+        plan7_with("CREATE TABLE public.hune_sp (id integer); ALTER TABLE public.hune_folders ADD COLUMN note text");
+    plan.tables.push(SchemaTable {
+        since: 7,
+        until: None,
+        name: "hune_sp".to_owned(),
+        app_privileges: vec!["SELECT".to_owned()],
+    });
     ctx.prepare_with(&ctx.db, &plan).await.unwrap();
     let events = ctx.prepare(&ctx.db).await.unwrap();
     assert_eq!(kinds(&events), ["plan", "current"], "{events:?}");
@@ -808,7 +818,7 @@ async fn p6_a_foreign_trigger_cannot_join_the_version_table_during_the_run() {
     let e = attack.expect_err("the grants of the run took the rights of the peer");
     assert_eq!(e.code().map(|c| c.code()), Some("42501"), "{e}");
     let version: i32 = admin.client.query_one("SELECT version FROM public.hune_schema", &[]).await.unwrap().get(0);
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     let n: i64 = admin
         .client
         .query_one("SELECT count(*) FROM pg_trigger WHERE tgname = 'hune_attack'", &[])
@@ -821,7 +831,7 @@ async fn p6_a_foreign_trigger_cannot_join_the_version_table_during_the_run() {
 
 /// The constants of the fingerprints are the fingerprints of real databases: the schemas that the released SQL made
 /// (1 and 2), the schema that the base of a binary of schema 3 makes (3), the schema that the base of a binary of
-/// schema 4 makes (4), and the schema that `base.sql` makes (5, SP-74 and AL-T02).
+/// schema 4 makes (4), and the schema that the base of a binary of schema 5 makes (5), and the schema that `base.sql` makes (6, SP-74 and AL-T02).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
 async fn the_fingerprint_constants_match_real_databases() {
@@ -834,11 +844,13 @@ async fn the_fingerprint_constants_match_real_databases() {
     let four = ctx.database("v4").await;
     ctx.prepare_with(&four, &pg_support::plan4()).await.unwrap();
     let five = ctx.database("v5").await;
-    ctx.prepare(&five).await.unwrap();
-    for (db, version) in [(&one, 1), (&two, 2), (&three, 3), (&four, 4), (&five, 5)] {
+    ctx.prepare_with(&five, &pg_support::plan5()).await.unwrap();
+    let six = ctx.database("v6").await;
+    ctx.prepare(&six).await.unwrap();
+    for (db, version) in [(&one, 1), (&two, 2), (&three, 3), (&four, 4), (&five, 5), (&six, 6)] {
         let c = ctx.as_owner(db).await;
         c.client.batch_execute("SET search_path = pg_catalog, pg_temp").await.unwrap();
-        for table in plan.tables.iter().filter(|t| t.since <= version) {
+        for table in plan.tables_at(version) {
             let fp = plan
                 .fingerprints
                 .iter()
@@ -855,14 +867,16 @@ async fn the_fingerprint_constants_match_real_databases() {
             assert_eq!(have, want, "the table {} at schema {version}", table.name);
         }
     }
-    // The upgrade from 1, from 2 and from 3 leads to the same fingerprints as the new schema.
+    // The upgrade from 1, 2, 3, 4 and 5 leads to the same fingerprints as the new schema.
     ctx.prepare(&one).await.unwrap();
     ctx.prepare(&two).await.unwrap();
     ctx.prepare(&three).await.unwrap();
-    for db in [&one, &two, &three] {
+    ctx.prepare(&four).await.unwrap();
+    ctx.prepare(&five).await.unwrap();
+    for db in [&one, &two, &three, &four, &five] {
         let c = ctx.as_owner(db).await;
         c.client.batch_execute("SET search_path = pg_catalog, pg_temp").await.unwrap();
-        for table in &plan.tables {
+        for table in plan.tables_at(plan.version) {
             let fp = plan
                 .fingerprints
                 .iter()
@@ -899,7 +913,7 @@ async fn p7_a_name_with_control_characters_is_escaped_in_the_message() {
     let db = ctx.database("evil2").await;
     ctx.prepare(&db).await.unwrap();
     ctx.admin(&db).await.client.batch_execute("CREATE TABLE public.\"x\ny\" (id int)").await.unwrap();
-    let e = expect_refused(ctx.prepare(&db).await, KEY_DB, &["schema 5 does not have"]);
+    let e = expect_refused(ctx.prepare(&db).await, KEY_DB, &["schema 6 does not have"]);
     assert!(!e.message.chars().any(char::is_control), "{:?}", e.message);
     // A role that owns a Hune table with a bad name.
     ctx.finish().await;
@@ -980,9 +994,9 @@ async fn p10_a_function_of_a_step_is_part_of_the_schema() {
     let step = "CREATE FUNCTION public.hune_f() RETURNS integer LANGUAGE sql AS 'SELECT 42'; \
                 CREATE FUNCTION public.hune_g(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'";
     let plan = {
-        let mut p = plan6_with(step);
-        p.functions.push(SchemaFunction { since: 6, signature: "public.hune_f()".into(), app_execute: true });
-        p.functions.push(SchemaFunction { since: 6, signature: "public.hune_g(integer)".into(), app_execute: false });
+        let mut p = plan7_with(step);
+        p.functions.push(SchemaFunction { since: 7, signature: "public.hune_f()".into(), app_execute: true });
+        p.functions.push(SchemaFunction { since: 7, signature: "public.hune_g(integer)".into(), app_execute: false });
         p
     };
     let db = ctx.database("fn").await;
@@ -1015,7 +1029,7 @@ async fn p10_a_function_of_a_step_is_part_of_the_schema() {
     expect_refused(
         ctx.prepare_with(&db, &plan).await,
         KEY_DB,
-        &["the function public.hune_g(integer) of schema 6 is missing"],
+        &["the function public.hune_g(integer) of schema 7 is missing"],
     );
     ctx.finish().await;
 }
@@ -1240,7 +1254,7 @@ async fn p15_a_large_object_names_its_owner() {
     expect_refused(
         ctx.prepare(&ctx.db).await,
         KEY_DB,
-        &["schema 5 does not have", &format!("large object {oid} (owner {})", ctx.app)],
+        &["schema 6 does not have", &format!("large object {oid} (owner {})", ctx.app)],
     );
     drop(app);
     ctx.finish().await;
@@ -1276,7 +1290,7 @@ async fn p16_the_fingerprint_sees_persistence_collation_options_identity_and_sto
         let db = ctx.database(&format!("f{i}")).await;
         ctx.prepare(&db).await.unwrap();
         ctx.admin(&db).await.client.batch_execute(sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
-        expect_refused(ctx.prepare(&db).await, KEY_DB, &["does not match schema 5", "not in schema 5", needle]);
+        expect_refused(ctx.prepare(&db).await, KEY_DB, &["does not match schema 6", "not in schema 6", needle]);
     }
     ctx.finish().await;
 }

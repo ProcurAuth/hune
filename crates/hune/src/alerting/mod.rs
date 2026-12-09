@@ -13,23 +13,28 @@
 //!
 //! - [`dispatch`]: the dispatcher of 26.13 and the test send of 28.10.
 //! - [`channels`]: the clients of the channel types (28.4 to 28.8).
+//! - [`render`]: the text of a test of the alert editor and the text of a test of a bot page (28.10).
 //!
 //! The dispatcher of 26.13 is behind the trait [`Dispatch`]: the leader calls one tick of it each `DISPATCH_TICK`.
 
 pub(crate) mod channels;
 pub(crate) mod dispatch;
 pub(crate) mod leader;
+pub(crate) mod render;
 pub(crate) mod retention;
 pub(crate) mod run;
 pub(crate) mod scheduler;
+#[cfg(test)]
+mod tests;
 pub(crate) mod write;
 
-use crate::config::{AlertingConfig, AlertingEnabled, Config, StateConfig};
+use crate::config::{AlertingConfig, AlertingEnabled, ChannelKind, Config, DiscordTarget, StateConfig};
 use crate::server::lifecycle::StartError;
 use crate::server::source_blocks;
 use crate::server::state::AppState;
+use hune_core::alert::message::ChannelType;
 use hune_core::alert::state::RowId;
-use hune_core::alert::{AlertConfig, SourceChecks};
+use hune_core::alert::{AlertConfig, ChannelFacts, ChannelRole, SourceChecks};
 use hune_core::time::UtcMillis;
 use hune_source::SourceKind;
 use hune_store::state::{StateBlock, StateError};
@@ -321,11 +326,28 @@ impl AlertConfig for ConfigChecks<'_> {
         })
     }
 
-    fn has_channel(&self, name: &str) -> bool {
-        match &self.config.alerting {
-            AlertingConfig::Enabled(a) => a.channels.iter().any(|c| c.name == name),
-            AlertingConfig::Disabled => false,
-        }
+    fn channel(&self, name: &str) -> Option<ChannelFacts> {
+        let AlertingConfig::Enabled(a) = &self.config.alerting else { return None };
+        let block = a.channels.iter().find(|c| c.name == name)?;
+        // The role of a block (28.1): a bot has no lock. A Telegram block with no `chat_id` is a bot, and with one it is
+        // locked. A Discord block with a bot and no `channel_id` is a bot, and with one it is locked.
+        Some(match &block.kind {
+            ChannelKind::Portal { .. } => ChannelFacts { kind: ChannelType::Portal, role: ChannelRole::Fixed },
+            ChannelKind::Webhook { .. } => ChannelFacts { kind: ChannelType::Webhook, role: ChannelRole::Fixed },
+            ChannelKind::Email { .. } => ChannelFacts { kind: ChannelType::Email, role: ChannelRole::Fixed },
+            ChannelKind::Telegram { chat_id, .. } => ChannelFacts {
+                kind: ChannelType::Telegram,
+                role: if chat_id.is_some() { ChannelRole::Locked } else { ChannelRole::Bot },
+            },
+            ChannelKind::Discord { target } => ChannelFacts {
+                kind: ChannelType::Discord,
+                role: match target {
+                    DiscordTarget::Webhook { .. } => ChannelRole::Fixed,
+                    DiscordTarget::Bot { channel_id: None, .. } => ChannelRole::Bot,
+                    DiscordTarget::Bot { channel_id: Some(_), .. } => ChannelRole::Locked,
+                },
+            },
+        })
     }
 
     fn min_interval_ms(&self) -> u64 {

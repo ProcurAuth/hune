@@ -150,8 +150,8 @@ export const cases = [
       t.eq(await p.attr(`${card} .seg`, "aria-label"), "Format of query A", "the segments of Format");
       t.eq(await textOf(p, `${card} .seg [aria-pressed="true"]`), "Table", "the Format of a saved query");
       const q = await openNew(t);
-      t.eq(await q.eval(`document.querySelectorAll('[data-testid="alert-builder"] .ab-section .seg [aria-pressed="true"]').length`), 0, "no pressed segment of Format for a new query");
-      t.eq(await q.count('[data-testid="alert-builder"] .ab-section .seg [aria-pressed="false"]'), 2, "the two segments of Format");
+      t.eq(await q.eval(`document.querySelectorAll('[data-testid="alert-builder"] .ab-section:not(.msg) .seg [aria-pressed="true"]').length`), 0, "no pressed segment of Format for a new query (the switch of the preview in the Message section is not a Format)");
+      t.eq(await q.count('[data-testid="alert-builder"] .ab-section:not(.msg) .seg [aria-pressed="false"]'), 2, "the two segments of Format");
     },
   },
 
@@ -226,7 +226,7 @@ export const cases = [
       const p = await openNew(t);
       t.assert(/^Expressions\s*0 of 16$/.test(await textOf(p, '[data-testid="alert-builder"] .ab-exprs h3, [data-testid="alert-builder"] [id^="ab-expr"]') || ""), "Expressions and 0 of 16");
       t.assert((await textOf(p, '[data-testid="alert-builder"]')).includes("No expression. Add a Threshold: it is the condition."), "the empty text");
-      const kinds = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-add-"]')].map((b) => b.dataset.testid.slice(10))`);
+      const kinds = await p.eval(`[...document.querySelectorAll('[data-testid^="alert-add-"]:not([data-testid^="alert-add-destination"]):not([data-testid^="alert-add-area"])')].map((b) => b.dataset.testid.slice(10))`);
       t.eq(kinds.sort(), ["math", "reduce", "resample", "threshold"], "Add with the four kinds");
       await p.click(p.tid("alert-add-threshold"));
       await p.waitSel(p.tid("alert-expression-B"));
@@ -310,11 +310,16 @@ export const cases = [
       await p.fill(p.tid("alert-title"), "Another title");
       await sleep(400);
       t.eq(await p.eval(`document.querySelector('[data-testid="alert-uid"]').value`), "my-uid", "after an edit the uid stays");
-      const folders = await p.eval(`[...document.querySelectorAll('[data-testid="alert-folder"] option')].map((o) => o.value)`);
+      // The Folder field is a text field with a list of suggestions (30a.12a): a click in the empty field opens the list of the folders that take a write.
+      // The folder of a saved alert shows as a chip: the cross gives the field back.
+      await p.click(p.tid("alert-folder-clear"));
+      await p.click(p.tid("alert-folder"));
+      await p.waitSel(p.tid("alert-folder-option"));
+      const folders = await p.eval(`[...document.querySelectorAll('[data-testid="alert-folder-option"]')].map((o) => o.dataset.id)`);
       t.assert(["api", "db", "ingest", "web", "reports"].every((f) => folders.includes(f)), "the folders of the writable instance, with the folder `reports` of the seed: " + JSON.stringify(folders));
       const q = await openAlerts(t, "#new", { width: 1500, height: 1100 });
       await waitBuilder(q);
-      t.eq(await q.eval(`document.querySelector('[data-testid="alert-folder"] option').textContent`), "Choose a group", "Choose a group with no folder");
+      t.eq([await q.eval(`document.querySelector('[data-testid="alert-folder"]').value`), await q.eval(`document.querySelectorAll('select[data-testid="alert-folder"]').length`)], ["", 0], "the Folder field is a text field with no value, not a select");
       t.assert((await textOf(q, q.tid("alert-options"))).includes("Fixed after the save"), "the uid of a new alert: Fixed after the save");
       const r = await openAlert(t, "api-errors");
       await waitBuilder(r);
@@ -639,7 +644,9 @@ export const cases = [
         const p = await openAlert(t, "move-a", { width: 1500, height: 1100 });
         page = p;
         await waitBuilder(p);
-        await p.select(p.tid("alert-folder"), "movb");
+        await p.click(p.tid("alert-folder-clear"));
+        await p.fill(p.tid("alert-folder"), "movb");
+        await p.click(`${p.tid("alert-folder-option")}[data-id="movb"]`);
         await p.fill(p.tid("alert-title"), "Moved and changed");
         await settle(p);
         await clearNotices(p);

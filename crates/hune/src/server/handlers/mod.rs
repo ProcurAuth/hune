@@ -83,7 +83,7 @@ pub async fn dispatch(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
         | RouteId::ChannelSends
         | RouteId::ChannelTest
         | RouteId::ChannelTargets
-        | RouteId::ChannelTargetPut => crate::server::alerts::dispatch(ctx, req).await,
+        | RouteId::ChannelTargetsFind => crate::server::alerts::dispatch(ctx, req).await,
     }
 }
 

@@ -131,13 +131,6 @@ test("the operator of a level keeps the first value, and adds or removes the sec
   assert.deepEqual(M.levelValues("above", [4, 9]), [4], "one value for above");
 });
 
-test("the channel choices of a step: the channels that the step does not hold, with (in step <m>) (30a.12)", () => {
-  const channels = [{ name: "ops" }, { name: "pager" }, { name: "mail" }];
-  assert.deepEqual(M.channelChoices(base(), 0, channels), [["pager", "pager (in step 2)"], ["mail", "mail"]]);
-  assert.deepEqual(M.channelChoices(base(), 1, channels), [["ops", "ops (in step 1)"], ["mail", "mail"]]);
-  assert.deepEqual(M.channelChoices(M.newDraft(), 0, channels).map(([v]) => v), ["ops", "pager", "mail"]);
-});
-
 test("the uid follows the slug of the title, cut to 40 characters (30a.12, 22.9)", () => {
   assert.equal(M.slugUid("Disk free under 15%"), "disk-free-under-15");
   assert.equal(M.slugUid("A".repeat(39) + " b"), "a".repeat(39));
@@ -252,7 +245,7 @@ test("the versions button, the restore question and the save needs (30a.15, 30a.
   assert.equal(M.restoreQuestion(3, 7, false), "Restore version 3 as version 7?");
   assert.equal(M.restoreQuestion(3, 7, true), "Restore version 3 as version 7? The changes of the draft are lost.");
   assert.equal(M.versionFile("x", 3), "x-v3.alert.json");
-  assert.deepEqual(M.saveNeeds(base()), { sources: ["logs", "metrics"], channels: ["ops", "pager"] });
+  assert.deepEqual(M.saveNeeds(base()), { sources: ["logs", "metrics"], channels: ["ops", "pager"], destinations: [] });
   assert.equal(M.draftStateText({ isNew: true, changed: false }), "Not saved yet");
   assert.equal(M.draftStateText({ isNew: false, changed: true }), "Unsaved changes");
   assert.equal(M.draftStateText({ isNew: false, changed: false }), "No changes");

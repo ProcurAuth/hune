@@ -729,7 +729,7 @@ fn sql_lines(cx: &mut Ctx, f: &Field<'_>) -> Option<Vec<String>> {
         }
     }
     let items = f.items(cx, 1, usize::MAX, ErrorCode::TooLarge)?;
-    let rule = TextRule { min: 0, max: usize::MAX, bytes: true, allow_tab: true };
+    let rule = TextRule { min: 0, max: usize::MAX, bytes: true, allow_tab: true, allow_lf: false };
     let mut ok = true;
     for item in &items {
         let Json::Str(s) = item.json else {
@@ -2101,7 +2101,7 @@ fn text_options(cx: &mut Ctx, f: &Field<'_>) -> Option<TextOptions> {
 /// to `MAX_TEXT_LINES` lines. A limit gives `too_large`. A text with no Markdown check: only the lines.
 fn text_lines(cx: &mut Ctx, f: &Field<'_>) -> Option<Vec<String>> {
     let items = f.items(cx, 0, MAX_TEXT_LINES, ErrorCode::TooLarge)?;
-    let rule = TextRule { min: 0, max: usize::MAX, bytes: true, allow_tab: true };
+    let rule = TextRule { min: 0, max: usize::MAX, bytes: true, allow_tab: true, allow_lf: false };
     let mut lines = Vec::with_capacity(items.len());
     let mut ok = true;
     for item in &items {

@@ -160,5 +160,13 @@ pub const MAX_MATH_DEPTH: usize = 32;
 pub const MAX_ALERT_LEVELS: usize = 4;
 /// The largest number of escalation steps of `notify` (22.2, 23.23).
 pub const MAX_NOTIFY_STEPS: usize = 4;
-/// The largest number of channels of one escalation step (22.2, 23.23).
+/// The largest number of items of one escalation step: fixed channels and destinations (22.2, 23.23).
 pub const MAX_STEP_CHANNELS: usize = 8;
+/// The most characters of the member `message` of an alert (22.2, 22.22, 28.3).
+pub const MAX_TEMPLATE_CHARS: usize = 500;
+/// The most characters of the member `series_line` of an alert (22.2, 22.22, 28.3).
+pub const MAX_SERIES_LINE_CHARS: usize = 200;
+/// The most characters of the member `label` of a destination (22.2, 22.22).
+pub const MAX_DEST_LABEL_CHARS: usize = 100;
+/// The most characters of a folder id (22.17, 22.22).
+pub const MAX_FOLDER_ID_CHARS: usize = 40;

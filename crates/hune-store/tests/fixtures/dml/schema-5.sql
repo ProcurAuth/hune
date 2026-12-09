@@ -1,7 +1,8 @@
 -- The DML of schema 5: the statements of the binary of schema 5 (P1 to P27, P30, P32, the two helper statements,
 -- and the statements A5 to A26 of the alert documents with their three helper statements), frozen. Step 5 changes
--- two statements of schema 4: P27 counts the table of step 5, and P30 names it. A unit test of hune-store compares
--- each entry with the constant of the binary.
+-- two statements of schema 4: P27 counts the table of step 5, and P30 names it. Step 6 dropped that table. The two
+-- statements carry the line `-- @gone-in 6`: the test does not run them on schema 6 (AL-T45). A unit test of
+-- hune-store compares the fixture with the fixture of schema 6.
 -- Format: see schema-2.sql (the parameter and result types are those that the binary of schema 5 uses). A schema step
 -- of number 6 or more adds a new file of this kind.
 
@@ -319,6 +320,7 @@ SELECT version, kind, folder_id, document, etag, saved_at, saved_by, message, sa
   FROM hune_versions WHERE uid = $1 ORDER BY version
 
 -- @stmt P27
+-- @gone-in 6
 -- @result #0:i64
 SELECT (SELECT count(*) FROM hune_folders) + (SELECT count(*) FROM hune_dashboards)
      + (SELECT count(*) FROM hune_versions) + (SELECT count(*) FROM hune_alerts)
@@ -345,6 +347,7 @@ SELECT EXISTS (SELECT 1 FROM hune_dashboards WHERE uid = $1)
     OR EXISTS (SELECT 1 FROM hune_versions WHERE uid = $1)
 
 -- @stmt P30
+-- @gone-in 6
 -- @result #0:bool,#1:bool
 SELECT r.rolsuper,
        EXISTS (SELECT 1 FROM pg_tables t

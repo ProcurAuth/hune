@@ -108,7 +108,7 @@ pub(crate) fn classify<D: StoreDocument>(raw: &[u8], uid: &Uid) -> (Etag, Result
         return (Etag::of(raw), Err(vec![e]));
     }
     match D::read_stored(raw, Some(uid)) {
-        Ok((doc, format)) if format == D::FORMAT => (*doc.etag(), Ok((doc, format))),
+        Ok((doc, format)) if doc.is_current_format(format) => (*doc.etag(), Ok((doc, format))),
         Ok(s) => (Etag::of(raw), Ok(s)),
         Err(errs) => (Etag::of(raw), Err(errs)),
     }
@@ -263,7 +263,7 @@ impl Inner {
             Ok((raw, stat)) => {
                 let (etag, read) = classify::<D>(&raw, uid);
                 let (doc, format, old_bytes) = match read {
-                    Ok((doc, format)) if format == D::FORMAT => (Ok(doc), format, None),
+                    Ok((doc, format)) if doc.is_current_format(format) => (Ok(doc), format, None),
                     Ok((doc, format)) => (Ok(doc), format, Some(raw)),
                     Err(errors) => (Err(errors), 0, None),
                 };

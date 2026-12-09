@@ -70,7 +70,7 @@ pub fn rule_of(id: RouteId) -> Option<Rule> {
         | RouteId::ChannelSends
         | RouteId::ChannelTest
         | RouteId::ChannelTargets
-        | RouteId::ChannelTargetPut => Rule::Questions,
+        | RouteId::ChannelTargetsFind => Rule::Questions,
     })
 }
 

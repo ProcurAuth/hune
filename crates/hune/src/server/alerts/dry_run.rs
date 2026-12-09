@@ -371,13 +371,12 @@ pub async fn dry_run(ctx: Ctx, req: Request) -> Result<Response, ApiError> {
     let services = common::services(&ctx)?;
     // The pre-pass: the dry run asks `source.query` on each source and no `channel.notify` (27.8, 27.9).
     let named = check::prepass(&ctx, &bytes, keys);
-    let sources_only = super::prepass::Named { sources: named.sources.clone(), channels: Vec::new() };
-    let others = Named { sources: &sources_only.sources, channels: &[] };
+    let others = Named { sources: &named.sources, channels: &[], writes: &[] };
     let target = draft_target(&ctx, services, &body.value, Others::Named(others)).await?;
-    let ceilings = gate::dry_run(&ctx, target.node(), &sources_only.sources).await?;
+    let ceilings = gate::dry_run(&ctx, target.node(), &named.sources).await?;
     // The deadline of a dry run starts after the decision (27.16).
     let started = tokio::time::Instant::now();
-    let asked = check::asked(&ctx, &sources_only, false);
+    let asked = check::asked(&ctx, &named, false, &[]);
     let checked = check::check_write(&ctx, req.place.take(), bytes, target.expected_uid(), asked, false).await?;
     let valid = check::valid_or_error(&ctx, checked)?;
     let _permit = permit(&ctx)?;

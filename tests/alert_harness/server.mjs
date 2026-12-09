@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The harness of the alert pages: a small HTTP server that serves the shell of web/shell.html, the files of web/ and the fake API of
 // fake_api.mjs, so a person or a script can open the page `alerts` in a real browser before the server of section 30 exists. A test tool: it is not
-// shipped. Run: node tests/alert_harness/server.mjs [port]. `GET /__scenario?name=<name>` changes the scenario of the fake API, and
+// shipped. Run: node tests/alert_harness/server.mjs [port]. `GET /__scenario?name=<name>[&strict=1]` changes the scenario of the fake API (strict = 1: the fake keeps the minimum spacings of 26.2), and
 // `GET /__log` gives the requests that the page sent.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -31,6 +31,7 @@ export function startHarness(port = 0) {
     };
     if (url.pathname === "/__scenario") {
       api.setScenario(url.searchParams.get("name") || "normal");
+      api.state.strictSpacing = url.searchParams.get("strict") === "1";
       return send(200, "application/json", "{}");
     }
     if (url.pathname === "/__log") return send(200, "application/json", JSON.stringify(api.state.log));
@@ -49,7 +50,7 @@ export function startHarness(port = 0) {
         try { body = raw ? JSON.parse(raw) : null; } catch (error) { body = null; }
         const answer = api.handle(req.method, url.pathname, url.searchParams, body, req.headers);
         if (!answer) return send(404, "application/json", JSON.stringify({ error: { code: "not_found", message: "Not found." } }));
-        res.writeHead(answer.status, { "Content-Type": "application/json", "X-Hune-Build": BUILD, ...(answer.status === 503 ? { "Retry-After": "1" } : {}), ...(answer.body && answer.body.etag ? { ETag: `"${answer.body.etag}"` } : {}) });
+        res.writeHead(answer.status, { "Content-Type": "application/json", "X-Hune-Build": BUILD, ...(answer.status === 503 ? { "Retry-After": "1" } : {}), ...(answer.headers || {}), ...(answer.body && answer.body.etag ? { ETag: `"${answer.body.etag}"` } : {}) });
         res.end(JSON.stringify(answer.body));
       });
       return undefined;

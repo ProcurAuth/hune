@@ -165,15 +165,22 @@ export const cases = [
 
   {
     id: "B749",
-    name: "Notify: On and Off for a new alert, the switch of a saved alert sends the control route at once, Step <k> with After, 'Add a channel…' with the free channels, Add step not active at 4, ops-pager dashed",
+    name: "Notify: On and Off for a new alert, the switch of a saved alert sends the control route at once, Step <k> with After, 'Add a destination' with the fixed channels, Add step not active at 4, ops-pager dashed",
     server: "alerts",
     timeout: 180000,
     async run(t) {
       const p = await openNew(t);
       t.eq(await p.eval(`[...document.querySelectorAll('[data-testid="alert-enabled"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")])`), [["On", "false"], ["Off", "false"]], "On and Off with no pressed segment");
       t.eq([await p.attr(p.tid("alert-step-1-after"), "placeholder"), await p.attr(p.tid("alert-step-1"), "aria-label")], ["0m", "Step 1"], "Step 1 with After 0m");
-      const choices = await p.eval(`[...document.querySelectorAll('[data-testid="alert-step-1-channels"] select option')].map((o) => o.value).filter(Boolean)`);
-      t.eq(choices.sort(), ["billing-webhook", "ops-telegram", "portal-oncall", "team-discord"], "the channels of GET /api/channels");
+      await p.click(p.tid("alert-add-destination-1"));
+      await p.waitSel(p.tid("alert-add-area-1"));
+      const choices = await p.eval(`[...document.querySelectorAll('[data-testid="alert-add-area-1"] [data-testid="alert-add-channel"]')].map((o) => o.dataset.name)`);
+      // The fixture has four fixed channels and four bots (lib/alerts.mjs). The area lists the channels of GET /api/channels with the role fixed: the four channels
+      // and the bot `alerts-bot`, which has a lock. The three bots with no lock are in the group Bots.
+      const fixed = (await alertApi(t.server).channels()).json.items.filter((c) => c.role === "fixed").map((c) => c.name).sort();
+      t.eq(choices.sort(), fixed, "the fixed channels of GET /api/channels in the area Add a destination");
+      t.assert(["billing-webhook", "ops-telegram", "portal-oncall", "team-discord"].every((n) => choices.includes(n)), "the four fixed channels are in the list");
+      await p.click(p.tid("alert-add-cancel"));
       for (let i = 0; i < 3; i++) await p.click(p.tid("alert-step-add"));
       await p.waitSel(p.tid("alert-step-4"));
       t.eq([await p.attr(p.tid("alert-step-add"), "aria-disabled"), await tipOf(p, p.tid("alert-step-add"))], ["true", "4 steps at most"], "Add step at 4");
@@ -232,11 +239,13 @@ export const cases = [
       await p.click(p.tid("alert-step-2-remove"));
       await waitNotice(p, /^Step 2 removed\.$/);
       t.eq(await focusId(p), "alert-step-add", "after a removal of a step, the focus is on Add step");
-      await p.select(`${p.tid("alert-step-1-channels")} select`, "portal-oncall");
+      await p.click(p.tid("alert-add-destination-1"));
+      await p.click(`${p.tid("alert-add-area-1")} [data-testid="alert-add-channel"][data-name="portal-oncall"]`);
       await p.waitFor(`document.querySelector('[data-testid="alert-step-1-channels-0-remove"]')?.textContent === "Remove portal-oncall from step 1"`, { what: "the chip with Remove <name> from step <k>" });
+      t.eq(await focusId(p), "alert-add-destination-1", "after an add, the focus is on Add a destination of the step");
       await p.click(p.tid("alert-step-1-channels-0-remove"));
       await sleep(300);
-      t.eq(await p.eval(`document.activeElement === document.querySelector('[data-testid="alert-step-1-channels"] select')`), true, "after the removal of a channel, the focus is on the select of the step");
+      t.eq(await focusId(p), "alert-add-destination-1", "after the removal of an item, the focus is on Add a destination of the step");
     },
   },
 

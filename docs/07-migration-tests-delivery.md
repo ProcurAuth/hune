@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 2,
-  "hune_version": "0.10.1",
+  "hune_version": "0.11.0",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -2855,7 +2855,7 @@ The pure functions of the browser have their own layer: the functions of 9.9, of
   - the data-link tokens (9.18), the transformations and the long-to-wide (9.21, 9.22), and the panel reuse (9.23);
   - the line diff (10.15).
 - The vector sets FE-06 and FE-14 hold the plural time words of 9.15 and the series order of 9.22. The tests read the vector files as they are. They keep no list of deviations.
-- The Rust tests of `hune-core` also read FE-06, FE-14, FE-200 and FE-202 as they are (23.12, 28.11). A change of one of these files thus tests both copies. The front tests also run FE-200, FE-202 and FE-203 to FE-209 (9.1, 30a.1).
+- The Rust tests of `hune-core` also read FE-06, FE-14, FE-200, FE-202 and FE-210 as they are (23.12, 28.11, 28.3). A change of one of these files thus tests both copies. The front tests also run FE-200, FE-202 and FE-203 to FE-212 (9.1, 30a.1).
 - These cases are in the sets that exist:
   - FE-06: the 21 new units. Each one has a small, a large, a negative and a zero value, and a case with `decimals`.
   - FE-06, the 30 units of 4.20: the file `FE-06-units-h.json` and the test `fe06_units_h.test.mjs`. The file holds the texts of Grafana 12.4.2 for the 30 new units of 4.20. It has 30 values and the decimals absent, 0 and 2, from the measure of 2026-11-22.
@@ -3811,7 +3811,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.10.1 /path/to/hune_0.10.1_linux_amd64
+docker build -t hune:0.11.0 /path/to/hune_0.11.0_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3822,7 +3822,7 @@ docker build -t hune:0.10.1 /path/to/hune_0.10.1_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.10.1
+    image: hune:0.11.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3983,7 +3983,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.10.1
+    image: hune:0.11.0
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4133,8 +4133,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.10.1 /path/to/hune_0.10.1_linux_amd64
-docker save hune:0.10.1 | sudo k3s ctr images import -
+docker build -t hune:0.11.0 /path/to/hune_0.11.0_linux_amd64
+docker save hune:0.11.0 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4354,7 +4354,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.10.1
+          image: hune:0.11.0
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:

@@ -71,9 +71,21 @@ export function fakeValidate(doc, { channels = [], sources = [] } = {}) {
     for (const m of ["after", "channels"]) if (!has(s, m)) errors.push(err(`/notify/${k}/${m}`, "missing_member", `member ${m} is absent`));
     if (k === 0 && has(s, "after") && s.after !== "0m") errors.push(err("/notify/0/after", "out_of_range", "after of step 1 must be 0m"));
     (Array.isArray(s.channels) ? s.channels : []).forEach((c, j) => {
+      // An item is a name, or an object { channel, to, label } of a destination (22.2, 22.8).
+      if (c !== null && typeof c === "object") {
+        has(c, "channel") || errors.push(err(`/notify/${k}/channels/${j}/channel`, "missing_member", "member channel is absent"));
+        has(c, "to") || errors.push(err(`/notify/${k}/channels/${j}/to`, "missing_member", "member to is absent"));
+        has(c, "label") || errors.push(err(`/notify/${k}/channels/${j}/label`, "missing_member", "member label is absent"));
+        if (channels.length && typeof c.channel === "string" && !channels.includes(c.channel)) errors.push(err(`/notify/${k}/channels/${j}/channel`, "bad_reference", `channel ${c.channel} is not in the configuration`));
+        if (typeof c.label === "string" && (c.label.length < 1 || c.label.length > 100)) errors.push(err(`/notify/${k}/channels/${j}/label`, "out_of_range", "label has 1 to 100 characters"));
+        return;
+      }
       if (channels.length && !channels.includes(c)) errors.push(err(`/notify/${k}/channels/${j}`, "bad_reference", `channel ${c} is not in the configuration`));
     });
   });
+  // 22.8 rule 4: format_version is 2 if and only if one item is an object.
+  const hasObject = (Array.isArray(doc.notify) ? doc.notify : []).some((s) => Array.isArray(s && s.channels) && s.channels.some((c) => c !== null && typeof c === "object"));
+  if (has(doc, "format_version") && doc.format_version !== (hasObject ? 2 : 1)) errors.push(err("/format_version", "bad_format", hasObject ? "an object item needs format_version 2" : "format_version 2 needs one object item"));
   return errors;
 }
 

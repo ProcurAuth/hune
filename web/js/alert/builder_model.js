@@ -9,11 +9,28 @@ import { utcText } from "./model.js";
 
 // --- the document ------------------------------------------------------------------------------------------------------------------
 
-/** The format of the alert document (22.8). */
+/** The lowest format of the alert document (22.8). A draft of fixed channels only has this format. */
 export const ALERT_FORMAT = 1;
+/** The format of a draft that holds a destination, an object item of `channels` (22.8 rule 3). */
+export const DESTINATION_FORMAT = 2;
 
-/** The bounds that the builder shows (23.23, 30a.10 to 30a.12). A Threshold has 3 levels at most in the builder (23.19). */
-export const LIMITS = Object.freeze({ queries: 8, expressions: 16, levels: 3, steps: 4, channels: 8, mathBytes: 1024, titleChars: 128, maxPoints: 10000 });
+/**
+ * The bounds that the builder shows (22.22, 23.23, 30a.10 to 30a.12). A Threshold has 3 levels at most in the builder (23.19). The session gives
+ * the bounds of the texts (30.18, `parse_limits`): `limitsOf(session)` reads them, and these values are the answer of a session that has none.
+ */
+export const LIMITS = Object.freeze({ queries: 8, expressions: 16, levels: 3, steps: 4, channels: 8, mathBytes: 1024, titleChars: 128, maxPoints: 10000, messageChars: 500, seriesLineChars: 200, labelChars: 100, folderIdChars: 40 });
+
+/** The bounds of the texts of the alert from `session.alerting.parse_limits` (30.18). A member that the session lacks keeps the value of `LIMITS`. */
+export function limitsOf(session) {
+  const p = session && session.alerting && session.alerting.parse_limits;
+  const pick = (v, fallback) => (Number.isInteger(v) && v > 0 ? v : fallback);
+  return {
+    messageChars: pick(p && p.message_chars, LIMITS.messageChars),
+    seriesLineChars: pick(p && p.series_line_chars, LIMITS.seriesLineChars),
+    labelChars: pick(p && p.label_chars, LIMITS.labelChars),
+    folderIdChars: pick(p && p.folder_id_chars, LIMITS.folderIdChars),
+  };
+}
 
 /** The draft of a new alert (30a.9). The page adds no other member, so each other mandatory member is Required. */
 export const newDraft = () => ({ format_version: ALERT_FORMAT, queries: [{ ref: "A", min_interval: null }], expressions: [], notify: [{}] });
@@ -21,7 +38,7 @@ export const newDraft = () => ({ format_version: ALERT_FORMAT, queries: [{ ref: 
 // The canonical order of the members of each object (22.2, 22.7). The builder writes the members in this order, so the JSON view shows the
 // order of the canonical text. A member that the table does not list keeps its place after them.
 const ORDER = {
-  alert: ["format_version", "uid", "title", "enabled", "unit", "every", "queries", "expressions", "condition", "fire_after", "keep_firing_for", "if_no_data", "if_error", "notify"],
+  alert: ["format_version", "uid", "title", "enabled", "unit", "every", "queries", "expressions", "condition", "fire_after", "keep_firing_for", "if_no_data", "if_error", "notify", "message", "series_line"],
   query: ["ref", "source", "format", "sql", "instant", "time_from", "time_shift", "min_interval", "max_data_points"],
   reduce: ["ref", "kind", "input", "function", "mode"],
   math: ["ref", "kind", "expression"],
@@ -29,6 +46,7 @@ const ORDER = {
   threshold: ["ref", "kind", "input", "steps"],
   level: ["severity", "is", "values"],
   step: ["after", "channels"],
+  destination: ["channel", "to", "label"],
 };
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -54,7 +72,13 @@ export function canonicalOrder(doc) {
       return e;
     });
   }
-  if (Array.isArray(out.notify)) out.notify = out.notify.map((s) => ordered(s, ORDER.step));
+  if (Array.isArray(out.notify)) {
+    out.notify = out.notify.map((s) => {
+      const step = ordered(s, ORDER.step);
+      if (isObject(step) && Array.isArray(step.channels)) step.channels = step.channels.map((c) => ordered(c, ORDER.destination));
+      return step;
+    });
+  }
   return out;
 }
 
@@ -231,14 +255,80 @@ export function setOperator(level, is) {
 
 // --- notify (22.2, 30a.12) ------------------------------------------------------------------------------------------------------------
 
-/** The channel choices of the step `k` (30a.12): the channels of `GET /api/channels` that the step does not hold, "(in step <m>)" for another step. */
-export function channelChoices(draft, k, channels) {
-  const steps = arr(draft.notify);
-  const own = arr(steps[k] && steps[k].channels);
-  return channels.filter((c) => !own.includes(c.name)).map((c) => {
-    const m = steps.findIndex((s, i) => i !== k && isObject(s) && arr(s.channels).includes(c.name));
-    return [c.name, m < 0 ? c.name : `${c.name} (in step ${m + 1})`];
-  });
+// --- the items of a step (22.2, 22.8, 30a.12c) -------------------------------------------------------------------------------------------
+
+/** True for a destination, an object item of `channels` (22.2). A text item is a fixed channel. */
+export const isDestination = (item) => isObject(item);
+
+/** The channel name of an item: the text of a fixed channel, or the member `channel` of a destination. "" for any other value. */
+export const itemName = (item) => (typeof item === "string" ? item : isObject(item) && typeof item.channel === "string" ? item.channel : "");
+
+/** The items of the step `k` of the draft, as the draft holds them. */
+export const stepItems = (draft, k) => {
+  const step = arr(draft.notify)[k];
+  return isObject(step) ? arr(step.channels) : [];
+};
+
+/** The identity of an item (22.2 rule 4): the pair `channel` and `to` of a destination, or the name of a fixed channel. */
+export const itemKey = (item) => (isObject(item) ? `${itemName(item)}\u0000${typeof item.to === "string" ? item.to : ""}` : String(item));
+
+/** True when the draft holds a destination: the format of the draft is 2 then (22.8 rule 3). */
+export const hasDestination = (draft) => arr(draft.notify).some((s) => isObject(s) && arr(s.channels).some(isDestination));
+
+/** The format that the page writes (22.8 rule 3): 2 if and only if one item of one step is an object, else 1. */
+export const formatOf = (draft) => (hasDestination(draft) ? DESTINATION_FORMAT : ALERT_FORMAT);
+
+/**
+ * The draft with `format_version` set by `formatOf`. A draft that has no member `format_version`, or the number 1 or 2, gets the format of its items.
+ * A draft with another value keeps it, so the server says why (22.8 rule 6). The author never sees the format.
+ */
+export function withFormat(draft) {
+  if (!isObject(draft)) return draft;
+  const v = draft.format_version;
+  if (v !== undefined && v !== ALERT_FORMAT && v !== DESTINATION_FORMAT) return draft;
+  const format = formatOf(draft);
+  return v === format ? draft : { ...draft, format_version: format };
+}
+
+/** The destination item `{ channel, to, label }` of a picked target (30.17): `bot` is the name of the bot, `target` has `id` and `label`. */
+export function destinationItem(bot, target) {
+  const item = { channel: bot, to: String(target.id) };
+  if (typeof target.label === "string" && target.label !== "") item.label = target.label;
+  return item;
+}
+
+/** The draft with `item` at the end of the items of the step `k`. */
+export const addItem = (draft, k, item) => ({ ...draft, notify: arr(draft.notify).map((s, i) => (i === k ? { ...s, channels: [...arr(isObject(s) ? s.channels : []), item] } : s)) });
+
+/** The draft without the item `j` of the step `k`. A step with no item has no member `channels` (30a.13: Required). */
+export function removeItem(draft, k, j) {
+  return { ...draft, notify: arr(draft.notify).map((s, i) => {
+    if (i !== k || !isObject(s)) return s;
+    const rest = arr(s.channels).filter((_, n) => n !== j);
+    const { channels, ...others } = s;
+    return rest.length ? { ...others, channels: rest } : others;
+  }) };
+}
+
+/** The step (0 based) of the draft that holds `item`, or -1. A fixed channel is one time in the alert, and a destination too (22.2 rules 3 and 4). */
+export function stepOfItem(draft, item) {
+  const key = itemKey(item);
+  return arr(draft.notify).findIndex((s) => isObject(s) && arr(s.channels).some((c) => itemKey(c) === key));
+}
+
+/** True when the draft holds the destination `to` of the bot `channel` in one step at least (the picker shows "Added"). */
+export const holdsDestination = (draft, channel, to) => stepOfItem(draft, { channel, to }) >= 0;
+
+/**
+ * The answer of the test of an item (28.10, 30a.12c): the body of `POST /api/channels/{name}/test`. A fixed channel sends `{}`. A destination
+ * sends `{ to, alert }` with the draft. The result is null when the draft lacks the title or the uid, which the route needs.
+ */
+export function testBody(draft, item) {
+  if (typeof item === "string") return {};
+  if (!isObject(item) || typeof draft.title !== "string" || draft.title === "" || typeof draft.uid !== "string" || draft.uid === "") return null;
+  const alert = { uid: draft.uid, title: draft.title, steps: Math.max(1, arr(draft.notify).length) };
+  for (const key of ["unit", "message", "series_line"]) if (typeof draft[key] === "string" && draft[key] !== "") alert[key] = draft[key];
+  return { to: item.to, alert };
 }
 
 /** The uid that follows the title of a new alert (30a.12): the slug of 9.5 cut to 40 characters (22.9). */
@@ -280,7 +370,7 @@ export function readAlertRecord(text, uid, subject) {
   }
   const ok = isObject(record) && (typeof record.base_etag === "string" || record.base_etag === null) && isObject(record.document);
   if (!ok) return { discard: "invalid" };
-  if (record.document.format_version !== ALERT_FORMAT) return { discard: "format" };
+  if (record.document.format_version !== ALERT_FORMAT && record.document.format_version !== DESTINATION_FORMAT) return { discard: "format" };
   if (uid && record.document.uid !== uid) return { discard: "uid" };
   if (record.subject !== subject) return { discard: "subject" };
   return { draft: { json_text: null, save_id: null, message: "", base_version: 0, folder: null, ...record } };
@@ -292,13 +382,25 @@ export function readAlertRecord(text, uid, subject) {
 /** The text of the draft state (30a.21): "Not saved yet", "Unsaved changes" or "No changes". */
 export const draftStateText = ({ isNew, changed }) => (isNew ? "Not saved yet" : changed ? "Unsaved changes" : "No changes");
 
-/** The sources and the channels that a save of the draft needs (27.8), in the order of the draft, each one time. */
-export function saveNeeds(draft) {
+/**
+ * The sources, the channels and the bots that a save of the draft needs (27.8), in the order of the draft, each one time. `channels` holds the name of
+ * each item, a fixed channel or a bot. `destinations` holds the bots that have a destination which is new or changed against `base`, the stored
+ * document: the save asks `alert.channel.write` on them (27.7, 30a.15).
+ */
+export function saveNeeds(draft, base = null) {
   const sources = [];
   for (const q of arr(draft.queries)) if (isObject(q) && typeof q.source === "string" && q.source && !sources.includes(q.source)) sources.push(q.source);
   const channels = [];
-  for (const s of arr(draft.notify)) for (const c of arr(isObject(s) ? s.channels : [])) if (typeof c === "string" && !channels.includes(c)) channels.push(c);
-  return { sources, channels };
+  const destinations = [];
+  const stored = new Set(base ? arr(base.notify).flatMap((s) => (isObject(s) ? arr(s.channels) : [])).filter(isDestination).map(itemKey) : []);
+  for (const s of arr(draft.notify)) {
+    for (const c of arr(isObject(s) ? s.channels : [])) {
+      const name = itemName(c);
+      if (name && !channels.includes(name)) channels.push(name);
+      if (isDestination(c) && name && !stored.has(itemKey(c)) && !destinations.includes(name)) destinations.push(name);
+    }
+  }
+  return { sources, channels, destinations };
 }
 
 // --- the Dry run (30a.14, 30.10, 30.12) ---------------------------------------------------------------------------------------------------

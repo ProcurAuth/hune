@@ -158,6 +158,8 @@ fn base_rows() -> BTreeMap<&'static str, Vec<(&'static str, String)>> {
             ("created_at", T0),
             ("repeat_from", "NULL"),
             ("next_seq", "1"),
+            ("dest", "''"),
+            ("dest_label", "NULL"),
         ]),
     );
     m.insert(
@@ -166,6 +168,7 @@ fn base_rows() -> BTreeMap<&'static str, Vec<(&'static str, String)>> {
             ("id", "'00000000-0000-7000-8000-000000000003'"),
             ("incident_id", I1),
             ("channel", "'ops'"),
+            ("dest", "''"),
             ("seq", "1"),
             ("kind", "'raised'"),
             ("step", "1"),
@@ -213,16 +216,6 @@ fn base_rows() -> BTreeMap<&'static str, Vec<(&'static str, String)>> {
             ("created_at", T0),
             ("cancelled_at", "NULL"),
             ("cancelled_by", "NULL"),
-        ]),
-    );
-    m.insert(
-        "hune_alert_channel_targets",
-        r(&[
-            ("channel", "'chat-discord'"),
-            ("target_id", "'123456789012345678'"),
-            ("target_label", "'Acme Ops > #alerts'"),
-            ("changed_by", "'u'"),
-            ("changed_at", T0),
         ]),
     );
     m
@@ -284,7 +277,6 @@ fn cases() -> Vec<Case> {
     let o = "hune_alert_outbox";
     let t = "hune_alert_transitions";
     let si = "hune_alert_silences";
-    let g = "hune_alert_channel_targets";
     vec![
         case(a, "document_check", &[("document", BIG_DOC)]),
         case(a, "etag_check", &[("etag", "'x'")]),
@@ -386,11 +378,14 @@ fn cases() -> Vec<Case> {
         case(m, "series_key_check", &[("series_key", LONG_KEY)]),
         case(m, "series_key_check1", &[("series_key", "'nokey'")]),
         case(c, "channel_check", &[("channel", "'BAD!'")]),
+        case(c, "dest_check", &[("dest", "'12a'")]),
+        case(c, "dest_label_check", &[("dest", "'1'"), ("dest_label", "''")]),
         case(c, "next_seq_check", &[("next_seq", "0")]),
         case(c, "step_check", &[("step", "5")]),
         case(o, "attempts_check", &with(&[("attempts", "7")])),
         case(o, "body_check", &with(&[("body", BIG_DOC)])),
         case(o, "channel_check", &[("channel", "'BAD!'")]),
+        case(o, "dest_check", &[("dest", "'-'")]),
         case(o, "check", &[("kind", "'opened'")]),
         case(o, "check1", &with(&[("status", "'sent'")])),
         case(o, "check10", &[("final_failure", "true")]),
@@ -434,10 +429,6 @@ fn cases() -> Vec<Case> {
         case(si, "series_key_check", &[("series_key", LONG_KEY)]),
         case(si, "series_key_check1", &[("series_key", "'nokey'")]),
         case(si, "uid_check", &[("uid", "'A'")]),
-        case(g, "changed_by_check", &[("changed_by", "''")]),
-        case(g, "channel_check", &[("channel", "'Chat'")]),
-        case(g, "target_id_check", &[("target_id", "'12a'")]),
-        case(g, "target_label_check", &[("target_label", "''")]),
     ]
 }
 
@@ -511,7 +502,7 @@ async fn al_t04_each_check_of_step_4_refuses_a_bad_row() {
     let mut covered: BTreeSet<String> = cases.iter().map(|(t, k, _)| format!("{t}_{k}")).collect();
     covered.extend(SHADOWED.iter().map(|(t, k, _)| format!("{t}_{k}")));
     assert_eq!(in_db, covered, "AL-T04: one case for each CHECK of step 4");
-    assert_eq!(in_db.len(), 153, "AL-T04: the CHECKs of 26.3 and 26.3a");
+    assert_eq!(in_db.len(), 152, "AL-T04: the CHECKs of 26.3, 26.3a and 26.3b");
     for (table, constraint, changes) in &cases {
         let sql = insert(table, &base[table], changes);
         let got = try_row(c, &sql).await;
@@ -597,7 +588,6 @@ async fn al_t03_the_rights_of_the_application_role() {
         ("hune_alert_outbox", true),
         ("hune_alert_transitions", false),
         ("hune_alert_silences", true),
-        ("hune_alert_channel_targets", true),
     ] {
         for right in ["SELECT", "INSERT", "UPDATE", "DELETE"] {
             if update || right != "UPDATE" {
@@ -605,7 +595,7 @@ async fn al_t03_the_rights_of_the_application_role() {
             }
         }
     }
-    assert_eq!(got, want, "AL-T03: the ACLs of the thirteen tables equal 26.7, and PUBLIC has no right");
+    assert_eq!(got, want, "AL-T03: the ACLs of the twelve tables equal 26.7, and PUBLIC has no right");
     let mut c = tokio_postgres::Config::new();
     c.host(&cfg.host).port(cfg.port).user(&cfg.app_user).password(&cfg.app_password).dbname(&db);
     let (client, conn) = c.connect(tokio_postgres::NoTls).await.expect("the application role");
@@ -655,15 +645,19 @@ async fn al_t06_a_changed_table_of_step_4_is_refused() {
         ("CREATE POLICY p_x ON public.hune_alert_silences USING (true)", "policy p_x on public.hune_alert_silences"),
         (
             "ALTER TABLE public.hune_alert_runs ADD COLUMN extra integer",
-            "public.hune_alert_runs does not match schema 5",
+            "public.hune_alert_runs does not match schema 6",
         ),
         (
-            "ALTER TABLE public.hune_alert_channel_targets ADD COLUMN extra integer",
-            "public.hune_alert_channel_targets does not match schema 5",
+            "ALTER TABLE public.hune_alert_outbox ADD COLUMN extra integer",
+            "public.hune_alert_outbox does not match schema 6",
+        ),
+        (
+            "ALTER TABLE public.hune_alert_incident_channels ALTER COLUMN dest DROP DEFAULT",
+            "public.hune_alert_incident_channels does not match schema 6",
         ),
         (
             "ALTER TABLE public.hune_alert_values ALTER COLUMN level SET DEFAULT 'info'",
-            "public.hune_alert_values does not match schema 5",
+            "public.hune_alert_values does not match schema 6",
         ),
     ] {
         let db = backend().new_database().await;
@@ -673,4 +667,167 @@ async fn al_t06_a_changed_table_of_step_4_is_refused() {
         assert_eq!(e.key, "storage.postgres.database", "{sql}: {e}");
         assert!(e.message.contains(needle), "AL-T06 {sql}: {e}");
     }
+}
+
+/// AL-T43 and AL-T42: a database of schema 5 gets step 6. Each row stays with `dest` = the empty text and `dest_label`
+/// null, and the rows of the other tables do not change. The catalog then equals the catalog of a new database, and
+/// the table of the choices is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn al_t42_and_al_t43_step_6_runs_on_a_database_of_schema_5_and_keeps_each_row() {
+    let cfg = config();
+    let old = backend().fresh_name();
+    cfg.empty_database(&old).await;
+    let mut events = Vec::new();
+    hune_store::postgres::prepare_schema_with(
+        &cfg.app_options(&old, 100),
+        &cfg.owner_options(),
+        &pg_support::plan5(),
+        &mut |e| events.push(e),
+    )
+    .await
+    .expect("a database of schema 5");
+    assert!(events.iter().any(|e| matches!(e, hune_store::SchemaEvent::Created { to: 5, .. })), "{events:?}");
+    let admin = cfg.admin(&old).await;
+    admin
+        .client
+        .batch_execute(&format!(
+            "INSERT INTO public.hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key) \
+               VALUES ({I1}, 'a1', 'firing', 'warning', {T0}, NULL, 'a1|firing'); \
+             INSERT INTO public.hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) \
+               VALUES ({I1}, 'ops', 1, {T0}, NULL, 3); \
+             INSERT INTO public.hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, \
+               due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES \
+               ('00000000-0000-7000-8000-0000000000a1', {I1}, 'ops', 1, 'raised', 1, 'warning', 'RAISED', 'sent', {T0}, {T0}, \
+                1, {T0}, {T0}, false, NULL, 'x', {T0}), \
+               ('00000000-0000-7000-8000-0000000000a2', {I1}, 'ops', 2, 'repeat', 1, 'warning', NULL, 'pending', {T0}, {T0}, \
+                0, NULL, NULL, false, NULL, NULL, NULL); \
+             INSERT INTO public.hune_alert_channel_targets (channel, target_id, target_label, changed_by, changed_at) \
+               VALUES ('chat-discord', '123', 'Acme', 'u', {T0})"
+        ))
+        .await
+        .expect("the rows of schema 5");
+    let others = "SELECT count(*) FROM public.hune_alert_incidents";
+    let before: i64 = admin.client.query_one(others, &[]).await.unwrap().get(0);
+    let events = cfg.prepare(&old).await.expect("step 6");
+    assert!(events.iter().any(|e| matches!(e, hune_store::SchemaEvent::Migrated { from: 5, to: 6, .. })), "{events:?}");
+    let pair = admin
+        .client
+        .query_one("SELECT dest, dest_label, next_seq FROM public.hune_alert_incident_channels", &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        (pair.get::<_, String>(0), pair.get::<_, Option<String>>(1), pair.get::<_, i32>(2)),
+        (String::new(), None, 3)
+    );
+    let rows =
+        admin.client.query("SELECT seq, dest, status FROM public.hune_alert_outbox ORDER BY seq", &[]).await.unwrap();
+    let got: Vec<(i32, String, String)> = rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect();
+    assert_eq!(got, [(1, String::new(), "sent".to_owned()), (2, String::new(), "pending".to_owned())]);
+    assert_eq!(before, admin.client.query_one(others, &[]).await.unwrap().get::<_, i64>(0));
+    let gone: bool = admin
+        .client
+        .query_one("SELECT to_regclass('public.hune_alert_channel_targets') IS NULL", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert!(gone, "AL-T42: step 6 drops the table of the choices");
+    let version = admin.client.query_one("SELECT version, min_reader FROM public.hune_schema", &[]).await.unwrap();
+    assert_eq!((version.get::<_, i32>(0), version.get::<_, i32>(1)), (6, 6));
+    // The catalog of the migrated database equals the catalog of a new one, for each table of schema 6.
+    let fresh = backend().new_database().await;
+    let catalog = |db: String| async move {
+        let a = config().admin(&db).await;
+        let mut lines = Vec::new();
+        for q in [
+            "SELECT 'column ' || c.relname || ' ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull || ' ' || COALESCE(pg_get_expr(d.adbin, d.adrelid), '-') \
+               FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
+               LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum \
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' ORDER BY 1",
+            "SELECT 'constraint ' || conrelid::regclass || ' ' || conname || ' ' || pg_get_constraintdef(oid) \
+               FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1",
+            "SELECT 'index ' || indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1",
+        ] {
+            let rows = a.client.query(q, &[]).await.unwrap();
+            lines.extend(rows.iter().map(|r| r.get::<_, String>(0)));
+        }
+        lines
+    };
+    assert_eq!(catalog(old.clone()).await, catalog(fresh).await, "AL-T42: the two catalogs are the same");
+}
+
+/// AL-T44: the keys of step 6 (26.3b rules 1 to 3).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs PostgreSQL: tests/ci/store-pg.sh"]
+async fn al_t44_the_keys_of_step_6() {
+    let cfg = config();
+    let db = backend().new_database().await;
+    let admin = cfg.admin(&db).await;
+    let c = &admin.client;
+    c.batch_execute(&format!(
+        "INSERT INTO public.hune_alert_incidents (id, uid, kind, level, opened_at, closed_at, open_key) \
+         VALUES ({I1}, 'a1', 'firing', 'warning', {T0}, NULL, 'a1|firing')"
+    ))
+    .await
+    .unwrap();
+    c.batch_execute("BEGIN").await.unwrap();
+    let pair = |dest: &str, label: &str| {
+        format!(
+            "INSERT INTO public.hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq, dest, dest_label) \
+             VALUES ({I1}, 'bot', 1, {T0}, NULL, 1, {dest}, {label})"
+        )
+    };
+    let row = |dest: &str, seq: i32, id: i32| {
+        format!(
+            "INSERT INTO public.hune_alert_outbox (id, incident_id, channel, dest, seq, kind, step, level, word, status, created_at, due_at, \
+             attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) \
+             VALUES ('00000000-0000-7000-8000-{id:012x}', {I1}, 'bot', {dest}, {seq}, 'raised', 1, 'warning', NULL, 'pending', {T0}, {T0}, \
+             0, NULL, NULL, false, NULL, NULL, NULL)"
+        )
+    };
+    // Two pairs of one bot with two destinations are valid; the same triple gives 23505.
+    assert_eq!(try_row(c, &pair("'111'", "'Ops'")).await, Ok(()));
+    c.batch_execute(&pair("'111'", "'Ops'")).await.unwrap();
+    c.batch_execute(&pair("'-222'", "'Dev'")).await.unwrap();
+    c.batch_execute(&pair("''", "NULL")).await.unwrap();
+    let e = try_row(c, &pair("'111'", "'Other'")).await.unwrap_err();
+    assert_eq!(e, ("23505".to_owned(), "hune_alert_incident_channels_pkey".to_owned()));
+    // An outbox row with a triple that has no pair gives 23503 (the same code of the key, never a sibling pair).
+    let e = try_row(c, &row("'333'", 1, 1)).await.unwrap_err();
+    assert_eq!(e, ("23503".to_owned(), "hune_alert_outbox_incident_id_channel_dest_fkey".to_owned()));
+    // The same seq in two destinations is valid; in one destination it gives 23505.
+    c.batch_execute(&row("'111'", 1, 1)).await.unwrap();
+    c.batch_execute(&row("'-222'", 1, 2)).await.unwrap();
+    let e = try_row(c, &row("'111'", 1, 3)).await.unwrap_err();
+    assert_eq!(e, ("23505".to_owned(), "hune_alert_outbox_incident_id_channel_dest_seq_key".to_owned()));
+    // A dest that breaks its CHECK, and a label with an empty dest or of 101 characters, give 23514.
+    for (sql, name) in [
+        (row("'12a'", 9, 4), "hune_alert_outbox_dest_check"),
+        (row("'-'", 9, 4), "hune_alert_outbox_dest_check"),
+        (row("'123456789012345678901'", 9, 4), "hune_alert_outbox_dest_check"),
+        (pair("'x'", "NULL").replace("'bot'", "'bot2'"), "hune_alert_incident_channels_dest_check"),
+        (pair("''", "'Label'").replace("'bot'", "'bot2'"), "hune_alert_incident_channels_dest_label_check"),
+        (pair("'1'", "repeat('a', 101)").replace("'bot'", "'bot2'"), "hune_alert_incident_channels_dest_label_check"),
+        (pair("'1'", "''").replace("'bot'", "'bot2'"), "hune_alert_incident_channels_dest_label_check"),
+    ] {
+        assert_eq!(try_row(c, &sql).await, Err(("23514".to_owned(), name.to_owned())), "{sql}");
+    }
+    // A label of 100 characters is valid.
+    assert_eq!(try_row(c, &pair("'1'", "repeat('a', 100)").replace("'bot'", "'bot2'")).await, Ok(()));
+    // A delete of a pair that has an outbox row gives 23503, or 23001 on PostgreSQL 18.
+    let e = try_row(
+        c,
+        &format!("DELETE FROM public.hune_alert_incident_channels WHERE incident_id = {I1} AND dest = '111'"),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e.0.as_str(), "23503" | "23001"), "{e:?}");
+    // A pair with no row can go, and the other pair of the bot stays.
+    c.batch_execute(&format!("DELETE FROM public.hune_alert_incident_channels WHERE incident_id = {I1} AND dest = ''"))
+        .await
+        .unwrap();
+    c.batch_execute("ROLLBACK").await.unwrap();
+    // A read of the table of the choices gives 42P01.
+    let e = c.query("SELECT * FROM public.hune_alert_channel_targets", &[]).await.unwrap_err();
+    assert_eq!(e.code().map(|c| c.code()), Some("42P01"), "{e}");
 }

@@ -17,7 +17,9 @@
 // - `api`: the routes of section 30 with the names of alert/api.js. Each one gives a promise of the answer, or throws the error of 6.7
 //   ({ status, code, message, extra }): validateAlert(body, signal), dryRunAlert(body, signal), runQuery(body, signal), createAlert(body, saveId),
 //   saveAlert(uid, body, etag, saveId), moveAlert, restoreAlert and controlAlert (uid, body, etag, saveId), alert(uid),
-//   alertVersions(uid, { limit, after }), alertVersion(uid, n), querySources() for `GET api/sources` (6.22), channels() for `GET /api/channels`.
+//   alertVersions(uid, { limit, after }), alertVersion(uid, n), querySources() for `GET api/sources` (6.22), channels() for `GET /api/channels`,
+//   channelTargets(name), findChat(name, q), channelSends(name, { limit, result }) and testChannel(name, body) for the destinations (30.17),
+//   folders() for `GET /api/folders` and makeFolder({ id, title }) for `POST /api/folders` (22.17).
 // - `chart`: { draw(node, input) } draws the chart of a Dry run of a saved alert in the result card (30a.14 rule 10). `input` is { at, ref,
 //   series, unit, steps }: `series` is [{ key, points: [[ms, value]] }], the frame of the query that feeds the condition after the
 //   long-to-wide of 9.22 (rule 9).
@@ -43,14 +45,17 @@ import { ALERT_DRAFT_PREFIX, discardedNotice, readStored, removeStored, storedKe
 import { SaveAttempt, classifySaveError, conflictKind, draftFileName, savedText } from "../editor/save_logic.js";
 import { showDraftPanel } from "../editor/conflict.js";
 import {
-  LIMITS, canonicalOrder, checkBody, clockTime, draftStateText, dropCondition, newDraft, readAlertRecord, refItems, refTypes, renameRef,
-  alertFilePath, restoreQuestion, saveNeeds, shortTime, typeWords, versionFile, versionsText, withRefItems, draftUid,
+  LIMITS, canonicalOrder, checkBody, clockTime, draftStateText, dropCondition, itemName, limitsOf, newDraft, readAlertRecord, refItems, refTypes, renameRef,
+  alertFilePath, restoreQuestion, saveNeeds, shortTime, typeWords, versionFile, versionsText, withFormat, withRefItems, draftUid,
 } from "./builder_model.js";
 import { cardOf, errorLine, groupOf, isRequired, parentPlace, pointerParts, problemCountText, problemOrder, requiredLine, saveState } from "./model.js";
 import { optionsPane } from "./options.js";
 import { expressionsSection } from "./expressions.js";
 import { createDryRun } from "./dry_run.js";
 import { createRunQuery } from "./run_query.js";
+import { createDestinations } from "./destinations.js";
+import { FOLDER_TEXTS, saveWithFolder } from "./folder.js";
+import { DEFAULT_MAX_LISTED, lengthProblems, messageSection, templateProblems } from "./message.js";
 
 const fill = (bytes) => crypto.getRandomValues(bytes);
 const DURATION = /^([1-9][0-9]{0,8})(ms|s|m|h|d)$/;
@@ -78,6 +83,14 @@ export function mountBuilder(host) {
     baseFolder: alert ? alert.folder : host.newFolder || null,
     draft: null,
     folder: null,
+    // The Folder field (30a.12a): `folderNew` is the folder that the save makes, `folderText` the text that the author did not pick, `folderChip` true
+    // when the field shows the chip, `folderErr` the error of the text, `folderNote` the callout, and `made` the folders that this page made.
+    folderNew: null,
+    folderText: "",
+    folderChip: false,
+    folderErr: null,
+    folderNote: null,
+    made: [],
     jsonText: null,
     jsonView: false,
     switchError: "",
@@ -100,6 +113,7 @@ export function mountBuilder(host) {
   };
   S.draft = S.baseDoc;
   S.folder = S.baseFolder;
+  S.folderChip = Boolean(S.folder);
   const attempt = new SaveAttempt(fill);
   const moveAttempt = new SaveAttempt(fill);
   // A read-only alert is a file only on a volume. A read-only PostgreSQL store has no file, so it has no File line and no menu of a file.
@@ -126,7 +140,20 @@ export function mountBuilder(host) {
   let dropped = false;
 
   const notice = (text, level = "info") => notify({ level, text });
+  const dests = createDestinations({ api, channels: () => S.channels, draft: () => S.draft, onGone: () => paintStateFn() });
   const changed = () => S.jsonText !== null || !sameJson(S.draft, S.baseDoc) || S.folder !== S.baseFolder;
+  const folders = () => [...(host.folders || []), ...S.made];
+  const titleOf = (id) => {
+    const f = folders().find((x) => x.id === id);
+    return f ? f.title || f.id : S.folderNew && S.folderNew.id === id ? S.folderNew.title : id;
+  };
+  // The folder that the requests of validate, Dry run and Run query name: they need an existing folder or the uid (30.10). A new folder does not exist yet,
+  // so a writable folder of the store stands in for it. With none, the page sends no such request.
+  const folderParam = () => {
+    if (!(S.folderNew && !S.folderNew.created)) return S.folder;
+    const f = folders().find((x) => x.access && x.access.write === true && !x.read_only);
+    return f ? f.id : null;
+  };
   const title = () => (S.base && S.base.document && S.base.document.title) || (S.base && S.base.uid) || "The alert";
   const kindWord = (sourceId) => SOURCE_KINDS[kindOf(S.sources || [], sourceId)] || "";
 
@@ -144,12 +171,37 @@ export function mountBuilder(host) {
   }
 
   // The problems of the page (30a.13): the folder of a new alert is not a member of the document, so the page tells it (22.17).
-  function localProblems() {
-    if (!S.folder && !readOnly) return [{ pointer: "/folder", code: "missing_member", message: "", line: null, column: null, place: "option/folder", word: "a folder" }];
-    return [];
+  // The page checks the Message and the Line of each series itself, with the grammar and the worst-case size of the server (30a.12b), so a red counter
+  // blocks Save at once. The server gives the same errors again: an item of the server with the pointer and the code of a local item is not shown twice.
+  function messageProblems() {
+    if (readOnly) return [];
+    const limits = limitsOf(session);
+    const types = new Map(S.channels.map((c) => [c.name, c.type]));
+    const names = [];
+    for (const step of Array.isArray(S.draft.notify) ? S.draft.notify : []) {
+      for (const item of step && Array.isArray(step.channels) ? step.channels : []) {
+        const name = itemName(item);
+        if (name && !names.includes(name) && types.has(name)) names.push(name);
+      }
+    }
+    const bad = ["message", "series_line"].flatMap((m) => templateProblems(m, S.draft[m], limits));
+    const long = lengthProblems(S.draft, names.map((name) => ({ name, type: types.get(name) })));
+    return [...bad, ...long].map((p) => ({ pointer: p.pointer, code: p.code, message: p.message, line: p.line, column: p.column, place: `message/${p.pointer.slice(1)}` }));
   }
 
-  const allProblems = () => problemOrder([...localProblems(), ...S.problems], S.draft, { isNew: S.isNew });
+  function localProblems() {
+    if (readOnly) return [];
+    const out = [];
+    if (S.folderErr) out.push({ pointer: "/folder", code: "", message: S.folderErr.message, line: null, column: null, place: "option/folder" });
+    else if (!S.folder) out.push({ pointer: "/folder", code: "missing_member", message: "", line: null, column: null, place: "option/folder", word: "a folder" });
+    return [...out, ...messageProblems()];
+  }
+
+  const allProblems = () => {
+    const local = localProblems();
+    const mine = new Set(local.map((p) => `${p.pointer}\u0000${p.code}`));
+    return problemOrder([...local, ...S.problems.filter((p) => !mine.has(`${p.pointer}\u0000${p.code}`))], S.draft, { isNew: S.isNew });
+  };
   const badPointers = () => new Set(S.problems.filter((p) => !isRequired(p)).map((p) => p.pointer));
   const types = () => refTypes(S.draft, badPointers());
 
@@ -281,13 +333,13 @@ export function mountBuilder(host) {
 
   async function validate() {
     if (destroyed || readOnly || S.jsonText !== null) return;
-    if (S.isNew && !S.folder) return;
+    if (S.isNew && !folderParam()) return;
     if (validateController) validateController.abort();
     const controller = new AbortController();
     validateController = controller;
     const document = S.draft;
     try {
-      const answer = await api.validateAlert(checkBody({ uid: uid(), folder: S.folder, document }), controller.signal);
+      const answer = await api.validateAlert(checkBody({ uid: uid(), folder: folderParam(), document }), controller.signal);
       if (controller.signal.aborted || destroyed) return;
       S.problems = Array.isArray(answer.errors) ? answer.errors : [];
       S.canonical = answer.valid && sameJson(document, S.draft) ? answer.canonical : null;
@@ -357,7 +409,7 @@ export function mountBuilder(host) {
         { label: "Resume", onClick: (node) => {
           node.remove();
           S.draft = canonicalOrder(read.draft.document);
-          S.folder = read.draft.folder ?? S.folder;
+          setFolderId(read.draft.folder ?? S.folder);
           S.jsonText = read.draft.json_text ?? null;
           S.jsonView = S.jsonText !== null;
           afterChange();
@@ -394,7 +446,7 @@ export function mountBuilder(host) {
 
   /** Applies `fn` to the draft. `redraw` draws the builder again, and `focus` names the control that gets the focus (30a.20). */
   function change(fn, { redraw = false, focus = null } = {}) {
-    const next = canonicalOrder(fn(S.draft));
+    const next = withFormat(canonicalOrder(fn(S.draft)));
     if (!sameJson(next, S.draft)) {
       S.draft = next;
       if (json && S.jsonView && !redraw) {
@@ -406,11 +458,64 @@ export function mountBuilder(host) {
     if (redraw) draw(focus);
   }
 
-  function setFolder(folder) {
-    S.folder = folder;
+  // --- the Folder field (30a.12a, 30a.15) -----------------------------------------------------------------------------------------------
+
+  let folderView = null;
+  const folderChanged = () => {
     afterChange();
     scheduleValidate(0);
     paintProblems();
+  };
+
+  // The state of a typed name or of a pick (folder.js `folderState`) sets the folder of the draft. A name that matches no folder is a folder that the save makes.
+  function resolveFolder(state, text, commit) {
+    S.folderNote = null;
+    const keep = S.folderNew && state.kind === "new" && S.folderNew.id === state.id ? S.folderNew : null;
+    S.folderErr = state.kind === "error" || state.kind === "no_right" ? { message: state.message } : null;
+    S.folderNew = null;
+    if (state.kind === "existing" || state.kind === "clash") S.folder = state.folder.id;
+    else if (state.kind === "new") {
+      S.folder = state.id;
+      S.folderNew = keep || { id: state.id, title: state.title, created: false };
+    } else S.folder = null;
+    S.folderChip = commit && Boolean(S.folder);
+    S.folderText = S.folderChip ? "" : text;
+    folderChanged();
+  }
+
+  // The folder of a resumed draft or of a conflict: an id that the store does not have is a new folder with the id as its title.
+  function setFolderId(id) {
+    S.folderNote = null;
+    S.folderErr = null;
+    S.folder = id || null;
+    S.folderNew = id && !folders().some((f) => f.id === id) && id !== S.baseFolder ? { id, title: id, created: false } : null;
+    S.folderChip = Boolean(S.folder);
+    S.folderText = "";
+  }
+
+  function folderOptions() {
+    return {
+      folders,
+      counts: (id) => ((host.items || []).filter((a) => a.folder === id).length),
+      value: () => (S.folderChip && S.folder ? { id: S.folder, title: titleOf(S.folder), isNew: Boolean(S.folderNew), created: Boolean(S.folderNew && S.folderNew.created) } : null),
+      text: () => S.folderText,
+      onText: (t) => {
+        S.folderText = t;
+      },
+      idChars: limitsOf(session).folderIdChars,
+      readOnly,
+      onResolve: resolveFolder,
+      onClear: () => {
+        S.folder = null;
+        S.folderNew = null;
+        S.folderErr = null;
+        S.folderNote = null;
+        S.folderChip = false;
+        S.folderText = "";
+        folderChanged();
+      },
+      note: () => S.folderNote,
+    };
   }
 
   function flushAll() {
@@ -791,7 +896,7 @@ export function mountBuilder(host) {
     S.baseDoc = canonicalOrder(fresh.document);
     S.baseFolder = fresh.folder;
     S.draft = S.baseDoc;
-    S.folder = fresh.folder;
+    setFolderId(fresh.folder);
     S.jsonText = null;
     attempt.reset();
     moveAttempt.reset();
@@ -806,7 +911,7 @@ export function mountBuilder(host) {
     S.base = { ...(S.base || {}), uid: answer.uid || S.base.uid, folder: answer.folder ?? S.folder, etag: answer.etag, version: answer.version, document, updated_at: answer.saved_at, updated_by: answer.saved_by, access, read_only: false };
     S.baseDoc = document;
     S.baseFolder = S.base.folder;
-    S.folder = S.base.folder;
+    setFolderId(S.base.folder);
     S.jsonText = null;
     S.compare = null;
     S.conflict = null;
@@ -819,9 +924,9 @@ export function mountBuilder(host) {
 
   function saveStatus() {
     const problems = allProblems();
-    const needs = saveNeeds(S.draft);
-    const folder = (host.folders || []).find((f) => f.id === S.folder);
-    return saveState({ json: jsonError(), problems, changed: changed(), isNew: S.isNew, needs: { folder: folder ? folder.title || folder.id : S.folder || "", ...needs } });
+    const needs = saveNeeds(S.draft, S.baseDoc);
+    const folder = folders().find((f) => f.id === S.folder);
+    return saveState({ json: jsonError(), problems, changed: changed(), isNew: S.isNew, needs: { folder: folder ? folder.title || folder.id : S.folderNew ? S.folderNew.title : S.folder || "", ...needs, newFolder: Boolean(S.folderNew && !S.folderNew.created) } });
   }
 
   async function save({ byKey = false } = {}) {
@@ -840,12 +945,10 @@ export function mountBuilder(host) {
     }
     S.saving = true;
     paintStateFn();
-    try {
-      if (S.isNew) {
-        const answer = await api.createAlert({ folder: S.folder, message: "", document: S.draft }, attempt.id());
-        afterSaved(answer, true);
-        return;
-      }
+    const created = S.isNew;
+    // The alert requests: a create, or a move and then a save (30a.15).
+    const saveAlert = async () => {
+      if (S.isNew) return api.createAlert({ folder: S.folder, message: "", document: S.draft }, attempt.id());
       let etag = S.base.etag;
       let answer = null;
       if (S.folder !== S.baseFolder) {
@@ -857,13 +960,62 @@ export function mountBuilder(host) {
         moveAttempt.reset();
       }
       if (!sameJson(S.draft, S.baseDoc)) answer = await api.saveAlert(S.base.uid, { message: "", document: S.draft }, etag, attempt.id());
-      afterSaved(answer, false);
+      return answer;
+    };
+    try {
+      // A new folder is made first, then the alert is saved: two requests that are not atomic (22.17 rule 5). A failure of the second leaves the folder.
+      const done = await saveWithFolder({
+        folder: S.folderNew,
+        created: Boolean(S.folderNew && S.folderNew.created),
+        makeFolder: async (body) => {
+          await api.makeFolder(body);
+          S.folderNew.created = true;
+          S.made.push({ id: body.id, title: body.title, access: { write: true }, read_only: false });
+        },
+        saveAlert,
+      });
+      afterSaved(done.alert, created);
     } catch (error) {
-      saveFailed(error);
+      if (error && error.step === 1) folderFailed(error);
+      else {
+        if (S.folderNew && S.folderNew.created) {
+          S.folderNote = { level: "warning", text: FOLDER_TEXTS.createdThenFailed(classifySaveError(error, "alert").text || (error && error.message) || "the request failed") };
+          if (folderView) folderView.paint();
+        }
+        saveFailed(error);
+      }
     } finally {
       S.saving = false;
       paintStateFn();
     }
+  }
+
+  // The first request of a save with a new folder failed (30a.15): the folder does not exist, and the draft stays.
+  async function folderFailed(error) {
+    const code = error && error.code;
+    if (code === "already_exists") {
+      // A person made the folder first: the page reads the folders again, and the author chooses the folder.
+      const id = S.folderNew.id;
+      try {
+        const answer = await api.folders();
+        S.made = (answer.items || []).filter((f) => !(host.folders || []).some((x) => x.id === f.id));
+      } catch (e) {
+        // The list stays as it is: the typed name still resolves to a new folder.
+      }
+      S.folderNew = null;
+      S.folder = null;
+      S.folderChip = false;
+      S.folderText = id;
+      S.folderNote = { level: "warning", text: FOLDER_TEXTS.raced(id) };
+    } else if (code === "forbidden") {
+      S.folderNote = { level: "error", text: FOLDER_TEXTS.needsDashboardWrite };
+    } else {
+      const c = classifySaveError(error, "alert");
+      S.folderNote = { level: "error", text: c.text || `The request failed: ${code || "network_error"}.` };
+    }
+    if (folderView) folderView.paint();
+    folderChanged();
+    notice(S.folderNote.text, "error");
   }
 
   function saveFailed(error) {
@@ -922,7 +1074,7 @@ export function mountBuilder(host) {
       choices.append(button("Save in the new folder", { class: "btn btn--primary", dataset: { testid: "conflict-new-folder" }, on: { click: () => {
         S.base = { ...S.base, folder: extra.current_folder };
         S.baseFolder = extra.current_folder;
-        S.folder = extra.current_folder;
+        setFolderId(extra.current_folder);
         overwrite(extra.current_etag);
       } } }), cancel);
       return node;
@@ -1007,7 +1159,7 @@ export function mountBuilder(host) {
     scope.cancel();
     removeStored(storeKey(), ALERT_DRAFT_PREFIX);
     S.draft = S.baseDoc;
-    S.folder = S.baseFolder;
+    setFolderId(S.baseFolder);
     S.jsonText = null;
     S.problems = [];
     notice("The changes are discarded.");
@@ -1032,7 +1184,11 @@ export function mountBuilder(host) {
     const discardBtn = button("Discard changes", { class: "btn btn--sm", dataset: { testid: "alert-discard" } });
     const askBox = el("div", { class: "ab-actions__ask" });
     discardBtn.addEventListener("click", () => askBox.replaceChildren(ask(S.isNew ? "Discard the new alert?" : "Discard the changes?", "Keep", "Discard", discard, { danger: true })));
-    const left = el("div", { class: "ab-actions__left" }, count, ...(dry ? [dry.chip] : []), state);
+    const gone = el("button", { type: "button", class: "ab-chip ab-gone", hidden: true, "data-tone": "error", dataset: { testid: "alert-gone-chip" }, on: { click: () => {
+      const row = root.querySelector(".dest--gone .dest__why .btn");
+      if (row) row.focus();
+    } } });
+    const left = el("div", { class: "ab-actions__left" }, count, gone, ...(dry ? [dry.chip] : []), state);
     const sw = el("button", { type: "button", class: "btn btn--sm", "aria-pressed": String(S.jsonView), dataset: { testid: "alert-json-switch", focus: "alert-json-switch" }, on: { click: () => setJsonView(!S.jsonView) } }, icon("code", 16), el("span", { text: "JSON" }));
     const right = el("div", { class: "ab-actions__right" });
     if (!readOnly) right.append(discardBtn);
@@ -1045,6 +1201,9 @@ export function mountBuilder(host) {
       count.textContent = "";
       if (text) count.append(icon(all.some((p) => !isRequired(p)) ? "error" : "warning", 14), el("span", { text }));
       count.dataset.tone = all.some((p) => !isRequired(p)) ? "error" : "warn";
+      const n = readOnly ? 0 : dests.goneCount();
+      gone.hidden = n === 0;
+      gone.replaceChildren(...(n ? [icon("error", 14), el("span", { text: `${n} destination${n === 1 ? "" : "s"} gone` })] : []));
       state.textContent = readOnly ? "" : draftStateText({ isNew: S.isNew, changed: changed() });
       discardBtn.hidden = !changed();
       const st = saveStatus();
@@ -1090,8 +1249,25 @@ export function mountBuilder(host) {
       notice,
       open: S.open,
       folder: () => S.folder,
-      setFolder,
-      folderChoices: () => (host.folders || []).filter((f) => f.id === S.folder || (f.access && f.access.write === true && !f.read_only)),
+      folderOptions,
+      folderView: (view) => {
+        folderView = view;
+      },
+      dests,
+      paintProblems,
+      limits: limitsOf(session),
+      channelTypes: () => {
+        const types = new Map(S.channels.map((c) => [c.name, c.type]));
+        const out = [];
+        for (const step of Array.isArray(S.draft.notify) ? S.draft.notify : []) {
+          for (const item of step && Array.isArray(step.channels) ? step.channels : []) {
+            const name = itemName(item);
+            if (name && types.has(name) && !out.some((c) => c.name === name)) out.push({ name, type: types.get(name) });
+          }
+        }
+        return out;
+      },
+      dryResult: () => S.dryRunState.result,
       channels: () => S.channels,
       unknownChannels: () => (host.item && Array.isArray(host.item.unknown_channels) ? host.item.unknown_channels : []),
       uidEdited: (set) => {
@@ -1102,6 +1278,12 @@ export function mountBuilder(host) {
     };
   }
   const radioName = uniqueId("alert-condition");
+  // The link of the preview (28.3): the page of the alert on this server. The key `alerting.public_url` is not in the session, so the page uses its own address.
+  const previewLink = (uid) => new URL(`alerts#alert=${uid}`, document.baseURI).href;
+  const maxListed = () => {
+    const n = session && session.alerting && session.alerting.max_series_listed;
+    return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_LISTED;
+  };
 
   // The focus after a draw (30a.20): the named control, else the control at the same place in the order of the builder.
   function focusKey() {
@@ -1149,7 +1331,7 @@ export function mountBuilder(host) {
       canWrite,
       isNew: S.isNew,
       uid: uid(),
-      folder: () => S.folder,
+      folder: folderParam,
       draft: () => S.draft,
       jsonError,
       problems: allProblems,
@@ -1158,6 +1340,9 @@ export function mountBuilder(host) {
       kindWord,
       flush: flushAll,
       showServerProblems,
+      changed: () => {
+        for (const fn of derivedFns) fn();
+      },
     });
     runq = createRunQuery({
       runState: S.runState,
@@ -1166,7 +1351,7 @@ export function mountBuilder(host) {
       canWrite,
       isNew: S.isNew,
       uid: uid(),
-      folder: () => S.folder,
+      folder: folderParam,
       draft: () => S.draft,
       sources: () => S.sources,
       flush: flushAll,
@@ -1179,7 +1364,8 @@ export function mountBuilder(host) {
     if (S.conflict) main = conflictSection();
     else if (S.compare) main = compareSection();
     else if (S.jsonView) main = jsonSection();
-    else main = el("div", { class: "ab-cards" }, querySection(), expressionsSection(ctx));
+    else main = el("div", { class: "ab-cards" }, querySection(), expressionsSection(ctx), messageSection({ ...ctx, channels: ctx.channelTypes, result: ctx.dryResult, link: previewLink, maxListed: maxListed() }).el);
+    dests.reset();
     const pane = optionsPane(ctx);
     groups = pane.groups;
     root.replaceChildren(
@@ -1225,7 +1411,9 @@ export function mountBuilder(host) {
       S.channels = [];
     }),
   ]).then(() => {
-    if (!destroyed) draw();
+    if (destroyed) return;
+    draw();
+    if (!readOnly) dests.load();
   });
   scheduleValidate(0);
 
@@ -1253,6 +1441,7 @@ export function mountBuilder(host) {
       if (json) json.area.destroy();
       if (dry) dry.destroy();
       if (runq) runq.abort();
+      dests.destroy();
       closeVersions();
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("storage", onStorage);

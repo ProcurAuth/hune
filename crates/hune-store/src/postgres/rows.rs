@@ -114,7 +114,7 @@ pub(super) fn classify<D: StoreDocument>(
         return Err(one(ErrorCode::TooLarge, &format!("the column document has more than {max} bytes")));
     }
     let (doc, format) = D::read_stored(document.as_bytes(), Some(uid))?;
-    let canonical = if format == D::FORMAT {
+    let canonical = if doc.is_current_format(format) {
         doc.bytes() == document.as_bytes()
     } else {
         doc.bytes_in_format(format).is_some_and(|own| own == document.as_bytes())

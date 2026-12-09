@@ -79,16 +79,16 @@ async fn the_window_read_on_the_session_refuses_a_schema_outside_the_window() {
     let mut s = fx.state.session().unwrap();
     s.check_window().await.unwrap();
     // A newer binary moved the window above the schema number of this binary (5.30 rule 2).
-    batch(&fx.path, "UPDATE hune_meta SET version = 6, min_reader = 6");
+    batch(&fx.path, "UPDATE hune_meta SET version = 7, min_reader = 7");
     let e = s.check_window().await.unwrap_err();
     assert_eq!(e.kind, hune_store::SchemaErrorKind::Refused);
     assert_eq!(e.key, "alerting.state_path");
-    assert!(e.message.starts_with("alerting.state_path: the schema number 6 has min_reader 6"), "{}", e.message);
+    assert!(e.message.starts_with("alerting.state_path: the schema number 7 has min_reader 7"), "{}", e.message);
     // A version row with a min_reader above the schema number is partial: a refusal too.
-    batch(&fx.path, "UPDATE hune_meta SET version = 5, min_reader = 99");
+    batch(&fx.path, "UPDATE hune_meta SET version = 6, min_reader = 99");
     assert_eq!(s.check_window().await.unwrap_err().kind, hune_store::SchemaErrorKind::Refused);
     // A newer schema with a window that holds this binary is fine (K <= M <= N).
-    batch(&fx.path, "UPDATE hune_meta SET version = 6, min_reader = 5");
+    batch(&fx.path, "UPDATE hune_meta SET version = 7, min_reader = 6");
     s.check_window().await.unwrap();
     // The version row is gone: a refusal.
     batch(&fx.path, "DELETE FROM hune_meta");
@@ -211,6 +211,8 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
     let pair = Pair {
         incident: inc,
         channel: "ops".to_owned(),
+        dest: "1103456789012345678".to_owned(),
+        dest_label: Some("Ops \u{203a} #alerts".to_owned()),
         step: 2,
         created_at: ms(1_000),
         repeat_from: None,
@@ -220,6 +222,7 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
         id: row,
         incident: inc,
         channel: "ops".to_owned(),
+        dest: "1103456789012345678".to_owned(),
         seq: 0,
         kind: RowKind::Opened,
         step: 2,
@@ -260,8 +263,18 @@ async fn each_write_of_the_machine_reads_back_and_a_missing_row_is_an_error() {
         Write::PutMember(member.clone()),
         Write::InsertPair(pair.clone()),
         Write::InsertRow(outbox.clone()),
-        Write::SetNextSeq { incident: inc, channel: "ops".to_owned(), next_seq: 5 },
-        Write::SetRepeatFrom { incident: inc, channel: "ops".to_owned(), repeat_from: ms(1_500) },
+        Write::SetNextSeq {
+            incident: inc,
+            channel: "ops".to_owned(),
+            dest: "1103456789012345678".to_owned(),
+            next_seq: 5,
+        },
+        Write::SetRepeatFrom {
+            incident: inc,
+            channel: "ops".to_owned(),
+            dest: "1103456789012345678".to_owned(),
+            repeat_from: ms(1_500),
+        },
         Write::SetDue { row, due_at: ms(40_000) },
         Write::SetIncidentLevel { incident: inc, level: Severity::Critical },
         Write::InsertTransition(Transition {
@@ -484,7 +497,7 @@ async fn al_t11_the_retention_deletes_old_rows_in_batches_and_keeps_the_rows_of_
                ('{i3}', 'a3', 'firing', 'info', {j1}, NULL, 'a3|firing');
              INSERT INTO hune_alert_members VALUES
                ('{i1}', 'k=1', 'info', 1, NULL, NULL, NULL, {j1}, {j2}, 'recovered');
-             INSERT INTO hune_alert_incident_channels VALUES
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES
                ('{i1}', 'ops', 1, {j1}, NULL, 1),
                ('{i2}', 'ops', 1, {j1}, NULL, 1),
                ('{i3}', 'ops', 1, {j1}, NULL, 40);
@@ -611,7 +624,7 @@ async fn al_t18_the_hot_reads_use_their_index_on_20000_rows() {
              INSERT INTO hune_alert_members SELECT {id8}, 'k=1', 'info', 1, NULL, NULL, NULL, {now} - 86400000000, NULL,
                NULL FROM g;
              WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < {n})
-             INSERT INTO hune_alert_incident_channels SELECT {id8}, 'ops', 1, {now}, NULL, 1 FROM g;
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) SELECT {id8}, 'ops', 1, {now}, NULL, 1 FROM g;
              WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < {n})
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
@@ -713,7 +726,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
     };
     let mut sql = format!(
         "INSERT INTO hune_alert_incidents VALUES ('{inc}', 'a1', 'firing', 'critical', {}, NULL, 'a1|firing');
-         INSERT INTO hune_alert_incident_channels VALUES
+         INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES
            ('{inc}', 'a', 1, {0}, NULL, 2), ('{inc}', 'b', 1, {0}, NULL, 2), ('{inc}', 'c', 1, {0}, NULL, 2),
            ('{inc}', 'd', 1, {0}, NULL, 2);",
         at(-3600)
@@ -728,7 +741,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
     // Two rows of one level and one due time go by the id.
     sql.push_str(&format!(
         "INSERT INTO hune_alert_incidents VALUES ('{0}', 'a2', 'firing', 'info', {1}, NULL, 'a2|firing');
-         INSERT INTO hune_alert_incident_channels VALUES ('{0}', 'e', 1, {1}, NULL, 1), ('{0}', 'f', 1, {1}, NULL, 1);
+         INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES ('{0}', 'e', 1, {1}, NULL, 1), ('{0}', 'f', 1, {1}, NULL, 1);
          INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at, due_at,
            attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
            ('{2}', '{0}', 'f', 0, 'opened', 1, 'info', NULL, 'pending', {1}, {3}, 0, NULL, NULL, 0, NULL, NULL, NULL),
@@ -785,7 +798,7 @@ async fn al_t15_the_dispatcher_reads_the_due_rows_in_the_order_of_26_13_and_the_
         &format!(
             "INSERT INTO hune_alert_incidents VALUES ('{0}', 'a3', 'firing', 'info', {1}, NULL, 'a3|firing');
              WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < 70)
-             INSERT INTO hune_alert_incident_channels SELECT '{0}', 'z' || n, 1, {1}, NULL, 1 FROM g;
+             INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) SELECT '{0}', 'z' || n, 1, {1}, NULL, 1 FROM g;
              WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < 70)
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at)
@@ -876,7 +889,7 @@ async fn the_bound_of_the_due_times_moves_each_pending_row_to_its_longest_wait()
         };
         let finished = if *status == "sent" { at(0).to_string() } else { "NULL".to_owned() };
         sql.push_str(&format!(
-            "INSERT INTO hune_alert_incident_channels VALUES ('{inc}', '{channel}', {step}, {0}, NULL, {seq} + 1);
+            "INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at, repeat_from, next_seq) VALUES ('{inc}', '{channel}', {step}, {0}, NULL, {seq} + 1);
              INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word, status, created_at,
                due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, body, finished_at) VALUES
                ('{1}', '{inc}', '{channel}', {seq}, '{kind}', {step}, 'critical', {word}, '{status}', {0},

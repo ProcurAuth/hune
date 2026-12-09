@@ -1,4 +1,4 @@
--- The Hune schema, version 5, for an empty database.
+-- The Hune schema, version 6, for an empty database.
 -- Each name is qualified. The runner writes the version row of hune_schema and the grants.
 CREATE TABLE public.hune_schema (
     id         boolean     PRIMARY KEY DEFAULT true CHECK (id),
@@ -210,7 +210,12 @@ CREATE TABLE public.hune_alert_incident_channels (
     created_at  timestamptz NOT NULL,
     repeat_from timestamptz,
     next_seq    integer     NOT NULL CHECK (next_seq BETWEEN 1 AND 2147483647),
-    PRIMARY KEY (incident_id, channel)
+    dest        text        NOT NULL DEFAULT '',
+    dest_label  text,
+    PRIMARY KEY (incident_id, channel, dest),
+    CONSTRAINT hune_alert_incident_channels_dest_check CHECK (dest ~ '^(-?[0-9]{1,20})?$'),
+    CONSTRAINT hune_alert_incident_channels_dest_label_check
+        CHECK (dest_label IS NULL OR (dest <> '' AND char_length(dest_label) BETWEEN 1 AND 100))
 );
 
 CREATE TABLE public.hune_alert_outbox (
@@ -236,9 +241,11 @@ CREATE TABLE public.hune_alert_outbox (
     detail          text        CHECK (detail ~ '^[a-z][a-z0-9_]{0,63}$'),
     body            text        CHECK (octet_length(body) <= 1048576),
     finished_at     timestamptz,
-    UNIQUE (incident_id, channel, seq),
-    FOREIGN KEY (incident_id, channel)
-        REFERENCES public.hune_alert_incident_channels (incident_id, channel) ON DELETE RESTRICT,
+    dest            text        NOT NULL DEFAULT '',
+    CONSTRAINT hune_alert_outbox_dest_check CHECK (dest ~ '^(-?[0-9]{1,20})?$'),
+    UNIQUE (incident_id, channel, dest, seq),
+    FOREIGN KEY (incident_id, channel, dest)
+        REFERENCES public.hune_alert_incident_channels (incident_id, channel, dest) ON DELETE RESTRICT,
     CHECK ((kind = 'opened') = (seq = 0)),
     CHECK ((status = 'pending') = (finished_at IS NULL)),
     CHECK ((attempts = 0) = (first_attempt_at IS NULL)),
@@ -303,13 +310,3 @@ CREATE TABLE public.hune_alert_silences (
 CREATE INDEX hune_alert_silences_uid ON public.hune_alert_silences (uid);
 CREATE INDEX hune_alert_silences_folder ON public.hune_alert_silences (folder_id);
 CREATE INDEX hune_alert_silences_ends ON public.hune_alert_silences (ends_at);
-
--- Step 5 of the Hune schema: the Discord channel that a person chooses in the page. One row for each
--- channel of the configuration. Hune writes the row; the file of the configuration can fix the channel instead.
-CREATE TABLE public.hune_alert_channel_targets (
-    channel      text        PRIMARY KEY CHECK (channel ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
-    target_id    text        NOT NULL CHECK (target_id ~ '^[0-9]{1,20}$'),
-    target_label text        NOT NULL CHECK (char_length(target_label) BETWEEN 1 AND 256),
-    changed_by   text        NOT NULL CHECK (char_length(changed_by) BETWEEN 1 AND 256),
-    changed_at   timestamptz NOT NULL
-);

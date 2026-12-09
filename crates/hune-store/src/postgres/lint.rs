@@ -584,12 +584,115 @@ fn check_add_column(a: &[&Tk]) -> Option<&'static str> {
     None
 }
 
+/// The one step that the expand-only lint treats by a closed list of statements: step 6 changes the keys of two tables
+/// and drops one table (26.3b rule 6, 26.5 rule 3, D191, D196).
+pub(super) const EXCEPTION_STEP: i32 = 6;
+
+/// The tables that step 6 may change.
+const STEP_6_TABLES: &[&str] = &["hune_alert_incident_channels", "hune_alert_outbox"];
+/// The one table that step 6 may drop.
+const STEP_6_DROPPED: &str = "hune_alert_channel_targets";
+
+/// The list of the statements of step 6 (26.5 rule 3). Each other statement is refused:
+///
+/// - `DROP TABLE public.hune_alert_channel_targets`, and no other drop of a table;
+/// - `ALTER TABLE public.<table>` with `ADD COLUMN` (the rules of a new column apply), `DROP CONSTRAINT <name>` or
+///   `ADD CONSTRAINT <name> PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY`, with `<table>` in [`STEP_6_TABLES`];
+/// - a `REFERENCES` only to a table of [`STEP_6_TABLES`].
+fn lint_step_6(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for st in statements(sql) {
+        let mut bad = |why: &str| out.push(format!("step {EXCEPTION_STEP}: {why}: {}", st.text()));
+        let public_name = |i: usize| -> Option<&str> {
+            let is_public = matches!(st.name_at(i), Some((n, q)) if (q && n == "public") || (!q && n.eq_ignore_ascii_case("public")));
+            if is_public && st.sym(i + 1, '.') { st.name_at(i + 2).map(|n| n.0) } else { None }
+        };
+        if st.kw(0, "DROP") && st.kw(1, "TABLE") {
+            if public_name(2) != Some(STEP_6_DROPPED) || st.toks.len() != 5 {
+                bad("step 6 may drop only the table hune_alert_channel_targets, with no other word");
+            }
+            continue;
+        }
+        if !(st.kw(0, "ALTER") && st.kw(1, "TABLE")) {
+            bad("the statement is not in the list of step 6");
+            continue;
+        }
+        if !public_name(2).is_some_and(|t| STEP_6_TABLES.contains(&t)) {
+            bad("step 6 may change only the tables hune_alert_incident_channels and hune_alert_outbox");
+            continue;
+        }
+        let rest = &st.toks[5.min(st.toks.len())..];
+        let mut actions: Vec<Vec<&Tk>> = vec![Vec::new()];
+        let mut depth = 0i32;
+        for t in rest {
+            match t.tok {
+                Tok::Sym('(') => depth += 1,
+                Tok::Sym(')') => depth -= 1,
+                Tok::Sym(',') if depth == 0 => {
+                    actions.push(Vec::new());
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some(last) = actions.last_mut() {
+                last.push(t);
+            }
+        }
+        let word = |a: &[&Tk], k: usize, w: &str| matches!(a.get(k).map(|t| &t.tok), Some(Tok::Word(x)) if x.eq_ignore_ascii_case(w));
+        for a in &actions {
+            if word(a, 0, "ADD") && word(a, 1, "COLUMN") {
+                if let Some(why) = check_add_column(a) {
+                    bad(why);
+                }
+            } else if word(a, 0, "ADD") && word(a, 1, "CONSTRAINT") {
+                let kind_ok = (word(a, 3, "PRIMARY") && word(a, 4, "KEY"))
+                    || word(a, 3, "UNIQUE")
+                    || word(a, 3, "CHECK")
+                    || (word(a, 3, "FOREIGN") && word(a, 4, "KEY"));
+                if !kind_ok {
+                    bad("step 6 may add only a PRIMARY KEY, a UNIQUE, a CHECK or a FOREIGN KEY constraint");
+                }
+                if (0..a.len()).any(|k| word(a, k, "NOT") && word(a, k + 1, "VALID")) {
+                    bad("step 6 adds a constraint that is valid at once");
+                }
+                for k in 0..a.len() {
+                    if word(a, k, "REFERENCES") {
+                        let is_public = matches!(a.get(k + 1).map(|t| &t.tok), Some(Tok::Word(x)) if x.eq_ignore_ascii_case("public"))
+                            && matches!(a.get(k + 2).map(|t| &t.tok), Some(Tok::Sym('.')));
+                        let target = match a.get(k + 3).map(|t| &t.tok) {
+                            Some(Tok::Word(x)) | Some(Tok::Quoted(x)) if is_public => Some(x.as_str()),
+                            _ => None,
+                        };
+                        if !target.is_some_and(|t| STEP_6_TABLES.contains(&t)) {
+                            bad("a REFERENCES of step 6 names a table of step 6 with the schema public");
+                        }
+                    }
+                }
+            } else if word(a, 0, "DROP") && word(a, 1, "CONSTRAINT") && a.len() == 3 {
+                // `DROP CONSTRAINT <name>`: no IF EXISTS, no CASCADE.
+            } else {
+                bad("step 6 may hold only ADD COLUMN, ADD CONSTRAINT and DROP CONSTRAINT in ALTER TABLE");
+            }
+        }
+        let other: std::collections::BTreeSet<String> =
+            public_names(&st).into_iter().filter(|n| !STEP_6_TABLES.contains(&n.as_str())).collect();
+        if !other.is_empty() {
+            bad("the statement names a table that step 6 does not change");
+        }
+    }
+    out
+}
+
 /// The expand-only lint of the step `step`: CREATE TABLE, ALTER TABLE ... ADD COLUMN, CREATE INDEX on a table that
 /// the same step creates, and CREATE FUNCTION (not OR REPLACE). A new column is nullable, or NOT NULL with a constant
 /// DEFAULT, and has no CHECK, no constraint, no REFERENCES, no key, no serial type and no identity. A new table has no
 /// INHERITS, no PARTITION OF, no serial or identity column, and no REFERENCES to a table that the step does not
-/// create. A statement names at most one table that the step does not create.
+/// create. A statement names at most one table that the step does not create. Step 6 is the one exception: it has its
+/// own list of statements ([`EXCEPTION_STEP`]).
 pub(super) fn lint_expand_only(step: i32, sql: &str) -> Vec<String> {
+    if step == EXCEPTION_STEP {
+        return lint_step_6(sql);
+    }
     let mut out = Vec::new();
     let mut created: Vec<String> = Vec::new();
     for st in statements(sql) {
@@ -895,6 +998,55 @@ mod tests {
         ];
         for sql in ok {
             assert_eq!(lint_expand_only(4, sql), Vec::<String>::new(), "{sql:?}");
+        }
+    }
+
+    /// AL-T46: step 6 holds only the statements of its list, with the one `DROP TABLE` of
+    /// `hune_alert_channel_targets` (26.5 rule 3). A later step is again under the expand-only rules.
+    #[test]
+    fn al_t46_step_6_has_a_closed_list_of_statements() {
+        let step6 = STEP_SQL.iter().find(|s| s.0 == EXCEPTION_STEP).expect("step 6").1;
+        assert_eq!(lint_expand_only(EXCEPTION_STEP, step6), Vec::<String>::new());
+        assert_eq!(lint_transactional("step-6", step6), Vec::<String>::new());
+        let bad = [
+            (
+                step6.replace("DROP TABLE public.hune_alert_channel_targets", "DROP TABLE public.hune_alert_runs"),
+                "may drop only",
+            ),
+            (format!("{step6}\nDROP TABLE public.hune_alert_runs;"), "may drop only"),
+            (format!("{step6}\nCREATE UNIQUE INDEX i ON public.hune_alert_outbox (id);"), "not in the list"),
+            (format!("{step6}\nCREATE INDEX i ON public.hune_alert_outbox (id);"), "not in the list"),
+            (format!("{step6}\nALTER TABLE public.hune_alert_runs ADD COLUMN x integer;"), "may change only"),
+            (format!("{step6}\nALTER TABLE public.hune_alert_outbox DROP COLUMN seq;"), "may hold only"),
+            (format!("{step6}\nALTER TABLE public.hune_alert_outbox ALTER COLUMN seq TYPE bigint;"), "may hold only"),
+            (format!("{step6}\nALTER TABLE public.hune_alert_outbox DROP CONSTRAINT IF EXISTS c;"), "may hold only"),
+            (
+                format!(
+                    "{step6}\nALTER TABLE public.hune_alert_outbox ADD CONSTRAINT c FOREIGN KEY (id) REFERENCES public.hune_alerts (uid);"
+                ),
+                "names a table of step 6",
+            ),
+            (
+                format!("{step6}\nALTER TABLE public.hune_alert_outbox ADD CONSTRAINT c CHECK (seq > 0) NOT VALID;"),
+                "valid at once",
+            ),
+            (format!("{step6}\nALTER TABLE public.hune_alert_outbox ADD COLUMN x integer CHECK (x > 0);"), "CHECK"),
+            (format!("{step6}\nUPDATE public.hune_alert_outbox SET seq = 0;"), "not in the list"),
+            (format!("{step6}\nTRUNCATE public.hune_alert_outbox;"), "not in the list"),
+            (format!("{step6}\nCREATE TABLE public.hune_x (id integer);"), "not in the list"),
+            (format!("{step6}\nALTER TABLE hune_alert_outbox ADD COLUMN x integer;"), "may change only"),
+        ];
+        for (sql, why) in &bad {
+            let v = lint_expand_only(EXCEPTION_STEP, sql);
+            assert!(has(&v, why), "{why:?} in {v:?} for {sql:?}");
+        }
+        // A step 7 with DROP CONSTRAINT or DROP TABLE is under the expand-only rules.
+        for sql in [
+            "ALTER TABLE public.hune_alert_outbox DROP CONSTRAINT hune_alert_outbox_pkey",
+            "DROP TABLE public.hune_alert_channel_targets",
+            "ALTER TABLE public.hune_alert_outbox ADD CONSTRAINT c CHECK (seq > 0)",
+        ] {
+            assert!(!lint_expand_only(7, sql).is_empty(), "{sql:?} must fail in step 7");
         }
     }
 

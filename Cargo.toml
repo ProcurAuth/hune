@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ProcurAuth/hune"
@@ -33,7 +33,7 @@ hune-source = { path = "crates/hune-source" }
 hune-grafana = { path = "crates/hune-grafana" }
 
 # Serialisation of API bodies and frames.
-serde = { version = "=1.0.229", default-features = false, features = ["std", "derive"] }
+serde = { version = "=1.0.230", default-features = false, features = ["std", "derive"] }
 # JSON values for API bodies, the importer input and the tests.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 # SHA-256 for the etag (4.39) and the static file hashes (9.3).

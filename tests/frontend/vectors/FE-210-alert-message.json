@@ -1,0 +1,1116 @@
+{
+ "id": "FE-210",
+ "paragraph": "28.3 rules 20 to 31 and 28.12 (AL-N23 to AL-N30, AL-V67, AL-V70, AL-V73 to AL-V76), 30a.12b",
+ "note": "One file for the page and for the Rust renderer. Units are UTF-16 code units. The member `vector` names the id of the spec vector, or is null for a case that the page adds.",
+ "limits": {
+  "discord": 2000,
+  "telegram": 4096
+ },
+ "stay": 501,
+ "bounds": {
+  "discord": {
+   "title": 256,
+   "uid": 80,
+   "word": 9,
+   "level": 8,
+   "step": 6,
+   "since": 24,
+   "at": 24,
+   "link": 566,
+   "count": 20,
+   "max": 400,
+   "value": 400,
+   "max_key": 1024,
+   "key": 1024,
+   "label": 1024,
+   "raw": 24,
+   "unit": 78
+  },
+  "telegram": {
+   "title": 128,
+   "uid": 40,
+   "word": 9,
+   "level": 8,
+   "step": 6,
+   "since": 24,
+   "at": 24,
+   "link": 566,
+   "count": 20,
+   "max": 400,
+   "value": 400,
+   "max_key": 512,
+   "key": 512,
+   "label": 512,
+   "raw": 24,
+   "unit": 39
+  }
+ },
+ "sizes": [
+  {
+   "id": "FE-210-001",
+   "vector": "AL-V73",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "type": "discord",
+   "size": 2556
+  },
+  {
+   "id": "FE-210-002",
+   "vector": "AL-V74",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "type": "telegram",
+   "size": 1532
+  },
+  {
+   "id": "FE-210-003",
+   "vector": "AL-V75",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "type": "discord",
+   "size": 2000
+  },
+  {
+   "id": "FE-210-004",
+   "vector": "AL-V75",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "type": "discord",
+   "size": 2001
+  },
+  {
+   "id": "FE-210-005",
+   "vector": "AL-V76",
+   "member": "series_line",
+   "template": "{{key}} {{key}} {{key}}",
+   "type": "discord",
+   "size": 3074
+  },
+  {
+   "id": "FE-210-006",
+   "vector": "AL-V76",
+   "member": "series_line",
+   "template": "{{key}} {{key}} {{key}}",
+   "type": "telegram",
+   "size": 1538
+  },
+  {
+   "id": "FE-210-007",
+   "vector": null,
+   "member": "message",
+   "template": "x",
+   "type": "discord",
+   "size": 502
+  },
+  {
+   "id": "FE-210-008",
+   "vector": null,
+   "member": "series_line",
+   "template": "x",
+   "type": "discord",
+   "size": 1
+  },
+  {
+   "id": "FE-210-009",
+   "vector": null,
+   "member": "message",
+   "template": "😀",
+   "type": "telegram",
+   "size": 503
+  },
+  {
+   "id": "FE-210-010",
+   "vector": null,
+   "member": "series_line",
+   "template": "{{label.team}}",
+   "type": "discord",
+   "size": 1024
+  },
+  {
+   "id": "FE-210-011",
+   "vector": null,
+   "member": "series_line",
+   "template": "{{label.team}}",
+   "type": "telegram",
+   "size": 512
+  },
+  {
+   "id": "FE-210-012",
+   "vector": null,
+   "member": "message",
+   "template": "{{level}}{{word}}{{step}}{{since}}{{at}}{{count}}{{uid}}{{link}}{{max}}{{max_key}}",
+   "type": "discord",
+   "size": 2662
+  },
+  {
+   "id": "FE-210-013",
+   "vector": null,
+   "member": "series_line",
+   "template": "{{value}}{{raw}}{{unit}}{{level}}{{title}}",
+   "type": "telegram",
+   "size": 599
+  },
+  {
+   "id": "FE-210-014",
+   "vector": null,
+   "member": "message",
+   "template": "{{title}}",
+   "type": "email",
+   "size": null
+  }
+ ],
+ "refusals": [
+  {
+   "id": "FE-210-101",
+   "vector": "AL-V73",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "channels": [
+    {
+     "name": "team-discord",
+     "type": "discord"
+    }
+   ],
+   "error": {
+    "code": "out_of_range",
+    "pointer": "/message",
+    "message": "the longest text is 2,556 units, above the limit 2,000 of the channel team-discord (discord)"
+   }
+  },
+  {
+   "id": "FE-210-102",
+   "vector": "AL-V74",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "channels": [
+    {
+     "name": "ops-telegram",
+     "type": "telegram"
+    }
+   ],
+   "error": null
+  },
+  {
+   "id": "FE-210-103",
+   "vector": "AL-V75",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "channels": [
+    {
+     "name": "team-discord",
+     "type": "discord"
+    }
+   ],
+   "error": null
+  },
+  {
+   "id": "FE-210-104",
+   "vector": "AL-V75",
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}}aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "channels": [
+    {
+     "name": "team-discord",
+     "type": "discord"
+    }
+   ],
+   "error": {
+    "code": "out_of_range",
+    "pointer": "/message",
+    "message": "the longest text is 2,001 units, above the limit 2,000 of the channel team-discord (discord)"
+   }
+  },
+  {
+   "id": "FE-210-105",
+   "vector": "AL-V76",
+   "member": "series_line",
+   "template": "{{key}} {{key}} {{key}}",
+   "channels": [
+    {
+     "name": "team-discord",
+     "type": "discord"
+    }
+   ],
+   "error": {
+    "code": "out_of_range",
+    "pointer": "/series_line",
+    "message": "the longest text is 3,074 units, above the limit 2,000 of the channel team-discord (discord)"
+   }
+  },
+  {
+   "id": "FE-210-106",
+   "vector": "AL-V76",
+   "member": "series_line",
+   "template": "{{key}} {{key}} {{key}}",
+   "channels": [
+    {
+     "name": "ops-telegram",
+     "type": "telegram"
+    }
+   ],
+   "error": null
+  },
+  {
+   "id": "FE-210-107",
+   "vector": null,
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "channels": [
+    {
+     "name": "ops-mail",
+     "type": "email"
+    },
+    {
+     "name": "billing-webhook",
+     "type": "webhook"
+    },
+    {
+     "name": "portal-oncall",
+     "type": "portal"
+    }
+   ],
+   "error": null,
+   "note": "the types with no limit never refuse"
+  },
+  {
+   "id": "FE-210-108",
+   "vector": null,
+   "member": "message",
+   "template": "{{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}} {{title}}",
+   "channels": [
+    {
+     "name": "ops-telegram",
+     "type": "telegram"
+    },
+    {
+     "name": "team-discord",
+     "type": "discord"
+    },
+    {
+     "name": "other-discord",
+     "type": "discord"
+    }
+   ],
+   "error": {
+    "code": "out_of_range",
+    "pointer": "/message",
+    "message": "the longest text is 2,556 units, above the limit 2,000 of the channel team-discord (discord)"
+   },
+   "note": "the first breach in the order of notify"
+  }
+ ],
+ "grammar": [
+  {
+   "id": "FE-210-201",
+   "vector": "AL-V67",
+   "member": "message",
+   "template": "{{lag}} late",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": 1,
+     "column": 1
+    }
+   ]
+  },
+  {
+   "id": "FE-210-202",
+   "vector": null,
+   "member": "message",
+   "template": "{{key}}",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": 1,
+     "column": 1
+    }
+   ],
+   "note": "key is a variable of series_line only"
+  },
+  {
+   "id": "FE-210-203",
+   "vector": null,
+   "member": "series_line",
+   "template": "{{key}}: {{label.host}} {{level}}",
+   "errors": []
+  },
+  {
+   "id": "FE-210-204",
+   "vector": null,
+   "member": "message",
+   "template": "a\n{{title}} {{ title}}",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": 2,
+     "column": 11
+    }
+   ],
+   "note": "a space inside makes {{ not a variable"
+  },
+  {
+   "id": "FE-210-205",
+   "vector": null,
+   "member": "message",
+   "template": "ok }} no",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": 1,
+     "column": 4
+    }
+   ]
+  },
+  {
+   "id": "FE-210-206",
+   "vector": null,
+   "member": "series_line",
+   "template": "a\nb",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": null,
+     "column": null
+    }
+   ],
+   "note": "series_line has no LF"
+  },
+  {
+   "id": "FE-210-207",
+   "vector": "AL-V70",
+   "member": "message",
+   "template": "line 1\nline 2",
+   "errors": []
+  },
+  {
+   "id": "FE-210-208",
+   "vector": "AL-V70",
+   "member": "message",
+   "template": "a\tb",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": null,
+     "column": null
+    }
+   ]
+  },
+  {
+   "id": "FE-210-209",
+   "vector": "AL-V70",
+   "member": "message",
+   "template": "",
+   "errors": [
+    {
+     "code": "out_of_range",
+     "line": null,
+     "column": null
+    }
+   ]
+  },
+  {
+   "id": "FE-210-210",
+   "vector": null,
+   "member": "series_line",
+   "template": "{{label.a-b}}",
+   "errors": [
+    {
+     "code": "bad_format",
+     "line": 1,
+     "column": 1
+    }
+   ],
+   "note": "a label name has letters, digits and _"
+  },
+  {
+   "id": "FE-210-211",
+   "vector": null,
+   "member": "message",
+   "template": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "errors": [
+    {
+     "code": "out_of_range",
+     "line": null,
+     "column": null
+    }
+   ]
+  },
+  {
+   "id": "FE-210-212",
+   "vector": null,
+   "member": "series_line",
+   "template": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "errors": [
+    {
+     "code": "out_of_range",
+     "line": null,
+     "column": null
+    }
+   ]
+  }
+ ],
+ "render": [
+  {
+   "id": "FE-210-301",
+   "vector": "AL-N01",
+   "type": "telegram",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- host=ch-1: 61.2% (critical)\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-302",
+   "vector": "AL-N02",
+   "type": "telegram",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-2",
+      "value_text": "22%",
+      "raw": 22,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-3",
+      "value_text": "21.5%",
+      "raw": 21.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-4",
+      "value_text": "20.5%",
+      "raw": 20.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-5",
+      "value_text": "3%",
+      "raw": 3,
+      "level": "warning",
+      "clearing": true
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n5 series:\n- host=ch-1: 61.2% (critical)\n- host=ch-2: 22% (warning)\n- host=ch-3: 21.5% (warning)\nand 2 more\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-303",
+   "vector": "AL-N10",
+   "type": "discord",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=<b>x</b>, owner=@everyone, team=*ops*",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api\\-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- host=\\<b\\>x\\</b\\>, owner=\\@everyone, team=\\*ops\\*: 61.2% (critical)\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-304",
+   "vector": "AL-N23",
+   "type": "telegram",
+   "message": "{{title}}: {{count}} series, worst {{max_key}} at {{max}}",
+   "series_line": "{{key}} is {{value}} ({{level}})",
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-2",
+      "value_text": "22%",
+      "raw": 22,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-3",
+      "value_text": "21.5%",
+      "raw": 21.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-4",
+      "value_text": "20.5%",
+      "raw": 20.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-5",
+      "value_text": "3%",
+      "raw": 3,
+      "level": "warning",
+      "clearing": true
+     }
+    ]
+   },
+   "expect": "API error rate while the API answers: 5 series, worst host=ch-1 at 61.2%\nhost=ch-1 is 61.2% (critical)\nhost=ch-2 is 22% (warning)\nhost=ch-3 is 21.5% (warning)\nand 2 more"
+  },
+  {
+   "id": "FE-210-305",
+   "vector": "AL-N24",
+   "type": "telegram",
+   "message": "{{title}} ({{uid}}): {{count}} series",
+   "series_line": "{{key}}: {{value}}",
+   "input": {
+    "kind": "firing",
+    "row": "test",
+    "word": "TEST",
+    "level": "warning",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:30.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "Orders backlog",
+    "uid": "orders-backlog",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=orders-backlog",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "sample=1",
+      "value_text": "42%",
+      "raw": 42,
+      "level": "warning",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[TEST] Orders backlog (orders-backlog): 1 series\nsample=1: 42%"
+  },
+  {
+   "id": "FE-210-306",
+   "vector": "AL-N25",
+   "type": "telegram",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "test",
+    "word": "TEST",
+    "level": "warning",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:30.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "Orders backlog",
+    "uid": "orders-backlog",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=orders-backlog",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "sample=1",
+      "value_text": "42%",
+      "raw": 42,
+      "level": "warning",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[warning] TEST Orders backlog (orders-backlog)\nstep: 1 of 2\nsince: 2026-12-01T12:03:30.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- sample=1: 42% (warning)\nlink: https://hune.example.org/alerts#alert=orders-backlog"
+  },
+  {
+   "id": "FE-210-307",
+   "vector": "AL-N26",
+   "type": "discord",
+   "message": "**{{title}}** at {{max_key}}",
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch_1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "**API error rate while the API answers** at host=ch\\_1\n- host=ch\\_1: 61.2% (critical)"
+  },
+  {
+   "id": "FE-210-308",
+   "vector": "AL-N28",
+   "type": "telegram",
+   "message": null,
+   "series_line": "{{label.host}} at {{value}}",
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\nch-1 at 61.2%\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-309",
+   "vector": "AL-N29",
+   "type": "telegram",
+   "message": null,
+   "series_line": "{{key}} {{raw}} {{unit}} [{{label.team}}]",
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\nhost=ch-1 61.2 percent []\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-310",
+   "vector": "AL-N30",
+   "type": "email",
+   "message": "Late: {{count}}",
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-2",
+      "value_text": "22%",
+      "raw": 22,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-3",
+      "value_text": "21.5%",
+      "raw": 21.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-4",
+      "value_text": "20.5%",
+      "raw": 20.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-5",
+      "value_text": "3%",
+      "raw": 3,
+      "level": "warning",
+      "clearing": true
+     }
+    ]
+   },
+   "subject": "Late: 5",
+   "expect": "Late: 5\n- host=ch-1: 61.2% (critical)\n- host=ch-2: 22% (warning)\n- host=ch-3: 21.5% (warning)\nand 2 more"
+  },
+  {
+   "id": "FE-210-311",
+   "vector": "AL-N30",
+   "type": "email",
+   "message": "\n{{title}}",
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "61.2%",
+      "raw": 61.2,
+      "level": "critical",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-2",
+      "value_text": "22%",
+      "raw": 22,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-3",
+      "value_text": "21.5%",
+      "raw": 21.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-4",
+      "value_text": "20.5%",
+      "raw": 20.5,
+      "level": "warning",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-5",
+      "value_text": "3%",
+      "raw": 3,
+      "level": "warning",
+      "clearing": true
+     }
+    ]
+   },
+   "subject": "[critical] FIRING (api-errors)",
+   "expect": "\nAPI error rate while the API answers\n- host=ch-1: 61.2% (critical)\n- host=ch-2: 22% (warning)\n- host=ch-3: 21.5% (warning)\nand 2 more"
+  },
+  {
+   "id": "FE-210-312",
+   "vector": null,
+   "type": "telegram",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "recovered",
+    "word": "RECOVERED",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:40:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "host=ch-1",
+      "value_text": "4.50%",
+      "raw": 4.5,
+      "level": "critical",
+      "clearing": false
+     },
+     {
+      "key": "host=ch-2",
+      "value_text": "3%",
+      "raw": 3,
+      "level": "critical",
+      "clearing": false
+     }
+    ],
+    "until": "2026-12-01T12:40:00.000Z"
+   },
+   "expect": "[critical] RECOVERED API error rate while the API answers (api-errors)\nsince: 2026-12-01T12:03:00.000Z\nuntil: 2026-12-01T12:40:00.000Z\nat: 2026-12-01T12:40:30.000Z\n2 series:\n- host=ch-1: 4.50%\n- host=ch-2: 3%\nlink: https://hune.example.org/alerts#alert=api-errors",
+   "note": "a line of RECOVERED has no level part"
+  },
+  {
+   "id": "FE-210-313",
+   "vector": null,
+   "type": "telegram",
+   "message": null,
+   "series_line": null,
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "",
+      "value_text": "no value",
+      "raw": null,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\n- (no labels): no value (critical)\nlink: https://hune.example.org/alerts#alert=api-errors"
+  },
+  {
+   "id": "FE-210-314",
+   "vector": null,
+   "type": "telegram",
+   "message": "{{title}}",
+   "series_line": null,
+   "input": {
+    "kind": "error",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [],
+    "reason": "Query A failed: timeout"
+   },
+   "expect": "API error rate while the API answers\nreason: Query A failed: timeout"
+  },
+  {
+   "id": "FE-210-315",
+   "vector": null,
+   "type": "discord",
+   "message": "at {{max_key}}",
+   "series_line": "{{key}}|{{label.team}}",
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "",
+      "value_text": "no value",
+      "raw": null,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "at (no labels)\n(no labels)|",
+   "note": "the empty key shows as (no labels): form text, so it has no escape (28.3 rules 9 and 13)"
+  },
+  {
+   "id": "FE-210-316",
+   "vector": null,
+   "type": "telegram",
+   "message": null,
+   "series_line": "{{label.env}}|{{label.host}}|{{label.b}}",
+   "input": {
+    "kind": "firing",
+    "row": "opened",
+    "word": "FIRING",
+    "level": "critical",
+    "step": {
+     "k": 1,
+     "n": 2
+    },
+    "since": "2026-12-01T12:03:00.000Z",
+    "at": "2026-12-01T12:03:30.000Z",
+    "title": "API error rate while the API answers",
+    "uid": "api-errors",
+    "unit": "percent",
+    "link": "https://hune.example.org/alerts#alert=api-errors",
+    "max_listed": 3,
+    "series": [
+     {
+      "key": "env=a, b=c, host=d",
+      "value_text": "no value",
+      "raw": null,
+      "level": "critical",
+      "clearing": false
+     }
+    ]
+   },
+   "expect": "[critical] FIRING API error rate while the API answers (api-errors)\nstep: 1 of 2\nsince: 2026-12-01T12:03:00.000Z\nat: 2026-12-01T12:03:30.000Z\n1 series:\na, b=c|d|\nlink: https://hune.example.org/alerts#alert=api-errors",
+   "note": "a part with = whose name is not above the name before it goes on that value (24.6, 28.5)"
+  }
+ ]
+}

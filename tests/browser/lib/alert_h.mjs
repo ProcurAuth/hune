@@ -2,6 +2,8 @@
 // Page helpers of the alert cases B700 to B794: open a view, read the hooks of 32.16 (`data-chart`, `data-spans`, `data-runs`), read the notices,
 // the tooltips and the texts of a card.
 import { alertApi } from "./alerts.mjs";
+import { alertDoc, metricSql } from "./alert_fixture.mjs";
+import { BOT_GUILDS } from "./fake_channels.mjs";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,41 +119,76 @@ export const cardCells = (p, uid) => p.eval(`[...document.querySelectorAll('[dat
 /** The tooltip of the state badge of a card: the full state words, then the state line and the escalation line (30a.7 rule 5). */
 export const stateTip = (p, uid) => p.attr(`[data-testid="alert-card-${uid}"] .acard__name .state`, "data-tooltip");
 
-/** The servers of the fake bot of `discordBot`: the first has 16 channels, so its list scrolls. */
-export const BOT_GUILDS = [
-  { id: "100", name: "Ops Alerts", channels: ["general", "deploys", "incidents", "on-call", "platform", "database", "backups", "network", "security", "billing", "releases", "support", "hune-test", "hune-alerts", "random", "status"].map((name, i) => ({ id: String(200 + i), name })) },
-  { id: "101", name: "Staging", channels: ["general", "hune-staging", "qa"].map((name, i) => ({ id: String(300 + i), name })) },
-];
+// The data of the fake Discord and of the fake Telegram of the fixture: lib/fake_channels.mjs holds them, and the real routes of 30.17 give them to the page.
+export { BOT_CHATS, BOT_FOUND, BOT_GUILDS } from "./fake_channels.mjs";
 
-/** The id of a channel of `BOT_GUILDS` by its name, in the server `guild` (the first by default). */
-export const botChannel = (name, guild = 0) => BOT_GUILDS[guild].channels.find((c) => c.name === name);
+/** The channel of `BOT_GUILDS` by its name, in the server `guild` (the first by default): `{ id, name, type, label }`. */
+export const botChannel = (name, guild = 0) => {
+  const g = BOT_GUILDS[guild];
+  return [...g.channels, ...g.categories.flatMap((k) => k.channels)].find((c) => c.name === name);
+};
+
+/** Answers each request for which `fn(request)` gives `{ status, headers, body }`; a request for which it gives null goes on. It returns the function that removes the rule. */
+export function answerWhen(p, fn) {
+  const h = (req) => {
+    const r = fn(req);
+    return r ? { fulfill: r } : null;
+  };
+  p.pausedHandlers.push(h);
+  return () => {
+    p.pausedHandlers = p.pausedHandlers.filter((x) => x !== h);
+  };
+}
+
+/** The modes of the fake Discord and of the fake Telegram that a variant of `botsFixture` selects (lib/fake_channels.mjs). */
+const VARIANT_MODES = {
+  noserver: ["discord", "noserver"], nochannel: ["discord", "nochannel"], failed: ["discord", "failed"], toolarge: ["discord", "toolarge"], busy: ["discord", "busy"],
+  nochat: ["telegram", "nochat"], unavail: ["telegram", "unavail"],
+};
 
 /**
- * Makes the channel team-discord a Discord channel with a bot for the page `p`, as 30.17 gives it: the list of the channels, the targets and the
- * choice answer with fixed bodies. The real server has the webhook form only, and a test never connects to Discord. Call it before `p.goto`.
- * `variant`: "set" (the choice is #hune-alerts), "none", "config", "readonly", "token" (Discord refuses the token), "noserver", "gone" (the
- * saved channel left the list) or "busy". The choice of `pick` (a name of the first server) gets the answer 200. It returns the function that
- * removes the rules.
+ * Sets the scenario of the bots of the fixture and counts what they get. The pages of the bots (`ops-bot`, `ops-chat`, `dev-bot`, `alerts-bot`) are real:
+ * the server reads the fake Discord and the fake Telegram of `t.channels` (lib/fake_channels.mjs). `variant` selects the answers of the fake services:
+ * "set" (the lists of `BOT_GUILDS` and `BOT_CHATS`), "noserver", "nochannel", "failed" (the connection breaks), "toolarge" (an answer above 2 MiB), "busy"
+ * (Discord answers 429 with Retry-After 7), "nochat" and "unavail" (Telegram answers 409 to `getUpdates`). The refused token is the bot `dev-bot`.
+ * A subject with no `alert.channel.write` is the subject `limited` of the server `alertsaz` (B802). The call waits for the spacing of the reads of 26.2, so the first read of the page is accepted. Call it before the page opens.
+ * It returns `{ stop, tests, reads }`: `tests` lists the messages that the fake services got after the call (`{ channel, to, text }`), and `reads[name]`
+ * counts the reads of the targets of a bot after the call.
  */
-export async function discordBot(t, p, variant, { pick = "deploys" } = {}) {
-  const real = (await alertApi(t.server).channels()).json;
-  const saved = (name, id, guild = "Ops Alerts") => ({ kind: "bot", source: "state", id, label: `${guild} › #${name}`, changed_by: "alice", changed_at: "2026-12-05T14:32:00.000Z", writable: variant !== "readonly" });
-  const destination = {
-    set: saved("hune-alerts", botChannel("hune-alerts").id), readonly: saved("hune-alerts", botChannel("hune-alerts").id), busy: saved("hune-alerts", botChannel("hune-alerts").id),
-    gone: saved("old-alerts", "999", "Old Server"),
-    config: { kind: "bot", source: "config", id: "111111111111111111", label: null, changed_by: null, changed_at: null, writable: false },
-  }[variant] || { kind: "bot", source: "none", id: null, label: null, changed_by: null, changed_at: null, writable: true };
-  const answer = (status, body, headers = {}) => ({ status, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-  const fail = (status, code, extra = {}, headers = {}) => answer(status, { error: { code, message: "x", retryable: status === 503, ...extra } }, headers);
-  const list = { ...real, items: real.items.map((i) => (i.name === "team-discord" ? { ...i, destination } : i)) };
-  const targets = variant === "token" ? fail(502, "channel_failed", { channel: "team-discord", reason: "status", status: 401, remote_code: null })
-    : variant === "busy" ? fail(503, "server_busy", {}, { "Retry-After": "3" }) : answer(200, { guilds: variant === "noserver" ? [] : BOT_GUILDS });
-  const chosen = botChannel(pick);
-  const put = answer(200, { channel: "team-discord", destination: { ...saved(pick, chosen.id), changed_by: "bob", changed_at: "2026-12-06T10:00:00.000Z" } });
-  const stops = [
-    p.fulfillWhen((r) => r.method === "GET" && r.url.endsWith("api/channels"), answer(200, list)),
-    p.fulfillWhen((r) => r.method === "GET" && r.url.endsWith("api/channels/team-discord/targets"), targets),
-    p.fulfillWhen((r) => r.method === "PUT" && r.url.endsWith("api/channels/team-discord/target"), put),
+export async function botsFixture(t, variant = "set") {
+  const bots = t.channels.bots;
+  await bots.settle();
+  bots.reset();
+  if (VARIANT_MODES[variant]) bots.mode(...VARIANT_MODES[variant]);
+  const names = ["ops-bot", "ops-chat", "dev-bot", "alerts-bot"];
+  const base = Object.fromEntries(names.map((n) => [n, bots.reads(n)]));
+  const sent = Object.fromEntries(names.map((n) => [n, bots.sends(n).length]));
+  const reads = {};
+  for (const n of names) Object.defineProperty(reads, n, { get: () => bots.reads(n) - base[n], enumerable: true });
+  return {
+    stop: () => bots.reset(),
+    reads,
+    get tests() {
+      return names.flatMap((n) => bots.sends(n).slice(sent[n]).map((x) => ({ channel: n, to: x.to, text: x.text })));
+    },
+  };
+}
+
+/**
+ * Make the folder `botx-<tag>` and four alerts `bot-errors-<tag>`, `bot-latency-<tag>`, `bot-insert-<tag>` and `bot-chat-<tag>` that name destinations
+ * (format 2, 22.2), and give the function that removes them. A removed uid cannot be used again in a store, so each case gives its own `tag`. The alerts never fire (their
+ * query has no row and `if_no_data` is `ok`), so the fake services get no send from them. `ops-bot` has two destinations (the channels 211 and 221 of
+ * `BOT_GUILDS`) and three alerts, `ops-chat` has one destination (a chat of `BOT_CHATS`) and one alert. The page of a bot lists them in "Used by"
+ * (`used_by` of 30.17).
+ */
+export async function botAlerts(t, tag) {
+  const dest = (channel, to, label) => [{ after: "0m", channels: [{ channel, to, label }] }];
+  const doc = (uid, title, notify) => ({ ...alertDoc({ uid, title, sql: metricSql("botnone"), steps: [{ severity: "warning", is: "above", values: [10] }], ifNoData: "ok", notify }), format_version: 2 });
+  const docs = [
+    doc(`bot-errors-${tag}`, "Bot error rate", dest("ops-bot", "211", "Ops Alerts › Incidents › #incidents")),
+    doc(`bot-latency-${tag}`, "Bot latency p95", dest("ops-bot", "211", "Ops Alerts › Incidents › #incidents")),
+    doc(`bot-insert-${tag}`, "Bot insert errors", dest("ops-bot", "221", "Ops Alerts › On-call › #pager")),
+    doc(`bot-chat-${tag}`, "Bot chat alert", dest("ops-chat", "-1001234567890", "Ops Telegram › Ops alerts")),
   ];
-  return () => stops.forEach((stop) => stop());
+  return scratchAlerts(t, `botx-${tag}`, "Bot alerts", docs);
 }

@@ -16,10 +16,10 @@ use rusqlite::{Connection, Row, ToSql};
 use super::codec::{flag, get, json_list, opt_time, query_all, small, time, us};
 use super::error::Fail;
 use crate::state::types::{
-    Buckets, ChannelLast, ChannelTarget, Examined, FirstLevel, IncidentDetail, IncidentOrder, IncidentQuery,
-    IncidentRow, KeyValue, LeaderFacts, ListedMembers, MemberRow, NewSilence, OpenIncidentRows, OpenedRow, OutboxRead,
-    Point, RunBucket, RunSummary, SendRow, SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow,
-    SilenceScope, SpanRows, StatusRows, TransitionRow,
+    Buckets, ChannelLast, Examined, FirstLevel, IncidentDetail, IncidentOrder, IncidentQuery, IncidentRow, KeyValue,
+    LeaderFacts, ListedMembers, MemberRow, NewSilence, OpenIncidentRows, OpenedRow, OutboxRead, Point, RunBucket,
+    RunSummary, SendRow, SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope, SpanRows,
+    StatusRows, TransitionRow,
 };
 
 type R<T> = Result<T, Fail>;
@@ -65,8 +65,11 @@ const A_MEMBERS: &str = "SELECT incident_id, series_key, last_value, level, last
          count(*) OVER (PARTITION BY incident_id) AS total
     FROM hune_alert_members WHERE incident_id IN (SELECT value FROM json_each(?1)) AND left_at IS NULL) m
  WHERE n <= ?2 ORDER BY incident_id, n";
-const A_OPENED: &str = "SELECT incident_id, channel, step, due_at, status, detail FROM hune_alert_outbox
- WHERE incident_id IN (SELECT value FROM json_each(?1)) AND kind = 'opened' ORDER BY incident_id, step, channel";
+const A_OPENED: &str = "SELECT o.incident_id, o.channel, o.step, o.due_at, o.status, o.detail, o.dest, p.dest_label
+  FROM hune_alert_outbox o
+  JOIN hune_alert_incident_channels p ON p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest
+ WHERE o.incident_id IN (SELECT value FROM json_each(?1)) AND o.kind = 'opened'
+ ORDER BY o.incident_id, o.step, o.channel, o.dest";
 const A_SILENCES_NOW: &str = "SELECT id, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
        cancelled_at, cancelled_by
   FROM hune_alert_silences
@@ -194,6 +197,8 @@ pub(super) fn status_rows(
                     due_at: time(row, 3)?,
                     status: get(row, 4)?,
                     detail: get(row, 5)?,
+                    dest: get(row, 6)?,
+                    dest_label: get(row, 7)?,
                 },
             ))
         })? {
@@ -252,7 +257,9 @@ fn incident_row(row: &Row<'_>) -> R<IncidentRow> {
 /// The columns of an outbox row of the routes, with the alias `o`.
 const OUTBOX_COLUMNS: &str = "o.id, o.incident_id, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.last_status, o.remote_code,
-       o.final_failure, o.targets, o.detail, o.body, o.finished_at";
+       o.final_failure, o.targets, o.detail, o.body, o.finished_at, o.dest,
+       (SELECT p.dest_label FROM hune_alert_incident_channels p
+         WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest)";
 
 fn outbox_read(row: &Row<'_>) -> R<OutboxRead> {
     Ok(OutboxRead {
@@ -279,6 +286,8 @@ fn outbox_read(row: &Row<'_>) -> R<OutboxRead> {
         detail: get(row, 18)?,
         body: get(row, 19)?,
         finished_at: opt_time(row, 20)?,
+        dest: get(row, 21)?,
+        dest_label: get(row, 22)?,
     })
 }
 
@@ -360,8 +369,8 @@ const D_TRANSITIONS: &str = "SELECT happened_at, kind, series_key, detail FROM (
 const D_TRANSITION_COUNT: &str = "SELECT count(*) FROM hune_alert_transitions WHERE incident_id = ?1 AND kind IN {K}";
 const D_MESSAGES: &str = "SELECT {C} FROM (
   SELECT * FROM hune_alert_outbox WHERE incident_id = ?1
-   ORDER BY created_at DESC, channel DESC, seq DESC LIMIT ?2) o
- ORDER BY o.created_at, o.channel, o.seq";
+   ORDER BY created_at DESC, channel DESC, dest DESC, seq DESC LIMIT ?2) o
+ ORDER BY o.created_at, o.channel, o.dest, o.seq";
 const D_MESSAGE_COUNT: &str = "SELECT count(*) FROM hune_alert_outbox WHERE incident_id = ?1";
 
 /// Reads the members, the transitions and the messages of one incident (30.15), each with its bound.
@@ -778,51 +787,7 @@ fn outbox_read_from(row: &Row<'_>, at: usize) -> R<OutboxRead> {
         detail: get(row, c(18))?,
         body: get(row, c(19))?,
         finished_at: opt_time(row, c(20))?,
+        dest: get(row, c(21))?,
+        dest_label: get(row, c(22))?,
     })
-}
-
-// ------------------------------------------------------------------ the Discord channel of the page (28.7, 30.17)
-
-const T_COLUMNS: &str = "channel, target_id, target_label, changed_by, changed_at";
-const T_UPSERT: &str =
-    "INSERT INTO hune_alert_channel_targets (channel, target_id, target_label, changed_by, changed_at)
-VALUES (?1, ?2, ?3, ?4, ?5)
-ON CONFLICT (channel) DO UPDATE SET target_id = excluded.target_id, target_label = excluded.target_label,
-       changed_by = excluded.changed_by, changed_at = excluded.changed_at
-RETURNING channel, target_id, target_label, changed_by, changed_at";
-
-fn target_row(row: &Row<'_>) -> R<ChannelTarget> {
-    Ok(ChannelTarget {
-        channel: get(row, 0)?,
-        target_id: get(row, 1)?,
-        target_label: get(row, 2)?,
-        changed_by: get(row, 3)?,
-        changed_at: time(row, 4)?,
-    })
-}
-
-/// The choice of one channel, or `None` when no person chose a Discord channel (28.7 rule 10).
-pub(super) fn channel_target(c: &Connection, channel: &str) -> R<Option<ChannelTarget>> {
-    let sql = format!("SELECT {T_COLUMNS} FROM hune_alert_channel_targets WHERE channel = ?1");
-    Ok(query_all(c, &sql, &[&channel], target_row)?.pop())
-}
-
-/// The choices of the channels `names`, in byte order of the channel name. A channel with no choice gives no row.
-pub(super) fn channel_targets(c: &Connection, names: &[String]) -> R<Vec<ChannelTarget>> {
-    let sql = format!(
-        "SELECT {T_COLUMNS} FROM hune_alert_channel_targets WHERE channel IN (SELECT value FROM json_each(?1)) ORDER BY channel"
-    );
-    query_all(c, &sql, &[&json_list(names)], target_row)
-}
-
-/// Writes the choice of one channel: an insert, or a replace of the row (30.17). The last write wins. One statement.
-pub(super) fn channel_target_set(c: &Connection, new: &ChannelTarget) -> R<ChannelTarget> {
-    query_all(
-        c,
-        T_UPSERT,
-        &[&new.channel, &new.target_id, &new.target_label, &new.changed_by, &us(new.changed_at)],
-        target_row,
-    )?
-    .pop()
-    .ok_or_else(|| Fail::Corrupt("the upsert gave no row".to_owned()))
 }

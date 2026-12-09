@@ -20,10 +20,10 @@ use super::alert_state::LEADER_LOCK_KEY;
 use super::rows::{from_system, to_system};
 use super::{PgStore, conn};
 pub use crate::state::types::{
-    Buckets, ChannelLast, ChannelTarget, Examined, FirstLevel, IncidentDetail, IncidentOrder, IncidentQuery,
-    IncidentRow, KeyValue, LeaderFacts, ListedMembers, MemberRow, NewSilence, OpenIncidentRows, OpenedRow, OutboxRead,
-    Point, RunBucket, RunSummary, SendRow, SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow,
-    SilenceScope, SpanRows, StatusRows, TransitionRow,
+    Buckets, ChannelLast, Examined, FirstLevel, IncidentDetail, IncidentOrder, IncidentQuery, IncidentRow, KeyValue,
+    LeaderFacts, ListedMembers, MemberRow, NewSilence, OpenIncidentRows, OpenedRow, OutboxRead, Point, RunBucket,
+    RunSummary, SendRow, SeriesCounts, SeriesRank, SilenceCreated, SilenceQuery, SilenceRow, SilenceScope, SpanRows,
+    StatusRows, TransitionRow,
 };
 use crate::types::{StoreError, UtcMillis};
 
@@ -139,8 +139,11 @@ const A_MEMBERS: &str = r#"SELECT incident_id::text, series_key, last_value, lev
          count(*) OVER (PARTITION BY incident_id) AS total
     FROM hune_alert_members WHERE incident_id = ANY($1::text[]::uuid[]) AND left_at IS NULL) m
  WHERE n <= $2 ORDER BY incident_id, n"#;
-const A_OPENED: &str = r#"SELECT incident_id::text, channel, step, due_at, status, detail FROM hune_alert_outbox
- WHERE incident_id = ANY($1::text[]::uuid[]) AND kind = 'opened' ORDER BY incident_id, step, channel COLLATE "C""#;
+const A_OPENED: &str = r#"SELECT o.incident_id::text, o.channel, o.step, o.due_at, o.status, o.detail, o.dest, p.dest_label
+  FROM hune_alert_outbox o
+  JOIN hune_alert_incident_channels p ON p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest
+ WHERE o.incident_id = ANY($1::text[]::uuid[]) AND o.kind = 'opened'
+ ORDER BY o.incident_id, o.step, o.channel COLLATE "C", o.dest COLLATE "C""#;
 const A_SILENCES_NOW: &str =
     "SELECT id::text, uid, folder_id, series_key, starts_at, ends_at, note, created_by, created_at,
        cancelled_at, cancelled_by
@@ -260,6 +263,8 @@ impl PgStore {
                         due_at: time(&row, 3)?,
                         status: col(&row, 4)?,
                         detail: col(&row, 5)?,
+                        dest: col(&row, 6)?,
+                        dest_label: col(&row, 7)?,
                     });
                 }
             }
@@ -327,7 +332,9 @@ fn incident_row(row: &Row) -> Result<IncidentRow, StoreError> {
 const OUTBOX_COLUMNS: &str =
     "o.id::text, o.incident_id::text, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.last_status, o.remote_code,
-       o.final_failure, o.targets, o.detail, o.body, o.finished_at";
+       o.final_failure, o.targets, o.detail, o.body, o.finished_at, o.dest,
+       (SELECT p.dest_label FROM hune_alert_incident_channels p
+         WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest)";
 
 fn outbox_read(row: &Row) -> Result<OutboxRead, StoreError> {
     outbox_read_at(row, 0)
@@ -351,8 +358,8 @@ const D_TRANSITION_COUNT: &str =
     "SELECT count(*) FROM hune_alert_transitions WHERE incident_id = $1::text::uuid AND kind IN {K}";
 const D_MESSAGES: &str = r#"SELECT {C} FROM (
   SELECT * FROM hune_alert_outbox WHERE incident_id = $1::text::uuid
-   ORDER BY created_at DESC, channel COLLATE "C" DESC, seq DESC LIMIT $2) o
- ORDER BY o.created_at, o.channel COLLATE "C", o.seq"#;
+   ORDER BY created_at DESC, channel COLLATE "C" DESC, dest COLLATE "C" DESC, seq DESC LIMIT $2) o
+ ORDER BY o.created_at, o.channel COLLATE "C", o.dest COLLATE "C", o.seq"#;
 const D_MESSAGE_COUNT: &str = "SELECT count(*) FROM hune_alert_outbox WHERE incident_id = $1::text::uuid";
 
 impl PgStore {
@@ -872,7 +879,7 @@ impl PgStore {
                     None => None,
                 };
                 let recent =
-                    col::<Vec<String>>(&row, 22)?.iter().map(|t| row_status(t, 22)).collect::<Result<Vec<_>, _>>()?;
+                    col::<Vec<String>>(&row, 24)?.iter().map(|t| row_status(t, 24)).collect::<Result<Vec<_>, _>>()?;
                 out.push(ChannelLast { channel, last, recent });
             }
             Ok(out)
@@ -927,59 +934,7 @@ fn outbox_read_at(row: &Row, at: usize) -> Result<OutboxRead, StoreError> {
         detail: col(row, c(18))?,
         body: col(row, c(19))?,
         finished_at: opt_time(row, c(20))?,
+        dest: col(row, c(21))?,
+        dest_label: col(row, c(22))?,
     })
-}
-
-// ------------------------------------------------------------------ the Discord channel of the page (28.7, 30.17)
-
-const T_ONE: &str = "SELECT channel, target_id, target_label, changed_by, changed_at
-  FROM hune_alert_channel_targets WHERE channel = $1";
-const T_MANY: &str = "SELECT channel, target_id, target_label, changed_by, changed_at
-  FROM hune_alert_channel_targets WHERE channel = ANY($1) ORDER BY channel";
-const T_UPSERT: &str =
-    "INSERT INTO hune_alert_channel_targets (channel, target_id, target_label, changed_by, changed_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (channel) DO UPDATE SET target_id = EXCLUDED.target_id, target_label = EXCLUDED.target_label,
-       changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at
-RETURNING channel, target_id, target_label, changed_by, changed_at";
-
-fn target_row(row: &Row) -> Result<ChannelTarget, StoreError> {
-    Ok(ChannelTarget {
-        channel: col(row, 0)?,
-        target_id: col(row, 1)?,
-        target_label: col(row, 2)?,
-        changed_by: col(row, 3)?,
-        changed_at: time(row, 4)?,
-    })
-}
-
-impl PgStore {
-    /// The choice of one channel, or `None` when no person chose a Discord channel (28.7 rule 10). The dispatcher and
-    /// the test send read it with one indexed read, at each attempt.
-    pub async fn alert_channel_target(&self, channel: &str) -> Result<Option<ChannelTarget>, StoreError> {
-        let obj = self.conn().await?;
-        let st = obj.prepare_cached(T_ONE).await.map_err(|e| db(&e))?;
-        let rows = obj.query(&st, &[&channel]).await.map_err(|e| db(&e))?;
-        rows.first().map(target_row).transpose()
-    }
-
-    /// The choices of the channels `names`, in byte order of the channel name. A channel with no choice gives no row.
-    pub async fn alert_channel_targets(&self, names: &[String]) -> Result<Vec<ChannelTarget>, StoreError> {
-        let obj = self.conn().await?;
-        let st = obj.prepare_cached(T_MANY).await.map_err(|e| db(&e))?;
-        let rows = obj.query(&st, &[&names]).await.map_err(|e| db(&e))?;
-        rows.iter().map(target_row).collect()
-    }
-
-    /// Writes the choice of one channel: an insert, or a replace of the row (30.17). The last write wins. The write
-    /// is one statement, so two writes at one time leave one complete row.
-    pub async fn alert_channel_target_set(&self, new: &ChannelTarget) -> Result<ChannelTarget, StoreError> {
-        let obj = self.conn().await?;
-        let st = obj.prepare_cached(T_UPSERT).await.map_err(|e| db(&e))?;
-        let params: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
-            [&new.channel, &new.target_id, &new.target_label, &new.changed_by, &ts(new.changed_at)];
-        let rows = obj.query(&st, &params).await.map_err(|e| db(&e))?;
-        let row = rows.first().ok_or_else(|| StoreError::Unavailable("the upsert gave no row".to_owned()))?;
-        target_row(row)
-    }
 }

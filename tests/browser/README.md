@@ -1,6 +1,6 @@
 # Browser suite
 
-This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B607 of section 16.10. It also runs the cases B700 to B797 of the alert pages (32.17). It uses the real `hune` binary and a real ClickHouse. The suite has 511 cases.
+This suite runs the browser cases B01 to B532, B550, B551, B570 to B573 and B600 to B607 of section 16.10. It also runs the cases B700 to B824 of the alert pages (32.17). It uses the real `hune` binary and a real ClickHouse. The suite has 543 cases.
 
 Three cases have a letter: B101p, B145a and B145b. These numbers are reserved and have no case: B119, B128 and B129, B138 and B139, B149, B154 to B159, B178 and B179, and B521. The numbers B450 to B532 are in use, except B521. The numbers B533 to B549 and B552 to B569 have no case.
 
@@ -90,15 +90,18 @@ The server `prefix` of a case is the view under `/hune/`, and the server `grafan
 
 ## The alert cases
 
-The cases B700 to B797 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
+The cases B700 to B824 test the alert pages of section 30a on the real server (32.16, 32.17). The runner starts one PostgreSQL container for all the servers with a PostgreSQL store, and each server gets its own database in it. The parts are these:
 
 The runner runs these cases first. The alerts of the fixture escalate with time: step 2 is due 15 minutes and step 3 one hour after the first fire. A case that runs late in a long suite would read a later state than the state that it expects.
 
 - `lib/fake_channels.mjs`: the fake receivers of the four channels. One `node:http` server gets the types `portal` and `webhook` (the URL has the scheme `http`). One `node:https` server gets `telegram` and `discord`, with the synthetic certificate of `crates/hune-source/tests/fixtures/tls/`. `alerting.ca_file` names its CA. A case sets the answer of a channel with `fail(name, status)` and `ok(name)`.
+- `lib/fake_channels.mjs`, the bots: the `https` server also plays the Discord API (`/api/v10`) and the Bot API of Telegram. The fake Discord answers `GET /users/@me`, `GET /users/@me/guilds` (read page by page with `after`), `/guilds/<id>/channels`, `/roles` and `/members/<bot>`, and `POST /channels/<id>/messages`. The permission data come from `BOT_GUILDS`, so the real algorithm of 28.7 gives the lists. The fake Telegram answers `getMe`, `getUpdates` (the chats of `BOT_CHATS`), `getChat`, `getChatMember` and `sendMessage`.
+- `lib/fake_channels.mjs`, the scenario: the bot of a request is the bot of its token. `fake.bots` sets the scenario of a case (`mode`, `denySend`). It also counts what the bots get (`reads`, `sends`). `settle` waits for the minimum time between two reads.
 - `lib/alert_fixture.mjs`: the alerts of the fixture in the folders `api`, `db`, `ingest` and `web`. Their values come from the ClickHouse table `analytics.alert_metric`, so a case changes a state with one insert (`setValues`). The two volume alerts are the files of `tests/fixtures/alerts/browser/reports/`.
 - `lib/alerts.mjs`: the alert servers, the seed and the API helper of the alert routes. The server `alerts` has a writable PostgreSQL store. Its `seed_path` is the seed volume, so the store holds the folder `reports` with two alerts. It has `alerting.min_interval = "5s"`.
 - `lib/alerts.mjs`, the other alert servers: the server `alertsro` is a second instance. Its store is the seed volume, read-only, with `alerting.postgres` for the state. The cases of a read-only alert use it (B735, B775, B794). The server `alertsaz` is in the mode `authzen`, with the policy `alertPolicy`.
-- `lib/alert_h.mjs`: the page helpers. They read the hooks of 32.16 (`data-chart`, `data-spans`, `data-runs`), the notices and the tooltips.
+- `lib/alerts.mjs`, the channels: each alert server has the four fixed channels `ops-telegram`, `portal-oncall`, `billing-webhook` and `team-discord`, and four bots: `ops-bot` and `dev-bot` (Discord), `ops-chat` (Telegram) and `alerts-bot` (a Discord bot with `channel_id`, so a fixed channel). Each bot token is a file (`bot_token_file`). The fake Discord refuses the token of `dev-bot`. The option `bots: false` of `startAlertServer` makes a server with the four fixed channels only (B770).
+- `lib/alert_h.mjs`: the page helpers. They read the hooks of 32.16 (`data-chart`, `data-spans`, `data-runs`), the notices and the tooltips. `botsFixture` selects the answers of the fake services for a case. `botAlerts` makes the alerts that name destinations (format 2) for the lists "Used by".
 - `lib/a11y_scan.mjs`: the scan of B779 and B780 in the browser. It checks the names, the ids, the references, the header cells, the contrast, the size of the targets and the focus rings. The repository has no copy of axe-core, so B780 runs this scan in its place.
 - `lib/tcp_proxy.mjs`: the proxy of B776. It cuts the connections of one server to PostgreSQL.
 

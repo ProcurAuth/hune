@@ -131,9 +131,65 @@ try {
   // 30a.18: the channels.
   await load("alerts#channels");
   ok(await has("[data-testid='channels-page']") && /billing-webhook/.test(await text(".chan-hidden")), "Settings > Channels lists the hidden names");
-  ok(!/https?:|token|chat_id/i.test(await text("[data-testid='channels-page']")), "the channels page holds no URL and no secret");
+  ok(!/https?:|bot_token|chat_id/i.test(await text("[data-testid='fixed-list']")), "the list of the channels holds no URL and no secret");
   await load("alerts#channel=billing-webhook");
   ok((await ev("location.hash")) === "#channels" && /This channel does not exist/.test(await text("#app-notices")), "a hidden channel gives the channels page and the notice");
+
+  // 30a.18, 30a.18a: the section Bots, the page of a bot and the pickers, with the minimum spacings of 26.2 on (a second read of the list gives 503).
+  let strictRuns = 0;
+  const strict = async (address, scenario, ms = 1800) => {
+    await fetch(`${base}__scenario?name=${scenario}&strict=1`);
+    api.state.log.length = 0;
+    // A new query text makes the browser load the page again, as a hash change alone does not.
+    strictRuns += 1;
+    await p.goto(base + address.replace("#", `?run=${strictRuns}#`));
+    await sleep(ms);
+  };
+  const reads = (path) => api.state.log.filter((r) => r.path === path).length;
+  await strict("alerts#channels", "bots");
+  ok((await count("[data-testid^='bot-row-']")) === 2 && (await count("[data-testid='bots-list'] button")) === 0, "Settings: two bots, no test button in the list");
+  ok(!/Add a channel|Access/.test(await text("[data-testid='channels-page']")) && (await reads("/api/channels/ops-bot/targets")) === 0, "Settings: no Add a channel and no read of the targets");
+  await strict("alerts#channel=ops-bot", "bots");
+  ok(/The bot is in 3 servers\. 15 of 20 channels can take a message\./.test(await text("[data-testid='bot-state']")) && (await reads("/api/channels/ops-bot/targets")) === 1, "the page of a bot: Ready and one read of the list");
+  await click("[data-testid='bot-test']");
+  ok((await has("[data-testid='bot-test-area']")) && (await reads("/api/channels/ops-bot/targets")) === 1, "Send a test opens the inline area with no second read");
+  ok((await count("[data-testid='picker-server']")) === 3 && (await text("[data-testid='picker-count']")) === "12 of 15 usable", "the Discord picker: the rail and the count");
+  await click("[data-testid='picker-reload']", 600);
+  ok(/Wait \d+ s/.test(await text("[data-testid='picker-reload']")) && (await count("[data-testid='picker-option']")) > 0, "Reload within 5 s: the button says Wait and the list stays");
+  await ev(`document.querySelector("[data-testid='picker-filter']").value = "#PAGER"; document.querySelector("[data-testid='picker-filter']").dispatchEvent(new Event("input"))`);
+  await sleep(200);
+  ok((await count("[data-testid='picker-option']")) === 1 && (await count("[data-testid='picker-category']")) === 1, "the filter cuts the list and the empty category leaves");
+  await click("[data-testid='picker-option']");
+  ok(/The test goes to: .*#pager/.test(await text("[data-testid='bot-test-will']")), "a pick shows the line of the test");
+  await click("[data-testid='bot-test-send']", 900);
+  ok(/^Delivered to .*#pager, \d+ s ago$/.test(await text("[data-testid='bot-test-result']")) && !(await has("[data-testid='bot-test-area']")), "the test gives the chip and closes the area");
+  ok(api.state.tests.length === 1 && api.state.tests[0].body.to === "221", "the fake got one test with { to }");
+  await click("[data-testid='bot-test']");
+  await click("[data-testid='picker-option']");
+  await click("[data-testid='bot-test-send']", 900);
+  ok(/^Wait \d+ s before another test$/.test(await text("[data-testid='bot-test-result']")), "a second test within 10 s: Wait <n> s");
+  await strict("alerts#channel=ops-chat", "bots");
+  await click("[data-testid='bot-test']");
+  ok((await count("[data-testid='picker-option']")) === 5 && (await text("[data-testid='picker-count']")) === "3 of 5 can post", "the Telegram picker: one list and the count");
+  await click("[data-testid='picker-find']");
+  await ev(`var i = document.querySelector("[data-testid='picker-find-input']"); i.value = "@shop_alerts"; i.dispatchEvent(new Event("input"))`);
+  await click("[data-testid='picker-find-go']", 700);
+  ok(/Shop alerts/.test(await text("[data-testid='picker-option']")), "the find puts the chat at the top");
+  await strict("alerts#channel=ops-bot", "bots-readonly");
+  ok((await ev(`document.querySelector("[data-testid='bot-test']").getAttribute("aria-disabled")`)) === "true" && /Choosing a destination needs alert\.channel\.write/.test(await text("[data-testid='bot-test-why']")), "no right: the test is off with its reason");
+  ok((await reads("/api/channels/ops-bot/targets")) === 0, "no right: no read of the targets");
+  for (const [variant, pattern] of [["token", /Discord refused the bot token \(401\)/], ["noserver", /The bot is in no server/], ["nochannel", /3 servers, no usable channel/], ["failed", /Hune cannot reach Discord/], ["toolarge", /too large/], ["busy", /Wait 7 s/]]) {
+    await strict("alerts#channel=ops-bot", `bots-${variant}`);
+    await click("[data-testid='bot-test']");
+    ok(pattern.test(await text("[data-testid='picker-state']")) && (await has("[data-testid='picker-reload']")), `the picker state ${variant}`);
+  }
+  await strict("alerts#channel=ops-chat", "bots-unavail");
+  await click("[data-testid='bot-test']");
+  ok(/webhook/.test(await text("[data-testid='picker-state']")) && (await has("[data-testid='picker-find']")), "Telegram updates unavailable: the reason and the find");
+  await strict("alerts#channels", "bots-none");
+  ok(/No bot yet\./.test(await text("[data-testid='channels-bots']")) && (await has("[data-testid='bot-block']")), "no bot: the line and the block to copy");
+  ok((await count("aside, dialog")) === 0, "no side panel and no dialog");
+  await fetch(`${base}__scenario?name=normal`);
 
   // 30a.19: the scenarios.
   await load("alerts", "pgaway");
@@ -152,7 +208,50 @@ try {
   await load("alerts?open=api", "normal", 2500);
   ok((await count("img[src=x]")) === 0 && /Queue depth <b>x<\/b>/.test(await text("[data-testid='alert-group-api']")), "a hostile title shows as text");
 
-  ok(p.problems.filter((x) => !/favicon|404 \(Not Found\)/.test(x)).length === 0, `no console error (${p.problems.join(" | ")})`);
+  await load("alerts", "normal", 1500);
+  // 30a.12, 30a.12a to 30a.12c, 30a.15: destinations, the gone state, the reader and the test of a destination in the editor.
+  // A new page for each scenario: the list of the channels is read once at the load of the page.
+  let reload = 0;
+  const editor = async (scenario, ms = 3500) => {
+    delete api.state.saved["api-errors"];
+    await load(`alerts?r=${++reload}`, scenario, 400);
+    await load("alerts#alert=api-errors", scenario, ms);
+  };
+  const rows = () => ev(`[...document.querySelectorAll("[data-testid^='alert-item-']")].map(x => x.dataset.testid + ":" + (x.dataset.gone || "-")).join(",")`);
+  await editor("bots", 3500);
+  ok(/^alert-item-1-0:-,alert-item-1-1:false,alert-item-1-2:false/.test(await rows()), "the editor: two destinations with the state not gone: " + (await rows()));
+  ok(!(await has("[data-testid='alert-gone-chip']")) || await ev(`document.querySelector("[data-testid='alert-gone-chip']").hidden`), "no destination gone: no chip in the toolbar");
+  api.state.tests.length = 0;
+  await click("[data-testid='alert-test-1-1']", 900);
+  ok(api.state.tests.length === 1 && api.state.tests[0].channel === "ops-bot" && api.state.tests[0].body.to === "211" && api.state.tests[0].body.alert && api.state.tests[0].body.alert.uid === "api-errors", "a test of a destination sends { to, alert }: " + JSON.stringify(api.state.tests.map((t) => Object.keys(t.body))));
+  ok(await has("[data-testid='alert-test-result']"), "the test gives a result chip");
+  await editor("bots-gone", 3500);
+  ok(/alert-item-1-1:true,alert-item-1-2:true/.test(await rows()), "two destinations that no list holds are gone: " + (await rows()));
+  ok(/2 destinations gone/.test(await text("[data-testid='alert-gone-chip']")), "the toolbar chip counts them: " + (await text("[data-testid='alert-gone-chip']")));
+  ok(/gone or the bot lost access/i.test(await text("[data-testid='alert-item-1-1']")), "a gone row says why: " + (await text("[data-testid='alert-item-1-1']")));
+  await click("[data-testid='alert-gone-choose-1-1']", 600);
+  ok(await has("[data-testid='alert-add-area-1']") && (await ev(`document.querySelector("[data-testid='alert-add-bot'][aria-checked=true]") !== null`)), "Choose another channel opens the area with the bot chosen");
+  await p.screenshot(join(process.env.OUT || tmpdir(), "flow-gone.png"));
+  await editor("bots-sendsgone", 3500);
+  ok(/alert-item-1-1:true/.test(await rows()) && /alert-item-1-2:true/.test(await rows()), "a last send of the class destination_gone makes the row gone: " + (await rows()));
+  api.state.log.length = 0;
+  await editor("bots-readonly", 3000);
+  ok(!api.state.log.some((r) => /\/targets/.test(r.path)), "a reader without alert.channel.write makes no request to the targets");
+  ok(/alert-item-1-1:false/.test(await rows()), "the reader sees the destinations as they are saved: " + (await rows()));
+  await click("[data-testid='alert-add-destination-1']", 400);
+  ok((await text("[data-testid='alert-add-lock']")) === "Choosing a Discord or Telegram destination needs alert.channel.write.", "the exact reason line: " + (await text("[data-testid='alert-add-lock']")));
+  ok((await ev(`[...document.querySelectorAll("[data-testid='alert-add-bot']")].every(x => x.getAttribute("aria-disabled") === "true")`)), "the bots are Locked");
+  await editor("bots-locked", 3000);
+  await click("[data-testid='alert-add-destination-1']", 400);
+  ok(/fixed to/.test(await text("[data-testid='alert-add-area-1']")), "a bot that the file fixes shows as a fixed channel: " + (await text("[data-testid='alert-add-area-1']")).slice(0, 120));
+  // 22.17: the Folder field of a new alert.
+  await load("alerts#new", "normal", 2500);
+  ok(await ev(`document.querySelector("[data-testid='alert-folder']").getAttribute("role") === "combobox"`), "a new alert: the Folder field is a combobox");
+  await ev(`(function(){var e=document.querySelector("[data-testid='alert-folder']"); e.focus(); e.value="tra"; e.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await sleep(300);
+  ok(!(await ev(`[...document.querySelectorAll("[data-testid='alert-folder-option']")].some(o => /create folder/i.test(o.textContent))`)), "the list has no Create folder row");
+
+  ok(p.problems.filter((x) => !/favicon|404 \(Not Found\)|status of (502|503) .*\/api\/channels\//.test(x)).length === 0, `no console error (${p.problems.join(" | ")})`);
 } finally {
   await b.close();
   server.close();

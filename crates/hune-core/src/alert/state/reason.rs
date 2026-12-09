@@ -121,6 +121,14 @@ pub enum CheckFault {
         /// The code.
         code: ErrorCode,
     },
+    /// A class C fault of a destination, of a text item that names a bot, or of a template (22.5): `not_permitted`
+    /// or `bad_format` at an item of `notify`, or `out_of_range` at `/message` or `/series_line` (28.3 rule 28). 24.12
+    /// gives these faults no row of their own, so they take the row of the codes of K2 and K3. Without this fault, a
+    /// stored alert that breaks one of these rules would run.
+    Rule {
+        /// The code.
+        code: ErrorCode,
+    },
 }
 
 impl CheckFault {
@@ -131,10 +139,18 @@ impl CheckFault {
         match parts.as_slice() {
             [""] => Some(CheckFault::Folder { folder: folder.to_owned() }),
             ["", "every"] => Some(CheckFault::Every),
-            ["", "notify", i, "channels", j] => {
+            // A text item has the pointer of the item. A destination has the pointer of its `channel` or of its `to`.
+            // An unknown channel has its own row in 24.12. The other faults of an item take the generic row.
+            ["", "notify", i, "channels", j, rest @ ..] if error.code == ErrorCode::BadReference => {
+                if !rest.is_empty() && rest != ["channel"] {
+                    return None;
+                }
                 let step = alert.notify.get(i.parse::<usize>().ok()?)?;
-                let name = step.channels.get(j.parse::<usize>().ok()?)?;
-                Some(CheckFault::Channel { name: name.clone() })
+                let item = step.channels.get(j.parse::<usize>().ok()?)?;
+                Some(CheckFault::Channel { name: item.channel().to_owned() })
+            }
+            ["", "notify", _, "channels", _, ..] | ["", "message" | "series_line"] => {
+                Some(CheckFault::Rule { code: error.code })
             }
             ["", "queries", i, rest @ ..] => {
                 let query = alert.queries.get(i.parse::<usize>().ok()?)?;
@@ -158,7 +174,7 @@ impl CheckFault {
                 ErrorCode::BadReference.as_str()
             }
             CheckFault::Every => ErrorCode::OutOfRange.as_str(),
-            CheckFault::Query { code, .. } => code.as_str(),
+            CheckFault::Query { code, .. } | CheckFault::Rule { code } => code.as_str(),
         }
     }
 
@@ -166,7 +182,9 @@ impl CheckFault {
     pub fn fault_ref(&self) -> Option<&str> {
         match self {
             CheckFault::Source { query, .. } | CheckFault::Query { query, .. } => Some(query),
-            CheckFault::Channel { .. } | CheckFault::Folder { .. } | CheckFault::Every => None,
+            CheckFault::Channel { .. } | CheckFault::Folder { .. } | CheckFault::Every | CheckFault::Rule { .. } => {
+                None
+            }
         }
     }
 
@@ -179,7 +197,9 @@ impl CheckFault {
             }
             CheckFault::Folder { folder } => format!("Not run: the folder {folder} does not exist"),
             CheckFault::Every => "Not run: every is below alerting.min_interval".to_owned(),
-            CheckFault::Query { code, .. } => format!("Not run: the stored alert fails the check {}", code.as_str()),
+            CheckFault::Query { code, .. } | CheckFault::Rule { code } => {
+                format!("Not run: the stored alert fails the check {}", code.as_str())
+            }
         }
     }
 }

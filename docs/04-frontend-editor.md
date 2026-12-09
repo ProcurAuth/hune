@@ -51,13 +51,16 @@ the display filter.
 | `FE-17` | Line diff | 10.15 |
 | `FE-200` | Long-to-wide of the frames of an alert: the member `wide` of each case | 9.22, 23.12 |
 | `FE-202` | The value text of an alert message: the list `cases` | 9.15, 28.11 |
-| `FE-203` | The state word, the level word and the line of an alert, and the Destination of a Discord channel | 30a.7, 30a.18 |
+| `FE-203` | The state word, the level word and the line of an alert, and the state line of a bot | 30a.7, 30a.18 |
 | `FE-204` | The escalation line, its tooltip and the channel marks | 30a.7 |
 | `FE-205` | The ages, the durations and the times of the alert pages | 30a.21 |
-| `FE-206` | The filters of the alerts page: the match, the counts, the empty state and the URL, and the filter of the Destination | 30a.5, 30a.18 |
+| `FE-206` | The filters of the alerts page: the match, the counts, the empty state and the URL, and the filter of a picker | 30a.5, 30a.18a |
 | `FE-207` | The counts of a group, the kind of its chart and the ratio "relative to limit" | 30a.6 |
 | `FE-208` | The series to draw, the text "+N series" and the worst series | 30a.7 |
 | `FE-209` | The place of a problem, the Required words, the order of F8 and the tooltip of Save | 30a.13 |
+| `FE-210` | The Message and the Line of each series: the preview of each type with the escape, the fit and the fallback. The Rust renderer reads the file too. | 28.3, 30a.12b |
+| `FE-211` | The id of a folder name and the match with the folders of the store | 22.17, 30a.12a |
+| `FE-212` | The format of a draft and the object item of a destination | 22.8, 30a.12c |
 
 ### 9.2 File layout of `web/`
 
@@ -196,7 +199,7 @@ web/
                              nodes.js  tokens_ch.js  tokens_pg.js  tokens_promql.js  tokens_my.js  sql_tree.js  json_tree.js  format.js  structure.js
     alert/                   the alert pages (30a.1), loaded only on the route /alerts:
                              page.js  model.js  cards.js  chart.js  workspace.js  builder.js  expressions.js
-                             options.js  dry_run.js  run_query.js  history.js  channels.js  destination.js  api.js
+                             options.js  dry_run.js  run_query.js  history.js  channels.js  picker.js  message.js  folder.js  api.js
     vendor/chdash/           copied modules, shim modules, LICENSE, chdash.lock.json (9.24)
 ```
 
@@ -5309,7 +5312,7 @@ JavaScript.
 The tests wait for `data-hune-state="idle"`. Playwright reads the CSP violations and the console errors with its own
 listeners (16).
 
-The alert pages follow these rules. Section 32 gives their hooks and their browser cases (B700 to B799).
+The alert pages follow these rules. Section 32 gives their hooks and their browser cases (B700 to B799 and B800 to B824).
 
 ### 9.30 Performance budgets
 

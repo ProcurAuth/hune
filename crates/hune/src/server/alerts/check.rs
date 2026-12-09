@@ -3,7 +3,7 @@
 //! check after the validation that each source and each channel of the valid document is in the questions (27.9).
 
 use super::common;
-use super::prepass::Named;
+use super::prepass::{Named, Pair, pairs_of, write_channels};
 use crate::config::LogLevel;
 use crate::server::ctx::{BodyPlace, Ctx};
 use crate::server::error::ApiError;
@@ -21,8 +21,9 @@ pub enum Checked {
     Valid(Box<ValidatedAlert>),
     /// A fault of the steps 2 to 9: `422 invalid_document`.
     Invalid(Vec<ValidationError>),
-    /// The valid document names a source or a channel that the decision did not ask (27.9): a fault of Hune.
-    Gap { uid: String, sources: Vec<String>, channels: Vec<String> },
+    /// The valid document names a source, a channel or a new destination that the decision did not ask (27.9): a fault
+    /// of Hune.
+    Gap { uid: String, sources: Vec<String>, channels: Vec<String>, writes: Vec<String> },
 }
 
 /// What the check after the validation compares (27.9): the questions of the decision, or nothing in the mode `open`.
@@ -30,20 +31,22 @@ pub enum Checked {
 pub enum Asked {
     /// The mode `open`: no pre-pass and no question, so no check.
     Open,
-    /// The ids that the decision asked. `channels` is false for a dry run, which asks no `channel.notify`.
-    Named { named: Named, channels: bool },
+    /// The ids that the decision asked. `channels` is false for a dry run, which asks no `channel.notify` and no
+    /// `alert.channel.write`. `writes` are the channels of the question 4 (27.7), and `stored` are the destinations
+    /// of the stored version that the question 4 compared with (empty for a create).
+    Named { named: Named, channels: bool, writes: Vec<String>, stored: Vec<Pair> },
 }
 
-/// The gap between the valid alert and the questions: the sources and the channels that the configuration declares
-/// and that the decision did not ask. An id that the configuration does not declare never goes to the PDP (27.9), and
+/// The gap between the valid alert and the questions: the sources, the channels and the channels with a new
+/// destination that the configuration declares and that the decision did not ask. An id that the configuration does not declare never goes to the PDP (27.9), and
 /// it cannot run: the class C checks that follow refuse it with `bad_reference` (22.5). So it is no gap.
 fn gap(
     alert: &hune_core::alert::Alert,
     asked: &Asked,
     declared_sources: &[&str],
     declared_channels: &[&str],
-) -> Option<(Vec<String>, Vec<String>)> {
-    let Asked::Named { named, channels } = asked else { return None };
+) -> Option<(Vec<String>, Vec<String>, Vec<String>)> {
+    let Asked::Named { named, channels, writes, stored } = asked else { return None };
     let missing =
         |id: &str, declared: &[&str], asked: &[String]| declared.contains(&id) && !asked.iter().any(|n| n == id);
     let sources: Vec<String> = alert
@@ -57,7 +60,23 @@ fn gap(
     } else {
         Vec::new()
     };
-    (!sources.is_empty() || !missing_channels.is_empty()).then_some((sources, missing_channels))
+    // 27.9: each declared channel with a destination that the stored version does not hold has the question 4.
+    let mut missing_writes: Vec<String> = Vec::new();
+    if *channels {
+        for (channel, _) in pairs_of(alert).iter().filter(|p| !stored.contains(p)) {
+            if declared_channels.contains(&channel.as_str())
+                && !writes.contains(channel)
+                && !missing_writes.contains(channel)
+            {
+                missing_writes.push(channel.clone());
+            }
+        }
+    }
+    (!sources.is_empty() || !missing_channels.is_empty() || !missing_writes.is_empty()).then_some((
+        sources,
+        missing_channels,
+        missing_writes,
+    ))
 }
 
 /// Runs the steps 2 to 6 of 22.4, the check of the questions (22.4 rule 5), then the steps 7 to 9, in
@@ -86,8 +105,10 @@ pub async fn check_write(
             };
             let declared_sources: Vec<&str> =
                 crate::server::source_blocks::blocks(&st.config).iter().map(|b| b.id).collect();
-            if let Some((sources, channels)) = gap(&alert, &asked, &declared_sources, &common::channel_names(keys)) {
-                return Checked::Gap { uid: alert.uid.as_str().to_owned(), sources, channels };
+            if let Some((sources, channels, writes)) =
+                gap(&alert, &asked, &declared_sources, &common::channel_names(keys))
+            {
+                return Checked::Gap { uid: alert.uid.as_str().to_owned(), sources, channels, writes };
             }
             let config = crate::alerting::ConfigChecks::new(&st.config, keys);
             match finish_write(alert, &config) {
@@ -107,7 +128,7 @@ pub fn valid_or_error(ctx: &Ctx, checked: Checked) -> Result<ValidatedAlert, Api
         Checked::Valid(v) => Ok(*v),
         Checked::Invalid(errors) if errors.is_empty() => Err(ApiError::internal()),
         Checked::Invalid(errors) => Err(ApiError::invalid_document(&errors)),
-        Checked::Gap { uid, sources, channels } => {
+        Checked::Gap { uid, sources, channels, writes } => {
             ctx.state
                 .logger
                 .event(LogLevel::Error, "access.prepass_mismatch")
@@ -116,6 +137,7 @@ pub fn valid_or_error(ctx: &Ctx, checked: Checked) -> Result<ValidatedAlert, Api
                 .field("uid", uid.as_str())
                 .field("missing", Value::from(sources))
                 .field("channels", Value::from(channels))
+                .field("writes", Value::from(writes))
                 .emit();
             Err(ApiError::internal())
         }
@@ -203,12 +225,21 @@ pub fn prepass_query(ctx: &Ctx, query: &[u8]) -> Named {
     if ctx.state.access.is_none() {
         return Named::default();
     }
-    Named { sources: super::prepass::prepass_query(query, &common::source_ids(ctx)), channels: Vec::new() }
+    Named {
+        sources: super::prepass::prepass_query(query, &common::source_ids(ctx)),
+        channels: Vec::new(),
+        pairs: Vec::new(),
+    }
 }
 
-/// The value of [`Asked`] for a create, a save (with channels) or a dry run (without).
-pub fn asked(ctx: &Ctx, named: &Named, channels: bool) -> Asked {
-    if ctx.state.access.is_none() { Asked::Open } else { Asked::Named { named: named.clone(), channels } }
+/// The value of [`Asked`] for a create, a save (with channels) or a dry run (without). `stored` are the destinations of
+/// the stored version of the alert, empty for a create and for a stored version that is not valid (27.7).
+pub fn asked(ctx: &Ctx, named: &Named, channels: bool, stored: &[Pair]) -> Asked {
+    if ctx.state.access.is_none() {
+        return Asked::Open;
+    }
+    let writes = write_channels(&named.pairs, stored);
+    Asked::Named { named: named.clone(), channels, writes, stored: stored.to_vec() }
 }
 
 #[cfg(test)]
@@ -245,19 +276,29 @@ mod tests {
     #[test]
     fn the_check_after_the_validation_finds_each_gap() {
         let a = alert(&["prod", "logs"], &["ops", "mail"]);
-        let full = Named { sources: vec!["prod".into(), "logs".into()], channels: vec!["ops".into(), "mail".into()] };
-        assert!(gap(&a, &Asked::Named { named: full.clone(), channels: true }, SOURCES, CHANNELS).is_none());
+        let full = Named {
+            sources: vec!["prod".into(), "logs".into()],
+            channels: vec!["ops".into(), "mail".into()],
+            pairs: Vec::new(),
+        };
+        let asked = |named: &Named, channels: bool| Asked::Named {
+            named: named.clone(),
+            channels,
+            writes: Vec::new(),
+            stored: Vec::new(),
+        };
+        assert!(gap(&a, &asked(&full, true), SOURCES, CHANNELS).is_none());
         assert!(gap(&a, &Asked::Open, SOURCES, CHANNELS).is_none());
-        let short = Named { sources: vec!["prod".into()], channels: vec!["ops".into()] };
-        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: true }, SOURCES, CHANNELS).unwrap();
-        assert_eq!((s, c), (vec!["logs".to_owned()], vec!["mail".to_owned()]));
+        let short = Named { sources: vec!["prod".into()], channels: vec!["ops".into()], pairs: Vec::new() };
+        let (s, c, w) = gap(&a, &asked(&short, true), SOURCES, CHANNELS).unwrap();
+        assert_eq!((s, c, w), (vec!["logs".to_owned()], vec!["mail".to_owned()], Vec::new()));
         // A dry run asks no channel, so only the sources count (27.9).
-        let (s, c) = gap(&a, &Asked::Named { named: short.clone(), channels: false }, SOURCES, CHANNELS).unwrap();
+        let (s, c, _) = gap(&a, &asked(&short, false), SOURCES, CHANNELS).unwrap();
         assert_eq!((s, c), (vec!["logs".to_owned()], Vec::<String>::new()));
-        let no_channel = Named { sources: full.sources, channels: Vec::new() };
-        assert!(gap(&a, &Asked::Named { named: no_channel, channels: false }, SOURCES, CHANNELS).is_none());
+        let no_channel = Named { sources: full.sources, channels: Vec::new(), pairs: Vec::new() };
+        assert!(gap(&a, &asked(&no_channel, false), SOURCES, CHANNELS).is_none());
         // SEC-A F3: an id that the configuration does not declare is not asked (27.9) and is no gap: the class C
         // checks give `bad_reference` for it (22.5).
-        assert!(gap(&a, &Asked::Named { named: short, channels: true }, &["prod"], &["ops"]).is_none());
+        assert!(gap(&a, &asked(&short, true), &["prod"], &["ops"]).is_none());
     }
 }

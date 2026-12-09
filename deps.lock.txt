@@ -149,10 +149,10 @@ ryu 1.0.23
 scopeguard 1.2.0
 sec1 0.7.3
 semver 1.0.28
-serde 1.0.229
+serde 1.0.230
 serde_bytes 0.11.19
-serde_core 1.0.229
-serde_derive 1.0.229
+serde_core 1.0.230
+serde_derive 1.0.230
 serde_json 1.0.157
 serde_with 3.24.0
 serde_with_macros 3.24.0

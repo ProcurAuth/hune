@@ -44,14 +44,14 @@ const S4: &str = "SELECT incident_id, series_key, level, last_value, last_code, 
        joined_at, left_at, leave_reason
   FROM hune_alert_members WHERE incident_id IN (SELECT value FROM json_each(?1))
  ORDER BY incident_id, series_key";
-const S5: &str = "SELECT incident_id, channel, step, created_at, repeat_from, next_seq
+const S5: &str = "SELECT incident_id, channel, step, created_at, repeat_from, next_seq, dest, dest_label
   FROM hune_alert_incident_channels WHERE incident_id IN (SELECT value FROM json_each(?1))
- ORDER BY incident_id, channel";
+ ORDER BY incident_id, channel, dest";
 const S6: &str = "SELECT id, incident_id, channel, seq, kind, step, level, word, status, created_at,
-       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at
+       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at, dest
   FROM hune_alert_outbox
  WHERE incident_id IN (SELECT value FROM json_each(?1)) AND (kind = 'opened' OR status = 'pending')
- ORDER BY incident_id, channel, seq";
+ ORDER BY incident_id, channel, dest, seq";
 const S7: &str = "SELECT uid, etag, next_run_at FROM hune_alert_runs ORDER BY uid";
 const S8: &str = "SELECT uid FROM (SELECT uid FROM hune_alert_runs UNION SELECT uid FROM hune_alert_series
  UNION SELECT uid FROM hune_alert_incidents WHERE open_key IS NOT NULL) ORDER BY uid";
@@ -59,25 +59,25 @@ const S9: &str = "SELECT count(*) FROM hune_alert_incidents WHERE open_key IS NO
 
 const D1: &str = "SELECT o.id, o.incident_id, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
-       o.finished_at, i.uid, o.body
+       o.finished_at, i.uid, o.body, o.dest
   FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
  WHERE o.status = 'pending' AND o.due_at <= ?1
    AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox p
-                    WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.status = 'pending'
-                      AND p.seq < o.seq)
+                    WHERE p.incident_id = o.incident_id AND p.channel = o.channel AND p.dest = o.dest
+                      AND p.status = 'pending' AND p.seq < o.seq)
  ORDER BY CASE o.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, o.due_at, o.id
  LIMIT ?2";
 const D2: &str = "SELECT o.id, o.incident_id, o.channel, o.seq, o.kind, o.step, o.level, o.word, o.status,
        o.created_at, o.due_at, o.attempts, o.first_attempt_at, o.last_attempt_at, o.final_failure, o.detail,
-       o.finished_at, i.uid, o.body
+       o.finished_at, i.uid, o.body, o.dest
   FROM hune_alert_outbox o JOIN hune_alert_incidents i ON i.id = o.incident_id
  WHERE o.id = ?1";
 const D3: &str = "SELECT id, kind, level, opened_at, closed_at FROM hune_alert_incidents WHERE id = ?1";
 const D4: &str = "SELECT id, incident_id, channel, seq, kind, step, level, word, status, created_at,
-       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at
+       due_at, attempts, first_attempt_at, last_attempt_at, final_failure, detail, finished_at, dest
   FROM hune_alert_outbox
  WHERE incident_id = ?1 AND (kind = 'opened' OR status IN ('pending', 'sent'))
- ORDER BY channel, seq";
+ ORDER BY channel, dest, seq";
 const D5: &str = "SELECT uid, folder_id, series_key, starts_at, ends_at, cancelled_at IS NOT NULL
   FROM hune_alert_silences
  WHERE (uid = ?1 OR folder_id = ?2) AND cancelled_at IS NULL AND starts_at <= ?3 AND ends_at > ?3
@@ -86,11 +86,13 @@ const D6: &str = "SELECT p.incident_id
   FROM hune_alert_incident_channels p JOIN hune_alert_incidents i ON i.id = p.incident_id
  WHERE i.open_key IS NOT NULL AND p.repeat_from IS NOT NULL AND p.repeat_from <= ?1
    AND EXISTS (SELECT 1 FROM hune_alert_outbox o
-                WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.kind = 'opened'
+                WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.dest = p.dest
+                  AND o.kind = 'opened'
                   AND (o.status IN ('sent', 'failed') OR (o.status = 'pending' AND o.attempts >= 1)))
    AND NOT EXISTS (SELECT 1 FROM hune_alert_outbox o
-                    WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.status = 'pending')
- ORDER BY p.repeat_from, p.incident_id, p.channel
+                    WHERE o.incident_id = p.incident_id AND o.channel = p.channel AND o.dest = p.dest
+                      AND o.status = 'pending')
+ ORDER BY p.repeat_from, p.incident_id, p.channel, p.dest
  LIMIT ?2";
 const D7: &str = "SELECT id, kind, level, opened_at, closed_at FROM hune_alert_incidents
  WHERE id IN (SELECT value FROM json_each(?1)) AND open_key IS NOT NULL ORDER BY id";
@@ -126,16 +128,16 @@ const W_PUT_MEMBER: &str = "INSERT INTO hune_alert_members (incident_id, series_
        last_code = excluded.last_code, last_ref = excluded.last_ref, last_reason = excluded.last_reason,
        joined_at = excluded.joined_at, left_at = excluded.left_at, leave_reason = excluded.leave_reason";
 const W_INSERT_PAIR: &str = "INSERT INTO hune_alert_incident_channels (incident_id, channel, step, created_at,
-       repeat_from, next_seq)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+       repeat_from, next_seq, dest, dest_label)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
 const W_SET_NEXT_SEQ: &str =
-    "UPDATE hune_alert_incident_channels SET next_seq = ?3 WHERE incident_id = ?1 AND channel = ?2";
+    "UPDATE hune_alert_incident_channels SET next_seq = ?4 WHERE incident_id = ?1 AND channel = ?2 AND dest = ?3";
 const W_SET_REPEAT_FROM: &str =
-    "UPDATE hune_alert_incident_channels SET repeat_from = ?3 WHERE incident_id = ?1 AND channel = ?2";
+    "UPDATE hune_alert_incident_channels SET repeat_from = ?4 WHERE incident_id = ?1 AND channel = ?2 AND dest = ?3";
 const W_INSERT_ROW: &str = "INSERT INTO hune_alert_outbox (id, incident_id, channel, seq, kind, step, level, word,
        status, created_at, due_at, attempts, first_attempt_at, last_attempt_at, last_status, remote_code,
-       final_failure, targets, detail, body, finished_at)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, NULL, ?16, NULL, ?17)";
+       final_failure, targets, detail, body, finished_at, dest)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, NULL, ?16, NULL, ?17, ?18)";
 const W_END_ROW: &str = "UPDATE hune_alert_outbox SET status = ?2, detail = ?3, finished_at = ?4, final_failure = ?5
  WHERE id = ?1 AND status = 'pending'";
 const W_SET_DUE: &str = "UPDATE hune_alert_outbox SET due_at = ?2 WHERE id = ?1 AND status = 'pending'";
@@ -227,7 +229,7 @@ pub(super) fn read_alert(c: &Connection, uid: &str) -> R<AlertState> {
             let pair = open
                 .iter_mut()
                 .find(|o| o.incident.id == r.incident)
-                .and_then(|o| o.pairs.iter_mut().find(|p| p.pair.channel == r.channel));
+                .and_then(|o| o.pairs.iter_mut().find(|p| p.pair.channel == r.channel && p.pair.dest == r.dest));
             match pair {
                 Some(p) => p.rows.push(r),
                 None => return Err(Fail::Corrupt("an outbox row has no pair".to_owned())),
@@ -346,14 +348,16 @@ fn apply_one(c: &Connection, uid: &str, w: &Write) -> R<()> {
                     &us(p.created_at),
                     &p.repeat_from.map(us),
                     &int(p.next_seq),
+                    &p.dest,
+                    &p.dest_label,
                 ],
             )?;
         }
-        Write::SetNextSeq { incident, channel, next_seq } => {
-            one(c, W_SET_NEXT_SEQ, &[&id_of(*incident), channel, &int(*next_seq)], "set next_seq")?;
+        Write::SetNextSeq { incident, channel, dest, next_seq } => {
+            one(c, W_SET_NEXT_SEQ, &[&id_of(*incident), channel, dest, &int(*next_seq)], "set next_seq")?;
         }
-        Write::SetRepeatFrom { incident, channel, repeat_from } => {
-            one(c, W_SET_REPEAT_FROM, &[&id_of(*incident), channel, &us(*repeat_from)], "set repeat_from")?;
+        Write::SetRepeatFrom { incident, channel, dest, repeat_from } => {
+            one(c, W_SET_REPEAT_FROM, &[&id_of(*incident), channel, dest, &us(*repeat_from)], "set repeat_from")?;
         }
         Write::InsertRow(r) => {
             execute(
@@ -377,6 +381,7 @@ fn apply_one(c: &Connection, uid: &str, w: &Write) -> R<()> {
                     &i64::from(r.final_failure),
                     &r.detail,
                     &r.finished_at.map(us),
+                    &r.dest,
                 ],
             )?;
         }
@@ -518,7 +523,7 @@ pub(super) fn render_rows(c: &Connection, row: &OutboxRow, uid: &str, folder: &s
     let mut pairs: Vec<PairRows> =
         query_all(c, S5, &[&list], |r| Ok(PairRows { pair: pair_row(r)?, rows: Vec::new() }))?;
     for o in query_all(c, D4, &[&id], outbox_row)? {
-        match pairs.iter_mut().find(|p| p.pair.channel == o.channel) {
+        match pairs.iter_mut().find(|p| p.pair.channel == o.channel && p.pair.dest == o.dest) {
             Some(p) => p.rows.push(o),
             None => return Err(Fail::Corrupt("an outbox row has no pair".to_owned())),
         }
@@ -563,7 +568,7 @@ pub(super) fn repeat_candidates(
         let pair = out
             .iter_mut()
             .find(|(i, _)| i.id == o.incident)
-            .and_then(|(_, pairs)| pairs.iter_mut().find(|p| p.pair.channel == o.channel));
+            .and_then(|(_, pairs)| pairs.iter_mut().find(|p| p.pair.channel == o.channel && p.pair.dest == o.dest));
         if let Some(p) = pair {
             p.rows.push(o);
         }
@@ -606,13 +611,13 @@ const D_PAIR_ROWS: &str = "WITH open_incidents AS (
   SELECT id FROM hune_alert_incidents WHERE open_key IS NOT NULL
 ), ranked AS (
   SELECT o.id AS id, o.kind AS kind,
-         row_number() OVER (PARTITION BY o.incident_id, o.channel, o.kind ORDER BY o.seq DESC) AS n
+         row_number() OVER (PARTITION BY o.incident_id, o.channel, o.dest, o.kind ORDER BY o.seq DESC) AS n
     FROM hune_alert_outbox o
    WHERE o.incident_id IN (SELECT id FROM open_incidents)
      AND o.kind IN ('raised', 'repeat') AND o.status <> 'pending'
 ), newest_sent AS (
   SELECT id FROM (
-    SELECT id, row_number() OVER (PARTITION BY incident_id, channel ORDER BY seq DESC) AS n
+    SELECT id, row_number() OVER (PARTITION BY incident_id, channel, dest ORDER BY seq DESC) AS n
       FROM hune_alert_outbox
      WHERE incident_id IN (SELECT id FROM open_incidents) AND status = 'sent') WHERE n = 1
 )

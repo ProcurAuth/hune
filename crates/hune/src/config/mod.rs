@@ -249,8 +249,9 @@ pub enum ChannelKind {
         base_url: String,
         /// The token of the bot.
         bot_token: Secret,
-        /// The chat that gets the messages.
-        chat_id: String,
+        /// The lock of the operator (28.1 rule 3): the chat that gets the messages. `None` for a bot: the destination is
+        /// `dest` of the row (28.6 rule 10).
+        chat_id: Option<String>,
     },
     /// Discord (28.7): a webhook, or a bot.
     Discord {
@@ -290,7 +291,8 @@ pub enum DiscordTarget {
         base_url: String,
         /// The token of the bot.
         bot_token: Secret,
-        /// The channel that gets the messages, when the file fixes it (28.7). `None`: the page chooses it (30.17).
+        /// The lock of the operator (28.1 rule 3): the channel that gets the messages. `None` for a bot: the
+        /// destination is `dest` of the row (28.7 rule 10).
         channel_id: Option<String>,
     },
 }

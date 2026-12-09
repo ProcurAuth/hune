@@ -3,8 +3,9 @@
 //! the pragmas of the first connection.
 //!
 //! The steps are the files `schema/sqlite/step-000N.sql`. They have the numbers of the PostgreSQL steps. Each step
-//! only adds (expand only), and a test lints the text. A new file gets every step in one transaction. An older file
-//! gets the missing steps in one transaction. The runner writes the version row and `PRAGMA user_version` in that
+//! before step 6 only adds (expand only), and a test lints the text. Step 6 makes two tables again and drops one
+//! (26.3b): the runner turns the foreign keys off for the work and checks them before the commit. A new file gets
+//! every step in one transaction. An older file gets the missing steps in one transaction. The runner writes the version row and `PRAGMA user_version` in that
 //! transaction, so a crash leaves the old schema or the new one, never a part.
 
 use std::path::Path;
@@ -16,10 +17,11 @@ use rusqlite::ffi::ErrorCode;
 use crate::postgres::{SchemaError, SchemaErrorKind};
 
 /// The schema number of this binary (M). It equals the schema number of PostgreSQL: a test checks it.
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
-/// The lowest schema number that can use the schema that this binary makes (K). Steps 4 and 5 only add.
-pub const MIN_READER: i32 = 3;
+/// The lowest schema number that can use the schema that this binary makes (K). Steps 4 and 5 only add. Step 6 drops a
+/// table that a binary of schema 5 reads, so K is 6 (26.1b rule 10).
+pub const MIN_READER: i32 = 6;
 
 /// The first schema number that has the column `min_reader`.
 const FIRST_WINDOW: i32 = 3;
@@ -35,7 +37,11 @@ pub const STEP_SQL: &[(i32, &str)] = &[
     (3, include_str!("../../schema/sqlite/step-0003.sql")),
     (4, include_str!("../../schema/sqlite/step-0004.sql")),
     (5, include_str!("../../schema/sqlite/step-0005.sql")),
+    (6, include_str!("../../schema/sqlite/step-0006.sql")),
 ];
+
+/// The first step that needs the foreign keys off, because it makes tables again (26.3b rule 8).
+const FIRST_REBUILD_STEP: i32 = 6;
 
 /// The key that the errors of the schema work name.
 pub(super) const KEY: &str = "alerting.state_path";
@@ -64,7 +70,10 @@ fn classify(key: &str, path: &Path, what: &str, e: &rusqlite::Error) -> OpenFail
     let refused = matches!(
         e,
         rusqlite::Error::SqliteFailure(err, _)
-            if matches!(err.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt | ErrorCode::Unknown)
+            if matches!(
+                err.code,
+                ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt | ErrorCode::Unknown | ErrorCode::ConstraintViolation
+            )
     );
     let message = format!("{key} = {}: {what}: {text}", path.display());
     if refused { OpenFail::refused(message) } else { OpenFail::unavailable(message) }
@@ -175,23 +184,51 @@ fn run_steps(conn: &Connection, from: i32) -> Result<(), rusqlite::Error> {
     conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
 }
 
-/// One transaction: the steps after `from` (0 for a new file), the version row and the application id.
-fn migrate(conn: &Connection, from: i32, fresh: bool) -> Result<(), rusqlite::Error> {
-    conn.execute_batch("BEGIN IMMEDIATE")?;
-    let work = (|| {
-        if fresh {
-            conn.execute_batch(&format!("PRAGMA application_id = {APPLICATION_ID}"))?;
-        }
-        run_steps(conn, from)
-    })();
-    match work {
-        Ok(()) => conn.execute_batch("COMMIT").inspect_err(|_| drop(conn.execute_batch("ROLLBACK"))),
-        Err(e) => {
-            // A failed statement can leave the transaction open: the rollback is the clean state.
-            drop(conn.execute_batch("ROLLBACK"));
-            Err(e)
-        }
+/// Checks the foreign keys of the whole file (`PRAGMA foreign_key_check`). A row in the result is a failure: the
+/// text names the table, never a value (26.3b rule 8).
+fn check_foreign_keys(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let mut statement = conn.prepare("PRAGMA foreign_key_check")?;
+    let mut rows = statement.query([])?;
+    if let Some(row) = rows.next()? {
+        let table: String = row.get(0)?;
+        return Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+            Some(format!("the foreign key check after the steps found a row of the table {table} with no parent")),
+        ));
     }
+    Ok(())
+}
+
+/// One transaction: the steps after `from` (0 for a new file), the version row and the application id. A run that
+/// reaches step 6 turns the foreign keys off outside the transaction (the pragma has no effect inside it), checks them
+/// before the commit, and turns them on again.
+fn migrate(conn: &Connection, from: i32, fresh: bool) -> Result<(), rusqlite::Error> {
+    let rebuild = from < FIRST_REBUILD_STEP;
+    if rebuild {
+        conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+    }
+    let result = (|| {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let work = (|| {
+            if fresh {
+                conn.execute_batch(&format!("PRAGMA application_id = {APPLICATION_ID}"))?;
+            }
+            run_steps(conn, from)?;
+            if rebuild { check_foreign_keys(conn) } else { Ok(()) }
+        })();
+        match work {
+            Ok(()) => conn.execute_batch("COMMIT").inspect_err(|_| drop(conn.execute_batch("ROLLBACK"))),
+            Err(e) => {
+                // A failed statement can leave the transaction open: the rollback is the clean state.
+                drop(conn.execute_batch("ROLLBACK"));
+                Err(e)
+            }
+        }
+    })();
+    if rebuild {
+        conn.execute_batch("PRAGMA foreign_keys = ON")?;
+    }
+    result
 }
 
 /// The pragmas that every connection of the file sets, except the journal mode and the mode of the file.

@@ -166,6 +166,8 @@ pub(super) fn pair_row(row: &Row<'_>) -> Result<Pair, Fail> {
         created_at: time(row, 3)?,
         repeat_from: opt_time(row, 4)?,
         next_seq: uint(row, 5)?,
+        dest: get(row, 6)?,
+        dest_label: get(row, 7)?,
     })
 }
 
@@ -188,7 +190,13 @@ pub(super) fn outbox_row(row: &Row<'_>) -> Result<OutboxRow, Fail> {
         final_failure: flag(row, 14)?,
         detail: get(row, 15)?,
         finished_at: opt_time(row, 16)?,
+        dest: named(row, "dest")?,
     })
+}
+
+/// A column of a row by its name. The queries of the outbox put `dest` after their other columns.
+fn named<T: FromSql>(row: &Row<'_>, name: &str) -> Result<T, Fail> {
+    row.get(name).map_err(|e| Fail::Decode(format!("column {name}: {e}")))
 }
 
 /// Runs a query and decodes each row with `f`.

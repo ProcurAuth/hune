@@ -26,6 +26,31 @@ try {
   const text = (sel) => ev(`(${q(sel)}||{}).textContent`);
   const reqs = (name) => ev(`window.requests.filter(r => r.name === ${S(name)}).length`);
 
+  // The steps that make a new alert valid (A with a source, B and C, a unit, the groups, a step with a fixed channel).
+  const fillRest = async () => {
+  await ev(`(function(){const s=document.querySelector("[data-testid=alert-query-A] .qbar select"); s.value="logs"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await sleep(200);
+  await click("[data-testid=alert-query-A] .seg__item:nth-child(2)");
+  await ev(`(function(){const t=document.querySelector("[data-testid=alert-query-A] textarea"); t.value="SELECT 1"; t.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await fill("[data-testid=alert-query-0-range]", "now-10m", 50);
+  await fill("[data-testid=alert-query-0-max]", "60", 50);
+  await ev(`(function(){const s=document.querySelector("[data-testid=alert-expression-B-function]"); s.value="last"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await click("[data-testid=alert-expression-B-mode] .seg__item");
+  await ev(`(function(){const s=document.querySelector("[data-testid=alert-level-C-1-severity]"); s.value="warning"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await ev(`(function(){const s=document.querySelector("[data-testid=alert-level-C-1-op]"); s.value="above"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await sleep(300);
+  await fill("[data-testid=alert-level-C-1-v0]", "20", 50);
+  await fill("[data-testid=alert-unit]", "percent", 50);
+  await fill("[data-testid=alert-every]", "1m", 50);
+  await click("[data-testid=alert-group-evaluation] .seg__item");
+  await click("[data-testid=alert-group-evaluation] .ab-none:nth-child(2) .seg__item");
+  await ev(`(function(){for (const id of ["alert-if-no-data","alert-if-error"]) {const s=document.querySelector("[data-testid="+id+"]"); s.value="error"; s.dispatchEvent(new Event("change",{bubbles:true}));}})()`);
+  await click("[data-testid=alert-enabled] .seg__item");
+  await fill("[data-testid=alert-step-1-after]", "0m", 50);
+  await click("[data-testid=alert-add-destination-1]");
+  await click("[data-testid=alert-add-channel][data-name=ops-telegram]");
+  };
+
   // 1. A new alert in a folder: Required words, live validation 1 s after a change, add expressions, F8, save.
   await open("?case=new-folder");
   ok((await text("[data-testid=alert-problems]")).includes("required"), "a new alert shows the Required count: " + (await text("[data-testid=alert-problems]")));
@@ -50,27 +75,7 @@ try {
   await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true }))`);
   await sleep(200);
   ok(await ev(`document.activeElement.closest("[data-testid=alert-query-A]") !== null`), "F8 goes first to the card of query A");
-  // Fill the rest and save.
-  await ev(`(function(){const s=document.querySelector("[data-testid=alert-query-A] .qbar select"); s.value="logs"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
-  await sleep(200);
-  await click("[data-testid=alert-query-A] .seg__item:nth-child(2)");
-  await ev(`(function(){const t=document.querySelector("[data-testid=alert-query-A] textarea"); t.value="SELECT 1"; t.dispatchEvent(new Event("input",{bubbles:true}));})()`);
-  await fill("[data-testid=alert-query-0-range]", "now-10m", 50);
-  await fill("[data-testid=alert-query-0-max]", "60", 50);
-  await ev(`(function(){const s=document.querySelector("[data-testid=alert-expression-B-function]"); s.value="last"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
-  await click("[data-testid=alert-expression-B-mode] .seg__item");
-  await ev(`(function(){const s=document.querySelector("[data-testid=alert-level-C-1-severity]"); s.value="warning"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
-  await ev(`(function(){const s=document.querySelector("[data-testid=alert-level-C-1-op]"); s.value="above"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
-  await sleep(300);
-  await fill("[data-testid=alert-level-C-1-v0]", "20", 50);
-  await fill("[data-testid=alert-unit]", "percent", 50);
-  await fill("[data-testid=alert-every]", "1m", 50);
-  await click("[data-testid=alert-group-evaluation] .seg__item");
-  await click("[data-testid=alert-group-evaluation] .ab-none:nth-child(2) .seg__item");
-  await ev(`(function(){for (const id of ["alert-if-no-data","alert-if-error"]) {const s=document.querySelector("[data-testid="+id+"]"); s.value="error"; s.dispatchEvent(new Event("change",{bubbles:true}));}})()`);
-  await click("[data-testid=alert-enabled] .seg__item");
-  await fill("[data-testid=alert-step-1-after]", "0m", 50);
-  await ev(`(function(){const s=document.querySelector("[data-testid=alert-step-1-channels-input]"); s.value="ops-telegram"; s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+  await fillRest();
   await sleep(1600);
   const count = await text("[data-testid=alert-problems]");
   ok(await ev(`${q("[data-testid=alert-problems]")}.hidden`), "no problem left: " + count);
@@ -202,5 +207,94 @@ try {
   await open("?case=saved&validate=down");
   await fill("[data-testid=alert-every]", "4m", 1600);
   ok((await text(".ab-away")).startsWith("The server does not check the draft now."), "the line while the validate requests fail");
+
+  // 6. Lot 7 (0.11.0): destinations, the Message section and the Folder field (30a.12, 30a.12a to 30a.12c, 30a.13, 30a.15).
+  await open("?case=saved");
+  const dests = async (n) => ev(`[...document.querySelectorAll("[data-testid^=alert-item-${n}-]")].map(x => x.dataset.testid)`);
+  ok((await dests(1)).length === 1, "step 1 has one fixed chip");
+  await click("[data-testid=alert-add-destination-1]", 400);
+  ok(await ev(`!!document.querySelector("[data-testid=alert-add-area-1]") && !document.querySelector("dialog, [role=dialog]")`), "Add a destination opens an inline area, not a dialog");
+  await click("[data-testid=alert-add-bot]", 700);
+  ok(await ev(`!!document.querySelector("[data-testid=alert-add-area-1] [data-testid=picker]")`), "a bot shows the picker of lot 6");
+  await click("[data-testid=alert-add-area-1] [data-testid=picker-option]", 300);
+  ok((await text("[data-testid=alert-add-will]")).startsWith("Will add: "), "a pick gives the line Will add: " + (await text("[data-testid=alert-add-will]")));
+  await click("[data-testid=alert-add-use]", 1800);
+  ok((await dests(1)).length === 2, "Use this channel adds one row");
+  const row = await ev(`document.querySelector("[data-testid=alert-item-1-1]").textContent`);
+  ok(row.includes("incidents") && row.includes("Ops bot"), "the row shows the place and the bot: " + row);
+  const vlast = await ev(`window.requests.filter(r => r.name === "validate").pop().body.document`);
+  ok(vlast.format_version === 2 && vlast.notify[0].channels[1].channel === "ops-bot" && vlast.notify[0].channels[1].to === "211" && typeof vlast.notify[0].channels[1].label === "string", "the validate carries format_version 2 and the item {channel,to,label}");
+  await click("[data-testid=alert-test-1-1]", 700);
+  const t1 = await ev(`window.requests.filter(r => r.name === "test").pop()`);
+  ok(t1 && t1.body.name === "ops-bot" && t1.body.body.to === "211" && t1.body.body.alert && t1.body.body.alert.uid === "api-errors", "a destination test sends { to, alert } to the bot");
+  ok((await text("[data-testid=alert-test-result]")).length > 0, "the test gives a result chip: " + (await text("[data-testid=alert-test-result]")));
+  await click("[data-testid=alert-test-1-0]", 700);
+  const t0 = await ev(`window.requests.filter(r => r.name === "test").pop()`);
+  ok(t0 && t0.body.name === "ops-telegram" && JSON.stringify(t0.body.body) === "{}", "a fixed chip test sends {}");
+  await p.screenshot(OUT + "flow-destinations.png");
+  await click("[data-testid=alert-step-1-channels-1-remove]", 1600);
+  const vback = await ev(`window.requests.filter(r => r.name === "validate").pop().body.document`);
+  ok(vback.format_version === 1, "the last destination removed: format_version is 1 again");
+
+  // The Message section: counters, the closed list, the preview, the same refusal as the server.
+  await open("?case=saved");
+  ok(await ev(`!!document.querySelector("[data-testid=alert-message-section]")`), "the Message section is on the page");
+  ok((await text("[data-testid=alert-message-count]")).replace(/\s/g, "") === "0/500", "the counter of Message: 0 / 500");
+  await fill("[data-testid=alert-message]", "Check {{title}} now ({{level}})", 300);
+  ok((await text("[data-testid=alert-message-text]")).includes("Check API error rate while the API answers now ("), "the preview shows the message with the title: " + (await text("[data-testid=alert-message-text]")).slice(0, 80));
+  await fill("[data-testid=alert-message]", "x".repeat(501), 1500);
+  ok((await ev(`${q("[data-testid=alert-save]")}.getAttribute("aria-disabled")`)) === "true", "501 characters: Save is not active");
+  ok((await text("[data-testid=alert-problems]")).length > 0 && !(await ev(`${q("[data-testid=alert-problems]")}.hidden`)), "501 characters: the problem line shows");
+  await fill("[data-testid=alert-message]", "Hello {{nope}}", 1500);
+  ok(/unknown|nope/i.test(await ev(`document.querySelector("[data-testid=alert-message]").closest(".field, .msg").textContent`)), "an unknown variable shows at the field");
+  await fill("[data-testid=alert-message]", "", 1500);
+  await fill("[data-testid=alert-series-line]", "{{key}}: {{value}} {{unit}}", 400);
+  ok((await text("[data-testid=alert-message-text]")).includes(": "), "the preview uses the sample series: " + (await text("[data-testid=alert-message-text]")).slice(-60));
+  await p.screenshot(OUT + "flow-message.png");
+  // The preview and the label chips follow the last Dry run (30a.12b).
+  await click("[data-testid=alert-dry-run]", 900);
+  ok((await text("[data-testid=alert-message-from]")).startsWith("With the values of the last Dry run"), "after a Dry run the preview says so: " + (await text("[data-testid=alert-message-from]")));
+  ok((await ev(`!!document.querySelector("[data-testid='alert-var-label.host']")`)), "after a Dry run the label chips come from the result");
+
+  // The Folder field: free text, a new folder made at the save with POST /api/folders, then the alert.
+  await open("?case=new");
+  ok(await ev(`!!document.querySelector("[data-testid=alert-folder]") && document.querySelector("[data-testid=alert-folder]").getAttribute("role") === "combobox"`), "the Folder field is a combobox");
+  await click("[data-testid=alert-folder]", 200);
+  await fill("[data-testid=alert-folder]", "Api", 200);
+  await ev(`document.querySelector("[data-testid=alert-folder]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+  await sleep(400);
+  ok((await text("[data-testid=alert-folder-chip]")).includes("api") && !(await text("[data-testid=alert-folder-chip]")).includes("New"), "Enter on a name that matches a folder picks it and keeps the chip: " + (await text("[data-testid=alert-folder-chip]")));
+  await click("[data-testid=alert-folder-clear]", 200);
+  ok(!(await ev(`[...document.querySelectorAll("[data-testid=alert-folder-option]")].some(o => /create folder/i.test(o.textContent))`)), "no Create folder row");
+  await fill("[data-testid=alert-folder]", "Payments team", 200);
+  await ev(`document.querySelector("[data-testid=alert-folder]").dispatchEvent(new Event("blur"))`);
+  await sleep(300);
+  ok((await text("[data-testid=alert-folder-chip]")).includes("payments-team") && (await text("[data-testid=alert-folder-chip]")).includes("New"), "a new name gives a chip with the id and the badge New: " + (await text("[data-testid=alert-folder-chip]")));
+  await fill("[data-testid=alert-title]", "Disk free under 15%", 100);
+  await click("[data-testid=alert-add-reduce]");
+  await click("[data-testid=alert-add-threshold]");
+  await click("[data-testid=alert-expression-C-condition]");
+  await fillRest();
+  await sleep(1600);
+  await p.screenshot(OUT + "flow-folder-new.png");
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }))`);
+  await sleep(1200);
+  const mk = await ev(`window.requests.filter(r => r.name === "make-folder" || r.name === "create").map(r => r.name + ":" + JSON.stringify(r.name === "create" ? r.body.folder : r.body))`);
+  ok(mk.length === 2 && mk[0] === 'make-folder:{"id":"payments-team","title":"Payments team"}' && mk[1] === 'create:"payments-team"', "the save makes the folder first, then the alert: " + mk.join(" | "));
+  await open("?case=new&folder=403");
+  await fill("[data-testid=alert-folder]", "Locked place", 200);
+  await ev(`document.querySelector("[data-testid=alert-folder]").dispatchEvent(new Event("blur"))`);
+  await sleep(300);
+  await fill("[data-testid=alert-title]", "Another one", 100);
+  await click("[data-testid=alert-add-reduce]");
+  await click("[data-testid=alert-add-threshold]");
+  await click("[data-testid=alert-expression-C-condition]");
+  await fillRest();
+  await sleep(1600);
+  await ev(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }))`);
+  await sleep(1000);
+  ok((await reqs("create")) === 0, "a folder refused with 403: no alert create");
+  ok((await ev(`document.body.textContent`)).includes("Creating a folder needs dashboard.write."), "the 403 text: Creating a folder needs dashboard.write.");
+
   console.log(fails ? `${fails} FAIL` : "all ok");
 } finally { await b.close(); }

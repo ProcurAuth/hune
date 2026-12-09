@@ -746,7 +746,7 @@ fn alerting_config(
             "telegram" => ChannelKind::Telegram {
                 base_url: c.text("channel.base_url")?,
                 bot_token: c.secret("channel.bot_token")?,
-                chat_id: c.text("channel.chat_id")?,
+                chat_id: c.opt_text("channel.chat_id")?,
             },
             "discord" => ChannelKind::Discord {
                 target: if c.opt("channel.webhook_url").is_some() {

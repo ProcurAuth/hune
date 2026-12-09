@@ -236,7 +236,7 @@ pub fn is_whole_placeholder(s: &str) -> bool {
 /// A text with a length rule that gives `too_large` above the maximum and `out_of_range` below the minimum.
 /// A control character gives `bad_format`; U+0009 is permitted with `tab`.
 fn text_in(cx: &mut Ctx, f: &Field<'_>, min: usize, max: usize, bytes: bool, tab: bool) -> Option<String> {
-    let rule = TextRule { min: 0, max: usize::MAX, bytes, allow_tab: tab };
+    let rule = TextRule { min: 0, max: usize::MAX, bytes, allow_tab: tab, allow_lf: false };
     let s = f.check_text(cx, rule)?;
     let len = if bytes { s.len() } else { s.chars().count() };
     let unit = if bytes { "bytes" } else { "characters" };
