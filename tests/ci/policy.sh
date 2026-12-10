@@ -25,7 +25,7 @@ set -eu
 # vendor/ (the patched crates mongodb and libsqlite3-sys have no source). A local copy has the tag " (vendor)", so the
 # list shows that the crate is not the one of the registry. A workspace crate is not in the list.
 deps_list() {
-    for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+    for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
         if command -v jq >/dev/null 2>&1; then
             cargo metadata --locked --format-version 1 --filter-platform "$t" |
                 jq -r '(.resolve.nodes | map(.id)) as $ids | (.workspace_root + "/vendor/") as $v
@@ -590,8 +590,9 @@ run_check "No inline script" \
 
 # --- 9 npm only in test images ---
 # The directory vendor/ holds the local copy of the crate mongodb: the copy has no package.json.
+# The directory target/ is pruned, not only filtered: the job image gives some folders of target/ to another user.
 run_check "npm only in test images" \
-    "find . -name package.json -not -path './tests/browser/*' -not -path './tools/parity/*' -not -path './target/*' -not -path './vendor/*' -not -path './.git/*'"
+    "find . -path ./target -prune -o -name package.json -not -path './tests/browser/*' -not -path './tools/parity/*' -not -path './vendor/*' -not -path './.git/*' -print"
 
 # --- 10 Copied chart engine, 11 Lexer vectors ---
 run_check "Copied chart engine" "tools/check-vendor-lock.sh --chdash"

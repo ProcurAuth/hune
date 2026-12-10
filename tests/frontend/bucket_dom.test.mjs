@@ -2,6 +2,7 @@
 // FE-46 (9.19e section 3, 9.19f section 4, T69 and T70): the caps (each one fails closed, and no array exists above it), the texts of the
 // messages and of the descriptions with 30 hostile names, and the time of the model for 500,000 values.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { MAX_BUCKET_VALUES, MAX_HIST_BUCKETS, buildHistogram, histDescription } from "../../web/js/bucket_model.js";
 import { MAX_HEAT_CELLS, bucketRaw, buildHeatmap, heatCells, heatDescription } from "../../web/js/heat_model.js";
@@ -166,7 +167,7 @@ const best = (fn) => {
   return low;
 };
 
-test(`FE-46: the grid of 500,000 values takes ${fe46.time.heat_budget_ms} ms or less, with 20,000 cells (the lowest of 7 runs)`, () => {
+timingTest(`FE-46: the grid of 500,000 values takes ${fe46.time.heat_budget_ms} ms or less, with 20,000 cells (the lowest of 7 runs)`, () => {
   let s = 7;
   const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
   const n = fe46.time.heat_values;
@@ -181,7 +182,7 @@ test(`FE-46: the grid of 500,000 values takes ${fe46.time.heat_budget_ms} ms or 
   assert.ok(log <= fe46.time.heat_budget_ms, `log: ${log.toFixed(1)} ms`);
 });
 
-test(`FE-46: the buckets of 500,000 values take ${fe46.time.hist_budget_ms} ms or less (the lowest of 7 runs)`, () => {
+timingTest(`FE-46: the buckets of 500,000 values take ${fe46.time.hist_budget_ms} ms or less (the lowest of 7 runs)`, () => {
   let s = 11;
   const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
   const n = fe46.time.hist_values;

@@ -4,6 +4,7 @@
 // map again. The ResizeObserver calls back once after observe(), as browsers do. Each tile fails, as with a host with no CORS header.
 // A failed tile is not asked again in the same view, also after a refresh. A pan, a zoom, a new size and new view options start again.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
 
@@ -98,7 +99,7 @@ function mapFrame(uid, id = 1) {
   return { frame, hook, refresh, act, rec, makeFrame };
 }
 
-test("FE-85 frame: a failed tile is asked one time only in a view, also through the refreshes (new frame objects)", async () => {
+timingTest("FE-85 frame: a failed tile is asked one time only in a view, also through the refreshes (new frame objects)", async () => {
   const m = mapFrame("dash-a");
   const counts = [];
   for (let i = 0; i < 5; i++) counts.push(await m.refresh());
@@ -109,7 +110,7 @@ test("FE-85 frame: a failed tile is asked one time only in a view, also through 
   m.frame.destroy();
 });
 
-test("FE-85 frame: a pan survives a refresh; a pan, a zoom, a new size and new view options make a new view", async () => {
+timingTest("FE-85 frame: a pan survives a refresh; a pan, a zoom, a new size and new view options make a new view", async () => {
   const m = mapFrame("dash-b");
   assert.equal(await m.refresh(), 20);
   // Four arrow keys pan by 256 px: a new view, so its tiles are asked one time, and the next refresh keeps the view and asks for nothing.
@@ -141,7 +142,7 @@ test("FE-85 frame: a pan survives a refresh; a pan, a zoom, a new size and new v
   m.frame.destroy();
 });
 
-test("FE-85 frame: the same panel key in another dashboard has its own view", async () => {
+timingTest("FE-85 frame: the same panel key in another dashboard has its own view", async () => {
   const a = mapFrame("dash-c", 3);
   await a.refresh();
   await a.act((canvas) => canvas.dispatch("keydown", { key: "ArrowDown", preventDefault() {} }));
@@ -152,7 +153,7 @@ test("FE-85 frame: the same panel key in another dashboard has its own view", as
   b.frame.destroy();
 });
 
-test("a refresh with the same data draws nothing again, and new data draw again (9.11)", async () => {
+timingTest("a refresh with the same data draws nothing again, and new data draw again (9.11)", async () => {
   const m = mapFrame("dash-same");
   await m.refresh();
   const plot = m.frame.el.querySelector(".panel__plot");

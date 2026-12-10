@@ -3,6 +3,7 @@
 // the count of the separators before the parts are made, the stop at the first node above the cap, each message, and no cut of the data.
 // Each test fails on the base commit: `treemap_model.js` does not exist there.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MAX_TREEMAP_DEPTH, MAX_TREEMAP_NODES, MAX_TREEMAP_ROWS, buildTree, rowsLimit } from "../../web/js/treemap_model.js";
@@ -69,7 +70,7 @@ test("FE-113: a path of 9 levels gives the message of the row, with the group in
   assert.equal(r.limit, "Row 1 has 9 levels. The limit is 8.");
 });
 
-test("FE-113: the separators are counted before the parts are made", () => {
+timingTest("FE-113: the separators are counted before the parts are made", () => {
   // A label of 3 million separators: the message comes at once, with the count of the levels, and no node is made.
   const label = "/".repeat(3_000_000);
   const started = performance.now();

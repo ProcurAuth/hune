@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The formatter of the query editor (F42): the vectors of the three dialects, the token property, idempotence, the range mode, the refusals and the time.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { formatJson, formatSql } from "../../web/js/editor/ast/format.js";
 import { parseJson } from "../../web/js/editor/ast/json_tree.js";
@@ -556,7 +557,7 @@ function best7(fn) {
   return best;
 }
 
-test("FE-57 time: a 262,144-byte input formats in 300 ms or less (best of 21; the aim is 150 ms)", () => {
+timingTest("FE-57 time: a 262,144-byte input formats in 300 ms or less (best of 21; the aim is 150 ms)", () => {
   // The text is nearly in the style: the output must stay under the cap of the input, so the input is the largest one
   // that gives an output of 262,144 bytes or less (a tab is one byte, the style has two spaces).
   const unit =

@@ -603,7 +603,7 @@ fn many_labels(n: usize) -> Value {
 }
 
 #[test]
-fn pq06_more_than_256_label_names_is_a_fault() {
+fn pq06_timing_more_than_256_label_names_is_a_fault() {
     assert_eq!(hune_core::prom::MAX_PROM_LABEL_COLUMNS, 256);
     // 256 names in one series: 256 label columns. The column names count in the bytes of the frame.
     let f = ok(&range(), &matrix_body(&[json!({"metric": many_labels(256), "values": [[1, "1"]]})]));
@@ -628,7 +628,7 @@ fn pq06_more_than_256_label_names_is_a_fault() {
 }
 
 #[test]
-fn pq06_a_series_with_no_row_makes_no_cell() {
+fn pq06_timing_a_series_with_no_row_makes_no_cell() {
     // One series with 256 labels and one sample, then `n` series with no sample (`values` is empty) or, for the
     // marks, with no active sample. The frame has one row: its work does not grow with series x columns.
     for (n, max_ms) in [(2_000, 500), (50_000, 1_500)] {

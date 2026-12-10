@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_budget_that_is_too_small_refuses_at_once() {
+    async fn timing_a_budget_that_is_too_small_refuses_at_once() {
         let a = admission(8, None, 5000, 10, 40);
         let t = std::time::Instant::now();
         assert_eq!(a.acquire("-", a.deadline()).await.unwrap_err(), Busy::BudgetTooSmall);
@@ -385,7 +385,7 @@ mod tests {
     // 7.93, 8.8: a reservation above the whole budget fails at once. A lookup that waits has no reservation in its
     // cell, and the end of its wait gives each byte back.
     #[tokio::test]
-    async fn a_lookup_above_the_budget_fails_at_once_and_a_waiting_lookup_keeps_nothing() {
+    async fn timing_a_lookup_above_the_budget_fails_at_once_and_a_waiting_lookup_keeps_nothing() {
         let a = admission(4, None, 5000, 100, 40);
         let t = std::time::Instant::now();
         let keep = KeptMemory::new(61);
@@ -431,7 +431,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_wait_queue_is_bounded() {
+    async fn timing_the_wait_queue_is_bounded() {
         let a = Arc::new(admission(1, None, 2000, 1000, 10).with_max_waiting(2));
         let p = a.acquire("-", a.deadline()).await.unwrap();
         let mut waiters = Vec::new();

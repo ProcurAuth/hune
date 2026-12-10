@@ -3,11 +3,11 @@
 # Job `image` (16.17, 16.15, 16.13 case I14): the static binary, the image and the deployment examples.
 # Use: tests/ci/image.sh [--local]
 #      tests/ci/image.sh --compare-i14 DIR_AMD64 DIR_ARM64
-#   (default) builds the musl binary in the builder image (17.2, stage 1 with network, stage 2 without),
+#   (default) builds the static glibc binary in the builder image (17.2, stage 1 with network, stage 2 without),
 #             then runs the cases below with Docker. The runner builds for its own architecture
 #             (ubuntu-24.04 for amd64, ubuntu-24.04-arm for arm64): no build crosses an architecture.
 #             The same job has a local script: tests/ci/all.sh runs this script on your machine.
-#   --local   runs the cases that need no Docker, on the host: the build (when musl-gcc exists, else the
+#   --local   runs the cases that need no Docker, on the host: the build (when gcc and the static glibc `libc.a` exist, else the
 #             host binary is used and G01 is skipped), G01, G02, G08 (when kubeconform exists) and G09
 #             with the host binary and the paths rewritten under target/. Cases that need Docker are skipped.
 #   --compare-i14 compares the two output directories of case I14 (one from each architecture).
@@ -85,19 +85,40 @@ cleanup() {
         container:*) docker rm -f -v "${c#container:}" >/dev/null 2>&1 || true ;;
         esac
     done
+    # The folders that the container user owns go back to the user of this script, so that the next run can delete them.
+    for c in $cleanup_list; do
+        case $c in
+        dir:*) disown_dir "${c#dir:}" ;;
+        esac
+    done
     for c in $cleanup_list; do
         case $c in
         image:*) docker rmi "${c#image:}" >/dev/null 2>&1 || true ;;
         esac
     done
+    ci_net_release
 }
 trap cleanup EXIT INT TERM
 
+# own_dir DIR : give the folder DIR to the container user 65532 with the mode 0750, as an operator does for a volume
+# (docs/02-format-and-storage.md, volume root: Hune refuses a root that others can write, mode & 0o002). The script
+# has no right to change an owner, so a short container of the builder image runs chown as root.
+own_dir() {
+    chmod 0750 "$1"
+    docker run --rm --user 0:0 -v "$1:/d" "$BUILDER_TAG" chown 65532:65532 /d
+    cleanup_list="$cleanup_list dir:$1"
+}
+
+# disown_dir DIR : give DIR, and the files that the container made in it, back to the user of this script.
+disown_dir() {
+    docker run --rm --user 0:0 -v "$1:/d" "$BUILDER_TAG" chown -R "$(id -u):$(id -g)" /d >/dev/null 2>&1 || true
+}
+
 # ---- Build ----
-bin=$ROOT/target/$triple/release/hune
+bin=$ROOT/$(ci_binary_path "$triple")
 static_build=1
-if [ "$LOCAL" -eq 1 ] && ! command -v musl-gcc >/dev/null 2>&1; then
-    echo "image: musl-gcc is absent: --local builds the host binary; G01 is skipped"
+if [ "$LOCAL" -eq 1 ] && ! printf 'int main(void){return 0;}\n' | gcc -static -x c - -o /dev/null >/dev/null 2>&1; then
+    echo "image: gcc or the static glibc (libc.a) is absent: --local builds the host binary; G01 is skipped"
     static_build=0
     cargo build --locked -p hune
     bin=$ROOT/target/debug/hune
@@ -140,8 +161,8 @@ chmod 0755 "$secrets"
 
 # ---- G01 ----
 if [ "$static_build" -eq 0 ]; then
-    result G01 SKIP "not a musl build"
-elif in_builder readelf -lW "target/$triple/release/hune" >"$work/readelf.txt" 2>&1; then
+    result G01 SKIP "not a static glibc build"
+elif in_builder readelf -lW "$(ci_binary_path "$triple")" >"$work/readelf.txt" 2>&1; then
     if grep -qE 'INTERP|Requesting program interpreter' "$work/readelf.txt"; then
         result G01 FAIL "the binary has a program interpreter"
     else
@@ -194,7 +215,7 @@ if [ "$image_ok" -eq 1 ]; then
     cleanup_list="$cleanup_list container:$cname"
     dash=$work/dashboards
     mkdir -p "$dash"
-    chmod 0777 "$dash"
+    own_dir "$dash"
     docker run -d --name "$cname" --read-only --user 65532:65532 \
         -v "$volume_dir/config.hcl:/etc/hune/config.hcl:ro" -v "$secrets:/run/secrets:ro" \
         -v "$dash:/var/lib/hune/dashboards" "$tag" >/dev/null
@@ -246,21 +267,25 @@ compose_example() {
     dir=$work/compose-$cname
     rm -rf "$dir"
     cp -R "$srcdir" "$dir"
-    # The example names the tag of the release (hune:0.11.0). The test uses its own tag and never touches a real one.
+    # The example names the tag of the release (hune:0.11.1). The test uses its own tag and never touches a real one.
     sed -i -E "s#hune:[0-9]+\.[0-9]+\.[0-9]+#$tag#g" "$dir/compose.yaml"
     # The example publishes the port 8080 of the host. The test publishes a free port, so it can run with other jobs.
     hport=$(ci_free_port)
     sed -i "s#127\.0\.0\.1:8080:8080#127.0.0.1:$hport:8080#g" "$dir/compose.yaml"
     grep -q "127.0.0.1:$hport:8080" "$dir/compose.yaml" || ci_die "the compose example $cname has no published port 8080"
     mkdir -p "$dir/dashboards" "$dir/secrets"
-    chmod 0777 "$dir/dashboards"
+    own_dir "$dir/dashboards"
     chmod 0755 "$dir/secrets"
     for s in clickhouse_password clickhouse_ca.pem "$@"; do
         make_secret "$dir/secrets/$s"
     done
     proj=hune-image-$cname-$RUN_ID
+    # The network of the example has an explicit subnet from the pool of the gate (16.17a). The example itself stays as the
+    # user runs it: a second compose file adds the subnet to its default network.
+    subnet=$(ci_net_subnet) || return 1
+    printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$subnet" >"$dir/subnet.yaml"
     ok=0
-    if docker compose -p "$proj" -f "$dir/compose.yaml" up --wait -d; then
+    if docker compose -p "$proj" -f "$dir/compose.yaml" -f "$dir/subnet.yaml" up --wait -d; then
         j=0
         while [ "$j" -lt 30 ]; do
             if curl -fsS -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$hport/api/dashboards" | grep -qx 200; then
@@ -272,9 +297,10 @@ compose_example() {
         done
     fi
     if [ "$ok" -ne 1 ]; then
-        docker compose -p "$proj" -f "$dir/compose.yaml" logs --tail 200 >&2 || true
+        docker compose -p "$proj" -f "$dir/compose.yaml" -f "$dir/subnet.yaml" logs --tail 200 >&2 || true
     fi
-    docker compose -p "$proj" -f "$dir/compose.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
+    docker compose -p "$proj" -f "$dir/compose.yaml" -f "$dir/subnet.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
+    ci_net_release "$subnet"
     [ "$ok" -eq 1 ]
 }
 if [ "$image_ok" -eq 1 ]; then

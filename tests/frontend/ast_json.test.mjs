@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The JSON tree of the query editor (F42): the vectors, the tolerance, the coverage of the tokens and of the brackets, the caps and the time.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { parseJson } from "../../web/js/editor/ast/json_tree.js";
 import { MAX_AST_DEPTH, MAX_AST_INPUT_BYTES, MAX_AST_NODES, TOKEN, walk } from "../../web/js/editor/ast/nodes.js";
@@ -628,7 +629,7 @@ function bigPipeline(bytes) {
   return text;
 }
 
-test("time: 262,144 bytes in 100 ms or less (target 50 ms), minimum of 7 runs after 2 warm-ups", () => {
+timingTest("time: 262,144 bytes in 100 ms or less (target 50 ms), minimum of 7 runs after 2 warm-ups", () => {
   const text = bigPipeline(MAX_AST_INPUT_BYTES);
   assert.equal(text.length, MAX_AST_INPUT_BYTES);
   const check = parseJson(text);
@@ -649,7 +650,7 @@ test("time: 262,144 bytes in 100 ms or less (target 50 ms), minimum of 7 runs af
   assert.ok(best <= 100, `minimum of 7: ${best.toFixed(1)} ms`);
 });
 
-test("time: the worst texts stay linear (long strings, long blanks, deep brackets, many errors)", () => {
+timingTest("time: the worst texts stay linear (long strings, long blanks, deep brackets, many errors)", () => {
   const cases = [
     `"${"a$".repeat(MAX_AST_INPUT_BYTES / 4)}"`,
     `[${" ".repeat(MAX_AST_INPUT_BYTES - 2)}]`,

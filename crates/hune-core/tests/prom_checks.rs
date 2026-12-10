@@ -262,7 +262,7 @@ fn pr6_a_raw_string_with_author_text_that_holds_a_backslash_or_a_backtick() {
 }
 
 #[test]
-fn pr6_reads_the_author_text_of_a_variable_one_time() {
+fn pr6_timing_reads_the_author_text_of_a_variable_one_time() {
     // 5,000 placeholders of a closed custom variable with 10,000 options of 300 bytes in a raw string. The check reads
     // the options one time for the variable, not one time for each placeholder.
     let owned: Vec<String> = (0..10_000).map(|i| format!("{i:0300}")).collect();
@@ -385,7 +385,7 @@ fn the_lists_stop_at_their_caps() {
 }
 
 #[test]
-fn the_checks_are_linear_in_the_length_of_the_text() {
+fn timing_the_checks_are_linear_in_the_length_of_the_text() {
     let d = defs();
     let ctx = SaveContext { variables: &d, usage: SqlUse::Panel };
     let hostile = ["$ ", "${a", "[[t]]", "\"$t", "`$m", "# $__interval\n", "x{a=\"$t\"}", "$$$", "\"\\"];

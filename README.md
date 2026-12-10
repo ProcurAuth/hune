@@ -7,7 +7,7 @@
   <a href="https://github.com/ProcurAuth/hune/releases/latest"><img src="https://img.shields.io/github/v/release/ProcurAuth/hune?color=4338ca&label=release" alt="Latest release"></a>
   <a href="https://procurauth.github.io/hune/conformance.html"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FProcurAuth%2Fprocurauth%2Fconformance-results%2Flatest%2Fhune%2Fbadge.json" alt="ProcurAuth conformance"></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-lightgrey" alt="Licence: MIT OR Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/binary-linux%20amd64%2C%20static%20musl-4338ca" alt="Static binary for Linux amd64">
+  <img src="https://img.shields.io/badge/binary-linux%20amd64%2C%20static%20glibc-4338ca" alt="Static binary for Linux amd64">
   <img src="https://img.shields.io/badge/sources-ClickHouse%20%7C%20PostgreSQL%20%7C%20MongoDB%20%7C%20Kafka%20%7C%20Prometheus%20%7C%20MySQL%20%7C%20Redis-0ea5e9" alt="Data sources: ClickHouse, PostgreSQL, MongoDB, Kafka, Prometheus, MySQL and Redis">
   <img src="https://img.shields.io/badge/config-HCL%2C%20closed%20schema-34d399" alt="Configuration: one HCL file with a closed schema">
 </p>
@@ -160,13 +160,13 @@ docker exec -i hune-demo-ch clickhouse-client --multiquery < hune/examples/demo/
 Download Hune and check the archive. The file `SHA256SUMS` lists the checksum.
 
 ```sh
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.11.0/hune_0.11.0_linux_amd64.tar.gz
-curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.11.0/SHA256SUMS
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.11.1/hune_0.11.1_linux_amd64.tar.gz
+curl -fsSLO https://github.com/ProcurAuth/hune/releases/download/v0.11.1/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf hune_0.11.0_linux_amd64.tar.gz
+tar -xzf hune_0.11.1_linux_amd64.tar.gz
 mkdir -p /tmp/hune-demo && cp -R hune/examples/demo/dashboards /tmp/hune-demo/dashboards
-HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.11.0_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
-HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.11.0_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
+HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.11.1_linux_amd64/hune check-config -c hune/examples/demo/hune.hcl
+HUNE_DEMO_CH_PASSWORD=hune-demo-password hune_0.11.1_linux_amd64/hune serve -c hune/examples/demo/hune.hcl
 ```
 
 Open `http://127.0.0.1:8080/`. Press Ctrl+C to stop Hune, then run `docker stop hune-demo-ch`. The password is a public demo value. [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) explains each step. To build the binary from the source, read [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

@@ -4,7 +4,7 @@ This document tells how to build, test and release Hune. Part 7 of the [specific
 
 ## Tools
 
-The toolchain is fixed in `rust-toolchain.toml` (Rust 1.99.1, with the two musl targets). The CI scripts run in Docker, so the host needs only Docker. The front-end tests need Node 22 and have no npm dependency. The browser tests need Google Chrome.
+The toolchain is fixed in `rust-toolchain.toml` (Rust 1.99.1, with the two glibc targets). The CI scripts run in Docker, so the host needs only Docker. The front-end tests need Node 22 and have no npm dependency. The browser tests need Google Chrome.
 
 ## Build
 
@@ -16,7 +16,7 @@ The Git dependencies `procurauth-core` and `procurauth-pep` come from `https://g
 
 The directory `vendor/libsqlite3-sys/` is a patched copy of the crate `libsqlite3-sys`. It holds the C source of SQLite (the amalgamation, in the public domain). The SQLite file of the alert state uses it (section 26.1b of the specification). The library is static, so the binary needs no system library. The build needs no network after the copy is in the repository. The binary grows by about 1.2 MB.
 
-The build script of the copy has one fixed list of compile options. It reads no environment variable of its own and uses no `pkg-config` and no `bindgen`. The build compiles the C file, so the build host needs a C compiler. The CI scripts use `musl-gcc` for the musl targets.
+The build script of the copy has one fixed list of compile options. It reads no environment variable of its own and uses no `pkg-config` and no `bindgen`. The build compiles the C file, so the build host needs a C compiler. The CI scripts use `gcc` for the glibc targets. The static link needs the file `libc.a` of the package `libc6-dev`.
 
 Only the module `crates/hune-store/src/sqlite/` uses the crates `rusqlite` and `libsqlite3-sys`. `tools/check-vendor-lock.sh --sqlite` checks the copy against `vendor/libsqlite3-sys.lock.json` and `vendor/libsqlite3-sys.patch`.
 
@@ -28,8 +28,9 @@ The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. Th
 | --- | --- |
 | Format | `cargo fmt --all -- --check` |
 | Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| Rust tests | `cargo test --workspace --locked` |
-| Front-end tests | `node --test tests/frontend/` |
+| Rust tests | `cargo test --workspace --locked` (add `-- --skip timing_` to skip the timing tests) |
+| Front-end tests | `node --test tests/frontend/*.test.mjs` (add `--test-skip-pattern='\[timing\]'` to skip the timing tests) |
+| Timing tests | `tests/ci/timing.sh --local` |
 | Policy | `tests/ci/policy.sh` |
 | Documents and site | `python3 -I scripts/check-docs.py` |
 | Copied files | `tools/check-vendor-lock.sh` (also `--sqlite`, `--mongodb`, `--chdash` and `--lexer`, one at a time) |
@@ -38,9 +39,22 @@ The Rust tests that need a database or a server are ignored by default. The scri
 
 ## The merge gate
 
-The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
+The script `tests/ci/all.sh` runs the jobs of the gate at the same time: `policy`, `clippy`, `rust`, `store`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `timing`, `browser`, `import`, `image`, `procurauth` and `failover`. Each job runs to its end, also after a failure, and writes its output to `target/ci-logs/<job>.log`. At the end the script prints the duration of each job and the tail of each failed log.
+
+The job `clippy` runs the format and lint checks. The job `rust` runs the tests, in groups of test programs at the same time. To skip a test in the job `rust`, add a filter to the variable `RUST_TEST_ARGS` in `tests/ci/rust.sh`.
+
+The job `timing` runs the tests whose result depends on a measured time (a budget of 50 ms, a check of a linear time). The front-end tests have the title prefix `[timing] `, and the Rust tests have `timing_` in their name. The jobs `frontend` and `rust` skip them. The job `timing` runs them when every other job except `image` has ended, so that a busy host cannot fail them. Add `--with-timing` to `tests/ci/frontend.sh` or to `tests/ci/rust.sh` to run them in the job of their layer (16.17b of the specification).
+
 
 The option `--only JOB[,JOB]` runs some jobs, `--from JOB` runs the jobs from `JOB` on, and `--max-jobs N` limits the number of tasks at the same time. The jobs are heavy: run only the one that covers your change. When all jobs pass on a clean tree, the script records the commit in `target/ci-all.ok`.
+
+The gate does not use the default address pools of Docker, which a shared host can fill. Each Docker network of the gate gets a free `/27` subnet from the pool `10.213.0.0/16`, with `ci_net_subnet` of `tests/ci/ci-lib.sh`. To use another pool, set `HUNE_CI_NET_POOL` to a private CIDR, for example `HUNE_CI_NET_POOL=10.214.0.0/16 tests/ci/all.sh`. Do this when a VPN or a LAN uses the default pool.
+
+The claims are links in `/tmp/hune-ci-net-<uid>`. If a killed run leaves networks `hune-*`, `all.sh` prints a warning with the `docker network rm` command. It removes nothing. A new compose file for a job must give `${CI_SUBNET}` to its default network, as `tests/compose/pgsource.yaml` does. The script `tests/ci/net-alloc.sh` tests the allocator.
+
+The gate tests the binary of the profile `ci` (thin LTO), which builds much faster than the shipped binary. The variable `HUNE_CI_PROFILE=release` makes the task `build-binary` build the profile `release` (fat LTO) instead. The binary of each profile is in its own folder: `target/<triple>/ci/hune` or `target/<triple>/release/hune`.
+
+The script `tests/ci/smoke-binary.sh BINARY` checks that a binary starts, answers and stops on SIGTERM. It needs no Docker. The nightly run tests the jobs `store`, `image` and `procurauth` on the fat binary.
 
 The workflows in `.github/workflows/` run the same jobs on GitHub. They are an option. The scripts need no GitHub Actions.
 
@@ -122,7 +136,7 @@ The release path is the pair of scripts `tests/ci/all.sh` and `tests/ci/release.
 
 1. Set the version in `Cargo.toml` and add the section `## X.Y.Z - date` to `CHANGELOG.md`.
 2. Run `tests/ci/all.sh` on a clean `main`.
-3. Run `tests/ci/release-build.sh X.Y.Z` on a machine of each architecture. It builds twice, checks that the two builds are equal, and makes `dist/hune_X.Y.Z_linux_<arch>.tar.gz`.
+3. Run `tests/ci/release-build.sh X.Y.Z` on a machine of each architecture. It builds twice with the profile `release` (fat LTO), checks that the two builds are equal, runs `tests/ci/smoke-binary.sh` on the binary, and makes `dist/hune_X.Y.Z_linux_<arch>.tar.gz`.
 4. Run `tests/ci/release.sh X.Y.Z`. It checks the input, makes `SHA256SUMS`, makes a draft release with `gh`, checks it and publishes it. The option `--amd64-only` releases the amd64 archive only.
 
 A release holds binaries and sources. It holds no container image, and no script of the project logs in to a registry or pushes an image. The archive has a `Dockerfile` that you can build on your machine.

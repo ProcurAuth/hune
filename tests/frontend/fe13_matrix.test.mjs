@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-13: grouping_to_matrix (9.21).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { groupingToMatrix } from "../../web/js/transform.js";
@@ -45,7 +46,7 @@ test("FE-13 the first column name and kinds (9.13)", () => {
 
 // Review v3 (finding N4, 2026-11-16): grouping_to_matrix checks the caps of 9.21a, rule 13, before it builds a field. 4,000 distinct
 // column keys and 4,000 distinct row keys made 16,000,000 cells in 6.5 s.
-test("FE-13 the caps: 4,001 fields or 10,006,000 cells are an error before a field is built", () => {
+timingTest("FE-13 the caps: 4,001 fields or 10,006,000 cells are an error before a field is built", () => {
   const frame = (R, cols) => [
     { name: "row", type: "UInt32", kind: "number", values: Float64Array.from({ length: R }, (_, i) => i), nulls: new Uint8Array(R), labels: null, config: {} },
     { name: "col", type: "String", kind: "text", values: Array.from({ length: R }, (_, i) => `c${i % cols}`), labels: null, config: {} },

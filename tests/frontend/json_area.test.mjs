@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import {
   MAX_DIFF_CELLS, MAX_TOKENS_PER_LINE, TAB_SIZE, bracketClass, bracketNear, diffLines, enclosingPair, errorRange, indentColumns, indentLength, lineTokens, rowOf, scanBrackets,
 } from "../../web/js/editor/json_check.js";
@@ -78,7 +79,7 @@ test("two changes apart are two marks, and a line that returns to its saved text
   assert.deepEqual(diffLines("a\nb\nc", "a\nb\nc"), { added: [], modified: [], deleted: [] });
 });
 
-test("a change in a long text costs little: the common start and end are cut first", () => {
+timingTest("a change in a long text costs little: the common start and end are cut first", () => {
   const saved = Array.from({ length: 6000 }, (_, i) => `line ${i}`).join("\n");
   const lines = saved.split("\n");
   lines[3000] = "changed";

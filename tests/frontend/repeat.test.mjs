@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-27: the repeat of panels and sections (4.13a, 9.8c): the values, the states and the limits, the layout, the keys, the request and the queries of a trigger.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -524,7 +525,7 @@ test("FE-27 set 6: Retry on a copy runs this copy only", async () => {
   rt.destroy();
 });
 
-test("the functions run in 50 ms or less for a document of 200 panels and 120 copies", () => {
+timingTest("the functions run in 50 ms or less for a document of 200 panels and 120 copies", () => {
   const panels = [];
   for (let i = 0; i < 200; i++) {
     const repeat = i < 5 ? { repeat: { variable: "host", direction: i % 2 ? "h" : "v", max_per_row: i % 2 ? 4 : undefined } } : {};

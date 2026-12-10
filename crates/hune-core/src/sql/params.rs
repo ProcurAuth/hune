@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn the_scan_is_linear() {
+    fn timing_the_scan_is_linear() {
         // The minimum of 7 runs after 2 warm-ups (the policy of the timing tests), with a generous limit for a debug
         // build. A scan that went back over the trivia of each `{` would take seconds here.
         fn min_of_7(f: impl Fn() -> usize) -> (std::time::Duration, usize) {

@@ -87,7 +87,7 @@ fn tls_config(addr: std::net::SocketAddr, ca: &[u8], name: &str) -> hune_source:
 }
 
 #[tokio::test]
-async fn the_test_ca_and_the_right_name_succeed() {
+async fn timing_the_test_ca_and_the_right_name_succeed() {
     let server = FakeServer::start_tls(healthy(), acceptor(&[&rustls::version::TLS13, &rustls::version::TLS12])).await;
     let src = source(tls_config(server.addr, CA, "clickhouse-test"));
     let f = src.query(sql("SELECT 1"), limits(), ctx()).await.unwrap();

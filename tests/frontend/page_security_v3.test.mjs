@@ -2,6 +2,7 @@
 // Review v3 of the page code (findings P1 and N2 of 2026-11-16): the number patterns and the decimal compare that run on data.
 // Each test failed (or ran for many seconds) before the fix. The timing tests take the minimum of 7 runs after 2 warm-ups.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -34,7 +35,7 @@ const best = (fn) => {
 // One cell of 40,001 characters: 40,000 digits and an "x". The old patterns tried each split of the digits: about 1 s to 3 s.
 const HOSTILE = `${"1".repeat(40000)}x`;
 
-test("P1: convert_field_type gives null for a cell of 40,000 digits and an x, in 50 ms or less", () => {
+timingTest("P1: convert_field_type gives null for a cell of 40,000 digits and an x, in 50 ms or less", () => {
   const field = { name: "code", type: "string", kind: "text", values: [HOSTILE, "12.5"], labels: null, config: {} };
   const step = { kind: "convert_field_type", conversions: [{ field: "code", to: "number" }] };
   const [[out]] = applyMore([[field]], step);
@@ -44,7 +45,7 @@ test("P1: convert_field_type gives null for a cell of 40,000 digits and an x, in
   assert.ok(ms <= 50, `${ms.toFixed(1)} ms`);
 });
 
-test("P1: a heatmap row name of 40,000 digits and an x is not a number, and the model takes 50 ms or less", () => {
+timingTest("P1: a heatmap row name of 40,000 digits and an x is not a number, and the model takes 50 ms or less", () => {
   assert.ok(Number.isNaN(nameNumber(HOSTILE)));
   const R = 4;
   const col = (name, kind, values) => ({ name, type: kind, kind, values, nulls: kind === "text" ? undefined : new Uint8Array(R), labels: null, config: {} });
@@ -58,7 +59,7 @@ test("P1: a heatmap row name of 40,000 digits and an x is not a number, and the 
   assert.ok(ms <= 50, `${ms.toFixed(1)} ms`);
 });
 
-test("P1: the filter list of a table column with a cell of 40,000 digits and an x sorts as text, in 50 ms or less", () => {
+timingTest("P1: the filter list of a table column with a cell of 40,000 digits and an x sorts as text, in 50 ms or less", () => {
   const texts = [HOSTILE, "2", "1"];
   const at = (fi, row) => texts[row];
   assert.deepEqual(distinctTexts(3, 0, at), ["1", HOSTILE, "2"]);
@@ -104,7 +105,7 @@ test("P1: no file of web/js holds a number pattern of a quadratic shape", () => 
 // compare the texts exactly. The old pattern took about 0.9 s for one compare of two such texts.
 const numeric = (k) => `0.${"0".repeat(16383 - 16)}${String(1234567890123456 + k)}`;
 
-test("N2: one compare of two PostgreSQL numeric texts of 16,385 characters takes 5 ms or less, with the exact order", () => {
+timingTest("N2: one compare of two PostgreSQL numeric texts of 16,385 characters takes 5 ms or less, with the exact order", () => {
   assert.equal(sort.compareNumericForSort(numeric(1), numeric(2)), -1);
   assert.equal(sort.compareNumericForSort(`-${numeric(1)}`, `-${numeric(2)}`), 1);
   assert.equal(sort.compareNumericForSort(`${numeric(1)}000`, numeric(1)), 0);
@@ -112,7 +113,7 @@ test("N2: one compare of two PostgreSQL numeric texts of 16,385 characters takes
   assert.ok(ms <= 5, `${ms.toFixed(2)} ms`);
 });
 
-test("N2: a table sort of 32 PostgreSQL numeric cells of 16,385 characters takes 50 ms or less, and the order is exact", () => {
+timingTest("N2: a table sort of 32 PostgreSQL numeric cells of 16,385 characters takes 50 ms or less, and the order is exact", () => {
   const R = 32;
   const vals = Array.from({ length: R }, (_, i) => numeric((i * 7919) % R));
   const f = { name: "amount", type: "numeric", kind: "number_text", values: vals, num: Float64Array.from(vals, Number), nulls: new Uint8Array(R), labels: null, config: {} };

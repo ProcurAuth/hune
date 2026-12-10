@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn the_work_is_linear_in_the_length() {
+    fn timing_the_work_is_linear_in_the_length() {
         // The worst text of the limit: 512 bytes of braces and slashes. Each one stops at once or moves on.
         let text = format!("https://a.example/{}", "/{".repeat(247));
         let t0 = std::time::Instant::now();

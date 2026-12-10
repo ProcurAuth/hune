@@ -133,7 +133,7 @@ fn kf04_bytes_prefix_and_contains() {
 }
 
 #[test]
-fn kf04_contains_is_linear_on_a_hard_input() {
+fn kf04_timing_contains_is_linear_on_a_hard_input() {
     // A quadratic search takes minutes on this input. The linear search takes milliseconds.
     let hay = vec![b'a'; 4_000_000];
     let rec = record(None, Some(&hay), &[]);

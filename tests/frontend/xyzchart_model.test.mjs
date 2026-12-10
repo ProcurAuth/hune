@@ -3,6 +3,7 @@
 // the depth order (the vectors were written again with another program, so the model and the vectors do not share code). FE-126: the pick of
 // the fields, the valid rows and the messages. FE-127: the view, the keys, the buttons, the drag, the wheel and the pick of a point.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
@@ -77,7 +78,7 @@ function ticksInWorker(lo, hi) {
   });
 }
 
-test("FE-125: the ticks of a range of a few ulps or above 2^53 end, with at most 6 different values", async () => {
+timingTest("FE-125: the ticks of a range of a few ulps or above 2^53 end, with at most 6 different values", async () => {
   const ranges = [[0.3, 0.1 + 0.2], [1, 1.0000000000000002], [100, 100.00000000000001], [1e17, 1e17 + 16], [1e17, 1e17 + 32], [1.7958e18, 1.7958e18 + 256], [1.7e18, 1.7e18 + 1024], [2e9 + 1e-7, 2e9 + 5e-7], [-1e308, 1e308]];
   for (const [lo, hi] of ranges) {
     const got = await ticksInWorker(lo, hi);

@@ -91,7 +91,7 @@ Start it with `tests/load/run.sh alerting [SCENARIO...]`. The job `load` runs it
 The binary is a release build. Build it in Docker with the helpers of `tests/ci/ci-lib.sh`:
 
 ```sh
-. tests/ci/ci-lib.sh; ci_init; ci_build_binary x86_64-unknown-linux-musl target
+. tests/ci/ci-lib.sh; ci_init; ci_build_binary "$(ci_host_triple)" target release
 ```
 
 The script starts one ClickHouse container and one PostgreSQL container. It removes both on each path. For each
@@ -120,7 +120,7 @@ for the burst.
 | `NOALERT` | `300` | The reference run of the viewers with no alert, in seconds (`main` only). |
 | `VIEWERS`, `REFRESH` | `52`, `30` | The viewers of 16.16, as for `run.sh`. |
 | `PG_LOG` | `1` | PostgreSQL logs each statement with its time. The driver reads from it the time of the write of a run. |
-| `HUNE_BIN` | `target/x86_64-unknown-linux-musl/release/hune` | The binary. |
+| `HUNE_BIN` | `target/<triple>/release/hune` | The binary. `<triple>` is the output of `ci_host_triple`. |
 | `CH_PORT`, `PG_PORT`, `HUNE_PORT`, `OPS_PORT`, `FAKE_PORT` | `18423`, `18432`, `18480`, `18490`, `18495` | The host ports on `127.0.0.1`. |
 
 The output of a scenario is in `target/load/alerting/<scenario>/`: `<scenario>.json` has all numbers, `<scenario>.txt` is

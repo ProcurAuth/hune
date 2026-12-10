@@ -542,7 +542,7 @@ specification, and its number stays. The other parts of this specification hold 
 | 19.11 | Variable uses that put free text or a query variable in code | Open question |
 | 19.12 | Unused | Unused |
 | 19.13 | Unused | Unused |
-| 19.14 | The memory allocator of the musl binary | Open question |
+| 19.14 | The memory allocator of the musl binary | Closed by the move to static glibc |
 | 19.15 | The cell types that the measure of 20.3 does not classify | Measure of M0 |
 | 19.16 | The complete unit list | Measure of M0 |
 | 19.17 | The panel options that no real panel uses | Measure of M0 |
@@ -645,11 +645,13 @@ The M0 measure of rows and bytes for each query can help an operator to choose t
 
 ### 19.14 The memory allocator of the musl binary
 
-The binary uses the allocator of musl. Under many threads, this allocator can be slow. The load script measures the overhead
-in the M2 criterion of 18.5. When the measure fails because of the allocator, another allocator is a new dependency, and it
-follows 18.14.
+Closed by the move to static glibc (D198). The release binary no longer uses musl. The question was about the allocator of
+musl, which can be slow under many threads. The binary now uses the allocator of glibc, which uses several memory arenas.
+So the reason for the question is gone. The code still sets no other allocator.
 
-Open question: does Hune need another allocator? Default today: the allocator of musl. The code sets no other allocator.
+The load script still measures the
+overhead in the M2 criterion of 18.5. When that measure fails because of the allocator, a new question starts, and another
+allocator follows 18.14.
 
 ### 19.15 The cell types that the measure of 20.3 does not classify
 
@@ -1372,7 +1374,7 @@ Open question: are these choices right? Default today: the text of 9.7 and 9.25.
 
 `tests/ci/all.sh` runs the jobs of the gate at the same time on one host (16.17a). It runs each job to its end and does not stop at the first failure. The record `target/ci-all.ok` is the same as before. It names the commit after all jobs passed on a clean work tree.
 
-The speed of the run depends on the host. The times of 16.17a come from a host with 22 cores, 93 GB of memory and Docker. A smaller host gives longer times, and the option `--max-jobs` limits the load. The run needs about 25 GB of disk for its target folders. A timing test can fail on a busy host with no fault of the product. Two tests of the front end got more runs for this reason, and the limits did not change.
+The speed of the run depends on the host. The times of 16.17a come from a host with 22 cores, 93 GB of memory and Docker. A smaller host gives longer times, and the option `--max-jobs` limits the load. The run needs about 25 GB of disk for its target folders. A timing test can fail on a busy host with no fault of the product. The job `timing` runs these tests alone, on a quiet host (16.17b).
 
 The seeded random tests of `hune-core` run their seeds on all cores. The other choice was a higher `opt-level` for `hune-core` in the dev profile. It made the one-core test about 5 times faster (41 s against 205 s). It cost 16 s of compile time for each build, and it needs a change of the profile.
 

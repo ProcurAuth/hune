@@ -2,6 +2,7 @@
 // FE-140: the lexer of the dialect `mysql` of the page (7.61) gives the same tokens as the lexer of the server.
 // The vectors are tests/fixtures/sql-lex-vectors-my.json, which the Rust test crates/hune-core/tests/sql_lexer_my.rs reads too.
 import { test } from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { KIND, isCodeKind, lexMy } from "../../web/js/sql_lex_my.js";
@@ -168,7 +169,7 @@ test("FE-140: random texts of the MySQL alphabet: the tokens cover the text", ()
   }
 });
 
-test("FE-140: the time is linear for many open block comments cut by NUL bytes", () => {
+timingTest("FE-140: the time is linear for many open block comments cut by NUL bytes", () => {
   // Each "/*" before a NUL byte is open. A search of "*/" from each of them to the end of the text would be quadratic.
   const text = "/*\0".repeat(80000);
   const t0 = performance.now();

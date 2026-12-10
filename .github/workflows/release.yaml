@@ -2,6 +2,8 @@
 # It builds and attaches two tarballs and SHA256SUMS to a GitHub release that this workflow creates.
 # With `arm64` false (a repository with no arm64 runner), it builds, sums and attaches the amd64 tarball only.
 # The notes of the release are the section of the version in CHANGELOG.md (tools/changelog-section.sh).
+# The jobs of the gate test the binary of the profile `ci`. The job `build` builds the shipped binary with the profile `release`
+# (fat LTO) and runs tests/ci/smoke-binary.sh on it (tests/ci/release-build.sh).
 # It never pushes an image and never logs in to a registry (16.18). The image is built by the operator.
 # Each step pins its action to a full commit SHA and gives the version in a comment. Dependabot proposes the updates.
 # Each checkout keeps no credentials in the work tree (persist-credentials: false).

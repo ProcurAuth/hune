@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pre_pass_is_linear_on_a_large_document() {
+    fn timing_the_pre_pass_is_linear_on_a_large_document() {
         // 4 MiB of skipped text, deep values and a long list: one pass, no tree.
         let filler = format!("[{}]", vec!["{\"a\":[[[[1]]]],\"b\":\"$x\"}"; 140_000].join(","));
         let text = format!(

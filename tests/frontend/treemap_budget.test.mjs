@@ -4,6 +4,7 @@
 // `new Function`, `setInterval`, no regular expression built from data) are in `panels_native_rules.test.mjs`, which lists `treemap_model.js` and
 // `panels/treemap.js`.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { layoutTreemap } from "../../web/js/treemap_layout.js";
@@ -39,7 +40,7 @@ function best(run) {
 
 for (const [name, groups, sep] of [["flat", 0, null], ["in 50 groups", 50, "/"]]) {
   for (const tiling of ["squarify", "binary", "slice_dice"]) {
-    test(`FE-114 time: ${MAX_TREEMAP_ROWS} rows ${name}, ${tiling}, 50 ms or less (best of 7 after 2 warm-ups)`, () => {
+    timingTest(`FE-114 time: ${MAX_TREEMAP_ROWS} rows ${name}, ${tiling}, 50 ms or less (best of 7 after 2 warm-ups)`, () => {
       const { fields, names } = frame(MAX_TREEMAP_ROWS, groups);
       const o = { tiling, label_field: null, size_field: null, color_field: null, group_field: null, label_fields: [], path_separator: sep };
       const ms = best(() => {

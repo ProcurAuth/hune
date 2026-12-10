@@ -37,7 +37,7 @@ fn unknown_in_string() -> String {
 }
 
 #[test]
-fn n1_a_text_of_131000_unknown_placeholders_is_checked_in_linear_time_with_a_cap() {
+fn n1_timing_a_text_of_131000_unknown_placeholders_is_checked_in_linear_time_with_a_cap() {
     let text = unknown_in_string();
     let (t, r) = min_of_7(|| save_checks_for(Dialect::ClickHouse, &text, SqlUse::Panel, &[]));
     assert!(t < LIMIT, "the check took {t:?}");
@@ -65,7 +65,7 @@ fn n1_a_text_of_131000_unknown_placeholders_is_checked_in_linear_time_with_a_cap
 }
 
 #[test]
-fn n1_one_placeholder_on_each_line_has_the_right_line_and_a_cap() {
+fn n1_timing_one_placeholder_on_each_line_has_the_right_line_and_a_cap() {
     let text = vec!["$b"; 87_000].join("\n");
     let (t, r) = min_of_7(|| save_checks_for(Dialect::ClickHouse, &text, SqlUse::Panel, &[]));
     assert!(t < LIMIT, "the check took {t:?}");
@@ -99,7 +99,7 @@ fn n1_the_list_keeps_the_items_of_the_lowest_positions_of_all_passes() {
 }
 
 #[test]
-fn n1_faults_have_a_cap_and_the_last_item_is_too_many_errors() {
+fn n1_timing_faults_have_a_cap_and_the_last_item_is_too_many_errors() {
     let text = format!("SELECT {}", "$__nope ".repeat(30_000));
     let (t, r) = min_of_7(|| save_checks_for(Dialect::ClickHouse, &text, SqlUse::Panel, &[]));
     assert!(t < LIMIT, "the check took {t:?}");
@@ -116,7 +116,7 @@ fn n1_faults_have_a_cap_and_the_last_item_is_too_many_errors() {
 }
 
 #[test]
-fn n1_nested_macro_calls_are_checked_in_linear_time() {
+fn n1_timing_nested_macro_calls_are_checked_in_linear_time() {
     // Each call read its arguments up to its `)`, so nested and open calls were quadratic: 0.6 s to 2 s for one
     // text in a release build.
     let k = 18_000;
@@ -155,7 +155,7 @@ fn mongo_check(text: &str) -> hune_core::mongo::MongoSaveResult {
 }
 
 #[test]
-fn n1_mongodb_warnings_and_shape_faults_have_a_cap() {
+fn n1_timing_mongodb_warnings_and_shape_faults_have_a_cap() {
     // 15 strings of 4,095 `${x}`: 61,425 warnings 1 of 7.36. Before the fix: 7.2 s in a release build.
     let s = "${x}".repeat(4_095);
     let members: Vec<String> = (0..15).map(|i| format!("\"f{i}\":\"{s}\"")).collect();
@@ -206,7 +206,7 @@ pub fn w6_max() -> Vec<u8> {
 }
 
 #[test]
-fn d1_the_warnings_6_of_a_large_document_stop_at_the_cap() {
+fn d1_timing_the_warnings_6_of_a_large_document_stop_at_the_cap() {
     let bytes = w6_max();
     let doc = validate(&bytes, None).expect("valid");
     let (t, w) = min_of_7(|| text_warnings(doc.document()));
@@ -241,7 +241,7 @@ fn q15() -> Vec<u8> {
 }
 
 #[test]
-fn d1_one_report_for_all_the_texts_of_a_document_keeps_one_cap() {
+fn d1_timing_one_report_for_all_the_texts_of_a_document_keeps_one_cap() {
     let bytes = q15();
     let doc = validate(&bytes, None).expect("valid");
     let defs: Vec<VariableDef> = Vec::new();

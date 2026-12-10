@@ -3,6 +3,7 @@
 // folds, the bracket pair, an open bracket, an unmatched bracket, the caps, and the time of a text of 262,144 bytes.
 // The tree is never a security check: no test here reads it as one.
 import { test } from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { MAX_AST_DEPTH, MAX_AST_INPUT_BYTES, MAX_AST_NODES, TOKEN, utf8Length, walk } from "../../web/js/editor/ast/nodes.js";
 import { PROMQL_NODE, parsePromql, promqlSegments, promqlSpans, tokensPromql } from "../../web/js/editor/ast/tokens_promql.js";
@@ -225,7 +226,7 @@ test("FE-131: the caps are the caps of nodes.js", () => {
   assert.equal(folds(deep, nest(MAX_AST_DEPTH + 1)).total, 0);
 });
 
-test("FE-131: the parse of a text of 262,144 bytes takes 100 ms or less (the least of seven runs)", () => {
+timingTest("FE-131: the parse of a text of 262,144 bytes takes 100 ms or less (the least of seven runs)", () => {
   // The least of the runs, as the tests of the other dialects do: a loaded runner does not fail it. The target is 50 ms (10.3c).
   const line = 'sum by (instance) (\n  rate(http_requests_total{job=~"$job", code!="500"}[$__rate_interval])\n) # c\n';
   const text = line.repeat(Math.floor(MAX_AST_INPUT_BYTES / line.length));

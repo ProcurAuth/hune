@@ -136,6 +136,7 @@ cleanup() {
     if [ -z "$DEV_DIR" ]; then
         rm -rf "$BASE"
     fi
+    ci_net_release
 }
 trap cleanup EXIT INT TERM
 
@@ -324,6 +325,9 @@ one_broker() {
     echo "== $b"
     t0=$(date +%s)
     VPROJECT=$(project_of "$b")
+    # The own subnet of the compose project of this broker (16.17a). The claim ends with the script.
+    CI_SUBNET=$(ci_net_subnet) || return 1
+    export CI_SUBNET
     if [ "$b" = kafka ]; then
         tls_port=$KFS_TLS_PORT_KAFKA
         plain_port=$KFS_PLAIN_PORT_KAFKA

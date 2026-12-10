@@ -461,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn d7_the_checks_across_panels_stay_bounded_for_a_hostile_list() {
+    fn d7_timing_the_checks_across_panels_stay_bounded_for_a_hostile_list() {
         // D7 (a) of the security review of 2026-11-16: the checks compared each panel with each reuse panel and
         // each other panel of its section. The cap of 4.13 (rule 2) now comes first. Minimum of 7 runs after 2
         // warm-ups, with a generous limit for a debug build.

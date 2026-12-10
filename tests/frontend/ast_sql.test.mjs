@@ -3,6 +3,7 @@
 // The tree is never a security check: these tests check structure only. The PostgreSQL tokens come from a small adapter in
 // this file, until the module `tokens_pg.js` of the PostgreSQL worker exists.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { lexPg, KIND } from "../../web/js/sql_lex_pg.js";
 import { findMacros, findVariableNames } from "../../web/js/sqlscan.js";
@@ -760,7 +761,7 @@ test("caps: the partial tree has no exception and the same invariants for texts 
   }
 });
 
-test("linear time: a text of twice the size takes about twice the time", () => {
+timingTest("linear time: a text of twice the size takes about twice the time", () => {
   const unit = "SELECT a, f(x, [1, 2]) FROM (SELECT b FROM t WHERE k IN (1, 2)) AS q ORDER BY a;\n";
   const make = (n) => unit.repeat(n);
   const time = (text) => {
@@ -778,7 +779,7 @@ test("linear time: a text of twice the size takes about twice the time", () => {
   assert.ok(large < small * 4 + 5, `1000 units ${small.toFixed(1)} ms, 2000 units ${large.toFixed(1)} ms`);
 });
 
-test("time: a query of 262,144 bytes parses in 100 ms or less (target 50 ms), minimum of 7 runs after warm-up parses", (t) => {
+timingTest("time: a query of 262,144 bytes parses in 100 ms or less (target 50 ms), minimum of 7 runs after warm-up parses", (t) => {
   const unit = "SELECT a, b + 1 AS c, f(x, [1, 2]), 'str' FROM (SELECT $__timeFilter(ts), arrayMap(x -> x * 2, v) FROM t WHERE k IN (1, 2) -- note\n) AS q WHERE ${v:csv} > 0 ORDER BY a LIMIT 10;\n";
   let text = "";
   while (text.length + unit.length <= MAX_AST_INPUT_BYTES) text += unit;

@@ -77,7 +77,7 @@ The script needs Docker for ClickHouse.
 
 1. Run `tests/conformance/run.sh --local` on a host. The script uses the binary `target/debug/hune` or `target/release/hune`. It starts a ClickHouse container on `127.0.0.1:8123`.
 2. Set `PROCURAUTH_DIR` to a checkout of the pinned commit. Without it, the script clones the commit into `target/procurauth`.
-3. Run `tests/conformance/run.sh` for the full method. The script builds the runner and the static musl binary in Docker. It starts Hune with `--network none` and a read-only root. ClickHouse and the runner join the network namespace of Hune.
+3. Run `tests/conformance/run.sh` for the full method. The script builds the runner and the static glibc binary in Docker. It starts Hune with `--network none` and a read-only root. ClickHouse and the runner join the network namespace of Hune.
 
 The script writes `target/conformance/report.txt`. The last line of the report gives the counts.
 

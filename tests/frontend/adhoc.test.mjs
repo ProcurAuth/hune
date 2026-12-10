@@ -2,6 +2,7 @@
 // FE-80, F36: the URL form of the ad hoc filters (9.5, 9.10a), the checks of the page, the request member (7.7a) and
 // the permitted keys of the answer of 6.14. The vectors come from the measure of Grafana 12.4.2 (tests/frontend/vectors/FE-80-adhoc-url.json).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { adhocRequest, adhocSelection, adhocUrl, filterError, filterText, parseFilterText, readAdhocKeys } from "../../web/js/adhoc.js";
@@ -78,7 +79,7 @@ test("the permitted keys of 6.14: a wrong or absent member gives no key (fail cl
   assert.deepEqual([...readAdhocKeys(doc, { filters: "env" })], [["filters", []], ["f2", []]]);
 });
 
-test("the parse is linear: 16 items of 100,000 characters each in 50 ms (the minimum of 7 runs after 2 warm-ups)", () => {
+timingTest("the parse is linear: 16 items of 100,000 characters each in 50 ms (the minimum of 7 runs after 2 warm-ups)", () => {
   const big = Array.from({ length: 16 }, (_, i) => `host|=|${"a|,#_".repeat(20000)}${i}`);
   let best = Infinity;
   for (let i = 0; i < 9; i++) {

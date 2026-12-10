@@ -4,6 +4,7 @@
 // P4: the variable bar and its popup look up the selection with a map and a set (9.10).
 // Each test failed (or ran for many seconds) before the fix. The timing tests take the minimum of 7 runs after 2 warm-ups.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
 // Namespace imports: the files also load on the code before the fix (it had no regexExec), so each test can fail alone.
@@ -111,7 +112,7 @@ const within = (label, fn) => {
   assert.ok(ms <= 50, `${label}: ${ms.toFixed(1)} ms`);
 };
 
-test("P3: each pattern place takes 50 ms or less with a label or a cell of 1,000,000 characters", () => {
+timingTest("P3: each pattern place takes 50 ms or less with a label or a cell of 1,000,000 characters", () => {
   assert.ok(displayNames(wide).some((n) => n.length > 1000000));
   const rename = { kind: "rename_by_regex", regex: "/(.*)-(.*)/", rename_pattern: "$2" };
   assert.deepEqual(displayNames(applyMore([wide], rename)[0]).map((n) => n.length), displayNames(wide).map((n, i) => (i === 1 ? 1 : n.length)));
@@ -193,7 +194,7 @@ const longOptions = Array.from({ length: N }, (_, i) => {
 });
 const copies = () => longOptions.map((o) => (` ${o.value}`).slice(1));
 
-test("P4: selectionText with 10,000 selected values and 10,000 options of 1,005 characters takes 100 ms or less", () => {
+timingTest("P4: selectionText with 10,000 selected values and 10,000 options of 1,005 characters takes 100 ms or less", () => {
   const selection = { all: false, values: copies() };
   const got = selectionText({ kind: "query", name: "v", multi: true }, longOptions, selection);
   assert.equal(got, `${longOptions.slice(0, 3).map((o) => o.text).join(" + ")} + 9997 more`);
@@ -286,7 +287,7 @@ test("P4: with `include_all`, the row All is the first row and the only way to t
   assert.deepEqual(applied.at(-1), ["k", { all: false, values: ["b"] }]);
 });
 
-test("P4: the popup with 10,000 selected values of 1,005 characters: a key in the search field takes 100 ms or less", () => {
+timingTest("P4: the popup with 10,000 selected values of 1,005 characters: a key in the search field takes 100 ms or less", () => {
   const variable = { kind: "query", name: "big", label: null, hide: "none", multi: true, include_all: false, allow_custom_value: false };
   const { at } = barOf(variable, longOptions, { all: false, values: copies() });
   at("variable-big-button").dispatch("click");

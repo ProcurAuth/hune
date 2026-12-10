@@ -375,7 +375,7 @@ async fn a_ceiling_of_zero_sends_nothing() {
 }
 
 #[tokio::test]
-async fn a_dropped_query_closes_the_connection() {
+async fn timing_a_dropped_query_closes_the_connection() {
     let server = FakeServer::start(handler(|rec| {
         probe_answer(rec, "26.8.1.1", "2", &["GRANT SELECT ON analytics.* TO hune"]).unwrap_or_else(|| vec![Step::Hang])
     }))
@@ -677,7 +677,7 @@ pub async fn wait_for(cond: impl Fn() -> bool) {
 }
 
 #[tokio::test]
-async fn a_query_that_waits_for_the_only_place_reports_its_queue_time() {
+async fn timing_a_query_that_waits_for_the_only_place_reports_its_queue_time() {
     let server = FakeServer::start(handler(|rec| {
         probe_answer(rec, "26.8.1.1", "2", &["GRANT SELECT ON analytics.* TO hune"])
             .unwrap_or_else(|| if rec.sql().contains("slow") { vec![Step::Hang] } else { ok_steps(rec, ONE_COLUMN) })

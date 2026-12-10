@@ -26,6 +26,6 @@ tag=hune-browser-test:$RUN_ID
 docker build -t "$tag" tests/browser
 export HUNE_BROWSER_TEST_IMAGE=$tag
 ci_build_binary "$(ci_host_triple)"
-export HUNE_BINARY="$ROOT/target/$(ci_host_triple)/release/hune"
+export HUNE_BINARY="$ROOT/$(ci_binary_path "$(ci_host_triple)")"
 ci_compose_run tests/compose/browser.yaml browser-tests browser
 echo "browser: ok"

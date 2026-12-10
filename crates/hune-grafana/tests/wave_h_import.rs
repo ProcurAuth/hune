@@ -374,7 +374,7 @@ fn min_time(d: &Value) -> f64 {
 }
 
 #[test]
-fn the_check_of_the_sql_against_the_data_source_names_is_linear() {
+fn timing_the_check_of_the_sql_against_the_data_source_names_is_linear() {
     // Linear work gives a ratio near 4 for 4 times the names and the placeholders. A loop over the names for each
     // placeholder scan gives a ratio near 16.
     let (small, large) = (min_time(&many_names(2_000)), min_time(&many_names(8_000)));

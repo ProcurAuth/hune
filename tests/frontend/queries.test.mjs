@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-38 to FE-40: the queries of a panel, the join of frames, the combination by type and the names (4.15a, 9.8d, 9.22a).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { framesToFields } from "../../web/js/frame.js";
@@ -90,7 +91,7 @@ test("FE-39 the cap: 200,000 rows join and 200,001 rows give the error", () => {
   assert.throws(() => joinByTime([frame("A", 100000, 0), frame("B", 100001, 100000)]), { message: "The frames have 200001 rows. A join takes 200,000 rows at most." });
 });
 
-test("FE-39 the join of 8 frames and 200,000 rows takes 150 ms or less", () => {
+timingTest("FE-39 the join of 8 frames and 200,000 rows takes 150 ms or less", () => {
   const lists = Array.from({ length: 8 }, (_, k) => {
     const n = 25000;
     const ref = String.fromCharCode(65 + k);
@@ -112,7 +113,7 @@ test("FE-39 the join of 8 frames and 200,000 rows takes 150 ms or less", () => {
 });
 
 // Review v3 (finding P2, 2026-11-16): the join on time checks the fields and the cells of 9.21a, rule 13, before it builds a field.
-test("FE-39 the join on time: 3,001 fields or 190,100,000 cells are an error before a field is built", () => {
+timingTest("FE-39 the join on time: 3,001 fields or 190,100,000 cells are an error before a field is built", () => {
   // A query of R rows (time, host of 100 values, F value fields) and partition_by_values by host: 100 frames, 1 + 100 F fields.
   const lists = (F, R) => {
     const time = { name: "time", type: "DateTime", kind: "time", values: Float64Array.from({ length: R }, (_, i) => i * 1000), nulls: new Uint8Array(R), labels: null, config: {} };

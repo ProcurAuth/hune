@@ -96,7 +96,7 @@ fn blocking_get(addr: std::net::SocketAddr, path: &str) -> (u16, Duration) {
 /// `GET history/{n}`. Before the fix, each of these requests validated the version on an async worker: the review
 /// measured 35.1 s for `/api/session` (restore) and 745 ms (history).
 #[test]
-fn n2_d3_heavy_restores_and_version_reads_leave_the_async_workers_free() {
+fn n2_timing_d3_heavy_restores_and_version_reads_leave_the_async_workers_free() {
     let workers = 2;
     // The runtime of 3.6 with few workers, so that the test needs few attackers.
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -191,7 +191,7 @@ fn n2_d3_heavy_restores_and_version_reads_leave_the_async_workers_free() {
 /// of the document bodies. A ninth request gets `503 server_busy`. Before the fix, the places were free at once and
 /// the review measured 49.8 s for a small `validate_only` after 20 such requests.
 #[tokio::test]
-async fn new_place_a_ninth_document_while_eight_dropped_ones_still_run_gets_503() {
+async fn timing_new_place_a_ninth_document_while_eight_dropped_ones_still_run_gets_503() {
     let h = Harness::start_with(test_timing(), fill, |_| {}).await;
     let heavy = post_body("transit", &heavy_doc("heavy", 8));
     let mut clients = Vec::new();
@@ -220,7 +220,7 @@ async fn new_place_a_ninth_document_while_eight_dropped_ones_still_run_gets_503(
 /// The first `GET` of a dashboard gives the names that the catalog made off the async workers. Before the fix, the
 /// first `GET` made them on an async worker inside a `OnceLock` (608 ms in the review, in a release build).
 #[tokio::test]
-async fn d4_the_first_read_of_a_dashboard_does_not_make_the_names() {
+async fn d4_timing_the_first_read_of_a_dashboard_does_not_make_the_names() {
     let sql = format!("SELECT {}", "$a,".repeat(65_000));
     let panels: Vec<Value> = (1..=4).map(|i| panel(i, "prod", &sql, "")).collect();
     let doc = document("names", vec![text_variable("a")], panels, &[]);
@@ -547,7 +547,7 @@ async fn k312_a_pre_pass_that_misses_a_source_gives_500_and_no_write() {
 /// A subject holds at most 2 document bodies and 2 validations in flight in the mode `authzen` (12.16). A third gets
 /// `503 server_busy`. Another subject still gets a place.
 #[tokio::test]
-async fn k312_a_subject_holds_two_document_bodies_and_two_validations_at_most() {
+async fn k312_timing_a_subject_holds_two_document_bodies_and_two_validations_at_most() {
     let pdp = Pdp::start(allow_all()).await;
     let h = start_authzen(&pdp).await;
     let state = h.state();

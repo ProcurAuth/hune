@@ -8,9 +8,11 @@
 #   its own architecture). The output is dist/hune_<VERSION>_linux_<arch>.tar.gz. In a local release, copy
 #   the archive of the other machine into dist/ too.
 # Steps:
-#   1. Build the musl binary two times, in two new containers and two target directories (17.2).
+#   1. Build the static glibc binary two times, in two new containers and two target directories (17.2).
 #      The two binaries must have the same SHA-256.
-#   2. Check the binary: no program interpreter (readelf -l); `hune version` prints the version and the commit.
+#      The two builds use the profile `release` (fat LTO), not the profile `ci` of the gate.
+#   2. Check the binary: no program interpreter (readelf -l) and no shared library (readelf -d); `hune version` prints the version and the commit.
+#      Then run tests/ci/smoke-binary.sh on it: check-config, serve, /livez, one API read and SIGTERM.
 #   3. Make the directory hune_<VERSION>_linux_<arch>/ with the files of 17.4 and the deterministic archive.
 #   LICENSE-THIRD-PARTY comes from tools/third-party.sh. config.reference.hcl is the output of
 #   `hune print-reference --format hcl --profile local`.
@@ -31,10 +33,11 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 
 rm -rf target/rel1 target/rel2
-ci_build_binary "$triple" target/rel1
-ci_build_binary "$triple" target/rel2
-b1=target/rel1/$triple/release/hune
-b2=target/rel2/$triple/release/hune
+# The shipped binary has the profile `release` (fat LTO), whatever HUNE_CI_PROFILE says.
+ci_build_binary "$triple" target/rel1 release
+ci_build_binary "$triple" target/rel2 release
+b1=$(ci_binary_path "$triple" target/rel1 release)
+b2=$(ci_binary_path "$triple" target/rel2 release)
 h1=$(sha256sum "$b1" | cut -d' ' -f1)
 h2=$(sha256sum "$b2" | cut -d' ' -f1)
 echo "build 1: $h1"
@@ -44,12 +47,17 @@ echo "build 2: $h2"
 if in_builder readelf -lW "$b1" | grep -qE 'INTERP|Requesting program interpreter'; then
     ci_die "the binary has a program interpreter"
 fi
+# A static binary needs no shared library: the dynamic section of a static-pie file has no NEEDED entry.
+if in_builder readelf -dW "$b1" | grep -q '(NEEDED)'; then
+    ci_die "the binary needs a shared library"
+fi
 ver=$("$b1" version)
 echo "$ver"
 case $ver in
 "hune $V $(printf '%s' "$commit" | cut -c1-12) "*) ;;
 *) ci_die "hune version must print 'hune $V <12 characters of $commit> <target>', found '$ver'" ;;
 esac
+tests/ci/smoke-binary.sh "$b1"
 
 name=hune_${V}_linux_${arch}
 rm -rf "dist/$name" "dist/$name.tar.gz"

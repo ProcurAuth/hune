@@ -2,6 +2,7 @@
 // F42 fixes (10.3c): the highlighter has no stack limit, the node cap of the SQL tree is exact, and the folded view draws only the rows near the visible rows.
 // The tree is never a security check: a fault of the colours or of the tree never stops a draft change (the DOM test of this rule is in sql_editor_dom.test.mjs).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { highlight } from "../../web/js/vendor/chdash/app_highlight.js";
@@ -252,7 +253,7 @@ test("the folded view of a text of 262,144 bytes draws a window of rows, with th
   assert.equal(view.shown, false);
 });
 
-test("a fold of 262,144 bytes takes 300 ms or less in JavaScript (the least of 7 runs; target 100 ms)", () => {
+timingTest("a fold of 262,144 bytes takes 300 ms or less in JavaScript (the least of 7 runs; target 100 ms)", () => {
   const { outer, rows } = foldOf(BIG);
   const view = createFoldView({ code: colourLayer(BIG), input: new N(1, "textarea"), onToggle() {} });
   const times = [];

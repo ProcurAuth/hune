@@ -6,6 +6,7 @@
 // these tests check structure only.
 // The properties are in tests/frontend/tools/ast_props_lib.mjs. The fuzz tool (tools/ast_fuzz.mjs) runs the same properties.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { MAX_AST_INPUT_BYTES, MAX_AST_NODES, walk } from "../../web/js/editor/ast/nodes.js";
 import { parseJson } from "../../web/js/editor/ast/json_tree.js";
@@ -201,7 +202,7 @@ test("the node cap: 100,000 nodes at most, then `capped` with too_many_nodes", (
   assert.ok(count <= MAX_AST_NODES, `json: ${count} nodes`);
 });
 
-test("no hang: each hostile case, with each parser, ends in 5 seconds or less", () => {
+timingTest("no hang: each hostile case, with each parser, ends in 5 seconds or less", () => {
   const slow = [];
   for (const h of HOSTILE) {
     for (const [target, { parse }] of Object.entries(TARGETS)) {
@@ -291,14 +292,14 @@ function scaleFaults(label, parse, unitSpec) {
 }
 
 for (const [target, units] of [["sql_ch", SQL_UNITS], ["sql_pg", SQL_UNITS], ["sql_my", SQL_UNITS], ["json", JSON_UNITS]]) {
-  test(`${target}: the time is linear (time(2n) / time(n) < 3)`, { timeout: 300000 }, () => {
+  timingTest(`${target}: the time is linear (time(2n) / time(n) < 3)`, { timeout: 300000 }, () => {
     const faults = [];
     for (const [name, unitSpec] of Object.entries(units)) faults.push(...scaleFaults(name, TARGETS[target].parse, unitSpec));
     assert.deepEqual(faults, []);
   });
 }
 
-test("the largest allowed input parses in a few hundred milliseconds at most (a loose bound, with the minimum of 7 runs)", () => {
+timingTest("the largest allowed input parses in a few hundred milliseconds at most (a loose bound, with the minimum of 7 runs)", () => {
   const text = repeated(SQL_UNITS.statements, MAX_AST_INPUT_BYTES - 200).slice(0, MAX_AST_INPUT_BYTES);
   for (const [target, { parse }] of Object.entries(TARGETS)) {
     const ms = minTime(() => parse(text));
@@ -337,7 +338,7 @@ for (const kind of ["clickhouse", "postgres", "mysql", "json"]) {
   });
 }
 
-test("format: the huge hostile inputs end in 5 seconds or less and keep the tokens", { skip: skipFormat, timeout: 300000 }, () => {
+timingTest("format: the huge hostile inputs end in 5 seconds or less and keep the tokens", { skip: skipFormat, timeout: 300000 }, () => {
   const failures = [];
   for (const h of HOSTILE.filter((x) => x.name.startsWith("cap_") || x.name.startsWith("deep_"))) {
     for (const kind of ["clickhouse", "postgres", "mysql", "json"]) {

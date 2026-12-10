@@ -211,7 +211,7 @@ async fn concurrent_probes_give_one_result() {
 }
 
 #[tokio::test]
-async fn the_wait_for_the_first_probe_is_bounded_by_queue_wait() {
+async fn timing_the_wait_for_the_first_probe_is_bounded_by_queue_wait() {
     let server = FakeServer::start(handler(|rec| {
         let mut v = vec![Step::Sleep(Duration::from_millis(600))];
         v.extend(probe_answer(rec, "26.8.1.1", "2", GOOD).unwrap());

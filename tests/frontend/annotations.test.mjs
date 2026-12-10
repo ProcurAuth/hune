@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-35 and FE-36 (9.19d, 4.35): the pure module web/js/annotations.js. The vectors are in tests/frontend/vectors/.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as A from "../../web/js/annotations.js";
@@ -111,7 +112,7 @@ test("FE-36: the hook data-annotations has 5 members and 200 items at most", () 
   assert.deepEqual(hook.plot, [50, 10, 400, 200]);
 });
 
-test("FE-35: marks and hitTest for 2,000 and 10,000 marks are fast (5 ms and 20 ms on the reference machine)", () => {
+timingTest("FE-35: marks and hitTest for 2,000 and 10,000 marks are fast (5 ms and 20 ms on the reference machine)", () => {
   const records = (n) => [{ index: 0, a: { name: "A", color: "red" }, items: Array.from({ length: n }, (_, i) => ({ t: (i * 7919) % 100000, end: i % 5 ? null : (i * 7919) % 100000 + 30, title: "", text: "", tags: [] })), error: null }];
   const best = (fn) => {
     let low = Infinity;

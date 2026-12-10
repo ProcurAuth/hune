@@ -305,7 +305,7 @@ async fn a_hostile_free_value_of_a_copy_on_a_mongodb_source_is_refused_and_no_qu
 // ---------------------------------------------------------------- admission (8.8)
 
 #[tokio::test]
-async fn twenty_four_copies_at_the_same_time_take_permits_queue_and_get_source_busy_as_8_8_says() {
+async fn timing_twenty_four_copies_at_the_same_time_take_permits_queue_and_get_source_busy_as_8_8_says() {
     // Each query takes 400 ms at the source. The subject has 3 permits and a wait of 600 ms.
     let arrivals: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(Vec::new()));
     let seen = arrivals.clone();

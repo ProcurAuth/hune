@@ -411,7 +411,7 @@ async fn c22_a_query_variable_with_a_value_outside_its_options_runs_as_free_text
 // ---- A97: the time of the check -------------------------------------------------------------------
 
 #[tokio::test]
-async fn a97_the_check_of_a_closed_custom_variable_takes_time_in_proportion_to_the_count() {
+async fn a97_timing_the_check_of_a_closed_custom_variable_takes_time_in_proportion_to_the_count() {
     let mut d = doc(None, None, None);
     let options: Vec<Value> =
         (0..10_000).map(|i| json!({"text": format!("Option {i}"), "value": format!("{i:05}")})).collect();

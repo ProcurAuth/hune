@@ -204,7 +204,7 @@ fn disabled_handle_makes_nothing() {
 }
 
 #[tokio::test]
-async fn disabled_start_and_shutdown_are_immediate() {
+async fn timing_disabled_start_and_shutdown_are_immediate() {
     let probe = Probe::new();
     let (t, task) = start_with(&probe, &TelemetryConfig::Disabled);
     assert!(!t.is_enabled());
@@ -676,7 +676,7 @@ async fn shutdown_exports_several_batches() {
 }
 
 #[tokio::test]
-async fn shutdown_is_bounded_with_a_silent_collector() {
+async fn timing_shutdown_is_bounded_with_a_silent_collector() {
     let collector = Collector::plain().await;
     collector.delay_ms.store(30_000, Ordering::SeqCst);
     let probe = Probe::new();
@@ -693,7 +693,7 @@ async fn shutdown_is_bounded_with_a_silent_collector() {
 }
 
 #[tokio::test]
-async fn shutdown_interrupts_an_export_in_flight() {
+async fn timing_shutdown_interrupts_an_export_in_flight() {
     let collector = Collector::plain().await;
     collector.delay_ms.store(30_000, Ordering::SeqCst);
     let probe = Probe::new();
@@ -713,7 +713,7 @@ async fn shutdown_interrupts_an_export_in_flight() {
 }
 
 #[tokio::test]
-async fn https_with_the_configured_ca() {
+async fn timing_https_with_the_configured_ca() {
     let collector = Collector::tls().await;
     let probe = Probe::new();
     let cfg = enabled_cfg(&collector.https_endpoint(), Some(CA_PEM), Duration::from_millis(100));

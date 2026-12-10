@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-70: names. organize, filter_fields_by_name and rename_by_regex (9.21a, rules 1, 2, 10 and 11), and the threats T86 and T87.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { applyMore } from "../../web/js/transform_more.js";
 import { displayNames } from "../../web/js/names.js";
@@ -83,7 +84,7 @@ test("FE-70 the module has no innerHTML and no other way to make markup (T86)", 
   assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.|\beval\b|new Function/.test(src));
 });
 
-test("FE-70 a slow pattern on 1,024 names runs in 50 ms or less (T87)", () => {
+timingTest("FE-70 a slow pattern on 1,024 names runs in 50 ms or less (T87)", () => {
   const fields = Array.from({ length: 1024 }, (_, i) => fieldOf({ name: `${"a".repeat(10)}!${i % 10}`, kind: "number", values: [i] }));
   const spec = { kind: "filter_fields_by_name", include: { names: [], pattern: "/^(a+)+$/" }, exclude: { names: [], pattern: null } };
   const { ms, out } = best(() => applyMore([fields], spec));

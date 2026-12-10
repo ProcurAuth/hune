@@ -90,6 +90,10 @@ remove_project() {
     for c in $("$DOCKER" ps -aq --filter "label=com.docker.compose.project=$1" 2>/dev/null || true); do
         "$DOCKER" rm -f -v "$c" >/dev/null 2>&1 || true
     done
+    # A run of --down has no variables for the compose file, so compose can fail to remove the network. Do it by label.
+    for n in $("$DOCKER" network ls -q --filter "label=com.docker.compose.project=$1" 2>/dev/null || true); do
+        "$DOCKER" network rm "$n" >/dev/null 2>&1 || true
+    done
 }
 
 if [ -n "$DOWN_DIR" ]; then
@@ -134,6 +138,7 @@ cleanup() {
     if [ -z "$DEV_DIR" ]; then
         rm -rf "$BASE"
     fi
+    ci_net_release
 }
 trap cleanup EXIT INT TERM
 
@@ -350,6 +355,9 @@ one_version() {
     echo "== MongoDB $v"
     n=$(printf '%s' "$v" | tr -d .)
     VPROJECT=$(project_of "$v")
+    # The own subnet of the compose project of this version (16.17a). The claim ends with the script.
+    CI_SUBNET=$(ci_net_subnet) || return 1
+    export CI_SUBNET
     services="mg$n mg$n-js mg$n-rs mg$n-sha1 mg$n-plain mg$n-x509"
     # shellcheck disable=SC2086
     if ! compose up -d --wait --wait-timeout 900 $services >"$BASE/up-$v.log" 2>&1; then

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `api` (16.17, 16.8): the black-box suite of the HTTP API, and the environment test K14.
 # Use: tests/ci/api.sh [--local]
-#   (default) builds the musl binary (17.2), then runs the compose project tests/compose/api.yaml.
+#   (default) builds the static glibc binary (17.2), then runs the compose project tests/compose/api.yaml.
 #             Its service `api-tests` runs
 #             `cargo test -p hune --test api --locked -- --test-threads=1` and then the test K14.
 #   --local   runs the same cargo test on the host, with no compose project.
@@ -32,7 +32,7 @@ else
         echo "api: the black-box suite is not built yet (tests/compose/api.yaml is absent); no case runs" | tee "$log"
     else
         ci_build_binary "$(ci_host_triple)"
-        HUNE_BINARY="$ROOT/target/$(ci_host_triple)/release/hune"
+        HUNE_BINARY="$ROOT/$(ci_binary_path "$(ci_host_triple)")"
         export HUNE_BINARY
         ci_compose_run tests/compose/api.yaml api-tests api || status=$?
         cp target/ci-api.log "$log" 2>/dev/null || true

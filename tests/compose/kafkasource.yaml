@@ -98,3 +98,12 @@ services:
         condition: service_healthy
     volumes: *volumes
     restart: "no"
+
+# The network of the project has an explicit subnet, so it never takes a default address pool of Docker (16.17a). The
+# scripts of tests/ci give each project its own free subnet in CI_SUBNET (ci_net_subnet in tests/ci/ci-lib.sh). The
+# default is for a run by hand: it is the last /27 of the pool 10.213.0.0/16, which the scripts never give.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${CI_SUBNET:-10.213.255.224/27}

@@ -187,7 +187,7 @@ async fn post_panel(h: &Harness, extra: &[(&str, &str)], body: &[u8]) -> Resp {
 }
 
 #[tokio::test]
-async fn spans_follow_14_10_and_the_failures_show() {
+async fn timing_spans_follow_14_10_and_the_failures_show() {
     // 0: the query works. 1: ClickHouse code 202 (503). 2: ClickHouse code 62 (422).
     let mode = Arc::new(AtomicU8::new(0));
     let m = mode.clone();
@@ -346,7 +346,7 @@ async fn spans_follow_14_10_and_the_failures_show() {
 }
 
 #[tokio::test]
-async fn a_request_with_an_invalid_traceparent_starts_a_new_trace() {
+async fn timing_a_request_with_an_invalid_traceparent_starts_a_new_trace() {
     let collector = Collector::start().await;
     let h = Harness::start_with(test_timing(), fill, |c| enabled(c, &collector, Duration::from_millis(100))).await;
     for bad in ["00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331", "garbage", ""] {
@@ -361,7 +361,7 @@ async fn a_request_with_an_invalid_traceparent_starts_a_new_trace() {
 }
 
 #[tokio::test]
-async fn a_failing_collector_is_counted_and_logged_one_time_for_each_change() {
+async fn timing_a_failing_collector_is_counted_and_logged_one_time_for_each_change() {
     let collector = Collector::start().await;
     collector.status.store(500, Ordering::SeqCst);
     let h = Harness::start_with(test_timing(), fill, |c| enabled(c, &collector, Duration::from_millis(50))).await;
@@ -445,7 +445,7 @@ async fn a_disabled_telemetry_sends_nothing() {
 }
 
 #[tokio::test]
-async fn the_pdp_call_has_a_span_and_the_pdp_gets_the_traceparent() {
+async fn timing_the_pdp_call_has_a_span_and_the_pdp_gets_the_traceparent() {
     let pdp = Pdp::start(|_| Ans::yes()).await;
     let collector = Collector::start().await;
     let h = Harness::start_with(test_timing(), fill, |c| {
@@ -456,7 +456,12 @@ async fn the_pdp_call_has_a_span_and_the_pdp_gets_the_traceparent() {
     let t = token("user:alice");
     let r = call(h.addr, "GET", "/api/dashboards/nodes", &[(HEADER, t.as_str())], b"").await;
     assert_eq!(r.status, 200, "{}", r.text());
-    wait_for("the pdp span", || !named(&collector.spans(), "pdp.evaluate").is_empty()).await;
+    // The server span ends after the PDP span, and an export can come between the two: wait for both.
+    wait_for("the pdp span and the server span", || {
+        let spans = collector.spans();
+        !named(&spans, "pdp.evaluate").is_empty() && !named(&spans, "GET /api/dashboards/{uid}").is_empty()
+    })
+    .await;
     let spans = collector.spans();
     let server = one(&spans, "GET /api/dashboards/{uid}");
     let pdp_spans = named(&spans, "pdp.evaluate");
@@ -479,7 +484,7 @@ async fn the_pdp_call_has_a_span_and_the_pdp_gets_the_traceparent() {
 }
 
 #[tokio::test]
-async fn a_mongodb_query_has_the_span_mongodb_query_with_the_server_code_and_no_text() {
+async fn timing_a_mongodb_query_has_the_span_mongodb_query_with_the_server_code_and_no_text() {
     use super::mongo_source::mongo_block;
     use hune_source::{FakeMongo, FakeMongoReply, MongoError};
     let collector = Collector::start().await;
@@ -537,7 +542,7 @@ async fn a_mongodb_query_has_the_span_mongodb_query_with_the_server_code_and_no_
 }
 
 #[tokio::test]
-async fn a_kafka_query_has_the_span_kafka_query_with_the_system_and_no_address_and_no_text() {
+async fn timing_a_kafka_query_has_the_span_kafka_query_with_the_system_and_no_address_and_no_text() {
     use super::kafka_source::{kafka_block, offsets_answer_for_spans, push_fetch_for_spans};
     use hune_source::{FakeKafka, FakeKafkaReply, KafkaConnector, KafkaError};
     let collector = Collector::start().await;
@@ -616,7 +621,7 @@ async fn a_kafka_query_has_the_span_kafka_query_with_the_system_and_no_address_a
 }
 
 #[tokio::test]
-async fn a_redis_query_has_the_span_redis_query_with_the_error_prefix_and_no_text() {
+async fn timing_a_redis_query_has_the_span_redis_query_with_the_error_prefix_and_no_text() {
     use super::redis_source::{healthy, redis_block};
     use hune_source::redis::{Reply, Step};
     let collector = Collector::start().await;
@@ -687,7 +692,7 @@ async fn a_redis_query_has_the_span_redis_query_with_the_error_prefix_and_no_tex
 }
 
 #[tokio::test]
-async fn a_mysql_query_has_the_span_mysql_query_with_the_product_the_address_and_the_error_number() {
+async fn timing_a_mysql_query_has_the_span_mysql_query_with_the_product_the_address_and_the_error_number() {
     use super::mysql_source::{PASSWORD, five_types, mysql_block};
     use hune_source::{FakeMySql, FakeMySqlAnswer as Answer, FakeMySqlColumn as Column, FakeMySqlScript as Script};
     let collector = Collector::start().await;

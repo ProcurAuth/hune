@@ -901,7 +901,7 @@ Dashboards are in the order of their Grafana uid, and items in the order of thei
 ```json
 {
   "report_version": 2,
-  "hune_version": "0.11.0",
+  "hune_version": "0.11.1",
   "created_at": "2026-11-20T09:12:44Z",
   "mode": "dry_run",
   "input": {
@@ -2844,7 +2844,8 @@ use no pixel baseline.
 #### 16.10a Front-end units
 
 The pure functions of the browser have their own layer: the functions of 9.9, of 9.12 to 9.23 and of 10.15. The job
-`frontend` runs `node --test tests/frontend/` in the browser test image (16.10). It needs no browser and no binary.
+`frontend` runs `node --test tests/frontend/*.test.mjs` in the browser test image (16.10). It needs no browser and no binary.
+It skips the timing tests of 16.17b: the job `timing` runs them.
 
 - Each function has golden vectors in `tests/frontend/vectors/<function>.json`: an input, the options and the expected
   output. Section 9 gives the id of each vector set.
@@ -3383,12 +3384,16 @@ The workflows are `.github/workflows/ci.yaml` (each push and pull request), `nig
 The scripts `tests/ci/all.sh` and `tests/ci/release.sh` are the release path of the project. They run every job and the release
 with no GitHub Actions and no GitHub billing. The workflows in `.github/workflows` are an option. They run the same jobs on GitHub.
 
-The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `rust`, `store`, `pgsource`,
-`mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `browser`, `import`, `image`, `procurauth`, `failover` and `alerting` (32.18). A full run takes about as
+The script `tests/ci/all.sh` runs the jobs of the merge gate at the same time: `policy`, `clippy`, `rust`, `store`, `pgsource`,
+`mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource`, `api`, `source`, `frontend`, `timing`, `browser`, `import`, `image`, `procurauth`, `failover` and `alerting` (32.18). A full run takes about as
 long as its longest chain of jobs, and not the sum of the jobs. 16.17a gives the order, the options and the isolation of the jobs.
 
 The script runs `procurauth` and `failover` on each full run, with no path filter. The job `failover` is a stub until M5.
 The jobs `nightly` and `load` stay by hand.
+
+The gate tests the binary of the profile `ci` (17.2): thin LTO and 16 code generation units. The release ships the binary of the
+profile `release`: fat LTO and one code generation unit. The release script runs a smoke test on the fat binary (17.3). The job
+`nightly` runs the jobs that use the binary again on the fat binary. The variable `HUNE_CI_PROFILE` chooses the profile of the gate (16.17a).
 
 The scripts `tests/ci/pgwire.sh` and `tests/ci/store-pg.sh` run the PostgreSQL tests of `serve`, of the alert module and of the store. They are not jobs of the gate, because they take long. `nightly.sh` runs `pgwire.sh`. Run `store-pg.sh` by hand.
 
@@ -3398,7 +3403,8 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | Job | When | Command | Main steps |
 |---|---|---|---|
 | `policy` | push | `tests/ci/policy.sh` | The checks of 16.18. |
-| `rust` | push | `tests/ci/rust.sh` | `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked` (units, seeds 1 to 64, configuration). |
+| `clippy` | push | `tests/ci/clippy.sh` | `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`. |
+| `rust` | push | `tests/ci/rust.sh` | `cargo test --workspace --locked --no-run`; then eight calls of `cargo test --workspace --locked` at the same time, one for each group of test programs (units, seeds 1 to 64, configuration). The job skips the Rust timing tests (16.17b). |
 | `store` | push | `tests/ci/store.sh` | `docker compose -f tests/compose/store.yaml up --abort-on-container-exit --exit-code-from store-tests`: `cargo test -p hune-store --features conformance --locked` on a tmpfs volume, a tmpfs of 1 MiB, PostgreSQL 15 and 18; then the restore drill. |
 | `api` | push | `tests/ci/api.sh` | The compose project of 16.8 and its runs: `cargo test -p hune --test api --locked -- --test-threads=1`. Then the environment test K14 (13.24) in the same project. |
 | `source` | push | `tests/ci/source.sh` | The cases of 16.9 on the two ClickHouse versions. |
@@ -3408,14 +3414,15 @@ A full run of `all.sh` on a clean work tree writes the commit in `target/ci-all.
 | `promsource` | push | `tests/ci/promsource.sh` | The cases of 16.9p on Prometheus 3.x and VictoriaMetrics, with `docker run` on the default bridge and no new network. The servers start at the same time, while the tests build. The job takes about one minute. |
 | `mysqlsource` | push | `tests/ci/mysqlsource.sh` | The cases of 16.9d on MySQL and MariaDB, with `docker run` on the default network and no compose project. The four servers run at the same time. |
 | `redissource` | push | `tests/ci/redissource.sh` | The cases of 16.9r on Redis, Valkey and KeyDB. Each server is one container of `docker run` with its ports on `127.0.0.1`: the job makes no Docker network and uses no compose file. The three servers run at the same time. The job takes about 30 s after the build. |
-| `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test tests/frontend/` in it (16.10a). |
+| `frontend` | push | `tests/ci/frontend.sh` | Build the browser test image; `node --test --test-skip-pattern='\[timing\]' tests/frontend/*.test.mjs` in it (16.10a). The job skips the timing tests (16.17b). |
+| `timing` | push | `tests/ci/timing.sh` | The timing tests of the front end and of Rust, one at a time, on a quiet host (16.17b). |
 | `browser` | push | `tests/ci/browser.sh` | Build the test image; `npx playwright test` in it. |
-| `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the release binary; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
-| `image` | push | `tests/ci/image.sh` | The musl builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
+| `import` | push | `tests/ci/import.sh` | `cargo test -p hune-grafana --locked`; the CLI cases of 16.13 on the binary of the profile `ci`; the expansion vectors from `tests/compose/grafana.yaml`. The job runs the service `import-tests` with `docker compose run` (`ci_compose_exec`), because the service `plugin-fetch` ends early with the code 0. A time limit of 25 minutes ends the run. |
+| `image` | push | `tests/ci/image.sh` | The static glibc builds of 17.2 on an amd64 and an arm64 runner; the cases of 16.15; the case I14. |
 | `procurauth` | pull request that changes `crates/hune/src/access/`, the configuration code (`crates/hune/src/config/`, `crates/hclconf/`), `tests/conformance/` or the ProcurAuth commit (11.32); nightly; release | `tests/conformance/run.sh` | 16.12. |
 | `failover` | pull request that changes `crates/hune-store/`; nightly; release | `tests/failover/run.sh kill` then `tests/failover/run.sh partition` | 16.11. |
 | `alerting` | push | `tests/ci/alerting.sh` | The compose project `tests/compose/alerting.yaml`, then the cases AL-P and AL-C of the job `alerting` (32.18). |
-| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again; then `tests/ci/pgwire.sh`. The job `pgsource` runs after the job `source`. |
+| `nightly` | each night | `tests/ci/nightly.sh` | 1,000 random seeds; the fuzz targets only with `--local` (16.16); the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs on all versions again; then `tests/ci/pgwire.sh`; then `HUNE_CI_PROFILE=release tests/ci/all.sh --only store,image,procurauth`, which tests the fat binary. The job `pgsource` runs after the job `source`. |
 | `load` | manual | `tests/load/run.sh`; `tests/load/run.sh alerting` for the alert module | 16.16; 32.13 of the alerting specification. |
 
 A pull request merges only when the jobs of the merge gate pass. The gate grows with the milestones of section 18, because
@@ -3423,10 +3430,10 @@ a job can only pass when its code exists:
 
 | From the exit of | The merge gate runs | Gate cases of `store` and `api` |
 |---|---|---|
-| M1 | `policy`, `rust`, `image`; `api` on the volume in mode `open` | `api`: A01, A02, A33 |
+| M1 | `policy`, `clippy`, `rust`, `image`; `api` on the volume in mode `open` | `api`: A01, A02, A33 |
 | M2 | also `source` | `api`: also A18 to A24 and K14a |
 | M3a | also `import` | no change |
-| M3b | also `frontend` and `browser` | no change |
+| M3b | also `frontend`, `timing` and `browser` | no change |
 | M4 | also `store` on the volume | `store`: the common tests of 5.34 except SC-44 and SC-47, the volume tests of 5.35, SX-01; `api`: A01 to A38 and A46 on the volume, with `storage.read_only` equal to `false` and to `true` |
 | M5 | `store` and `api` also on PostgreSQL 15 and 18; `failover` when its paths changed | `store`: every case, the restore drill included; `api`: A01 to A38 and A46 on both backends |
 | M6 | `api` also in mode `authzen`; `procurauth` when its paths changed | `api`: also A39 to A45 and K14b |
@@ -3457,15 +3464,27 @@ The script `tests/ci/all.sh` starts the jobs as background processes. It does no
 | `--from JOB` | Run `JOB` and the jobs after it in the order of `--list`. A run with `--from` does not record the gate, except `--from policy`. |
 | `--max-jobs N` | Start at most `N` tasks at the same time. The default has no limit. Use it on a host that is smaller than the host of this section. |
 
+The variable `HUNE_CI_PROFILE` is not an option, but it changes the run. It chooses the cargo profile of the task `build-binary`. The values are `ci` and `release`. The default is `ci`. Another value stops the script at start.
+
+The jobs that use the binary read the same variable, so they test the binary that the task built. The function `ci_binary_path` of `tests/ci/ci-lib.sh` gives the path of this binary.
+
 Some jobs wait for a build task. Each task runs one time, and its result serves each job that needs it. A job that needs a failed task does not start. The other jobs still run.
 
 | Task | What it does | Jobs that wait for it |
 |---|---|---|
-| `setup` | Build the builder image of 17.2 when it does not exist. | `build-debug`, `build-binary`, `import` |
-| `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `frontend` |
-| `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the release musl binary one time (17.2). | `store`, `image`, `procurauth`, `frontend`, `alerting`; `api` and `browser` when their compose files exist |
+| `setup` | Build the builder image of 17.2 when it does not exist. | `build-debug`, `build-binary`, `import`, `clippy` |
+| `build-debug` | `cargo test --workspace --locked --no-run` in the builder: the debug artifacts of the test profile. | `policy`, `rust`, `timing` |
+| `build-binary` | Fetch the sources of `Cargo.lock` one time, then build the static glibc binary of the profile `ci` one time (17.2). The variable `HUNE_CI_PROFILE` can choose the profile `release`. | `store`, `image`, `procurauth`, `alerting`; `api` and `browser` when their compose files exist |
 
-The job `frontend` waits for the two long builds and for the other jobs of the run, except `image`. Its timing tests need a quiet host. The jobs `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource` and `source` run `cargo` on the host and wait for no task. 
+The job `clippy` waits for `setup` only. It builds the check artifacts in `target/clippy`, at the same time as `build-debug`. The job `rust` waits for `build-debug`.
+
+The job `rust` runs eight calls of `cargo test --workspace --locked` at the same time. Each call runs one group of test programs. The groups are the unit tests of the libraries (`--lib`), the unit tests of the binary (`--bins`) and the doc tests (`--doc`). Five more groups hold the integration tests, which `--test` selects by the first letter of the file name. Each call keeps `--workspace`, so it has the features of `build-debug` and builds nothing. The set of tests is the set of `cargo test --workspace --locked`.
+
+The script stops when a test file has a name that no group selects. The variable `RUST_TEST_ARGS` of `tests/ci/rust.sh` gives arguments to the test programs of each call. The script prints the output of each group one after the other at the end, with the total of the results.
+
+The job `timing` waits for `build-debug` and for every other job of the run, except `image`. Its tests need a quiet host (16.17b). The job `frontend` waits for no other job.
+
+The jobs `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource`, `redissource` and `source` run `cargo` on the host and wait for no task. 
 The jobs `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` build their tests in the background while their containers start. They also run their versions (for `kafkasource`, the two brokers; for `redissource`, the three servers) at the same time. Each version has its own ports and output.
 
 The job `redissource` has no compose project and no Docker network. Each server is one container of `docker run` on the default bridge network. Its ports are on `127.0.0.1` only. The script removes each container in a `trap`.
@@ -3474,15 +3493,60 @@ Each job and each task writes its output to `target/ci-logs/<name>.log`. The scr
 
 **Isolation of the jobs.** Each job names its containers, networks, volumes, images and folders with its own process id. No job uses a fixed port of the host. A job that publishes a port takes a free port of `127.0.0.1` at its start, with `ci_free_port` of `tests/ci/ci-lib.sh`. The function takes a port from 20000 to 29999, which is below the ephemeral ports of Linux. It reserves the port in `target/ci-ports/`, so two jobs never take the same port. The default mode of `procurauth` and the restore drill publish no port of the host.
 
-**Cargo folders.** Each group of jobs has its own target folder, so the jobs do not wait for the build lock of one another. The folder `target` serves `build-debug` and `rust`. The folders `target/policy`, `target/import` and `target/host` serve `policy`, `import`, and the four jobs that run `cargo` on the host. The host builds cannot share artifacts with the builder builds, because the paths of the registry differ. The release binary is in `target/<triple>/release/`.
+**Docker networks.** The gate does not use the default address pools of Docker. These pools hold about 31 networks. A host that other work shares can fill them, and then `docker compose up` fails with `all predefined address pools have been fully subnetted`. So each network of the gate has an explicit subnet. The function `ci_net_subnet` of `tests/ci/ci-lib.sh` gives a free `/27` from the pool `10.213.0.0/16`. A `/27` has 30 addresses, and the largest project of the gate has six containers.
 
-The vendor step runs one time. It does nothing when `Cargo.lock` has not changed since its last run. A second vendor run writes each source file again, and cargo then builds the git dependencies and `hune` again, which takes more than 3 minutes. A new commit also builds the release binary again, because the binary holds the commit and its date (17.2).
+The function claims the subnet with a link in `/tmp/hune-ci-net-<uid>`, so two jobs, or two runs of the gate, never take the same subnet. It skips each subnet that a route, an interface, a Docker network or a live claim uses. Each script removes its claim at exit. The compose files read the subnet from the variable `CI_SUBNET`. They have a default for a run by hand.
+
+A network that a killed run left keeps its subnet. The allocator skips it and removes nothing. At its start, `all.sh` prints a warning for each leftover network `hune-*` of an ended process, with the `docker network rm` command for it.
+
+To change the pool, set `HUNE_CI_NET_POOL` to a CIDR. The pool must be in a private range and must not touch a default pool of Docker. Do this when a VPN or a LAN uses `10.213.0.0/16`. A pool that is not valid, or that has no free subnet, stops the script with a message. The script `tests/ci/net-alloc.sh` tests the allocator.
+
+**Cargo folders.** Each group of jobs has its own target folder, so the jobs do not wait for the build lock of one another. The folder `target` serves `build-debug` and `rust`. The folders `target/policy`, `target/clippy`, `target/import` and `target/host` serve `policy`, `clippy`, `import`, and the four jobs that run `cargo` on the host. The host builds cannot share artifacts with the builder builds, because the paths of the registry differ. The binary of a profile is in `target/<triple>/<profile>/hune`. Each profile has its own folder, so a run with `release` and a run with `ci` do not overwrite one another.
+
+The vendor step runs one time. It does nothing when `Cargo.lock` has not changed since its last run. A second vendor run writes each source file again, and cargo then builds the git dependencies and `hune` again, which takes more than 3 minutes. A new commit also builds the binary again, because the binary holds the commit and its date (17.2).
 
 **Resources.** The full gate needs Docker. On a host with 22 cores and 93 GB of memory, a full run with a cold cache takes about 11 minutes. A host with fewer cores takes longer, and `--max-jobs` limits the load. The `target/` folder of a run takes about 25 GB of disk: `target/debug` takes 13 GB and `target/host` takes 6 GB. Make sure that 40 GB of disk are free.
 
 The jobs that are off the longest chain run with a low CPU weight (`nice` and `--cpu-shares`). The longest chain is the release build and the jobs that use its binary.
 
 The seeded random tests of `hune-core` (16.4) run their seeds on all cores of the host, with one thread for each seed at a time. Each seed has its own generator, so a seed gives the same cases as in a run on one thread. The seeds are still 1 to 64, with the same count of cases. The first failure stops the other threads after their current seed. Its report names the seed.
+
+### 16.17b The timing tests
+
+A timing test is a test that passes or fails because of a measured time. Examples are a budget of 50 ms for a parse, a
+check of a linear time, and a limit on the time of a refusal. A busy host can fail such a test with no
+fault of the product. The gate runs many jobs at the same time, so the gate keeps these tests in the job `timing`.
+
+A test is a timing test when it compares a measured time with a budget, and one of two things is true. The work is CPU
+work, or the budget is short (about one second, or a narrow window around a wait). A test that waits a fixed
+time for a timer is also a timing test. So is a test that waits for an export or a queue place within a time limit. A busy
+host can make the event late. A test that waits for a deadline of several seconds is
+not a timing test, because a busy host does not reach its limit.
+
+Each timing test has a mark that a filter can select:
+
+- Front end: the title starts with `[timing] `. The function `timingTest(name, options, fn)` of `tests/frontend/timing.mjs`
+  calls `test` with this title. The options are optional.
+- Rust: the name of the test has the word `timing_` after the case id, for example `a97_timing_the_check_of_a_closed_custom_variable_takes_time_in_proportion_to_the_count`.
+  A test with no case id starts with `timing_`. The case id stays at the start of the name.
+
+The assertions and the budgets of a timing test are the same in each mode. Only the place where the test runs changes.
+The job `frontend` skips the tests with the mark (`--test-skip-pattern='\[timing\]'`). The job `rust` skips them
+(`-- --skip timing_`). Both jobs wait for no other job.
+
+The job `timing` (`tests/ci/timing.sh`) runs the tests with the mark. The two parts run one after the other, because a second process makes a time budget fail. The front-end part runs
+`node --test --test-name-pattern='\[timing\]' --test-concurrency=1 --max-semi-space-size=128 --min-semi-space-size=128 tests/frontend/*.test.mjs` in the container of the job
+`frontend`. The Rust part runs `cargo test --workspace --locked timing_ -- --test-threads=1` in the builder, with the
+debug artifacts of the task `build-debug`.
+
+The flags `--max-semi-space-size` and `--min-semi-space-size` give Node a large young generation. Its garbage collector then does not step in at one input size. A step gives a false jump of the time.
+
+The job fails when a part runs no test. The script `tests/ci/all.sh` starts the
+job when every other job of the run, except `image`, has ended. The result of the job does not depend on their result.
+
+A developer runs `tests/ci/timing.sh --local` for the timing tests alone. The options `--with-timing` of
+`tests/ci/frontend.sh` and of `tests/ci/rust.sh` add the timing tests to the run of the job. Run them on a quiet host. A
+new test with a time budget MUST have the mark.
 
 ### 16.18 Policy checks
 
@@ -3565,7 +3629,7 @@ hune/
                              vendor/mongodb.lock.json
   vendor/libsqlite3-sys/     the local copy of the crate libsqlite3-sys 0.40.0 with the SQLite 3.54.1 source and a fixed
                              build script (26.1b); vendor/libsqlite3-sys.patch, vendor/libsqlite3-sys.lock.json
-  rust-toolchain.toml        one exact stable version, the two musl targets, rustfmt, clippy
+  rust-toolchain.toml        one exact stable version, the two glibc targets, rustfmt, clippy
   deny.toml                  cargo deny policy (17.9)
   deps.lock.txt              the resolved crate list (17.9)
   CHANGELOG.md  README.md  LICENSE-MIT  LICENSE-APACHE  LICENSE-THIRD-PARTY
@@ -3615,12 +3679,16 @@ workspace forbids `unsafe` code (3.4, R5). The other crates take the edition of 
 
 ### 17.2 Build
 
-The build gives one static binary for each target: `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. Each
-target builds on a runner of its own architecture: `ubuntu-24.04` for amd64 and `ubuntu-24.04-arm` for arm64. So no build
-crosses an architecture.
+The build gives one static glibc binary for each target: `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`. The
+flag `-C target-feature=+crt-static` links glibc into the file. The link makes a static-pie executable. It has no program
+interpreter and no shared library (D198).
+
+Each target builds on a runner of its own architecture: `ubuntu-24.04` for amd64 and `ubuntu-24.04-arm` for arm64. So no build
+crosses an architecture. The function `ci_host_triple` of `tests/ci/ci-lib.sh` is the one place that names the two triples.
+The function `ci_static_flags` is the one place that names the flag.
 
 The builder image comes from `build/Dockerfile.build`. Its base is the official `rust` image of the version of
-`rust-toolchain.toml`, pinned by a multi-architecture digest in `tests/images.lock`. It adds `musl-tools` and `jq` from
+`rust-toolchain.toml`, pinned by a multi-architecture digest in `tests/images.lock`. It adds `gcc`, `libc6-dev` and `jq` from
 Debian, and `cargo-deny` at the version of `tests/images.lock`.
 
 ```dockerfile
@@ -3628,7 +3696,7 @@ ARG RUST_IMAGE
 FROM ${RUST_IMAGE}
 ARG CARGO_DENY_VERSION
 RUN apt-get update \
- && apt-get install -y --no-install-recommends musl-tools jq \
+ && apt-get install -y --no-install-recommends gcc libc6-dev jq \
  && rm -rf /var/lib/apt/lists/*
 RUN cargo install --locked "cargo-deny@${CARGO_DENY_VERSION}"
 ```
@@ -3643,13 +3711,13 @@ docker run --rm -v "$PWD:/src" -w /src hune-builder \
   sh -c 'cargo vendor --locked --versioned-dirs target/cargo-vendor > vendor-config.toml'
 
 # Stage 2, without network: build the static binary.
-TRIPLE=x86_64-unknown-linux-musl          # aarch64-unknown-linux-musl on the arm64 runner
+TRIPLE=x86_64-unknown-linux-gnu           # aarch64-unknown-linux-gnu on the arm64 runner
 docker run --rm --network none -v "$PWD:/src" -w /src \
   -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
   -e HUNE_BUILD_COMMIT="$(git rev-parse HEAD)" \
   -e CARGO_INCREMENTAL=0 \
-  -e "CC_x86_64_unknown_linux_musl=musl-gcc" -e "CC_aarch64_unknown_linux_musl=musl-gcc" \
-  -e RUSTFLAGS="--remap-path-prefix=/src=/hune --remap-path-prefix=/usr/local/cargo=/cargo" \
+  -e "CC_x86_64_unknown_linux_gnu=gcc" -e "CC_aarch64_unknown_linux_gnu=gcc" \
+  -e RUSTFLAGS="--remap-path-prefix=/src=/hune --remap-path-prefix=/usr/local/cargo=/cargo -C target-feature=+crt-static" \
   hune-builder \
   cargo build --release --locked --offline --config vendor-config.toml --target "$TRIPLE" -p hune
 ```
@@ -3666,12 +3734,23 @@ debug = false
 incremental = false
 ```
 
+The merge gate builds the binary with a second profile. It inherits the profile `release` and changes two values. Thin LTO and 16 code generation units make the build much faster, because the link of the fat build uses one thread. The binary is about 8 MB larger. The profile `release` does not change: it builds the shipped binary.
+
+```toml
+[profile.ci]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+```
+
+The function `ci_build_binary` of `tests/ci/ci-lib.sh` takes the profile as its third argument. The default is the variable `HUNE_CI_PROFILE`, then `ci`. The function `ci_binary_path` gives the path `target/<triple>/<profile>/hune`. Only these two functions know the profile and the path. The release script `tests/ci/release-build.sh` always gives the profile `release`.
+
 `build.rs` reads `HUNE_BUILD_COMMIT` at build time. `hune version` prints `hune <version> <commit of 12 characters>
 <target>`. The same sources, toolchain and builder image give the same bytes. The release job checks it (17.3).
 
 The crate `hune` has two default features: `mongo-driver` and `kafka-codecs`. The feature `kafka-codecs` turns on the decompressors of the Kafka record batches: gzip, snappy, lz4 and zstd (8c.2, 17.9). A build with `--no-default-features` has neither. It refuses a `mongodb` block at start, and it answers a compressed Kafka batch with `422 query_error`.
 
-The binary holds SQLite 3.54.1 as a static C library. The build script of `vendor/libsqlite3-sys` compiles the one file `sqlite3/sqlite3.c` with the crate `cc` and the C compiler `musl-gcc` of the variable `CC_<triple>` above. It needs no network, no system library and no generated binding. The list of the compile options is fixed in the script (26.1b). The binary is about 1.2 MB larger than before. The SQLite code is in the public domain, and `LICENSE-THIRD-PARTY` holds its notice (17.4).
+The binary holds SQLite 3.54.1 as a static C library. The build script of `vendor/libsqlite3-sys` compiles the one file `sqlite3/sqlite3.c` with the crate `cc` and the C compiler `gcc` of the variable `CC_<triple>` above. It needs no network, no system library and no generated binding. The list of the compile options is fixed in the script (26.1b). The binary is about 1.2 MB larger than before. The SQLite code is in the public domain, and `LICENSE-THIRD-PARTY` holds its notice (17.4).
 
 ### 17.3 Release workflow
 
@@ -3680,10 +3759,13 @@ A person starts the workflow `release.yaml` by hand
 
 1. Check the input. It matches `^[0-9]+\.[0-9]+\.[0-9]+$`. It equals the version of the workspace in `Cargo.toml`.
    `CHANGELOG.md` has the heading `## <version> - <YYYY-MM-DD>`. The tag `v<version>` does not exist.
-2. Run the jobs `policy`, `rust`, `store`, `api`, `source`, `browser`, `import`, `image`, `procurauth` and `failover` on
-   the commit. All must pass.
-3. Build each target two times, in two new containers (17.2). The two binaries of a target must have the same SHA-256.
-4. Check each binary: no program interpreter (`readelf -l`), and `hune version` prints the version and the commit.
+2. Run the jobs `policy`, `clippy`, `rust`, `store`, `api`, `source`, `browser`, `import`, `image`, `procurauth` and `failover` on
+   the commit. All must pass. These jobs test the binary of the profile `ci`. The nightly run tests the fat binary.
+3. Build each target two times, in two new containers (17.2), with the profile `release` (fat LTO). The two binaries of a target must have the same SHA-256.
+4. Check each binary: no program interpreter (`readelf -l`), no shared library (`readelf -d`), and `hune version` prints the version and the commit.
+   Then run `tests/ci/smoke-binary.sh` on the binary. The script needs no Docker and no network. It runs `check-config`
+   on the volume example, starts `hune serve` on free ports, and checks that `/livez` and `GET /api/dashboards` give 200.
+   Then it sends SIGTERM and checks that the exit code is 0.
 5. Make the archives (two, or one when `arm64` is `false`) and `SHA256SUMS` (17.4).
 6. Make a draft release `v<version>` with the title `Hune v<version>`, the target commit, the archives and `SHA256SUMS`. The notes
    are the version section of `CHANGELOG.md` (`tools/changelog-section.sh`). GitHub creates no tag for a draft.
@@ -3693,7 +3775,7 @@ A person starts the workflow `release.yaml` by hand
 9. When the job fails before the publish call starts, delete the draft. After the publish call starts, never delete the
    draft or the release. A person then checks the release and the tag by hand.
 
-The release always has an `amd64` archive (a static musl binary). The workflow builds the `arm64` archive when `arm64` is
+The release always has an `amd64` archive (a static glibc binary). The workflow builds the `arm64` archive when `arm64` is
 `true`. With `arm64` set to `false`, it builds the `amd64` archive only. Use this value when the repository has no
 `arm64` runner. `SHA256SUMS` and the draft then hold one archive, and step 7 expects two files.
 
@@ -3720,8 +3802,8 @@ The operator makes a release by hand, on `main`, with these steps:
 
 1. Run `tests/ci/all.sh` on the commit. Every job of 16.17 must pass. A full run on a clean work tree writes the commit in
    `target/ci-all.ok`.
-2. Run `tests/ci/release-build.sh <version>` on a machine of each architecture. It does the steps 3 to 5 above and makes the
-   archive in `dist/`.
+2. Run `tests/ci/release-build.sh <version>` on a machine of each architecture. It does the steps 3 to 5 above, with the smoke
+   test of the fat binary, and makes the archive in `dist/`.
 3. Copy the archive of the other architecture into `dist/` of the machine that makes the release.
 4. Push `main`. The target commit of the release must be on `origin`.
 5. Run `tests/ci/release.sh <version>`. Add `--amd64-only` when no arm64 machine exists.
@@ -3811,7 +3893,7 @@ install -d -m 0750 -o 65532 -g 65532 dashboards
 install -d -m 0700 secrets
 install -m 0400 -o 65532 -g 65532 /path/to/clickhouse_password secrets/clickhouse_password
 install -m 0444 /path/to/clickhouse_ca.pem secrets/clickhouse_ca.pem
-docker build -t hune:0.11.0 /path/to/hune_0.11.0_linux_amd64
+docker build -t hune:0.11.1 /path/to/hune_0.11.1_linux_amd64
 ```
 
 `deploy/compose/volume/compose.yaml`:
@@ -3822,7 +3904,7 @@ docker build -t hune:0.11.0 /path/to/hune_0.11.0_linux_amd64
 name: hune-volume
 services:
   hune:
-    image: hune:0.11.0
+    image: hune:0.11.1
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -3983,7 +4065,7 @@ services:
     restart: unless-stopped
 
   hune-a: &hune
-    image: hune:0.11.0
+    image: hune:0.11.1
     pull_policy: never
     user: "65532:65532"
     read_only: true
@@ -4133,8 +4215,8 @@ The image never comes from a registry. The operator builds it from the release a
 Deployment uses `imagePullPolicy: Never`:
 
 ```sh
-docker build -t hune:0.11.0 /path/to/hune_0.11.0_linux_amd64
-docker save hune:0.11.0 | sudo k3s ctr images import -
+docker build -t hune:0.11.1 /path/to/hune_0.11.1_linux_amd64
+docker save hune:0.11.1 | sudo k3s ctr images import -
 ```
 
 The secrets never enter a file of the repository. The operator makes them once:
@@ -4354,7 +4436,7 @@ spec:
               app.kubernetes.io/name: hune
       containers:
         - name: hune
-          image: hune:0.11.0
+          image: hune:0.11.1
           imagePullPolicy: Never
           args: ["serve", "-c", "/etc/hune/config.hcl"]
           ports:
@@ -4473,7 +4555,7 @@ The lock session of the alert module uses one crate that the graph already holds
 
 ```toml
 [graph]
-targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [advisories]
 version = 2
@@ -4533,7 +4615,7 @@ A new licence, an exception or an ignored advisory needs a change of `deny.toml`
 workspace, sorted in byte order (`LC_ALL=C`). The `policy` job compares it with this output:
 
 ```sh
-for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
   cargo metadata --locked --format-version 1 --filter-platform "$t" \
     | jq -r '(.resolve.nodes | map(.id)) as $ids
              | .packages[] | select(.id as $i | $ids | index($i)) | select(.source != null)

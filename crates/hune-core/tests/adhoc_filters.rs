@@ -510,7 +510,7 @@ fn the_save_and_the_run_agree_on_each_place() {
 /// A text of `MAX_SQL_BYTES` with about 13,000 macros: the place rule reads the text once, so the save and the run
 /// stay linear. A search back and forth for each macro would cost the square of the count.
 #[test]
-fn the_place_rule_is_linear_in_the_count_of_macros() {
+fn timing_the_place_rule_is_linear_in_the_count_of_macros() {
     let head = "SELECT count() FROM t WHERE ";
     let term = "$__adhocFilters AND ";
     let count = (hune_core::limits::MAX_SQL_BYTES - head.len() - 16) / term.len();
@@ -535,7 +535,7 @@ fn the_place_rule_is_linear_in_the_count_of_macros() {
 }
 
 #[test]
-fn the_expansion_is_linear_in_the_count_of_filters() {
+fn timing_the_expansion_is_linear_in_the_count_of_filters() {
     let keys: Vec<String> = (0..64).map(|i| format!("k{i}")).collect();
     let value = "'\\".repeat(512);
     let filters: Vec<RequestFilter> = (0..16).map(|i| rf(&keys[i], "!=", &value)).collect();

@@ -1063,7 +1063,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_queue_wait_applies_and_a_query_over_the_limit_gets_source_busy() {
+    async fn timing_the_queue_wait_applies_and_a_query_over_the_limit_gets_source_busy() {
         let mut c = config();
         c.limits.max_concurrent = 1;
         c.limits.queue_wait = Duration::from_millis(80);

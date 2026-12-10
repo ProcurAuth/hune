@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-14: long-to-wide (9.22).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { longToWide, preparePanelFields } from "../../web/js/transform.js";
@@ -83,7 +84,7 @@ test("FE-14 applies only to format time_series with a text field", () => {
 
 // Review v3 (finding N3, 2026-11-16): long-to-wide checks the caps of 9.21a, rule 13, before it builds a field. A time series query with a
 // text column of distinct values gave one field for each row: 8,000 rows made 8,001 fields x 8,000 rows (10.7 s, 576 MB).
-test("FE-14 the caps: 8,001 fields or 10,011,001 cells are an error before a field is built", () => {
+timingTest("FE-14 the caps: 8,001 fields or 10,011,001 cells are an error before a field is built", () => {
   const query = (R, hosts) => [
     { name: "time", type: "DateTime", kind: "time", values: Float64Array.from({ length: R }, (_, i) => i * 1000), nulls: new Uint8Array(R), labels: null, config: {} },
     { name: "host", type: "String", kind: "text", values: Array.from({ length: R }, (_, i) => `h${i % hosts}`), labels: null, config: {} },

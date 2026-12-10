@@ -836,7 +836,14 @@ async fn al_a31_al_c27_the_incident_routes_with_destinations() {
     // AL-C27 at the route: one request for each destination, to its own path.
     assert_eq!(hits(&rig.bots, &path311).len(), 1);
     assert_eq!(hits(&rig.bots, &path312).len(), 1);
-    // The list of the channel `dbot`: the sends carry the destination of each row.
+    // The list of the channel `dbot`: the sends carry the destination of each row. The bot server records a request
+    // before the engine writes its row, so the list can have one row less for a short time.
+    eventually("the two sends of the channel dbot", Duration::from_secs(10), || async {
+        read(h, "/api/channels/dbot/sends?limit=10", None).await.json()["items"]
+            .as_array()
+            .is_some_and(|a| a.len() == 2)
+    })
+    .await;
     let sends = read(h, "/api/channels/dbot/sends?limit=10", None).await.json();
     let mut to: Vec<Value> = sends["items"].as_array().unwrap().iter().map(|i| i["destination"].clone()).collect();
     to.sort_by_key(Value::to_string);

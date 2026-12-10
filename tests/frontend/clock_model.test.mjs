@@ -3,6 +3,7 @@
 // tests/frontend/vectors. The vectors of the patterns are also read by crates/hune-core/tests/document_clock.rs.
 // The texts of FE-105 come from an independent implementation (Python, zoneinfo), so the model is not checked against itself.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TOKENS, autoSize, offsetLabel, checkPattern, clockView, countOf, countText, formatPattern, isWholePlaceholder, ordinal, parseTarget, resolveZone, weekday, widthText } from "../../web/js/clock_model.js";
@@ -77,7 +78,7 @@ test("FE-106: the zone of a clock, with a placeholder and the zone of the page",
   for (const bad of ["", "$", "${}", "$a$b", "x$a", "$a ", "${a:text}", `$${"a".repeat(65)}`, "${" + "a".repeat(65) + "}"]) assert.equal(isWholePlaceholder(bad), false, bad);
 });
 
-test("FE-106: a long zone expansion costs no work beyond the cap of 64 code units", () => {
+timingTest("FE-106: a long zone expansion costs no work beyond the cap of 64 code units", () => {
   const big = "x".repeat(5_000_000);
   const t0 = performance.now();
   const z = resolveZone("$tz", () => big, "utc");

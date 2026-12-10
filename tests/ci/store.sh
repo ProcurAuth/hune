@@ -3,7 +3,7 @@
 # Job `store` (16.17, 16.6, 16.14): the store conformance suite and the restore drill.
 # Use: tests/ci/store.sh [--local]
 #   (default) runs the restore drill (tests/ci/restore-drill.sh) on PostgreSQL 15 and 18 with the images
-#             of tests/images.lock and the release binary. Then it runs the compose project
+#             of tests/images.lock and the binary of the gate (the profile `ci`, see ci_profile in ci-lib.sh). Then it runs the compose project
 #             tests/compose/store.yaml: service `store-tests` runs
 #             `cargo test -p hune-store --features conformance --locked` (volume on tmpfs, tmpfs of
 #             1 MiB, PostgreSQL 15 and 18 from M5).
@@ -36,7 +36,7 @@ if [ "$LOCAL" -eq 1 ]; then
     fi
 else
     ci_build_binary "$(ci_host_triple)"
-    HUNE_BINARY="$ROOT/target/$(ci_host_triple)/release/hune"
+    HUNE_BINARY="$ROOT/$(ci_binary_path "$(ci_host_triple)")"
     export HUNE_BINARY
     ci_export_images
     tests/ci/restore-drill.sh >"$drill_log" 2>&1 || status=$?

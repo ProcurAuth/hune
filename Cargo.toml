@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ProcurAuth/hune"
@@ -128,3 +128,11 @@ codegen-units = 1
 strip = "symbols"
 debug = false
 incremental = false
+
+# The profile of the merge gate (16.17, 17.2). It builds the binary that the jobs of tests/ci test. Thin LTO and 16 code
+# generation units make the build much faster than the profile release: the link of the fat build uses one thread. The
+# shipped binary is the one of the profile release. The release script and the nightly run test that binary.
+[profile.ci]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

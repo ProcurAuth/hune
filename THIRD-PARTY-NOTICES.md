@@ -4,7 +4,8 @@ Hune is under the licence `MIT OR Apache-2.0` (see `LICENSE-MIT` and `LICENSE-AP
 the Rust crates below. Each one keeps its own licence. The release archive has the file `LICENSE-THIRD-PARTY`. It holds the full
 licence text of each crate. The script `tools/third-party.sh` makes it.
 
-No component has a licence that forbids `MIT OR Apache-2.0`. Each one is under a permissive licence.
+Each component is under a permissive licence, with one exception: the GNU C Library (glibc), which the binary links static.
+Its licence is the LGPL 2.1 or later. See the section "GNU C Library" below.
 
 ## Files of the interface
 
@@ -177,6 +178,21 @@ default feature in `Cargo.toml`. The changed lines have a comment that starts
 with `// hune:` or `# hune:`. `vendor/libsqlite3-sys.patch` holds the changes, and `vendor/libsqlite3-sys.lock.json` holds the
 hash of each file. The crate `rusqlite` 0.43.0 (MIT) comes from the registry.
 
+## GNU C Library
+
+The release binary is a static glibc executable (D198 in `docs/01-overview.md`). The binary holds the parts of the GNU C Library
+(glibc) that it uses. glibc has the licence LGPL-2.1-or-later (GNU Lesser General Public License, version 2.1 or later). The
+builder image of `tests/images.lock` has glibc 2.41 of Debian 13 (the package `libc6`). The file `LICENSE-THIRD-PARTY` of each
+archive names the exact package version and holds the text of the licence. The static link also adds the GCC runtime
+library (`libgcc` and `libgcc_eh`), under the GPL 3.0 or later with the GCC Runtime Library Exception.
+
+Source of glibc: the source package `glibc` of Debian at the version that `LICENSE-THIRD-PARTY` names. Get it with
+`apt-get source glibc=<version>` on Debian 13, or from `https://sources.debian.org/src/glibc/`.
+
+Relink: the source of Hune is in this repository. To use a changed glibc, put the changed `libc.a` in the builder image
+(`build/Dockerfile.build`) and run the build of section 17.2 of `docs/07-migration-tests-delivery.md`. The build links the
+new file into the binary. An earlier release of Hune that used musl (MIT) had no such duty.
+
 ## Ported code
 
 `crates/hune-core/src/units.rs` holds a Rust port of the functions `__ieee754_log` (`e_log.c`) and `__ieee754_log10`
@@ -195,7 +211,7 @@ is preserved.
 ## Rust crates
 
 The release binary links the crates below (`Cargo.lock` fixes each version). The list comes from `cargo metadata` for the
-targets `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, without the crates of the workspace and the crates that
+targets `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`, without the crates of the workspace and the crates that
 only the tests use. Each crate gives its licence expression. When a crate offers a choice (`OR`), the choice is yours.
 The crates `procurauth-core` and `procurauth-pep` come from the repository ProcurAuth/procurauth. The crates `mongodb` and
 `libsqlite3-sys` are the vendored copies.

@@ -176,7 +176,7 @@ Each line gives one design rule. The column "Section" names the section or the p
 |---|---|---|
 | D1 | Name Hune: binary `hune`, metric prefix `hune_`, repository `ProcurAuth/hune`. | 1.1, 19 |
 | D2 | Licence Apache-2.0. First version 0.1.0. Version 1.0.0 after M7. | 17, 18 |
-| D3 | One static musl binary with subcommands. | 3.1, 17 |
+| D3 | One static glibc binary with subcommands (D198). | 3.1, 17 |
 | D4 | Cargo workspace of six crates: `hune-core`, `hclconf`, `hune-store`, `hune-source`, `hune-grafana`, `hune`. | 3.2, 3.3 |
 | D5 | `hune-core` holds the format, limits, ids, canonical JSON, etag, ClickHouse lexer, macros, variables, escaping, interval rule and frame types. It also holds the alert document, the Math parser and the Rust copies of 9.15 and 9.22 (22.1, 23.12, 28.11). It does no I/O. | 3.2, 3.4 |
 | D6 | HTTP server: `hyper` 1.x with an own small router (about 30 routes, the page route `/alerts`, and 23 more with `alerting.enabled = true`, 30.3). No axum. | 3.8, 6 |
@@ -361,12 +361,13 @@ Each line gives one design rule. The column "Section" names the section or the p
 | D195 | Settings has two sections: Bots, for the tokens, and Channels, for the fixed targets. The pages never write the file and never ask for a token. They have no side panel and no mark for a read-only instance. | 30a.18, 30a.1 |
 | D196 | Schema step 6 drops the table `hune_alert_channel_targets`, and its rows are lost. No code reads it, and Hune moves no row into an alert. A pod of schema 5 must stop before the step. Lint S4 names this one drop. | 26.3a, 26.3b, 26.5, 26.17 |
 | D197 | A Message or a Line that can be too long for a channel is refused at save, at the dry run and in the test form. The check counts each variable at its bound, with 0 listed series. Hune keeps no fallback text. A send never cuts a text: a broken bound fails the row with the class `text_too_long`. | 28.3, 28.9 |
+| D198 | The release binary is a static glibc executable. The target is `gnu`, the flag is `-C target-feature=+crt-static`, and the link makes a static-pie file with no dynamic loader. This replaces the musl binary of D3. The maintainer chose it. The reason is the rule of the maintainer for release binaries. No other reason is known. | 3.1, 17.2, 17.3 |
 
 ## 3. Architecture
 
 ### 3.1 One binary
 
-The product is one static binary, `hune`, linked with musl for `x86_64` and `aarch64`. The binary has the subcommands of the table. A subcommand reads the configuration file that `--config <path>` (short form `-c <path>`) names (section 13), with these exceptions:
+The product is one static binary, `hune`, linked with glibc for `x86_64` and `aarch64`. It is a static-pie file with no program interpreter. The binary has the subcommands of the table. A subcommand reads the configuration file that `--config <path>` (short form `-c <path>`) names (section 13), with these exceptions:
 
 - `version` and `print-reference` read no configuration file.
 - `copy-store` reads two files, with `--from <path>` and `--to <path>` (5.37).

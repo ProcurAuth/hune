@@ -143,7 +143,7 @@ fn the_v2_forms_map_the_same_way() {
 /// keys stops at the distinct key 65 (`MAX_ADHOC_KEYS + 1`). Before the fix, the search for a key that came before read
 /// the whole list for each key, and each key above the limit gave one item.
 #[test]
-fn a_list_of_200000_keys_costs_one_pass_and_one_counted_item() {
+fn timing_a_list_of_200000_keys_costs_one_pass_and_one_counted_item() {
     let keys: Vec<Value> = (0..200_000).map(|i| json!({"text": format!("k{i}")})).collect();
     let d = dash(with_query("SELECT 1"), vec![adhoc(json!({"defaultKeys": keys}))]);
     let opts = base_options();

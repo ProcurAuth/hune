@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn v_04_a_fetch_answer_of_many_partitions_is_decoded_in_linear_time() {
+    fn v_04_timing_a_fetch_answer_of_many_partitions_is_decoded_in_linear_time() {
         use crate::kafka::api::FetchPartition;
         use crate::kafka::api::testenc::{FP, fetch};
         use crate::kafka::conn::Answer;

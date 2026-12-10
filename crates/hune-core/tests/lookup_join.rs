@@ -351,7 +351,7 @@ fn lj06_a_text_key_joins_a_string_of_b_and_the_key_column_is_not_a_field() {
 }
 
 #[test]
-fn lj06_200000_rows_and_10000_keys_join_in_linear_time() {
+fn lj06_timing_200000_rows_and_10000_keys_join_in_linear_time() {
     const ROWS: usize = 200_000;
     const KEYS: usize = 10_000;
     let mut ab = FrameBuilder::new(
@@ -618,7 +618,7 @@ fn lj08_a_mongodb_b_with_no_column_gives_the_same_shape() {
 // ---------------------------------------------------------------------------------------------------------
 
 #[test]
-fn lj09_the_size_check_runs_before_any_build() {
+fn lj09_timing_the_size_check_runs_before_any_build() {
     // 1,000 A rows with one key, and one B cell of 1 MiB: the output would be 1 GiB.
     let a_rows: Vec<Value> = (0..1000).map(|_| json!(["7", 1])).collect();
     let a = frame(&[("user_id", "UInt64"), ("n", "UInt8")], &a_rows);

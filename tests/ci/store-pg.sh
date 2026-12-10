@@ -16,6 +16,7 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
+. "$ROOT/tests/ci/ci-lib.sh"
 if [ -d "$HOME/.cargo/bin" ]; then
     PATH="$HOME/.cargo/bin:$PATH"
     export PATH
@@ -54,6 +55,7 @@ cleanup() {
         $DOCKER network rm "$n" >/dev/null 2>&1 || true
     done
     rm -rf "$TLS" "$LOG.run"
+    ci_net_release
 }
 trap cleanup EXIT INT TERM
 
@@ -79,7 +81,9 @@ start_pg() {
     net="hune-test-pg-net$v-$RUN"
     CONTAINERS="$CONTAINERS $name $name-standby"
     NETWORKS="$NETWORKS $net"
-    $DOCKER network create "$net" >/dev/null
+    # An explicit subnet from the pool of the gate: the network never takes a default address pool of Docker (16.17a).
+    subnet=$(ci_net_subnet) || return 1
+    $DOCKER network create --subnet "$subnet" "$net" >/dev/null
     $DOCKER run -d --name "$name" --network "$net" -e POSTGRES_PASSWORD=adminpw -p 127.0.0.1::5432 -v "$TLS:/tls:ro" \
         --entrypoint sh "postgres:$v" -c '
         mkdir -p /var/tls && cp /tls/server.crt /tls/server.key /var/tls/ &&
@@ -152,5 +156,6 @@ for v in $VERSIONS; do
     cat "$LOG.run" | tee -a "$LOG"
     $DOCKER rm -f -v "$CURRENT" "$CURRENT-standby" >/dev/null 2>&1 || true
     $DOCKER network rm "hune-test-pg-net$v-$RUN" >/dev/null 2>&1 || true
+    ci_net_release "$subnet"
 done
 exit $status

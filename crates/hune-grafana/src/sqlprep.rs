@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn d7_many_unclosed_group_macros_take_a_linear_time() {
+    fn d7_timing_many_unclosed_group_macros_take_a_linear_time() {
         // D7 (b) of the security review of 2026-11-16: each `$__timeGroup(` with no `)` read the tokens to the end
         // of the text. Minimum of 7 runs after 2 warm-ups, with a generous limit for a debug build.
         let unit = "$__timeGroup(";

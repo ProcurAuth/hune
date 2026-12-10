@@ -2,6 +2,7 @@
 // A security review of the page code: the bounds that the page keeps before it works on a large input.
 // Each test failed before the fix. The timing tests use the minimum of 7 runs.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as A from "../../web/js/annotations.js";
@@ -34,7 +35,7 @@ function hostile(refs, extra = []) {
   return { rt, textPanel };
 }
 
-test("a text with 20,000 references to a large variable gives text-limit, never a thrown error, in under 50 ms", () => {
+timingTest("a text with 20,000 references to a large variable gives text-limit, never a thrown error, in under 50 ms", () => {
   const { rt, textPanel } = hostile(20000);
   const view = createText(textPanel);
   const expand = (t) => rt.interpolateContent(t);
@@ -64,7 +65,7 @@ test("interpolateContent gives null above the budget, the text below it", () => 
   assert.equal(rt.interpolateContent("a ${w} b"), "a ${w} b");
 });
 
-test("interpolateText (the description) stops at 65,536 characters and keeps the text as written", () => {
+timingTest("interpolateText (the description) stops at 65,536 characters and keeps the text as written", () => {
   const info = { all: false, allValue: null, values: ["x".repeat(1000)], texts: ["x".repeat(1000)] };
   const text = "${v:csv}".repeat(500);
   assert.equal(expandText(text, () => info, 65536), null);
@@ -81,7 +82,7 @@ test("paintText shows text-limit when key or draw throws", () => {
   assert.match(body, /try \{ drawn = textView\.draw\(document, expand\); \} catch \(e\) \{ drawn = textView\.fail\(\); \}/);
 });
 
-test("the formatter stops at the cap of the output: a chain of CASE gives output_too_large in under 300 ms", () => {
+timingTest("the formatter stops at the cap of the output: a chain of CASE gives output_too_large in under 300 ms", () => {
   const k = Math.floor((262144 - 20) / 17);
   const flat = "SELECT " + "CASE WHEN a THEN ".repeat(k) + "1";
   const nest = "SELECT " + "CASE WHEN a THEN ".repeat(k) + "1" + " END".repeat(k);
@@ -94,7 +95,7 @@ test("the formatter stops at the cap of the output: a chain of CASE gives output
   }
 });
 
-test("parseSql checks the cap before it tokenizes: 16 MB give too_large in under 50 ms and one token that covers the text", () => {
+timingTest("parseSql checks the cap before it tokenizes: 16 MB give too_large in under 50 ms and one token that covers the text", () => {
   const s = "a ".repeat(8e6);
   let p;
   const ms = best(() => { p = parseSql(s, "clickhouse"); });

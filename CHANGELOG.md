@@ -4,6 +4,22 @@ This file follows the layout of [Keep a Changelog](https://keepachangelog.com/en
 
 Each version has a section `## <version> - <YYYY-MM-DD>`. The newest version is first. The release scripts read the section of the version as the notes of the release. The section `## Unreleased` holds the changes of the next version.
 
+## 0.11.1 - 2026-12-10
+
+This release changes the C library of the release binary and fixes one slow case of the JSON editor. It adds no feature.
+
+### Changed
+
+- The release binary is a static glibc binary. It uses the targets `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` with a static link (static-pie, no dynamic loader). Before, it used musl. The binary still runs in an image `FROM scratch`. The names of the archives do not change. The command `hune version` prints the gnu target.
+- The licence file of the archive has a notice for the GNU C Library (LGPL-2.1-or-later). The notice says where to get the source and how to link the binary again with a changed library.
+- The release build links with the GNU linker. Two builds of the same source give the same file, byte for byte.
+- The test gate runs the checks of a measured time in the job `timing`, and the Rust tests in eight groups at the same time. The jobs of the gate take their Docker networks from the address pool `10.213.0.0/16`, which the variable `HUNE_CI_NET_POOL` can change.
+
+### Fixed
+
+- The JSON parser of the editor read the rest of the text for each string with no dollar sign. A text with many short strings took a time that grew with the square of its size. The time is now linear.
+- The test of the image `FROM scratch` gives the dashboards folder to the user of the container with the mode 0750. Hune refuses a root that other users can write.
+
 ## 0.11.0 - 2026-12-09
 
 This release changes how an alert chooses the place where it sends a message. A configuration block names only the bot token. The alert chooses the server, the category and the channel of Discord, or the chat of Telegram. It changes the schema of the PostgreSQL store to number 6. Read "Upgrade" before an update.

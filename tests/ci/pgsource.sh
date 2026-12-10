@@ -77,6 +77,7 @@ cleanup() {
         done
     done
     rm -rf "$BASE"
+    ci_net_release
 }
 trap cleanup EXIT INT TERM
 
@@ -226,6 +227,9 @@ one_version() {
     echo "== PostgreSQL $v"
     service="pg$v"
     eval "port=\$PGS_PORT_$v"
+    # The own subnet of the compose project of this version (16.17a). The claim ends with the script.
+    CI_SUBNET=$(ci_net_subnet) || return 1
+    export CI_SUBNET
     if ! "$DOCKER" compose -p "$PROJECT-$v" -f "$COMPOSE_FILE" up -d --wait --wait-timeout 480 "$service" \
         >"$BASE/up-$v.log" 2>&1; then
         echo "error: the service $service did not become healthy" >&2

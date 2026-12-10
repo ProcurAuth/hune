@@ -1,25 +1,20 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `frontend` (16.17, 16.10a): the pure functions of the browser, with golden vectors.
-# Use: tests/ci/frontend.sh [--local]
+# Use: tests/ci/frontend.sh [--local] [--with-timing]
 #   (default) runs `node --test` in a container: the browser test image when tests/browser/Dockerfile
 #             exists, else the Node image of tests/images.lock. The tests need no browser and no binary.
 #   --local   runs the same command with the Node of the host.
+#   --with-timing  also runs the timing tests (the tests whose title starts with `[timing] `). By default the job
+#             skips them: the job `timing` (tests/ci/timing.sh) runs them alone on a quiet host.
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
+CI_ACCEPT_TIMING=1
 ci_init "$@"
 
-# The glob form is on purpose: `node --test tests/frontend/` (a directory) fails on Node 22.
-if [ "$LOCAL" -eq 1 ]; then
-    node --test tests/frontend/*.test.mjs
-elif [ -f tests/browser/Dockerfile ]; then
-    tag=hune-browser-test:$RUN_ID
-    docker build -t "$tag" tests/browser
-    docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/src:ro" -w /src "$tag" \
-        sh -c 'node --test tests/frontend/*.test.mjs'
+if [ "$WITH_TIMING" -eq 1 ]; then
+    ci_node_test
 else
-    node_image=$(ci_lock_ref node)
-    docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/src:ro" -w /src "$node_image" \
-        sh -c 'node --test tests/frontend/*.test.mjs'
+    ci_node_test --test-skip-pattern='\[timing\]'
 fi
 echo "frontend: ok"

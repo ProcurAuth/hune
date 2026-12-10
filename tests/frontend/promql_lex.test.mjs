@@ -4,6 +4,7 @@
 // 7.52, which the Rust test of the server reads too. While the file does not exist in the repository, the test runs the table of 7.52
 // and the vectors below, which hold the same rules.
 import { test } from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { KIND, lexPromql, tokenLetters } from "../../web/js/promql_lex.js";
@@ -243,7 +244,7 @@ test("FE-130: 1,000 random texts are covered with no gap and never throw", () =>
   }
 });
 
-test("FE-130: the lexer reads a text of 262,144 bytes in a short time (the least of seven runs)", () => {
+timingTest("FE-130: the lexer reads a text of 262,144 bytes in a short time (the least of seven runs)", () => {
   const line = 'sum by (instance) (rate(http_requests_total{job=~"$job", code!="500"}[$__rate_interval])) # c\n';
   const text = line.repeat(Math.floor(262144 / line.length));
   let best = Infinity;

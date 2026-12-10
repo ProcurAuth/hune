@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // The properties P1 to P7 on seeded random texts, and the bound of steps on 12 families of hostile texts at 3 sizes (9.19b, 16.10a).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { FAMILIES, checkProperties, makeRng, randomText } from "./markdown_properties.mjs";
 
@@ -26,7 +27,7 @@ test("the generator is deterministic", () => {
   for (let i = 0; i < 50; i++) assert.equal(randomText(a), randomText(b));
 });
 
-test("12 families of hostile texts at 4,096, 16,384 and 65,536 characters keep the bound of 6 steps for each character", () => {
+timingTest("12 families of hostile texts at 4,096, 16,384 and 65,536 characters keep the bound of 6 steps for each character", () => {
   assert.equal(Object.keys(FAMILIES).length, 12);
   for (const [name, make] of Object.entries(FAMILIES)) {
     for (const n of [4096, 16384, 65536]) {

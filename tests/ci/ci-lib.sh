@@ -10,6 +10,10 @@
 #   Docker (default): cargo runs in the builder image `hune-builder` (build/Dockerfile.build).
 #   --local         : the same commands run on the host, with no Docker.
 #
+# Docker networks: the gate never lets Docker choose a subnet from its default address pools (they are few, and a host
+# that other work shares has them full). Each network gets a subnet from ci_net_subnet, from the pool HUNE_CI_NET_POOL
+# (default 10.213.0.0/16). See the section "Docker networks of the gate" below and 16.17a of docs/07.
+#
 # Images come from tests/images.lock only. Each line gives the variable IMAGE_<NAME>.
 # No script of tests/ci pushes an image or logs in to a registry (16.18).
 
@@ -26,14 +30,21 @@ ci_warn() {
     echo "warning: $*" >&2
 }
 
-# ci_init [--local] : find the repository root and read the common option.
+# ci_init [--local] [--with-timing] : find the repository root and read the common options.
+# The option --with-timing is for the scripts that set CI_ACCEPT_TIMING=1 before the call (frontend.sh and rust.sh): it
+# adds the timing tests to the run of the job. WITH_TIMING is 0 or 1.
 ci_init() {
     ROOT=$(cd "$(dirname "$0")/../.." && pwd)
     cd "$ROOT"
     LOCAL=0
+    WITH_TIMING=0
     for ci_arg in "$@"; do
         case $ci_arg in
         --local) LOCAL=1 ;;
+        --with-timing)
+            [ "${CI_ACCEPT_TIMING:-0}" -eq 1 ] || ci_die "unknown option: $ci_arg (use --local or no option)"
+            WITH_TIMING=1
+            ;;
         -h | --help)
             grep '^#' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -46,7 +57,26 @@ ci_init() {
         PATH="$HOME/.cargo/bin:$PATH"
         export PATH
     fi
-    export ROOT LOCAL RUN_ID
+    export ROOT LOCAL WITH_TIMING RUN_ID
+}
+
+# ci_node_test OPTION... : run `node --test OPTION... tests/frontend/*.test.mjs`. With --local it uses the Node of the
+# host. Else it runs in the browser test image when tests/browser/Dockerfile exists, and in the Node image of
+# tests/images.lock when it does not. The tests need no browser and no binary. The glob form is on purpose:
+# `node --test tests/frontend/` (a directory) fails on Node 22.
+ci_node_test() {
+    if [ "$LOCAL" -eq 1 ]; then
+        node --test "$@" tests/frontend/*.test.mjs
+        return $?
+    fi
+    if [ -f tests/browser/Dockerfile ]; then
+        ci_node_image=hune-browser-test:$RUN_ID
+        docker build -t "$ci_node_image" tests/browser || return 1
+    else
+        ci_node_image=$(ci_lock_ref node)
+    fi
+    docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/src:ro" -w /src "$ci_node_image" \
+        sh -c 'node --test "$@" tests/frontend/*.test.mjs' sh "$@"
 }
 
 # ci_lock_ref NAME : print the reference of the line NAME in tests/images.lock.
@@ -73,13 +103,24 @@ ci_toolchain() {
     sed -n 's/^channel *= *"\(.*\)"/\1/p' "$ROOT/rust-toolchain.toml"
 }
 
-# ci_host_triple : the musl target of the architecture of this machine.
+# ci_host_triple : the glibc target of the architecture of this machine. This is the only place that knows the two
+# triples. The release binary is a static glibc executable (D198): the target is `gnu` and the flags of ci_static_flags
+# link the C library into the file. Each script and each workflow reads the triple from this function.
 ci_host_triple() {
     case $(uname -m) in
-    x86_64 | amd64) echo x86_64-unknown-linux-musl ;;
-    aarch64 | arm64) echo aarch64-unknown-linux-musl ;;
+    x86_64 | amd64) echo x86_64-unknown-linux-gnu ;;
+    aarch64 | arm64) echo aarch64-unknown-linux-gnu ;;
     *) ci_die "unsupported architecture $(uname -m)" ;;
     esac
+}
+
+# ci_static_flags : the rustc flags that make the binary static: glibc and the other C libraries go into the file, and the
+# link makes a static-pie executable with no program interpreter. Both build paths of ci_build_binary add them.
+# The link uses the GNU linker (bfd) through gcc. The linker rust-lld, which rustc uses by default for the gnu target of
+# x86_64, gives two different files for the same source: its order of the merged strings is not stable. The GNU linker gives
+# the same file each time, which the reproducible build of 17.2 needs.
+ci_static_flags() {
+    printf '%s\n' "-C target-feature=+crt-static -C link-arg=-fuse-ld=bfd"
 }
 
 # ci_build_builder : build the builder image of 17.2 when it does not exist.
@@ -132,8 +173,8 @@ in_builder_offline() {
         -e "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" \
         -e "HUNE_BUILD_COMMIT=$(git rev-parse HEAD)" \
         -e CARGO_INCREMENTAL=0 \
-        -e CC_x86_64_unknown_linux_musl=musl-gcc -e CC_aarch64_unknown_linux_musl=musl-gcc \
-        -e "RUSTFLAGS=--remap-path-prefix=/src=/hune --remap-path-prefix=/usr/local/cargo=/cargo" \
+        -e CC_x86_64_unknown_linux_gnu=gcc -e CC_aarch64_unknown_linux_gnu=gcc \
+        -e "RUSTFLAGS=--remap-path-prefix=/src=/hune --remap-path-prefix=/usr/local/cargo=/cargo $(ci_static_flags)" \
         "$BUILDER_TAG" "$@"
 }
 
@@ -166,20 +207,41 @@ ci_vendor() {
     printf '%s\n' "$ci_vhash" >"$ci_vstamp"
 }
 
-# ci_build_binary TRIPLE [TARGET_DIR] : stage 2 of 17.2 (no network).
-# The binary is TARGET_DIR/TRIPLE/release/hune. TARGET_DIR is relative to the root; the default is target.
+# ci_profile [PROFILE] : print the cargo profile of the binary: the argument, else the variable HUNE_CI_PROFILE, else `ci`.
+# The profile `ci` (thin LTO) is the binary that the jobs of the gate test. The profile `release` (fat LTO) is the shipped
+# binary. This is the only place that knows the default and the two values.
+ci_profile() {
+    ci_prof=${1:-${HUNE_CI_PROFILE:-ci}}
+    case $ci_prof in
+    ci | release) printf '%s\n' "$ci_prof" ;;
+    *) ci_die "HUNE_CI_PROFILE must be ci or release, found '$ci_prof'" ;;
+    esac
+}
+
+# ci_binary_path TRIPLE [TARGET_DIR] [PROFILE] : print the path of the binary, relative to the root:
+# TARGET_DIR/TRIPLE/PROFILE/hune. Cargo gives each profile its own folder, so two profiles never overwrite one another.
+# Prefix the path with "$ROOT/" for a path on the host. Use the relative path in a container.
+ci_binary_path() {
+    ci_bprof=$(ci_profile "${3:-}") || exit 1
+    printf '%s\n' "${2:-target}/$1/$ci_bprof/hune"
+}
+
+# ci_build_binary TRIPLE [TARGET_DIR] [PROFILE] : stage 2 of 17.2 (no network).
+# The binary is the file that ci_binary_path prints. TARGET_DIR is relative to the root; the default is target.
+# The profile is `ci` by default (see ci_profile). The release script gives `release`.
 ci_build_binary() {
     ci_triple=$1
     ci_tdir=${2:-target}
+    ci_bprof=$(ci_profile "${3:-}") || exit 1
     if [ "$LOCAL" -eq 1 ]; then
         # No vendor step on the host: cargo uses its own registry cache.
         SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) HUNE_BUILD_COMMIT=$(git rev-parse HEAD) \
-            CARGO_INCREMENTAL=0 CC_x86_64_unknown_linux_musl=musl-gcc CC_aarch64_unknown_linux_musl=musl-gcc \
-            RUSTFLAGS="--remap-path-prefix=$ROOT=/hune" \
-            cargo build --release --locked --target "$ci_triple" --target-dir "$ci_tdir" -p hune
+            CARGO_INCREMENTAL=0 CC_x86_64_unknown_linux_gnu=gcc CC_aarch64_unknown_linux_gnu=gcc \
+            RUSTFLAGS="--remap-path-prefix=$ROOT=/hune $(ci_static_flags)" \
+            cargo build --profile "$ci_bprof" --locked --target "$ci_triple" --target-dir "$ci_tdir" -p hune
     else
         ci_vendor
-        in_builder_offline cargo build --release --locked --offline --config target/vendor-config.toml \
+        in_builder_offline cargo build --profile "$ci_bprof" --locked --offline --config target/vendor-config.toml \
             --target "$ci_triple" --target-dir "$ci_tdir" -p hune
     fi
 }
@@ -191,7 +253,7 @@ ci_build_image() {
     ci_ctx=$ROOT/target/ci-image-ctx
     rm -rf "$ci_ctx"
     mkdir -p "$ci_ctx"
-    cp "$ROOT/target/$ci_triple/release/hune" "$ci_ctx/hune"
+    cp "$ROOT/$(ci_binary_path "$ci_triple")" "$ci_ctx/hune"
     cp "$ROOT/build/Dockerfile" "$ci_ctx/Dockerfile"
     docker build -t "$ci_tag" "$ci_ctx"
 }
@@ -235,6 +297,241 @@ for _ in range(200):
     ci_die "no free port found"
 }
 
+# ---- Docker networks of the gate (16.17a) ----
+#
+# Docker takes the subnet of a new network from its default address pools: 172.17.0.0/16 to 172.31.0.0/16 and
+# 192.168.0.0/16 in blocks of /20, about 31 networks in all. On a host that other work shares, the pools are full and
+# `docker compose up` fails with "all predefined address pools have been fully subnetted". So no network of the gate uses
+# the default pools. Each one gets an explicit subnet from ci_net_subnet.
+#
+# Pool: HUNE_CI_NET_POOL (a CIDR, default 10.213.0.0/16). It must be a private range that is not in a default pool of
+#   Docker. Each subnet is a /27 (30 addresses). The largest project of the gate (mongosource) has 6 containers, so a /27 is
+#   enough. The pool /16 holds 2048 of them.
+# Claim: the subnet is claimed with a symbolic link in the folder HUNE_CI_NET_LOCK_DIR (default /tmp/hune-ci-net-<uid>). The
+#   link is named after the subnet and points to the process id of the owner. `ln -s` fails when the link exists, so two
+#   processes never claim the same subnet. The folder is in /tmp so that two gate runs of two work trees share it.
+#   A claim of an ended process is removed at the next call. Each script calls ci_net_release in its exit trap.
+# Overlap: a subnet is free when no route of `ip route`, no address of an interface, no Docker network and no live claim
+#   overlaps it. The subnet of a network that a killed run left stays in the list of the Docker networks, so the allocator
+#   skips it. It never removes a network.
+CI_NET_POOL_DEFAULT=10.213.0.0/16
+# The last /27 of the default pool is for the compose files that people run by hand. The allocator never gives it.
+CI_NET_MANUAL=10.213.255.224/27
+
+# The functions of awk for IPv4 addresses and CIDR. `cidr(s)` sets CS (first address), CE (last address) and CP (prefix)
+# and returns 1; it returns 0 when s is not an IPv4 address or an IPv4 CIDR. A bare address is a /32. The first address of
+# an unaligned CIDR (an interface address 10.0.0.152/24) is the first address of its network.
+CI_NET_AWK='
+function aton(s,   a, n, i) {
+    n = split(s, a, ".")
+    if (n != 4) return -1
+    for (i = 1; i <= 4; i++) if (a[i] !~ /^[0-9][0-9]?[0-9]?$/ || a[i] + 0 > 255) return -1
+    return ((a[1] * 256 + a[2]) * 256 + a[3]) * 256 + a[4]
+}
+function ntoa(n) {
+    return int(n / 16777216) % 256 "." int(n / 65536) % 256 "." int(n / 256) % 256 "." n % 256
+}
+function cidr(s,   p, n, a, sz) {
+    n = split(s, p, "/")
+    if (n > 2) return 0
+    a = aton(p[1])
+    if (a < 0) return 0
+    CP = 32
+    if (n == 2) {
+        if (p[2] !~ /^[0-9][0-9]?$/ || p[2] + 0 > 32) return 0
+        CP = p[2] + 0
+    }
+    sz = 2 ^ (32 - CP)
+    CS = int(a / sz) * sz
+    CE = CS + sz - 1
+    CA = a
+    return 1
+}
+'
+
+# ci_pid_alive PID : succeed when the process PID exists (also when it is of another user).
+ci_pid_alive() {
+    kill -0 "$1" 2>/dev/null || [ -d "/proc/$1" ]
+}
+
+# ci_net_lock_dir : print the folder of the claims, and make it.
+ci_net_lock_dir() {
+    ci_nl_dir=${HUNE_CI_NET_LOCK_DIR:-/tmp/hune-ci-net-$(id -u)}
+    mkdir -p "$ci_nl_dir" || ci_die "cannot make the folder of the network claims: $ci_nl_dir (set HUNE_CI_NET_LOCK_DIR)"
+    chmod 700 "$ci_nl_dir" 2>/dev/null || true
+    printf '%s\n' "$ci_nl_dir"
+}
+
+# ci_net_pool_check POOL [PREFIX] : succeed when POOL is a valid pool for subnets of PREFIX (default 27). Else print the
+# reason and how to choose another pool on the standard error.
+ci_net_pool_check() {
+    ci_pc_msg=$(awk -v pool="$1" -v prefix="${2:-27}" "$CI_NET_AWK"'
+    function inside(s, e, lo, hi) { return s >= lo && e <= hi }
+    function meets(s, e, lo, hi) { return s <= hi && e >= lo }
+    BEGIN {
+        if (!cidr(pool)) { print "not an IPv4 CIDR (use a form like 10.213.0.0/16)"; exit 1 }
+        if (CS != CA) { print "the address has bits set beyond the prefix (the first address of the range is " ntoa(CS) "/" CP ")"; exit 1 }
+        if (CP < 8 || CP > prefix + 0) { print "the prefix must be from 8 to " prefix " (it holds subnets of /" prefix ")"; exit 1 }
+        s = CS; e = CE
+        ok = inside(s, e, aton("10.0.0.0"), aton("10.255.255.255")) || inside(s, e, aton("172.16.0.0"), aton("172.31.255.255")) || inside(s, e, aton("192.168.0.0"), aton("192.168.255.255"))
+        if (!ok) { print "it is not in a private range (10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16)"; exit 1 }
+        if (meets(s, e, aton("172.17.0.0"), aton("172.31.255.255")) || meets(s, e, aton("192.168.0.0"), aton("192.168.255.255"))) {
+            print "it overlaps a default address pool of Docker (172.17.0.0/16 to 172.31.0.0/16, 192.168.0.0/16): the gate must not use them"; exit 1
+        }
+    }') || {
+        echo "error: HUNE_CI_NET_POOL='$1' is not valid: $ci_pc_msg" >&2
+        echo "       Choose a private pool outside the default pools of Docker, for example HUNE_CI_NET_POOL=10.214.0.0/16." >&2
+        return 1
+    }
+}
+
+# ci_net_used [LOCKS] : print the CIDR in use on this host, one in each line: the routes, the addresses of the interfaces
+# and the subnets of the Docker networks. With the argument `locks` it adds the live claims of ci_net_subnet.
+ci_net_used() {
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 route show 2>/dev/null | awk '$1 ~ /^[0-9]/ { print $1 }' || true
+        ip -4 -o addr show 2>/dev/null | awk '{ print $4 }' || true
+    fi
+    if command -v docker >/dev/null 2>&1; then
+        ci_nu_ids=$(docker network ls -q 2>/dev/null || true)
+        if [ -n "$ci_nu_ids" ]; then
+            # shellcheck disable=SC2086
+            docker network inspect --format '{{range .IPAM.Config}}{{.Subnet}}{{"\n"}}{{end}}' $ci_nu_ids 2>/dev/null || true
+        fi
+    fi
+    if [ "${1:-}" = locks ]; then
+        ci_net_reap
+        ci_nu_dir=$(ci_net_lock_dir)
+        for ci_nu_l in "$ci_nu_dir"/*_[0-9]*; do
+            [ -L "$ci_nu_l" ] || continue
+            basename "$ci_nu_l" | tr '_' '/'
+        done
+    fi
+}
+
+# ci_net_reap : remove the claims whose owner process has ended.
+ci_net_reap() {
+    ci_nr_dir=$(ci_net_lock_dir)
+    for ci_nr_l in "$ci_nr_dir"/*_[0-9]*; do
+        [ -L "$ci_nr_l" ] || continue
+        ci_nr_pid=$(readlink "$ci_nr_l" 2>/dev/null || true)
+        case $ci_nr_pid in '' | *[!0-9]*) continue ;; esac
+        if ! ci_pid_alive "$ci_nr_pid"; then
+            # Rename first: of two processes that reap the same claim, one wins the rename.
+            ci_nr_tmp="$ci_nr_l.reap.$$"
+            if mv "$ci_nr_l" "$ci_nr_tmp" 2>/dev/null; then
+                rm -f "$ci_nr_tmp"
+            fi
+        fi
+    done
+}
+
+# ci_net_release [SUBNET] : remove the claim of SUBNET, or all the claims of this process when it has no argument. Call it
+# without argument in the exit trap of the script. It never fails.
+ci_net_release() {
+    ci_nl_dir=${HUNE_CI_NET_LOCK_DIR:-/tmp/hune-ci-net-$(id -u)}
+    if [ -n "${1:-}" ]; then
+        ci_nx_l="$ci_nl_dir/$(printf '%s' "$1" | tr '/' '_')"
+        if [ "$(readlink "$ci_nx_l" 2>/dev/null || true)" = "$$" ]; then
+            rm -f "$ci_nx_l"
+        fi
+        return 0
+    fi
+    for ci_nx_l in "$ci_nl_dir"/*_[0-9]*; do
+        [ -L "$ci_nx_l" ] || continue
+        if [ "$(readlink "$ci_nx_l" 2>/dev/null || true)" = "$$" ]; then
+            rm -f "$ci_nx_l"
+        fi
+    done
+    return 0
+}
+
+# ci_net_overlap CIDR : print the first route, interface address or Docker network that overlaps CIDR, and succeed.
+# It fails (prints nothing) when there is no overlap.
+ci_net_overlap() {
+    ci_net_used | awk -v c="$1" "$CI_NET_AWK"'
+    BEGIN { cidr(c); S = CS; E = CE; found = 0 }
+    $0 ~ /^[0-9]/ && cidr($0) && CS <= E && CE >= S { print $0; found = 1; exit }
+    END { exit found ? 0 : 1 }'
+}
+
+# ci_net_subnet [PREFIX] : print a free subnet (default /27) of the pool and claim it for this process. The claim ends with
+# ci_net_release, or when the process ends. Call it as `CI_SUBNET=$(ci_net_subnet)`: the owner is the process of the
+# script, also in a subshell. It fails with a message when the pool has no free subnet.
+ci_net_subnet() {
+    ci_ns_prefix=${1:-27}
+    ci_ns_pool=${HUNE_CI_NET_POOL:-$CI_NET_POOL_DEFAULT}
+    ci_net_pool_check "$ci_ns_pool" "$ci_ns_prefix" || return 1
+    ci_ns_dir=$(ci_net_lock_dir)
+    ci_ns_try=0
+    while [ "$ci_ns_try" -lt 4 ]; do
+        ci_ns_try=$((ci_ns_try + 1))
+        ci_ns_ns=$(date +%N 2>/dev/null || true)
+        case $ci_ns_ns in '' | *[!0-9]*) ci_ns_ns=0 ;; esac
+        # The candidates: the free subnets of the pool, in an order that depends on the process id and on the time.
+        ci_ns_list=$(ci_net_used locks | awk -v pool="$ci_ns_pool" -v prefix="$ci_ns_prefix" -v manual="$CI_NET_MANUAL" \
+            -v pid="$$" -v ns="$ci_ns_ns" "$CI_NET_AWK"'
+            $0 ~ /^[0-9]/ && cidr($0) { us[++n] = CS; ue[n] = CE }
+            END {
+                cidr(pool); ps = CS; pp = CP
+                cidr(manual); ms = CS
+                sz = 2 ^ (32 - prefix); cnt = 2 ^ (prefix - pp)
+                srand(pid * 1000003 + ns % 1000003)
+                start = int(rand() * cnt)
+                step = (cnt > 1) ? 2 * int(rand() * (cnt / 2)) + 1 : 1
+                lim = (cnt < 4096) ? cnt : 4096
+                for (k = 0; k < lim; k++) {
+                    c = ps + ((start + k * step) % cnt) * sz
+                    if (c == ms) continue
+                    ok = 1
+                    for (j = 1; j <= n; j++) if (us[j] <= c + sz - 1 && ue[j] >= c) { ok = 0; break }
+                    if (ok) print ntoa(c) "/" prefix
+                }
+            }')
+        [ -n "$ci_ns_list" ] || break
+        for ci_ns_c in $ci_ns_list; do
+            ci_ns_link="$ci_ns_dir/$(printf '%s' "$ci_ns_c" | tr '/' '_')"
+            ln -s "$$" "$ci_ns_link" 2>/dev/null || continue
+            # The claim is made. Look again at the routes and the networks: one may have appeared since the list.
+            if ci_net_overlap "$ci_ns_c" >/dev/null; then
+                rm -f "$ci_ns_link"
+                continue
+            fi
+            printf '%s\n' "$ci_ns_c"
+            return 0
+        done
+    done
+    echo "error: no free /$ci_ns_prefix subnet in the pool $ci_ns_pool for the Docker networks of the gate." >&2
+    echo "       Every subnet of the pool overlaps a route, an interface, a Docker network or a claim of another run." >&2
+    echo "       First overlaps: $(ci_net_used locks | awk -v pool="$ci_ns_pool" "$CI_NET_AWK"'BEGIN { cidr(pool); ps = CS; pe = CE } $0 ~ /^[0-9]/ && cidr($0) && CS <= pe && CE >= ps { printf "%s ", $0; if (++m == 3) exit }')" >&2
+    echo "       Set HUNE_CI_NET_POOL to another private /16 that no network of this host uses, for example 10.214.0.0/16." >&2
+    return 1
+}
+
+# ci_net_leftovers : print a warning for each network `hune-*` that has no container and whose process id (the first
+# number in its name, with or without the prefix `local`) is not a live process. It prints the command that removes them.
+# It removes nothing. The allocator skips the subnet of such a network, so a leftover does not stop a run.
+ci_net_leftovers() {
+    command -v docker >/dev/null 2>&1 || return 0
+    ci_nv_list=
+    for ci_nv_n in $(docker network ls --filter name=hune- --format '{{.Name}}' 2>/dev/null || true); do
+        case $ci_nv_n in hune-*) ;; *) continue ;; esac
+        ci_nv_pid=$(printf '%s' "$ci_nv_n" | tr '_-' '  ' | awk '{ for (i = 2; i <= NF; i++) { t = $i; sub(/^local/, "", t); if (t ~ /^[0-9]+$/ && length(t) >= 3) { print t; exit } } }')
+        [ -n "$ci_nv_pid" ] || continue
+        if ci_pid_alive "$ci_nv_pid"; then
+            continue
+        fi
+        ci_nv_c=$(docker network inspect --format '{{len .Containers}}' "$ci_nv_n" 2>/dev/null || echo 1)
+        [ "$ci_nv_c" = 0 ] || continue
+        ci_nv_list="$ci_nv_list $ci_nv_n"
+    done
+    if [ -n "$ci_nv_list" ]; then
+        ci_warn "leftover Docker networks of ended runs (they hold subnets; the gate skips them and removes none):$ci_nv_list"
+        ci_warn "remove them if they are yours: docker network rm$ci_nv_list"
+    fi
+    return 0
+}
+
 # ci_compose_project JOB : print the compose project name hune-<job>-<run id> (16.1).
 ci_compose_project() {
     printf 'hune-%s-%s\n' "$1" "$RUN_ID"
@@ -243,6 +540,8 @@ ci_compose_project() {
 # ci_compose_run FILE SERVICE JOB : run a compose project to its end, take the exit code of SERVICE,
 # print the last 200 log lines of each container on failure, remove only this project.
 # The log goes to target/ci-JOB.log. Returns the exit code of SERVICE.
+# The function exports CI_SUBNET, a free subnet of the pool of the gate (ci_net_subnet). The compose file must give it to its
+# default network: `networks: default: ipam: config: - subnet: ${CI_SUBNET:-10.213.255.224/27}`.
 ci_compose_run() {
     ci_file=$1
     ci_service=$2
@@ -251,6 +550,8 @@ ci_compose_run() {
     ci_log=$ROOT/target/ci-$ci_job.log
     mkdir -p "$ROOT/target"
     ci_export_images
+    CI_SUBNET=$(ci_net_subnet) || return 1
+    export CI_SUBNET
     ci_rc=0
     docker compose -p "$ci_proj" -f "$ci_file" up --abort-on-container-exit \
         --exit-code-from "$ci_service" >"$ci_log" 2>&1 || ci_rc=$?
@@ -259,6 +560,7 @@ ci_compose_run() {
         docker compose -p "$ci_proj" -f "$ci_file" logs --tail 200 || true
     fi
     docker compose -p "$ci_proj" -f "$ci_file" down -v --remove-orphans >/dev/null 2>&1 || true
+    ci_net_release "$CI_SUBNET"
     return "$ci_rc"
 }
 
@@ -268,6 +570,7 @@ ci_compose_run() {
 # With `up --abort-on-container-exit`, that early end stops the whole project, and the run does not end.
 # The output shows at once and goes to target/ci-JOB.log. A time limit (default 1800 seconds) ends the run with code 124.
 # The function prints the last 200 log lines of each container on failure and removes only this project.
+# It exports CI_SUBNET in the same way as ci_compose_run.
 ci_compose_exec() {
     ci_file=$1
     ci_service=$2
@@ -278,6 +581,8 @@ ci_compose_exec() {
     ci_rcfile=$ROOT/target/ci-$ci_job.rc
     mkdir -p "$ROOT/target"
     ci_export_images
+    CI_SUBNET=$(ci_net_subnet) || return 1
+    export CI_SUBNET
     {
         ci_x=0
         timeout "$ci_limit" docker compose -p "$ci_proj" -f "$ci_file" run --rm "$ci_service" || ci_x=$?
@@ -292,6 +597,7 @@ ci_compose_exec() {
         docker compose -p "$ci_proj" -f "$ci_file" logs --tail 200 || true
     fi
     docker compose -p "$ci_proj" -f "$ci_file" down -v --remove-orphans >/dev/null 2>&1 || true
+    ci_net_release "$CI_SUBNET"
     return "$ci_rc"
 }
 

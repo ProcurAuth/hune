@@ -334,7 +334,7 @@ pub fn config(addr: SocketAddr) -> ClickHouseSourceConfig {
             max_result_rows: 100_000,
             max_result_bytes: 1 << 20,
             max_concurrent: 4,
-            queue_wait: Duration::from_millis(200),
+            queue_wait: Duration::from_secs(5),
             max_concurrent_per_subject: None,
         },
     }

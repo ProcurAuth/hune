@@ -363,7 +363,7 @@ async fn lj31_zero_keys_with_a_large_output_give_query_limit() {
 // `source` = S(A), `part` = `lookup` and `Retry-After: 1`. The refusal counts in `hune_source_refused_total` with the
 // reason `memory`, as each refusal of 8.8 does. `queue_wait` of S(A) is 3 s, so a wait would show.
 #[tokio::test]
-async fn lj31_zero_keys_with_no_room_give_source_busy_at_once() {
+async fn lj31_timing_zero_keys_with_no_room_give_source_busy_at_once() {
     let a = |rec: &Rec| {
         let mut steps = vec![Step::Sleep(Duration::from_millis(300))];
         steps.extend(ok(rec, &ch(&["user_id", "orders"], &["Nullable(UInt64)", "UInt64"], &[json!([null, "3"])])));
@@ -609,7 +609,7 @@ fn budget_of(bytes: u64, budget: u64) -> impl FnOnce(&mut Config) {
 // hold and B never fit together: the answer is `503 source_busy` at once, and a plain query that comes 100 ms later
 // gets its frame at once. With 3 × `max_result_bytes`, the lookup runs.
 #[tokio::test]
-async fn lj35_the_budget_of_c11_refuses_the_lookup_at_once_and_blocks_no_other_query() {
+async fn lj35_timing_the_budget_of_c11_refuses_the_lookup_at_once_and_blocks_no_other_query() {
     const MRB: u64 = 1_000_000;
     let fake = Fake::start(ab(answer(a3()), answer(b2()))).await;
     let tight = doc("tight", vec![owner_panel(1, ""), panel(2, &a_sql(A_TABLE), None)], json!([]));

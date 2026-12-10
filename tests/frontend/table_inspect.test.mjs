@@ -2,6 +2,7 @@
 // The drawer "Inspect value" of a table cell (9.20, 4.18 `inspect`, threat T100): the text (trim, JSON indent, depth and size limits)
 // and the dialog, built with a fake `document` (textContent only, hostile values, the copy).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { INSPECT_CAP, indentJson, inspectText } from "../../web/js/table_model.js";
@@ -86,7 +87,7 @@ test("inspectText: the limit of 1,048,576 code units, the note flag and the surr
   assert.equal(indented.text, JSON.stringify(JSON.parse(items), null, 2).slice(0, INSPECT_CAP));
 });
 
-test("indentJson: the work stops at the limit of the output, so a deep and wide text stays linear", () => {
+timingTest("indentJson: the work stops at the limit of the output, so a deep and wide text stays linear", () => {
   // 60 levels and many items: the full indent would be about 120 times the input.
   const wide = `${"[".repeat(60)}${Array(100000).fill(1).join(",")}${"]".repeat(60)}`;
   const out = indentJson(wide, INSPECT_CAP);

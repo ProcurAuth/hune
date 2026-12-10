@@ -2,6 +2,7 @@
 // FE-09: the data link tokens of Grafana 12 (9.18). The expected texts are the hrefs that Grafana 12.4.2 gave on
 // 2026-11-22 for the same values (a temporary dashboard on the local Grafana, read in Chrome), unless a comment says otherwise.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { buildLink, expandUrl, numericOf, queryParam } from "../../web/js/links.js";
 import { linkHref } from "../../web/js/dash_links.js";
@@ -101,7 +102,7 @@ test("P02 hostile values: no scheme, no raw line end, no new parameter, no secon
   assert.equal(expandUrl("/a?${v:queryparam}&u=${__dashboard.uid}", { variables: evil("${__dashboard.uid}"), dashboardUid: "d1" }), "/a?var-v=$%7B__dashboard.uid%7D&u=d1");
 });
 
-test("P02 a very long value: the text is complete and the time grows linearly (minimum of 7 runs after 2 warm-ups)", () => {
+timingTest("P02 a very long value: the text is complete and the time grows linearly (minimum of 7 runs after 2 warm-ups)", () => {
   const run = (n) => {
     const variables = [{ name: "v", kind: "text", values: ["a b&".repeat(n)], all: false }];
     return expandUrl("/a?${v:queryparam}", { variables });

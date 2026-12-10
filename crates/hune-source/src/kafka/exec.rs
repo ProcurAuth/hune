@@ -784,7 +784,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn v_04_a_query_of_4096_partitions_finds_the_answer_of_each_one_in_linear_time() {
+    async fn v_04_timing_a_query_of_4096_partitions_finds_the_answer_of_each_one_in_linear_time() {
         // One topic of 200 bytes: each comparison of two names costs 200 bytes.
         let topic = "t".repeat(200);
         let n = 4_096;
@@ -1128,7 +1128,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn l2_05_the_deadline_acts_while_a_large_fetch_answer_is_in_work() {
+    async fn l2_05_timing_the_deadline_acts_while_a_large_fetch_answer_is_in_work() {
         use crate::kafka::batch::testbatch::{batch, encode, rec};
         // One Fetch answer of 200 batches of 1,000 records: it takes seconds of work in a debug build.
         let mut data = Vec::new();
@@ -1460,7 +1460,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn l2_07_a_list_offsets_answer_of_160000_rows_is_read_in_linear_time() {
+    async fn l2_07_timing_a_list_offsets_answer_of_160000_rows_is_read_in_linear_time() {
         // 4,096 asked partitions come last in an answer of 160,000 rows: the old code scanned the answer for
         // each of them.
         let fake = FakeKafka::new();
@@ -1498,7 +1498,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn l2_07_the_member_partitions_is_checked_against_a_set_of_the_metadata_partitions() {
+    async fn l2_07_timing_the_member_partitions_is_checked_against_a_set_of_the_metadata_partitions() {
         // 174,000 partitions in the answer and a member `partitions` of 1,024 numbers that come last in the
         // answer: linear, not 1,024 scans of the answer.
         let fake = FakeKafka::new();
@@ -1515,7 +1515,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn l2_08_the_partition_limit_is_checked_before_the_partitions_are_built() {
+    async fn l2_08_timing_the_partition_limit_is_checked_before_the_partitions_are_built() {
         // 174,000 partitions and `max_partitions` 1: `query_limit`, with no row built for a partition.
         let fake = FakeKafka::new();
         let parts: Vec<MetaPartition> = (0..174_000).map(|i| partition(i, 1)).collect();

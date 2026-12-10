@@ -858,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn the_option_check_takes_time_in_proportion_to_the_count_not_the_product() {
+    fn timing_the_option_check_takes_time_in_proportion_to_the_count_not_the_product() {
         // 10,000 values against 10,000 options: a linear `contains` makes 10^8 comparisons.
         // A long common prefix makes each comparison of a linear scan cost a full compare of the texts.
         let prefix = "x".repeat(200);

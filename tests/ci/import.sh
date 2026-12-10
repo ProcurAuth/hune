@@ -4,7 +4,7 @@
 # Use: tests/ci/import.sh [--local]
 # Steps:
 #   1. cargo test -p hune-grafana --locked
-#   2. the CLI cases of 16.13 on the release binary: cargo test -p hune --release --test import --locked
+#   2. the CLI cases of 16.13 on the binary of the profile `ci`: cargo test -p hune --profile ci --test import --locked
 #      (only when crates/hune/tests/import.rs exists)
 #   3. the expansion vectors: the compose project tests/compose/grafana.yaml, service `import-tests`
 #      (only when the file exists; the project needs Docker, so --local skips it)
@@ -17,7 +17,7 @@ ci_init "$@"
 in_builder cargo test -p hune-grafana --locked
 
 if [ -f crates/hune/tests/import.rs ]; then
-    in_builder cargo test -p hune --release --test import --locked
+    in_builder cargo test -p hune --profile ci --test import --locked
 else
     echo "import: crates/hune/tests/import.rs is absent; the CLI cases are not run"
 fi

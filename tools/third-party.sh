@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Generate LICENSE-THIRD-PARTY (17.4) from `cargo metadata --locked`, with no network.
 # Use: tools/third-party.sh [OUTPUT_FILE]      (default: the standard output)
-# The crates are those of deps.lock.txt: the resolved graph of the two musl targets, outside the workspace.
+# The crates are those of deps.lock.txt: the resolved graph of the two glibc targets, outside the workspace.
 # The local copy of a crate under vendor/ counts as a third-party crate. Its LICENSE file is in the copy.
 # For each crate the file gives the name, the version, the licence expression and the text of its licence
 # files (LICENSE*, COPYING*, UNLICENSE*, NOTICE*). Crates with equal texts share one block.
@@ -11,6 +11,9 @@
 # Check: each licence file under web/ (LICENSE*, LICENCE*, COPYING*, NOTICE*, OFL*) must be one of the notices
 # that this script adds, else the script stops with an error and writes nothing. A new copied file in web/ thus
 # needs its notice here. The font notice must hold the text of the SIL Open Font License, Version 1.1.
+# It adds the notice of the GNU C Library (glibc): the binary links it static, under the LGPL 2.1 or later. The version
+# is the one of the package libc6 of the machine that runs the script (the builder image), and the licence text is the
+# file /usr/share/common-licenses/LGPL-2.1 of that machine. The script stops with an error when one of the two is absent.
 # The crate sources must be in the cargo cache (run `cargo fetch --locked` or a build first).
 set -eu
 cd "$(dirname "$0")/.."
@@ -38,7 +41,11 @@ for f in web/fonts/inter/InterVariable-main.woff2 web/fonts/inter/InterVariable-
 done
 grep -q 'SIL Open Font License, Version 1.1' web/fonts/inter/LICENSE ||
     { echo "third-party.sh: web/fonts/inter/LICENSE does not hold the SIL Open Font License, Version 1.1" >&2; exit 1; }
-for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+glibc_version=$(dpkg-query -W -f='${Version}' libc6 2>/dev/null || true)
+[ -n "$glibc_version" ] || { echo "third-party.sh: the package libc6 is not installed (run this script in the builder image)" >&2; exit 1; }
+glibc_licence=/usr/share/common-licenses/LGPL-2.1
+[ -f "$glibc_licence" ] || { echo "third-party.sh: $glibc_licence does not exist" >&2; exit 1; }
+for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
     cargo metadata --locked --offline --format-version 1 --filter-platform "$t" >"$tmp/$t.json"
 done
 out=$(python3 -I - "$tmp" <<'PY'
@@ -119,6 +126,18 @@ PY
     echo "   *   May you do good and not evil."
     echo "   *   May you find forgiveness for yourself and forgive others."
     echo "   *   May you share freely, never taking more than you give."
+    echo
+    echo "=============================================================================="
+    echo "GNU C Library (glibc) $glibc_version, linked static into the binary"
+    echo "Licence: LGPL-2.1-or-later (GNU Lesser General Public License, version 2.1; the text follows)."
+    echo "The link also adds the GCC runtime library (libgcc, libgcc_eh): GPL-3.0-or-later with the GCC Runtime Library Exception."
+    echo "Source: the source package glibc of Debian, version $glibc_version (for example with apt-get source glibc=$glibc_version"
+    echo "on Debian 13, or from https://sources.debian.org/src/glibc/)."
+    echo "Relink: build Hune again from its source with a changed glibc. The source of Hune is in the repository"
+    echo "https://github.com/ProcurAuth/hune. Put the changed libc.a in the builder image and run the build of"
+    echo "section 17.2 of docs/07-migration-tests-delivery.md in that repository."
+    echo "=============================================================================="
+    cat "$glibc_licence"
 } >"$tmp/result.txt"
 if [ "$#" -ge 1 ]; then
     cp "$tmp/result.txt" "$1"

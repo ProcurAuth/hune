@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn a_series_with_no_row_makes_no_cell() {
+    fn timing_a_series_with_no_row_makes_no_cell() {
         // One series with 256 labels and one sample, then 200,000 series with no sample, or with no active sample
         // for the marks. The work of the frame follows its rows times its columns, not its series times its
         // columns: the label cells of a series exist only for its rows.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-75: the caps and the time of the 11 more transforms (9.21a, rules 13 and 15; 4.35; T85).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
@@ -221,7 +222,7 @@ test("FE-75 join_by_field: 10,000,000 cells pass, one more row is an error befor
   assert.throws(() => applyMore([frame(0, 50000, 49, "a"), frame(50000, 50001, 50, "b")], { kind: "join_by_field", field: "k", mode: "outer" }), { message: "The transform join_by_field failed: 10000100 cells, 10,000,000 at most" });
 });
 
-test("FE-75 partition and join_by_field, 25 value fields and 40,000 rows: an error in 300 ms or less, under 50 MB of new buffers", () => {
+timingTest("FE-75 partition and join_by_field, 25 value fields and 40,000 rows: an error in 300 ms or less, under 50 MB of new buffers", () => {
   const lists = hostFrames(25, 40000);
   const run = () => assert.throws(() => applyList(lists, [partition, outerJoin]), { message: "The transform join_by_field failed: 2501 fields, 2,000 at most" });
   const before = process.memoryUsage().arrayBuffers;
@@ -232,7 +233,7 @@ test("FE-75 partition and join_by_field, 25 value fields and 40,000 rows: an err
   assert.ok(ms <= 300, `${ms.toFixed(0)} ms`);
 });
 
-test("FE-75 partition and join_by_field, 19 value fields and 100,000 rows: the cells are an error in 300 ms or less", () => {
+timingTest("FE-75 partition and join_by_field, 19 value fields and 100,000 rows: the cells are an error in 300 ms or less", () => {
   const lists = hostFrames(19, 100000);
   const run = () => assert.throws(() => applyList(lists, [partition, outerJoin]), { message: "The transform join_by_field failed: 190100000 cells, 10,000,000 at most" });
   const ms = best7(run);
@@ -246,7 +247,7 @@ test("FE-75 join_by_field inner: the cells are checked before a row is built", (
   assert.throws(() => applyMore([same("a", 447, 30), same("b", 447, 30)], { kind: "join_by_field", field: "k", mode: "inner" }), { message: "The transform join_by_field failed: 12188349 cells, 10,000,000 at most" });
 });
 
-test("FE-75 merge with 2,000 fields: equal keys give an error in 300 ms or less", () => {
+timingTest("FE-75 merge with 2,000 fields: equal keys give an error in 300 ms or less", () => {
   // One shared key that is 0 everywhere. The rows of the first frame conflict in their last field only, so a compare reads all the fields.
   const R = 2800;
   const A = [num("k", R, () => 0), ...Array.from({ length: 999 }, (_, c) => num(`a${c}`, R, (i) => (c === 998 ? i : 0)))];
@@ -256,7 +257,7 @@ test("FE-75 merge with 2,000 fields: equal keys give an error in 300 ms or less"
   assert.ok(ms <= 300, `${ms.toFixed(0)} ms`);
 });
 
-test("FE-75 merge: more than 10,000,000 cells (fields times the rows of all frames) are an error before the first row", () => {
+timingTest("FE-75 merge: more than 10,000,000 cells (fields times the rows of all frames) are an error before the first row", () => {
   // All 2,000 fields are in both frames, so each row has its own key: 2,000 fields x 5,600 rows.
   const frame = (off) => Array.from({ length: 2000 }, (_, c) => num(`c${c}`, 2800, (i) => (c === 1999 ? off + i : 0)));
   const frames = [frame(0), frame(1e6)];
@@ -268,7 +269,7 @@ test("FE-75 merge: more than 10,000,000 cells (fields times the rows of all fram
 // 9.21a, rule 15: the test MUST run on a machine with a low load. A load of more than half of the cores skips it (the worker measured 520 ms to 960 ms
 // at a load average of 29). The orchestrator runs the whole suite again on a quiet machine.
 const busy = loadavg()[0] > availableParallelism() / 2;
-test("FE-75 time: each step takes 300 ms or less for 200,000 rows (the best of 7 runs; run on a machine with a low load)", { skip: busy ? `load average ${loadavg()[0].toFixed(1)}: run again on a quiet machine` : false }, () => {
+timingTest("FE-75 time: each step takes 300 ms or less for 200,000 rows (the best of 7 runs; run on a machine with a low load)", { skip: busy ? `load average ${loadavg()[0].toFixed(1)}: run again on a quiet machine` : false }, () => {
   const N = 100000;
   const A = [num("k", N, (i) => i), num("a", N, (i) => i * 2)];
   const B = [num("k", N, (i) => N - i), num("b", N, (i) => i * 3)];

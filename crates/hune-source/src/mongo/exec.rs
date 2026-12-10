@@ -799,7 +799,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_kill_runs_at_a_time_for_each_source() {
+    async fn timing_one_kill_runs_at_a_time_for_each_source() {
         // A client whose kill takes some time and counts the kills that overlap.
         struct Slow {
             active: AtomicUsize,

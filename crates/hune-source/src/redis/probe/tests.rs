@@ -320,7 +320,7 @@ fn r1_rule_4_accepts_only_a_pattern_of_the_key_keys() {
 /// A long rule of keys costs its length: a set of the texts of `keys`, no text for each rule, and a stop at the
 /// first rule that fails (L2-06).
 #[test]
-fn r1_rule_4_reads_a_reply_of_4_mib_in_one_pass() {
+fn r1_timing_rule_4_reads_a_reply_of_4_mib_in_one_pass() {
     let keys = patterns(&["a"]);
     let many = "~a ".repeat((4 << 20) / 3);
     let started = std::time::Instant::now();

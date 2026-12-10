@@ -536,7 +536,7 @@ fn the_small_caps_of_type_and_pttl_are_128_bytes() {
 /// byte for each read (L2-07). Before the fix each read filled 64 KiB with zeros: 2^20 reads of one byte filled
 /// 64 GiB.
 #[test]
-fn a_bulk_string_read_one_byte_at_a_time_costs_its_length() {
+fn timing_a_bulk_string_read_one_byte_at_a_time_costs_its_length() {
     let mut wire = format!("${}\r\n", 1 << 20).into_bytes();
     wire.resize(wire.len() + (1 << 20), b'b');
     wire.extend_from_slice(b"\r\n");

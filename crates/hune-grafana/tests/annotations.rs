@@ -400,7 +400,7 @@ fn the_v2_form_has_the_same_items_below_spec() {
 }
 
 #[test]
-fn a_filter_with_200000_ids_is_refused_at_once() {
+fn timing_a_filter_with_200000_ids_is_refused_at_once() {
     // Review of 2026-11-14, finding F3: the list was read with a quadratic loop.
     let ids: Vec<i64> = (0..200_000).collect();
     for exclude in [false, true] {

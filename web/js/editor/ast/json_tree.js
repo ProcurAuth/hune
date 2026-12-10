@@ -304,7 +304,8 @@ export function parseJson(text, options = null) {
         p = e - 1;
       }
     } else {
-      for (let p = src.indexOf("$", i + 1); p >= 0 && p < contentEnd; p = src.indexOf("$", p + 1)) {
+      // A string with no dollar sign has no placeholder: a search of `$` would read the whole rest of the text for each string.
+      for (let p = sDollar ? src.indexOf("$", i + 1) : -1; p >= 0 && p < contentEnd; p = src.indexOf("$", p + 1)) {
         const e = matchAt(src, p, contentEnd, FORMATS_IN_STRING);
         if (e < 0) continue;
         if (p > piece) emit(TOKEN.STRING, piece, p, true);

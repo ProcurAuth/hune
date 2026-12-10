@@ -10,20 +10,27 @@
 #   --from JOB    runs JOB and the jobs after it in the order of --list. Use it to run again the end of a run.
 #   --max-jobs N  starts at most N tasks at the same time (default: no limit). Use it on a small host.
 #   --only and --from do not record the gate (see below).
-# Jobs, in the order of --list: policy, rust, store, pgsource, mongosource, kafkasource, promsource, mysqlsource, redissource, api, source, frontend, browser,
-#   import, image (then the case I14 when both importer outputs exist), procurauth, failover.
+# Jobs, in the order of --list: policy, clippy, rust, store, pgsource, mongosource, kafkasource, promsource, mysqlsource, redissource, api, source, frontend, timing,
+#   browser, import, image (then the case I14 when both importer outputs exist), procurauth, failover.
 #   The job `failover` is a stub until milestone M5: tests/failover/run.sh does not exist, so the job
 #   prints a note and passes. Run the nightly job by hand: tests/ci/nightly.sh.
 # Order of the run: the jobs start at the same time, except for these needs.
 #   The task `setup` builds the builder image. It runs first.
 #   The task `build-debug` builds the debug test artifacts of the workspace one time (`cargo test --workspace
-#   --no-run`). The jobs policy and rust wait for it. The job frontend waits for build-debug and build-binary, and
-#   for the other jobs except image and the ones that do not run: its timing tests need a quiet host.
+#   --no-run`). The jobs policy, rust and timing wait for it. The job clippy waits for setup only: it builds the check
+#   artifacts in its own target folder, at the same time as build-debug. The job timing runs the timing tests (the tests that
+#   a measured time decides) of the front end and of Rust, one at a time. It waits for every other job except image,
+#   because it needs a quiet host. The jobs frontend and rust skip these tests, so they wait for no other job.
 #   The jobs pgsource, mongosource, kafkasource, promsource, mysqlsource, redissource and source run cargo on the host. The host builds do
 #   not share artifacts with the builder builds, because the paths of the registry differ. These jobs build in the folder target/host.
-#   The task `build-binary` fetches the sources one time and builds the release musl binary one time. The jobs
+#   The task `build-binary` fetches the sources one time and builds the static glibc binary one time. The jobs
 #   that use the binary (store, image, procurauth) wait for it. The jobs api and browser wait for it when their
 #   compose files exist.
+#   The gate tests the binary of the profile `ci` (thin LTO, 16 code generation units): the build is much faster than
+#   the fat build of the profile `release`. The release builds the profile `release` (tests/ci/release-build.sh) and
+#   runs tests/ci/smoke-binary.sh on it. The nightly run tests the fat binary of the jobs that use the binary.
+#   Set HUNE_CI_PROFILE=ci or HUNE_CI_PROFILE=release to choose the profile of the task `build-binary` (default: ci).
+#   The binary of a profile is in target/<triple>/<profile>/hune: a run of each profile does not overwrite the other.
 #   A job that waits for a task does not start if the task fails. The other jobs still run.
 #   Each job and each task writes its output to target/ci-logs/<name>.log. The script prints one line when a
 #   task starts and one line when it ends, a line each minute with the running tasks, and a table at the end
@@ -32,6 +39,10 @@
 #   The exit code is 1 when a task fails.
 # Isolation: each job names its containers, networks, volumes, images and folders with its own process id,
 #   and takes its host ports from ci_free_port (ci-lib.sh): no job uses a fixed host port.
+# Networks: no job lets Docker choose the subnet of a network. Each one takes a free /27 from the pool HUNE_CI_NET_POOL
+#   (default 10.213.0.0/16) with ci_net_subnet (ci-lib.sh), so the gate does not need the default address pools of Docker.
+#   At the start the script prints a warning for each leftover network `hune-*` of an ended run, with the command that removes
+#   it. It never removes a network. The jobs skip the subnet of a leftover network.
 # Gate record: when every job passes in a run with no --only and no --from (or --from policy), on a clean work tree,
 #   the script writes the commit in target/ci-all.ok. The release script tests/ci/release.sh reads this file
 #   and refuses another commit.
@@ -39,8 +50,11 @@
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init
+# The profile of the binary that the jobs use. The jobs read it from the environment (ci_profile in ci-lib.sh).
+HUNE_CI_PROFILE=$(ci_profile) || exit 1
+export HUNE_CI_PROFILE
 
-JOBS="policy rust store pgsource mongosource kafkasource promsource mysqlsource redissource api source frontend browser import image procurauth failover"
+JOBS="policy clippy rust store pgsource mongosource kafkasource promsource mysqlsource redissource api source frontend timing browser import image procurauth failover"
 ONLY=
 FROM=
 MAXJOBS=0
@@ -109,13 +123,16 @@ else
     SELECTED=$JOBS
 fi
 
+# A network that an ended run left holds its subnet. The jobs skip it. The warning names it and prints the command to remove it.
+ci_net_leftovers
+
 # needs_of TASK : print the tasks that TASK waits for.
 needs_of() {
     case $1 in
-    build-debug | build-binary | import) echo setup ;;
+    build-debug | build-binary | import | clippy) echo setup ;;
     policy | rust) echo build-debug ;;
-    # The timing tests of the front end need a quiet host: they start when the long builds end (and see after_of).
-    frontend) echo build-debug build-binary ;;
+    # The job timing runs the Rust timing tests with the artifacts of build-debug (and see after_of).
+    timing) echo build-debug ;;
     store | image | procurauth) echo build-binary ;;
     api)
         # api.sh builds the binary only when its compose file exists.
@@ -128,10 +145,10 @@ needs_of() {
 }
 
 # after_of TASK : print the tasks that TASK also waits for when they are in the run. The task does not need their
-# result, and their failure does not stop it. The timing tests of the front end run when only the light tasks remain.
+# result, and their failure does not stop it. The timing tests run when only the image job (and the build tasks) remain.
 after_of() {
     case $1 in
-    frontend) echo policy rust pgsource mongosource kafkasource promsource mysqlsource redissource source import store procurauth ;;
+    timing) echo policy clippy rust store pgsource mongosource kafkasource promsource mysqlsource redissource api source frontend browser import procurauth failover ;;
     esac
 }
 
@@ -142,6 +159,7 @@ after_of() {
 target_dir_of() {
     case $1 in
     policy) echo target/policy ;;
+    clippy) echo target/clippy ;;
     pgsource | mongosource | kafkasource | promsource | mysqlsource | redissource | source) echo target/host ;;
     import) echo target/import ;;
     esac
@@ -218,6 +236,7 @@ run_task() {
         HUNE_CI_VENDORED=0 ci_vendor && HUNE_CI_VENDORED=1 ci_build_binary "$(ci_host_triple)"
         ;;
     policy) tests/ci/policy.sh ;;
+    clippy) tests/ci/clippy.sh ;;
     rust) tests/ci/rust.sh ;;
     store) tests/ci/store.sh ;;
     pgsource) tests/ci/pgsource.sh ;;
@@ -229,6 +248,7 @@ run_task() {
     api) tests/ci/api.sh ;;
     source) tests/ci/source.sh ;;
     frontend) tests/ci/frontend.sh ;;
+    timing) tests/ci/timing.sh ;;
     browser) tests/ci/browser.sh ;;
     import) tests/ci/import.sh ;;
     image) tests/ci/image.sh && image_i14 ;;

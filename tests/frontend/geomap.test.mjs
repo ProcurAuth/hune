@@ -4,6 +4,7 @@
 // with no valid position, MAX_GEO_POINTS, the size of a marker, and a render with a fake DOM: hostile names stay text, and the tile requests
 // carry only z, x and y, with crossOrigin "anonymous" and referrerPolicy "no-referrer".
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -272,7 +273,7 @@ test("FE-85 render: MAX_GEO_POINTS is checked before any position is read, with 
   atCap.handle.destroy();
 });
 
-test("FE-85 render: tiles as images with no cookie and no Referer, z/x/y only, the caps, no retry in a view, and a tile of another size dropped", async () => {
+timingTest("FE-85 render: tiles as images with no cookie and no Referer, z/x/y only, the caps, no retry in a view, and a tile of another size dropped", async () => {
   const session = { geomap: { tile_url: "https://tiles.example.org/osm/{z}/{x}/{y}.png", attribution: "<b>Tiles</b> & co", max_zoom: 5 } };
   const opts = { ...OPTIONS, view: { mode: "fit", lat: 0, lon: 0, zoom: 3 } };
   const { host, images, handle } = await renderMap([num("lat", [40]), num("lon", [-70])], ["lat", "lon"], opts, session, { w: 1000, h: 600 });
@@ -330,7 +331,7 @@ test("FE-85 render: tiles as images with no cookie and no Referer, z/x/y only, t
   big.handle.destroy();
 });
 
-test("FE-85 render: a bad template in the session gives the plain background and no request", async () => {
+timingTest("FE-85 render: a bad template in the session gives the plain background and no request", async () => {
   const session = { geomap: { tile_url: "https://tiles.example.org/osm/{z}/{x}/{y}.png;script-src", attribution: "x", max_zoom: 5 } };
   const { host, images, handle } = await renderMap([num("lat", [1]), num("lon", [1])], ["lat", "lon"], OPTIONS, session);
   await sleep(GEO_TILE_DELAY_MS + 60);
@@ -341,7 +342,7 @@ test("FE-85 render: a bad template in the session gives the plain background and
 
 // Security review 3, finding F5 (T106): an image keeps its downloaded bytes, and a host can put any number of bytes in a tile of 256 x 256.
 // The cache keeps the decoded bitmap, the image loses its source, and a bitmap that leaves the cache of 256 tiles is closed.
-test("FE-85 render: the cache keeps decoded bitmaps, the image loses its source, and a bitmap that leaves the cache is closed", async () => {
+timingTest("FE-85 render: the cache keeps decoded bitmaps, the image loses its source, and a bitmap that leaves the cache is closed", async () => {
   const session = { geomap: { tile_url: "https://bitmaps.example.org/{z}/{x}/{y}.png", attribution: "x", max_zoom: 8 } };
   const fields = [num("lat", [40]), num("lon", [-70])];
   // Each request gets a good tile of 256 px, until no request waits.

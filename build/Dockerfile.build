@@ -6,12 +6,13 @@
 ARG RUST_IMAGE
 FROM ${RUST_IMAGE}
 ARG CARGO_DENY_VERSION
-# musl-tools and jq are in 17.2. python3 runs tools/ste_lint.py and tools/check-vendor-lock.sh.
-# binutils gives readelf (case G01).
+# gcc and libc6-dev give the C compiler and the static glibc (`libc.a`) for the static binary: the base image has them
+# already, and the line names them so that the build does not depend on the base image. jq is in 17.2.
+# python3 runs tools/ste_lint.py and tools/check-vendor-lock.sh. binutils gives readelf (case G01).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends musl-tools jq python3 binutils \
+ && apt-get install -y --no-install-recommends gcc libc6-dev jq python3 binutils \
  && rm -rf /var/lib/apt/lists/*
-# The offline stage builds for the two musl targets. The toolchain file asks for these components.
-RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl \
+# The offline stage builds for the two glibc targets. The toolchain file asks for these components.
+RUN rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
  && rustup component add rustfmt clippy
 RUN cargo install --locked "cargo-deny@${CARGO_DENY_VERSION}"

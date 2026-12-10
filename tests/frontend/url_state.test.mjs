@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Tests of the URL contract (9.5).
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { slugify, dashboardPath, parseSearch, buildSearch, panelIdFromParam, listSearch } from "../../web/js/url_state.js";
 
@@ -83,7 +84,7 @@ test("D02: a Grafana 12 URL gives epoch milliseconds, the first timezone applies
   assert.equal(parseSearch("?from=now-1h&from=2026-11-09T08:00:00").from, "1794211200000");
 });
 
-test("D02: a hostile URL keeps its text, the parse stays linear, and the page writes each value encoded", () => {
+timingTest("D02: a hostile URL keeps its text, the parse stays linear, and the page writes each value encoded", () => {
   const long = "9".repeat(1e6);
   const s = parseSearch(`?from=${long}&to=${"2026-11-09T08:00:00.000Z".repeat(1000)}&timezone=${encodeURIComponent("<b>x</b>&a=b")}`);
   assert.equal(s.from, long);

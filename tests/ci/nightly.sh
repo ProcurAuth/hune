@@ -3,7 +3,7 @@
 # Job `nightly` (16.17, 16.4, 16.16). The workflow nightly.yaml runs it. A maintainer can run it by hand:
 # tests/ci/all.sh does not run it.
 # 1,000 random seeds, the fuzz targets, the `source`, `pgsource`, `mongosource`, `kafkasource`, `promsource`, `mysqlsource` and `redissource` jobs again,
-# and the PostgreSQL tests of `serve` and of the alert module (`pgwire`).
+# the PostgreSQL tests of `serve` and of the alert module (`pgwire`), and the jobs that use the binary on the fat binary.
 # Use: tests/ci/nightly.sh [--local]
 #   (default) runs cargo in the builder image. It runs no fuzz target (step 2).
 #   --local   runs the same commands on the host.
@@ -21,6 +21,9 @@
 # 8. The `mysqlsource` job on MySQL 8.4 and 26.10 and on MariaDB 11.4 and 12.3: tests/ci/mysqlsource.sh (it needs Docker).
 # 9. The `redissource` job on Redis, Valkey and KeyDB: tests/ci/redissource.sh (it needs Docker).
 # 10. The PostgreSQL tests of `serve` and of the alert module on PostgreSQL 15 and 18: tests/ci/pgwire.sh (it needs Docker).
+# 11. The jobs that use the binary (`store`, `image` and `procurauth`) on the fat binary of the profile `release`, the
+#     binary that the release ships: HUNE_CI_PROFILE=release tests/ci/all.sh --only store,image,procurauth. The gate tests the
+#     binary of the profile `ci`. The step runs in the default mode only (it needs Docker); --local prints a note.
 set -eu
 . "$(dirname "$0")/ci-lib.sh"
 ci_init "$@"
@@ -94,5 +97,12 @@ if [ -x tests/ci/pgwire.sh ]; then
     tests/ci/pgwire.sh
 else
     echo "nightly: tests/ci/pgwire.sh is absent"
+fi
+if [ "$LOCAL" -eq 1 ]; then
+    echo "nightly: skipped the jobs on the fat binary (they need Docker; run without --local)"
+elif [ -x tests/ci/all.sh ]; then
+    HUNE_CI_PROFILE=release tests/ci/all.sh --only store,image,procurauth
+else
+    echo "nightly: tests/ci/all.sh is absent"
 fi
 echo "nightly: ok"

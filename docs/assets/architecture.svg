@@ -23,7 +23,7 @@
     <path d="M326 290H378" stroke="#a5b4fc" stroke-width="2" fill="none" marker-end="url(#ar)"/>
 
     <rect x="380" y="100" width="450" height="510" rx="16" fill="#171a38" stroke="#818cf8" stroke-width="2" stroke-dasharray="7 5"/>
-    <text x="400" y="128" font-size="14" font-weight="700" fill="#a5b4fc">hune: one static binary (Linux, musl)</text>
+    <text x="400" y="128" font-size="14" font-weight="700" fill="#a5b4fc">hune: one static binary (Linux, glibc)</text>
 
     <rect x="400" y="148" width="410" height="56" rx="10" fill="#1c1f3d" stroke="#2c3070" stroke-width="1.5"/>
     <text x="418" y="172" font-size="15" font-weight="700" fill="#e0e7ff">HTTP server</text>

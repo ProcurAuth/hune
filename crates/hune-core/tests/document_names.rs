@@ -208,7 +208,7 @@ fn tag_lines(n: usize) -> Vec<String> {
 const BOUND: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[test]
-fn the_scan_of_28000_unclosed_tags_is_linear() {
+fn timing_the_scan_of_28000_unclosed_tags_is_linear() {
     let text = tag_lines(28_000).join("\n");
     assert!(text.len() > 250_000);
     let t = std::time::Instant::now();
@@ -244,7 +244,7 @@ fn the_scan_of_closed_and_unclosed_tags_keeps_its_answer() {
 }
 
 #[test]
-fn a_variable_with_28000_tags_validates_in_a_bound_time() {
+fn timing_a_variable_with_28000_tags_validates_in_a_bound_time() {
     // Finding 2: validate reads the names of each query variable before any gate.
     let mut doc: Value = serde_json::from_slice(NODES).unwrap();
     doc["variables"][0]["sql"] = json!(tag_lines(28_000));
@@ -256,7 +256,7 @@ fn a_variable_with_28000_tags_validates_in_a_bound_time() {
 }
 
 #[test]
-fn a_panel_with_28000_tags_gives_its_names_in_a_bound_time() {
+fn timing_a_panel_with_28000_tags_gives_its_names_in_a_bound_time() {
     let mut doc: Value = serde_json::from_slice(NODES).unwrap();
     doc["sections"][0]["panels"][0]["data"]["query"]["sql"] = json!(tag_lines(28_000));
     let bytes = serde_json::to_vec(&doc).unwrap();

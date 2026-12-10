@@ -14,7 +14,7 @@
 #   NOALERT=300      seconds of the reference run of the viewers with no alert (main only)
 #   VIEWERS=52  REFRESH=30    the viewers of 16.16 that load the dashboard `load45` during `main`
 #   PG_LOG=1         PostgreSQL logs each statement with its time, to find the time of the write of a run. 0 turns it off.
-#   HUNE_BIN         the binary (default target/x86_64-unknown-linux-musl/release/hune; build it with tests/ci/ci-lib.sh)
+#   HUNE_BIN         the binary (default target/<triple>/release/hune, with the triple of ci_host_triple; build it with tests/ci/ci-lib.sh)
 #   DOCKER, NODE     the docker command and the node command
 #   CH_PORT=18423  PG_PORT=18432  HUNE_PORT=18480  OPS_PORT=18490  FAKE_PORT=18495   ports on 127.0.0.1
 #   CH_TAG=26.8.34.13  PG_IMAGE   the images (tests/images.lock)
@@ -23,6 +23,7 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+. "$root/tests/ci/ci-lib.sh"
 docker=${DOCKER:-docker}
 node=${NODE:-node}
 duration=${DURATION:-1800}
@@ -41,7 +42,7 @@ tag=${CH_TAG:-26.8.34.13}
 if [ -z "${PG_IMAGE:-}" ]; then
     PG_IMAGE=$(awk '$1 == "postgres-18" {print $2}' "$root/tests/images.lock")
 fi
-bin=${HUNE_BIN:-$root/target/x86_64-unknown-linux-musl/release/hune}
+bin=${HUNE_BIN:-$root/$(ci_binary_path "$(ci_host_triple)" target release)}
 work=$root/target/load/alerting
 ch_name=hune-test-loadal-ch-$$
 pg_name=hune-test-loadal-pg-$$
@@ -94,7 +95,7 @@ trap 'exit 143' TERM
 mkdir -p "$work"
 if [ ! -x "$bin" ]; then
     echo "the release binary is absent: $bin" >&2
-    echo "build it with: . tests/ci/ci-lib.sh; ci_init; ci_build_binary x86_64-unknown-linux-musl target" >&2
+    echo "build it with: . tests/ci/ci-lib.sh; ci_init; ci_build_binary \"\$(ci_host_triple)\" target release" >&2
     exit 2
 fi
 

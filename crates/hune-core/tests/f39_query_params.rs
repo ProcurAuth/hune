@@ -287,7 +287,7 @@ fn a_text_has_32_names_at_most() {
 }
 
 #[test]
-fn a_text_full_of_faults_gives_a_bounded_list_in_linear_time() {
+fn timing_a_text_full_of_faults_gives_a_bounded_list_in_linear_time() {
     // 20,000 loose forms in a text below `MAX_SQL_BYTES`: the save keeps the faults of the lowest positions and
     // sets its mark `more`, and the check stops early. The minimum of 7 runs after 2 warm-ups (the timing policy).
     let text = format!("SELECT {}", "{ t:String}+".repeat(20_000));

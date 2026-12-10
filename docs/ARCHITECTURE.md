@@ -4,7 +4,7 @@ This document tells how Hune works inside. Part 1 of the [specification](SPECIFI
 
 ## One binary
 
-Hune is one static binary, `hune`. It is built with musl for Linux. The binary holds the HTTP server, the page, the query engine, the two kinds of store, the source clients and the command line tools. It needs no other file at run time.
+Hune is one static binary, `hune`. It is a static glibc executable for Linux. The binary holds the HTTP server, the page, the query engine, the two kinds of store, the source clients and the command line tools. It needs no other file at run time.
 
 The server has two listeners. The main listener serves the page, the static files, the API and the ProcurAuth routes. The ops listener serves `/livez`, `/readyz` and `/metrics` only. The ops listener needs no token and must not be reachable through the edge (3.8).
 

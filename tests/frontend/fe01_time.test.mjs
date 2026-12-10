@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-01: date math (9.9), in three zones.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { effectiveZone, isKnownZone, parseTimeText, resolveRange, wallToEpoch, zoneLabel, zoomOut, shiftRange, zoneOffsetLabel, MAX_MS, quickLabel, formatRangeText, parseAbsoluteInput, QUICK_RANGES, refreshToMs, urlTimeText, cut } from "../../web/js/time.js";
@@ -195,7 +196,7 @@ test("FE-01 D02 the forms that Grafana reads as 1970 or never writes stay as the
   }
 });
 
-test("FE-01 D02 a very long or hostile URL time is refused in linear time, and the error text cuts it to 64 characters", () => {
+timingTest("FE-01 D02 a very long or hostile URL time is refused in linear time, and the error text cuts it to 64 characters", () => {
   const texts = ["2026-11-09T08:00:00.000Z".repeat(40000), "9".repeat(1e6), `now-${"1".repeat(1e6)}h`, "-".repeat(1e6), "0".repeat(1e6), "\u0000".repeat(1e5), `${"2026".repeat(5)}T${":".repeat(1e5)}`];
   for (const text of texts) {
     assert.equal(urlTimeText(text), text);

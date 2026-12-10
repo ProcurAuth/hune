@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Job `procurauth` (16.12, 16.17, 11.32): the conformance series U of ProcurAuth against Hune in the mode authzen.
 # Use: tests/conformance/run.sh [--local]
-#   (default) builds the runner and the static musl binary of Hune in Docker. It starts Hune in a
+#   (default) builds the runner and the static glibc binary of Hune in Docker. It starts Hune in a
 #             container with no network and a read-only root file system, a ClickHouse container in the
 #             same network namespace, and the runner in the same namespace too.
 #   --local   runs the same checks on the host: the binary target/debug/hune (or target/release/hune), a
@@ -84,7 +84,7 @@ if [ "$LOCAL" -eq 1 ]; then
     fi
 else
     ci_build_binary "$(ci_host_triple)"
-    BIN=$ROOT/target/$(ci_host_triple)/release/hune
+    BIN=$ROOT/$(ci_binary_path "$(ci_host_triple)")
 fi
 
 # ---- The fixture volume, the keys and the profile ----

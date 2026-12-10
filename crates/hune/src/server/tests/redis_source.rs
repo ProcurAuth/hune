@@ -505,7 +505,7 @@ async fn a158_the_sources_list_has_the_kind_redis_and_no_host_user_key_or_secret
 }
 
 #[tokio::test]
-async fn a158_a_query_on_a_misconfigured_source_fails_at_once_and_the_server_gets_no_command() {
+async fn a158_timing_a_query_on_a_misconfigured_source_fails_at_once_and_the_server_gets_no_command() {
     // The account can run every command: R1 fails and the source is `misconfigured` (8f.13).
     let mut model = Model::new();
     model.commands = "+@all".to_owned();

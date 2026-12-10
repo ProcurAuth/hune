@@ -3,6 +3,7 @@
 // (the cells, their header, the branch rule, "Others" and the form of each label). Each vector test fails on the base commit: there the
 // layout had the gaps of 4 px, the header of 27 px and the tiling with the ratio phi, and no "Others".
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { GEOMETRY, TILINGS, childOrder, layoutNodes, layoutTreemap } from "../../web/js/treemap_layout.js";
@@ -160,7 +161,7 @@ test("FE-110 the cells stay few: each cell holds 1 % of the total, so a tree of 
 });
 
 for (const tiling of TILINGS) {
-  test(`FE-110 time: the groups and the layout of 5,000 tiles in 3 levels, ${tiling}, 50 ms or less (best of 7 after 2 warm-ups)`, () => {
+  timingTest(`FE-110 time: the groups and the layout of 5,000 tiles in 3 levels, ${tiling}, 50 ms or less (best of 7 after 2 warm-ups)`, () => {
     const root = treeOf(bigRows());
     const run = () => layoutTreemap(groupTree(root), 1200, 800, tiling).length;
     for (let i = 0; i < 2; i++) run();

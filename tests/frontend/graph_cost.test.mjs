@@ -2,6 +2,7 @@
 // FE-118 (9.19m section 7, 4.35): the cost of the layout. A graph of 200 nodes and 1,000 edges from a fixed seed takes 50 ms or less, and the
 // layout reads at most GRAPH_PASSES x 2 x 1,000 neighbours: no step is quadratic in the edges.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { GRAPH_PASSES, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, layoutGraph } from "../../web/js/graph_model.js";
 
@@ -17,7 +18,7 @@ function capGraph(nodes, edges) {
   return [...set].map((e) => e.split("\u0000"));
 }
 
-test("FE-118: the layout of the cap takes 50 ms or less and reads a bounded number of neighbours", () => {
+timingTest("FE-118: the layout of the cap takes 50 ms or less and reads a bounded number of neighbours", () => {
   const edges = capGraph(MAX_GRAPH_NODES, MAX_GRAPH_EDGES);
   assert.equal(edges.length, 1000);
   let best = Infinity;

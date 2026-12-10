@@ -97,7 +97,7 @@ fn the_error_kinds_are_told_apart() {
 }
 
 #[test]
-fn a_long_text_lexes_in_linear_time() {
+fn timing_a_long_text_lexes_in_linear_time() {
     // A hostile text for a quadratic step: many dollars, braces and quote marks.
     let text = "${a".repeat(100_000) + &"$".repeat(100_000) + &"\"\\".repeat(100_000) + &"`".repeat(3);
     let start = std::time::Instant::now();

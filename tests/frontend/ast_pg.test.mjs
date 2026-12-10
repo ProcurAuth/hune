@@ -3,6 +3,7 @@
 // The vectors are in tests/fixtures/ast/pg_tokens.json (tokens), pg_trees.json (tree summaries) and pg_gaps.json (rules
 // that the tree has since the rules were added; they run as normal tests). The tree is never a security check: no test here reads it as one.
 import { test } from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { findMacros, findVariableNames } from "../../web/js/sqlscan.js";
@@ -222,7 +223,7 @@ test("a dollar and digits is a parameter, and a dollar, digits and more is a var
   assert.deepEqual(compact("$1 $22 $1a $a1"), ["param:$1", "param:$22", "variable:$1a", "variable:$a1"]);
 });
 
-test("the time is linear for texts with many runs and no dollar sign", () => {
+timingTest("the time is linear for texts with many runs and no dollar sign", () => {
   const time = (unit, units) => {
     const text = unit.repeat(units);
     return bestOf(7, () => tokensPostgres(text));
@@ -457,7 +458,7 @@ function bestOf(runs, fn) {
   return best;
 }
 
-test("262,144 bytes: the tokens in 100 ms or less (target 50 ms), best of 7 runs after 2 warm-ups", (t) => {
+timingTest("262,144 bytes: the tokens in 100 ms or less (target 50 ms), best of 7 runs after 2 warm-ups", (t) => {
   const text = bigText(MAX_AST_INPUT_BYTES);
   assert.equal(utf8Length(text), MAX_AST_INPUT_BYTES);
   // A second text with no string and no comment: one long run of code tokens with many placeholders.
@@ -473,7 +474,7 @@ test("262,144 bytes: the tokens in 100 ms or less (target 50 ms), best of 7 runs
   assert.ok(run <= 100, `the tokens of the code run took ${run.toFixed(1)} ms`);
 });
 
-test("262,144 bytes: the tokens and the tree in 100 ms or less (target 50 ms), best of 7 runs after 2 warm-ups", (t) => {
+timingTest("262,144 bytes: the tokens and the tree in 100 ms or less (target 50 ms), best of 7 runs after 2 warm-ups", (t) => {
   const text = bigText(MAX_AST_INPUT_BYTES);
   const tokens = tokensPostgres(text);
   const tree = bestOf(7, () => parseSql(text, "postgres", tokens));

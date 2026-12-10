@@ -94,7 +94,7 @@ async fn slow_post(addr: std::net::SocketAddr, path: &str, headers: &[(&str, &st
 /// probe: it needs a validation permit, and the restores hold the 4 permits for their one validation (6.27). Before
 /// the fix, each restore held the exclusive store lock for a second validation of the heavy version.
 #[test]
-fn k321_a_restore_with_a_wrong_if_match_does_not_hold_the_store_lock_for_a_validation() {
+fn k321_timing_a_restore_with_a_wrong_if_match_does_not_hold_the_store_lock_for_a_validation() {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .max_blocking_threads(16)

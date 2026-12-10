@@ -1114,7 +1114,7 @@ The job checks out the ProcurAuth repository at the commit of 11.10. It runs the
 script does these steps:
 
 1. It builds the runner with the scripts of the ProcurAuth repository, in Docker.
-2. It builds Hune as the static musl binary.
+2. It builds Hune as the static glibc binary.
 3. It makes the fixture volume: the folder `conf` with the dashboard `conf-dash`. The dashboard has one table panel
    (id 1) on the source `conf` with the SQL `SELECT n FROM analytics.conf_rows ORDER BY n`.
 4. It starts Hune in a container with no network (`--network none`) and a read-only root file system.
@@ -2051,7 +2051,7 @@ The codes `server_busy`, `request_timeout`, `uri_too_long`, `headers_too_large`,
 - The bans include `openssl`, `native-tls`, `rustls-native-certs`, `webpki-roots`, `reqwest` and `aws-lc-rs`. They also include `bindgen`, `pkg-config`, `vcpkg` and `sqlcipher-src`, so no build looks for a system SQLite or makes bindings.
 - The permitted sources are crates.io and the one git URL of 11.10. The policy `unknown-git` and `unknown-registry` is
   `deny`.
-- `deps.lock.txt` is in the repository: the sorted list of `name version` of the resolved graph for the two musl
+- `deps.lock.txt` is in the repository: the sorted list of `name version` of the resolved graph for the two glibc
   targets. The job `policy` compares it with the output of `cargo metadata --locked`. Thus each new crate is a reviewed
   diff.
 - `unsafe_code = "forbid"` applies to each crate of the workspace.

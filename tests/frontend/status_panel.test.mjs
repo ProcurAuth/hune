@@ -3,6 +3,7 @@
 // the errors and the cap, hostile names, the theme, the removal of the observer and of the listener, and the time budget.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import { NAMED, NAMED_LIGHT, relativeLuminance, resolveFill } from "../../web/js/colors.js";
 import { computeFieldConfig } from "../../web/js/fields.js";
 import { baseDisplayNames, displayNames } from "../../web/js/names.js";
@@ -195,7 +196,7 @@ test("FE-101: the one observer watches the host and the content block, so a font
   assert.deepEqual(observers[0].targets, [host, root.querySelector(".status__body")]);
 });
 
-test("FE-101: the model takes 20 ms or less and the draw 60 ms or less for 200 items", () => {
+timingTest("FE-101: the model takes 20 ms or less and the draw 60 ms or less for 200 items", () => {
   const fields = Array.from({ length: 200 }, (_, i) => numberField(`field ${i}`, [i % 100, (i * 7) % 100]));
   const ctx = ctxOf(fields, { show: "all" });
   const best = (fn) => {

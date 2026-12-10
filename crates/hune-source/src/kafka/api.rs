@@ -1503,7 +1503,7 @@ mod tests {
     }
 
     #[test]
-    fn v_04_a_list_offsets_request_of_many_partitions_encodes_in_linear_time() {
+    fn v_04_timing_a_list_offsets_request_of_many_partitions_encodes_in_linear_time() {
         // One topic of 200 bytes and 32,768 partitions: the old search made 537 million comparisons.
         let topic = "t".repeat(200);
         let partitions: Vec<(String, i32, i64)> = (0..32_768).map(|i| (topic.clone(), i, -1)).collect();

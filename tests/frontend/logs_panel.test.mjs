@@ -2,6 +2,7 @@
 // The logs panel (9.19h, 7.16e, threat T104): FE-81 (the level rules of Grafana 12.4.2), the order, the time, the caps of lines and
 // characters, hostile lines that stay text, the details row and its keys, and the time of 10,000 lines.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FakeNode, installFakeDom } from "./fake_dom.mjs";
@@ -308,7 +309,7 @@ function timeOf(fn) {
   return best;
 }
 
-test("time: 10,000 lines build and draw in 250 ms or less; 2,000,000 characters with no level word scan in 150 ms or less", () => {
+timingTest("time: 10,000 lines build and draw in 250 ms or less; 2,000,000 characters with no level word scan in 150 ms or less", () => {
   const fields = frame(10000, (i) => `request ${i} took ${i % 97} ms from host-${i % 13} with status ${200 + (i % 5)}`);
   const ms = timeOf(() => draw(fields, { show_time: true }));
   assert.ok(ms <= 250, `10,000 lines: ${ms.toFixed(1)} ms`);
@@ -345,7 +346,7 @@ test("the ANSI strip stops at the cut and gives the text of a strip of the whole
   }
 });
 
-test("time: one body of 32 MiB full of ANSI codes builds in 20 ms or less", () => {
+timingTest("time: one body of 32 MiB full of ANSI codes builds in 20 ms or less", () => {
   const body = ("\u001b[31mERROR\u001b[0m " + "y".repeat(48)).repeat(Math.ceil((32 * 1048576) / 64));
   const fields = [timeField([T0]), textField("body", [body])];
   let line = null;

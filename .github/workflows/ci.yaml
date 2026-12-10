@@ -1,5 +1,7 @@
 # CI of Hune (16.17). Each job calls one script of tests/ci/. Each script uses Docker only.
 # The workflow runs on each push to main and on each pull request. The release workflow calls it with `full: true`.
+# The jobs that use the binary build it with the profile `ci` (thin LTO): the default of ci_build_binary in tests/ci/ci-lib.sh.
+# The release workflow builds the profile `release` (fat LTO) in tests/ci/release-build.sh.
 # No job pushes an image or logs in to a registry (16.18). The jobs have read access to the contents only.
 # Each step pins its action to a full commit SHA and gives the version in a comment. Dependabot proposes the updates.
 # Each checkout keeps no credentials in the work tree (persist-credentials: false).
@@ -62,6 +64,16 @@ jobs:
       - run: tests/ci/policy.sh
         env:
           HUNE_POLICY_WORDS: ${{ secrets.HUNE_POLICY_WORDS }}
+
+  clippy:
+    # Format and lint: tests/ci/clippy.sh. The job rust runs the tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: tests/ci/clippy.sh
 
   rust:
     runs-on: ubuntu-24.04
@@ -171,6 +183,21 @@ jobs:
         with:
           persist-credentials: false
       - run: tests/ci/frontend.sh
+
+  timing:
+    # The tests that a measured time decides, for the front end and for Rust, one at a time (tests/ci/timing.sh). The jobs
+    # frontend and rust skip them. This job has its own runner, so no other job of this workflow loads its host.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        # The Rust part builds the test programs of the workspace. The disk of the runner is small. These folders hold
+        # tools of the runner image that this job does not use.
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - run: tests/ci/timing.sh
 
   browser:
     runs-on: ubuntu-24.04

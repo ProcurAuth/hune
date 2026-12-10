@@ -336,7 +336,7 @@ mod tests {
     /// 340,000 headers of one name and an `in` of 1,000 items: the cost of a record is the headers, not the
     /// headers times the items.
     #[test]
-    fn v_02_a_header_in_costs_the_headers_not_the_headers_times_the_items() {
+    fn v_02_timing_a_header_in_costs_the_headers_not_the_headers_times_the_items() {
         let headers: Vec<KafkaHeader> = (0..340_000)
             .map(|i| KafkaHeader { name: b"h".to_vec(), value: Some(format!("w{i:07}").into_bytes()) })
             .collect();

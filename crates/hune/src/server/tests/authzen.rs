@@ -333,7 +333,7 @@ async fn a41_a_pdp_that_does_not_answer_gives_503_and_a_kept_answer_still_applie
 }
 
 #[tokio::test]
-async fn a41_a_slow_pdp_gives_503_after_the_timeout_and_the_pool_is_bounded() {
+async fn timing_a41_a_slow_pdp_gives_503_after_the_timeout_and_the_pool_is_bounded() {
     let pdp = Pdp::start(allow_all()).await;
     let h = Harness::start_with(test_timing(), fill_two, |c| {
         authzen(c, &pdp.url(), Duration::ZERO);
@@ -1300,7 +1300,7 @@ fn hostile_sql() -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_save_and_a_preview_with_a_hostile_variable_answer_in_a_bound_time() {
+async fn timing_a_save_and_a_preview_with_a_hostile_variable_answer_in_a_bound_time() {
     let fake = Fake::start(healthy(|rec| ok(rec, FRAME_BODY))).await;
     let pdp = Pdp::start(allow_all()).await;
     let h = start_ch(&pdp, &fake, Duration::ZERO).await;

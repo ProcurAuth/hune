@@ -906,7 +906,7 @@ fn a_decode_fault_never_names_a_key_or_a_field_of_the_server() {
 /// server, and the count of the fields stops a reply of many sub-fields at `max_result_bytes` (7.84, L2-01).
 /// Before the fix, a name of 32 KiB with 10,000 sub-fields made 320 MiB of names from 360 KiB of reply.
 #[test]
-fn the_reader_of_info_bounds_its_memory() {
+fn timing_the_reader_of_info_bounds_its_memory() {
     // A different name of letters for each sub-field: the base 26 digits of its index.
     let k = |mut i: usize| {
         let mut out = String::new();

@@ -609,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn the_link_and_placeholder_scans_are_one_pass() {
+    fn timing_the_link_and_placeholder_scans_are_one_pass() {
         // Review of 2026-11-14, finding F2: each `](` searched the rest of the line for `)`.
         let bound = std::time::Duration::from_secs(1);
         let link = format!("[{}", "](".repeat(200_000));

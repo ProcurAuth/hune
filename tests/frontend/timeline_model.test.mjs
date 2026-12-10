@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // FE-31, FE-32 and FE-34 (9.19c): the states, the segments, the cells, the geometry, the caps, the duration text and the legend.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cellInk } from "../../web/js/panels/items.js";
@@ -213,7 +214,7 @@ test("FE-33 the rule of half the width of a status history: 491 pass and 492 fai
   assert.equal(limitMessage(m, 100), "", "a state timeline has no rule of the width");
 });
 
-test("FE-33 the model of 10,000 samples builds in 50 ms and the model of 100,000 samples in 200 ms (16.10a)", () => {
+timingTest("FE-33 the model of 10,000 samples builds in 50 ms and the model of 100,000 samples in 200 ms (16.10a)", () => {
   const best = (v) => Math.min(...[0, 1, 2].map(() => capModel(v).ms));
   assert.ok(best({ kind: "state_timeline", rows: 1, samples: 10000 }) < 50, "10,000 samples");
   assert.ok(best({ kind: "state_timeline", rows: 1, samples: 100000 }) < 200, "100,000 samples");

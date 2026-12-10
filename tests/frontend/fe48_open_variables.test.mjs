@@ -2,6 +2,7 @@
 // FE-48 (9.10, T78): the selection of a closed and of an open variable, the typed value, the notice of a replaced value and the
 // runtime that sends the notice. The vectors are in `vectors/FE-48-open-variables.json`: they come from a reference that follows 9.10, not from the code.
 import test from "node:test";
+import { timingTest } from "./timing.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cut, droppedValues, isOpen, replacedNotice, replacement, resolveSelection, typedValueError } from "../../web/js/var_options.js";
@@ -97,7 +98,7 @@ test("FE-48 runtime: a runtime with no onNotice works, and the notice comes afte
   rt2.destroy();
 });
 
-test("FE-48 time: 10,000 values against 10,000 options in 100 ms or less (T78)", () => {
+timingTest("FE-48 time: 10,000 values against 10,000 options in 100 ms or less (T78)", () => {
   const options = Array.from({ length: 10000 }, (_, i) => ({ value: `option-${i}`, text: `Option ${i}` }));
   const urlValues = Array.from({ length: 10000 }, (_, i) => (i % 2 ? `option-${i}` : `typed-${i}`));
   for (const open of [false, true]) {

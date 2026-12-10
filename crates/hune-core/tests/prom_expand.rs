@@ -725,7 +725,7 @@ fn the_final_text_above_max_query_size_is_too_large() {
 }
 
 #[test]
-fn many_placeholders_of_a_long_list_stop_at_the_size_at_once() {
+fn timing_many_placeholders_of_a_long_list_stop_at_the_size_at_once() {
     // 1,000 placeholders of one `multi` variable with 10,000 values. The check and the copy build the text of one
     // placeholder form one time, and the copy stops at the limit: no work of 1,000 x 10,000 values.
     let owned: Vec<String> = (0..10_000).map(|i| format!("v{i:019}")).collect();

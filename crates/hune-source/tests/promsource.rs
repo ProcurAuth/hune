@@ -452,9 +452,10 @@ async fn pq08_a_dropped_query_stops_the_query_on_the_server() {
     let dropped = std::time::Instant::now();
     task.abort();
     let _ = task.await;
-    // The server stops at its next check of the context (8d.7): 1 to 4 s on a quiet host, more on a loaded host.
+    // The server stops at its next check of the context (8d.7): 1 to 4 s on a quiet host, more on a loaded host. The test
+    // checks that the query stops, not how fast, so it waits 60 s.
     let mut stopped = false;
-    for _ in 0..150 {
+    for _ in 0..600 {
         if engine_queries(&url).await == 0.0 {
             stopped = true;
             break;

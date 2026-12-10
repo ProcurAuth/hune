@@ -516,7 +516,7 @@ async fn my05_the_kill_goes_to_the_address_of_the_query_connection() {
 }
 
 #[tokio::test]
-async fn my12_a_reset_that_hangs_gives_503_within_connect_timeout_and_clears_the_pool() {
+async fn my12_timing_a_reset_that_hangs_gives_503_within_connect_timeout_and_clears_the_pool() {
     let fake = FakeMySql::start(Script::mysql(PASSWORD).rule("FROM metrics", rows_answer())).await;
     let mut c = config(fake.port());
     c.limits.connect_timeout = Duration::from_millis(500);

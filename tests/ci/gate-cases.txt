@@ -11,7 +11,7 @@ M2 gate source
 M2 api A18..A24,K14a
 M3a gate import
 M3a api -
-M3b gate frontend,browser
+M3b gate frontend,timing,browser
 M3b api -
 M4 gate store[volume]
 M4 store SC-*,!SC-44,!SC-47,SV-*,SX-01
